@@ -1,22 +1,23 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Fiber, Option, Predicate, Schema, Stream } from "effect";
+import { DateTime, Effect, Fiber, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubVersion } from "../hubBuild.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
-import { fleetClient, fleetClientFor } from "./testFleetClient.ts";
+import {
+  adminClient,
+  checkoutPath,
+  fleetClient,
+  orchard,
+  startInspection,
+} from "./testFleetClient.ts";
 import { connect, reply } from "./testMcpClient.ts";
 
-import type { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { InspectionResult } from "@fleetfrog/protocol/domain/trash";
-
-const checkoutPath = "/private-path/backend";
 
 const checked: InspectionResult = {
   _tag: "Inspected",
@@ -43,50 +44,6 @@ const checked: InspectionResult = {
   },
 };
 
-const adminClient = Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities> = {}) {
-  const client = yield* fleetClientFor("admin", capabilities);
-  const { grant, commands, hub } = client;
-
-  const next = <T extends HubCommand["_tag"]>(tag: T) =>
-    commands.pipe(
-      Stream.filter((command): command is Extract<HubCommand, { _tag: T }> => command._tag === tag),
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-    );
-
-  const act = (action: string, input: Schema.JsonObject, revision: string) =>
-    grant.client("Act", { action, input, revision });
-
-  const list = (area: string, target?: string) =>
-    grant.client("Actions", { area, ...(target !== undefined && { target }) });
-
-  const setRoots = (roots: ReadonlyArray<string>) =>
-    hub.machines
-      .setDiscoveryRoots({ machineId: client.machineId, roots })
-      .pipe(Effect.andThen(hub.feed.invalidate));
-
-  return { ...client, next, act, list, setRoots };
-});
-
-const orchard = repositoryKey({ _tag: "Remote", host: "example.test", path: "orchard" });
-
-const startInspection = Effect.fnUntraced(function* ({
-  act,
-  review,
-  machineId,
-}: Effect.Success<ReturnType<typeof adminClient>>) {
-  const { result } = yield* act(
-    "Inspect",
-    { target: orchard, machineId, path: checkoutPath },
-    yield* review("inspect", orchard),
-  );
-
-  assert(Predicate.hasProperty(result, "inspectionId"));
-  assert(Predicate.isString(result.inspectionId));
-
-  return result.inspectionId;
-});
-
 test(
   "a client whose person isn't an admin can't see or run admin actions",
   liveEffect(() =>
@@ -102,6 +59,11 @@ test(
         "disk-use-copies",
         "update-agent",
         "folders",
+        "archive",
+        "unarchive",
+        "trash",
+        "restore",
+        "forget",
       ]) {
         assert(!areas.includes(area));
         assert.equal(
@@ -115,6 +77,17 @@ test(
         ["MeasureDiskUse", { machineId, change: "Start" }],
         ["UpdateAgent", { target: "all" }],
         ["ChangeFolder", { machineId, change: "Add", path: "~/Orchard" }],
+        ["Archive", { target: "all", copies: [{ machineId, path: checkoutPath }] }],
+        ["Unarchive", { target: "all", copies: [{ machineId, path: checkoutPath }] }],
+        ["Trash", { inspectionId: randomUUID() }],
+        [
+          "Restore",
+          {
+            target: "all",
+            items: [{ machineId, item: { _tag: "Checkout", id: randomUUID() } }],
+          },
+        ],
+        ["ForgetCopy", { machineId, path: checkoutPath }],
       ] as const) {
         assert.equal(
           (yield* Effect.flip(grant.client("Act", { action, input, revision: "any" })))._tag,

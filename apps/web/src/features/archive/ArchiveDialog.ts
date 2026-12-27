@@ -16,7 +16,9 @@ import {
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { ArchiveFolderField } from "../fleet/ArchiveFolderField.ts";
-import { planArchive, type ArchivePlan } from "./archiveAvailability.ts";
+import { planArchive } from "./archiveAvailability.ts";
+
+import type { ArchivePlan } from "@fleetfrog/protocol/domain/archivePlan";
 
 const Message = UiSchema.TaggedEnum({ ...formMessages, ChangedSave: { state: SaveState } });
 

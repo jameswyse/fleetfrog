@@ -9,7 +9,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { confirmation } from "../actions/confirmation.ts";
 
-import type { TrashEntry } from "./trashEntries.ts";
+import type { TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
 
 export const PurgeSelection = Schema.Struct({
   entries: Schema.NonEmptyArray(Schema.Struct({ machineId: MachineId, target: TrashTarget })),

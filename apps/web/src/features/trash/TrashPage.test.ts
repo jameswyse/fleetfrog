@@ -17,6 +17,7 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { TrashId, type RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { trashEntries } from "@fleetfrog/protocol/domain/trashEntries";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -38,7 +39,6 @@ import {
 } from "../cleanup/testCleanupDialog.ts";
 import { itemId, testLibraryHub } from "../library/testLibrary.ts";
 import { PurgeDialog, purgeSelection } from "./PurgeDialog.ts";
-import { trashEntries } from "./trashEntries.ts";
 import { TrashPage } from "./TrashPage.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";

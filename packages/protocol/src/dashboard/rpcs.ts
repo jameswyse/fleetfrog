@@ -223,7 +223,7 @@ export class NoCloneSource extends Schema.TaggedError<
 export class InvalidArchiveFolder extends Schema.TaggedError<
   InvalidArchiveFolder,
   { readonly brand: unique symbol }
->()("InvalidArchiveFolder", {}) {}
+>()("InvalidArchiveFolder", { reason: Schema.String }) {}
 
 export class AgentNotUpdatable extends Schema.TaggedError<
   AgentNotUpdatable,

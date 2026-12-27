@@ -80,7 +80,7 @@ test(
         _tag: "Exit",
         clientId: 0,
         requestId: sent.id,
-        exit: Exit.fail(new InvalidArchiveFolder({})),
+        exit: Exit.fail(new InvalidArchiveFolder({ reason: "Choose another folder." })),
       });
       yield* TestHost.settle;
       yield* play.expect(Locator.text("That folder can't be")).toExist();

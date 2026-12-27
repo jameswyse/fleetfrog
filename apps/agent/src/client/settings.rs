@@ -120,6 +120,7 @@ impl Account {
                     | "disk-use-copies"
                     | "folders"
                     | "update-agent"
+                    | "forget"
             )
         ) && let Some(target) = query["target"].as_str()
             && (query["area"] != "update-agent" || target != "all")
@@ -136,7 +137,16 @@ impl Account {
         let area = args["area"].as_str().unwrap_or_default();
         let repo_action = matches!(
             area,
-            "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect"
+            "fetch"
+                | "pull"
+                | "clone"
+                | "switch"
+                | "stash"
+                | "discard"
+                | "inspect"
+                | "archive"
+                | "unarchive"
+                | "restore"
         );
         if repo_action && let Some(name) = query["target"].as_str() {
             query["target"] = json!(self.action_target(area, name).await?);
@@ -189,6 +199,7 @@ impl Account {
                     fields.remove("model");
                     fields.remove("batch-id");
                     fields.remove("item");
+                    fields.remove("inspection-id");
                     fields.remove("target");
                 }
                 page["fields"] = json!(fields);
@@ -233,7 +244,8 @@ impl Account {
         }
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
-                Some("machines" | "rescan" | "disk-use" | "folders") => "machine-id",
+                Some("machines" | "rescan" | "disk-use" | "folders" | "forget") => "machine-id",
+                Some("trash") => "inspection-id",
                 Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",

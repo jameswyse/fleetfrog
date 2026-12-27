@@ -26,13 +26,15 @@ import { activeRunFor } from "../../actions/runLookup.ts";
 import { RunStateText } from "../../actions/RunStateText.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { StashDialog } from "../../actions/StashDialog.ts";
-import { planArchive, type ArchivePlan } from "../../archive/archiveAvailability.ts";
+import { planArchive } from "../../archive/archiveAvailability.ts";
 import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
 import { SwitchBranchMenu } from "../../branches/SwitchBranchMenu.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
 import { keepActionFocus } from "./keepActionFocus.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
+
+import type { ArchivePlan } from "@fleetfrog/protocol/domain/archivePlan";
 
 const trigger = Html.ref("More actions for this checkout", "button");
 

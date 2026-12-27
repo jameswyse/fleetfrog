@@ -6,6 +6,7 @@ import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   PriceChange,
   listedPrice,
@@ -66,6 +67,13 @@ export const SettingAction = Schema.TaggedUnion({
   SetMachineLinks: { input: machineInputs.SetMachineLinks },
   SetMachineDiskFigure: { input: machineInputs.SetMachineDiskFigure },
   SetMachineGroup: { input: machineInputs.SetMachineGroup },
+  SetArchiveFolder: {
+    input: Schema.Struct({
+      machineId: MachineId,
+      archiveFolder: Schema.NullOr(Schema.NonEmptyString),
+    }),
+  },
+  SetMachineRepos: { input: Schema.Struct({ machineId: MachineId, repos: Schema.Boolean }) },
   SaveMachineGroup: { input: machineInputs.SaveMachineGroup },
   ArrangeMachineGroups: { input: machineInputs.ArrangeMachineGroups },
   DeleteMachineGroup: { input: machineInputs.DeleteMachineGroup },
@@ -88,6 +96,8 @@ export const areaOf = {
   SetMachineLinks: "machines",
   SetMachineDiskFigure: "machines",
   SetMachineGroup: "machines",
+  SetArchiveFolder: "machines",
+  SetMachineRepos: "machines",
   SaveMachineGroup: "machine-groups",
   ArrangeMachineGroups: "machine-groups",
   DeleteMachineGroup: "machine-groups",
@@ -109,7 +119,7 @@ const help: Record<Area, string> = {
   github: "Ignore or show an unconnected GitHub owner. Manage tokens in Settings > GitHub.",
   tailscale: "Ignore or show a device by node ID. Manage credentials in Settings > Tailscale.",
   machines:
-    "Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list.",
+    "Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
   "machine-groups":
     "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };
