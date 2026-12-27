@@ -711,6 +711,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
               ...(text === "spare valves" && {
                 lastCommand: {
                   session: pumpSession,
+                  title: pumpTitle,
                   prompt: 500,
                   ordinal: 501,
                   summary: "pnpm test valves",

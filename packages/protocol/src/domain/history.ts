@@ -414,6 +414,7 @@ export type EditedFiles = typeof EditedFiles.Type;
 
 export const LastCommand = Schema.Struct({
   session: SessionId,
+  title: SessionSource.fields.title,
   numbering,
   prompt: ordinal,
   ordinal,

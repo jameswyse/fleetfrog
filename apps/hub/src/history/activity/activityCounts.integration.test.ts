@@ -1395,3 +1395,35 @@ test(
     }),
   ),
 );
+
+test(
+  "a Codex fork with new timestamps cannot make an old command the latest",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, project } = yield* countedHub;
+
+      const shared = (at: number) => [
+        said("user", 0, "Check the pond filter"),
+        ...ran("one", "ls", minute(at), "Done", "exec_command"),
+      ];
+
+      const original = yield* upload({
+        tool: "codex",
+        events: [...shared(3), ...ran("two", "pnpm test", minute(6), "Done", "exec_command")],
+        rows: [],
+      });
+
+      yield* upload({
+        tool: "codex",
+        events: shared(9),
+        place: { forkedFrom: original.native },
+        rows: [],
+      });
+      yield* prepare;
+      const found = yield* reader.client("Sessions", { projects: [project], text: "pond filter" });
+      assert.match(found, {
+        lastCommand: { session: original.session, ordinal: 4, summary: "pnpm test" },
+      });
+    }),
+  ),
+);

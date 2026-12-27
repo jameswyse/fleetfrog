@@ -465,26 +465,32 @@ export const SessionsOverview = Html.component({
         }),
         failed,
         command &&
-          h.div
+          h.a
             .key("last-command")
-            .class("flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm")
+            .attr(
+              "href",
+              AppRoute.Session.href({
+                params: { session: command.session },
+                search: {
+                  ...openedFrom(project),
+                  at: command.prompt,
+                  ...numbered(command.numbering),
+                  view: "timeline",
+                  step: `tool-${command.ordinal}`,
+                },
+              }),
+            )
+            .class("group flex min-h-11 min-w-0 flex-col justify-center gap-1 text-sm")
             .children(
-              h.span.class("text-ink-muted").children("Last successful command"),
-              h.a
-                .attr(
-                  "href",
-                  AppRoute.Session.href({
-                    params: { session: command.session },
-                    search: {
-                      ...openedFrom(project),
-                      at: command.prompt,
-                      ...numbered(command.numbering),
-                      view: "timeline",
-                      step: `tool-${command.ordinal}`,
-                    },
-                  }),
-                )
-                .class("min-w-0 max-w-full truncate font-mono text-accent-text hover:underline")
+              h.span
+                .class("truncate text-ink-muted")
+                .children(
+                  command.title
+                    ? `Last successful command in ${command.title}`
+                    : "Last successful command",
+                ),
+              h.code
+                .class("line-clamp-2 wrap-anywhere text-accent-text group-hover:underline")
                 .children(command.summary),
             ),
         failure === undefined &&
