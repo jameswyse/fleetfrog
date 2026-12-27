@@ -1,4 +1,4 @@
-import { Array, DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -6,6 +6,8 @@ import { GithubPath } from "@fleetfrog/protocol/domain/github";
 
 import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
 import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
+
+import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
 const endpoint = "https://api.github.com/graphql";
 
@@ -52,7 +54,10 @@ const Repository = Schema.Struct({
   isPrivate: Schema.Boolean,
   viewerPermission: Schema.NullOr(Schema.String),
   pullRequests: Schema.Struct({
-    pageInfo: PageInfo,
+    pageInfo: Schema.Struct({
+      ...PageInfo.fields,
+      endCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
     nodes: Schema.Array(
       Schema.NullOr(
         Schema.Struct({
@@ -78,25 +83,17 @@ const Repository = Schema.Struct({
 });
 type Repository = typeof Repository.Type;
 
-const openPullRequests = `fragment Open on Repository {
-  nameWithOwner
-  isPrivate
-  viewerPermission
-  pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
+const openPullRequests = `fragment OpenPull on PullRequest {
+  author { login ... on User { id } }
+  headRepository { nameWithOwner }
+  headRefOid
+  reviewRequests(first: 20) {
     pageInfo { hasNextPage }
-    nodes {
-      author { login ... on User { id } }
-      headRepository { nameWithOwner }
-      headRefOid
-      reviewRequests(first: 20) {
-        pageInfo { hasNextPage }
-        nodes { requestedReviewer { ... on User { id } } }
-      }
-      commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
-      number title url headRefName isDraft isCrossRepository viewerDidAuthor
-      headRepositoryOwner { login }
-    }
+    nodes { requestedReviewer { ... on User { id } } }
   }
+  commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+  number title url headRefName isDraft isCrossRepository viewerDidAuthor
+  headRepositoryOwner { login }
 }`;
 
 export const waitAskedFor = Effect.fnUntraced(function* ({
@@ -309,66 +306,191 @@ function answerFor(
 
 export type PullRequestDetails = ReturnType<typeof answerFor>["details"];
 
-export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRepository>(
+interface PageRequest<R> {
+  readonly repository: R;
+  readonly after?: string;
+}
+
+const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubRepository>(
   token: string,
-  repositories: ReadonlyArray<R>,
+  requests: ReadonlyArray<PageRequest<R>>,
 ) {
-  const parameters = repositories.map(
-    (_, index) => `$owner${index}: String!, $name${index}: String!`,
+  const parameters = requests.map(
+    (_, index) => `$owner${index}: String!, $name${index}: String!, $after${index}: String`,
   );
 
-  const selections = repositories.map(
+  const selections = requests.map(
     (_, index) =>
-      `repository${index}: repository(owner: $owner${index}, name: $name${index}) { ...Open }`,
+      `repository${index}: repository(owner: $owner${index}, name: $name${index}) {
+        nameWithOwner isPrivate viewerPermission
+        pullRequests(states: OPEN, first: 100, after: $after${index}, orderBy: { field: UPDATED_AT, direction: DESC }) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ...OpenPull }
+        }
+      }`,
   );
 
   const { answered, errors, nearLimit } = yield* ask(
     token,
     {
-      query: repositories.length
+      query: requests.length
         ? `query(${parameters.join(", ")}) { viewer { id login } ${selections.join(" ")} } ${openPullRequests}`
         : "query { viewer { id login } }",
       variables: Object.fromEntries(
-        repositories.flatMap(({ owner, name }, index) => [
-          [`owner${index}`, owner],
-          [`name${index}`, name],
-        ]),
+        requests.flatMap(({ repository: { owner, name }, after }, index) => {
+          const variables: [string, string][] = [
+            [`owner${index}`, owner],
+            [`name${index}`, name],
+          ];
+
+          if (after !== undefined) {
+            variables.push([`after${index}`, after]);
+          }
+
+          return variables;
+        }),
       ),
     },
     Schema.Record(Schema.String, Schema.Unknown),
   );
 
-  const answers = Array.map(repositories, (repository, index) => {
+  const answers = requests.map(({ repository }, index) => {
     const alias = `repository${index}`;
     const address = Option.getOrUndefined(Schema.decodeUnknownOption(Address)(answered[alias]));
 
-    if (
-      address &&
-      address.nameWithOwner.split("/")[0]?.toLowerCase() !== repository.owner.toLowerCase()
-    ) {
-      return {
-        repository,
-        transferred: true,
-        nameWithOwner: undefined,
-        answer: null,
-        isPrivate: false,
-      };
-    }
+    const transferred =
+      address !== undefined &&
+      address.nameWithOwner.split("/")[0]?.toLowerCase() !== repository.owner.toLowerCase();
 
-    const answer = Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias]));
     const failures = errors.filter(({ path }) => !path || path[0] === alias);
-    const incomplete = failures.some(({ path }) => !path?.includes("commits"));
 
     return {
       repository,
-      transferred: false,
-      nameWithOwner: address?.nameWithOwner,
-      answer: answer && answerFor(answer, incomplete, failures.length > 0),
-      isPrivate: answer?.isPrivate ?? false,
+      transferred,
+      nameWithOwner: transferred ? undefined : address?.nameWithOwner,
+      page: transferred
+        ? null
+        : Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias])),
+      incomplete: failures.some(({ path }) => !path?.includes("commits")),
+      partial: failures.length > 0,
     };
   });
 
   const viewer = Option.getOrNull(Schema.decodeUnknownOption(Account)(answered.viewer));
 
   return { answers, nearLimit, viewer };
+});
+
+function combinePages(first: Repository, next: Repository): Repository {
+  const known = new Set(first.pullRequests.nodes.flatMap((node) => (node ? [node.number] : [])));
+
+  return {
+    ...first,
+    pullRequests: {
+      pageInfo: next.pullRequests.pageInfo,
+      nodes: [
+        ...first.pullRequests.nodes,
+        ...next.pullRequests.nodes.filter((node) => !node || !known.has(node.number)),
+      ],
+    },
+  };
+}
+
+export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRepository>(
+  token: string,
+  repositories: ReadonlyArray<R>,
+) {
+  const first = yield* readPullRequestPage(
+    token,
+    repositories.map((repository) => ({ repository })),
+  );
+
+  const assembled = new Map(first.answers.map((answer) => [answer.repository, answer]));
+  let nearLimit = first.nearLimit;
+  let failure: ConnectionFailure | null = null;
+  const cursors = new Map<R, Set<string>>();
+
+  const nextRequests = () =>
+    [...assembled.values()].flatMap(({ repository, page }) => {
+      const info = page?.pullRequests.pageInfo;
+
+      if (!info?.hasNextPage || !info.endCursor) {
+        return [];
+      }
+
+      const seen = cursors.get(repository) ?? new Set<string>();
+
+      if (seen.has(info.endCursor)) {
+        return [];
+      }
+
+      seen.add(info.endCursor);
+      cursors.set(repository, seen);
+
+      return [{ repository, after: info.endCursor }];
+    });
+
+  for (let requests = nextRequests(); requests.length && !nearLimit; requests = nextRequests()) {
+    const page = yield* Effect.result(readPullRequestPage(token, requests));
+
+    if (Result.isFailure(page)) {
+      failure = page.failure;
+      break;
+    }
+
+    nearLimit = page.success.nearLimit;
+
+    for (const next of page.success.answers) {
+      const previous = assembled.get(next.repository);
+
+      if (!previous?.page) {
+        continue;
+      }
+
+      if (next.transferred) {
+        assembled.set(next.repository, next);
+        continue;
+      }
+
+      if (!next.page) {
+        continue;
+      }
+
+      if (
+        next.nameWithOwner !== previous.nameWithOwner ||
+        next.page.isPrivate !== previous.page.isPrivate ||
+        next.page.viewerPermission !== previous.page.viewerPermission
+      ) {
+        assembled.set(next.repository, {
+          ...next,
+          page: {
+            ...next.page,
+            pullRequests: { ...next.page.pullRequests, pageInfo: { hasNextPage: false } },
+          },
+          incomplete: true,
+          partial: true,
+        });
+        continue;
+      }
+
+      assembled.set(next.repository, {
+        ...previous,
+        page: combinePages(previous.page, next.page),
+        incomplete: previous.incomplete || next.incomplete,
+        partial: previous.partial || next.partial,
+      });
+    }
+  }
+
+  return {
+    answers: [...assembled.values()].map(({ page, incomplete, partial, ...address }) => ({
+      ...address,
+      answer:
+        page && answerFor(page, incomplete || page.pullRequests.pageInfo.hasNextPage, partial),
+      isPrivate: page?.isPrivate ?? false,
+    })),
+    nearLimit,
+    failure,
+    viewer: first.viewer,
+  };
 });
