@@ -1,15 +1,15 @@
 import { Schema, Struct } from "effect";
-import { ArrowRight, Download } from "lucide";
+import { ArrowRight, Download, Settings2 } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { menuItemClass } from "#/ui/Menu.ts";
+import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { UsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { ColumnList } from "../overview/ColumnList.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { menuDivider } from "../overview/overviewMenus.ts";
+import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { editView, ViewDialog, type ViewDraft } from "../overview/ViewDialog.ts";
 import { groupingLabels, extraColumns } from "./usageLabels.ts";
 
@@ -41,6 +41,7 @@ function groupBy<M>(
   by: UsageGrouping,
   onGroup: (by: UsageGrouping) => M,
   withinProject: boolean,
+  hasFast: boolean,
 ) {
   return h.label
     .key("grouping")
@@ -57,6 +58,7 @@ function groupBy<M>(
             onGroup(UsageGrouping.literals.find((literal) => literal === value) ?? by),
           ),
         children: UsageGrouping.literals
+          .filter((value) => value !== "speed" || hasFast || by === "speed")
           .filter((value) => !withinProject || value !== "project")
           .map((grouping) =>
             h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
@@ -65,8 +67,47 @@ function groupBy<M>(
     );
 }
 
-function viewOptions<M>(h: Html.H<M>, view: ViewOptions<M>) {
+function viewOptions<M>(h: Html.H<M>, by: UsageGrouping, view: ViewOptions<M>) {
   const current = { columns: view.columns, columnOrder: view.columnOrder };
+
+  const openUsage =
+    view.usageHref !== null &&
+    h.a
+      .key("usage")
+      .attr("href", view.usageHref)
+      .class(menuItemClass)
+      .children(Icon(h, ArrowRight), "Open Usage");
+
+  const download =
+    view.csv !== null &&
+    h.a
+      .key("download")
+      .attrs({
+        href: `data:text/csv;charset=utf-8,${encodeURIComponent(view.csv.text)}`,
+        download: view.csv.name,
+      })
+      .class(menuItemClass)
+      .children(Icon(h, Download), "Download as CSV");
+
+  if (by === "type") {
+    return Menu(h, {
+      key: "type-actions",
+      label: "View options",
+      open: view.draft !== null,
+      onOpenChange: (open) => view.onDraft(open ? editView(null, current) : null),
+      triggerClass: toolClass(false),
+      trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
+      content: [
+        openUsage,
+        download ||
+          h.span
+            .attr("aria-disabled", "true")
+            .class(menuItemClass)
+            .children(Icon(h, Download), "Download as CSV"),
+      ],
+    });
+  }
+
   const { columns = usageColumns, columnOrder = [] } = view.draft?.view ?? current;
 
   const change = (next: ColumnArrangement) =>
@@ -94,25 +135,8 @@ function viewOptions<M>(h: Html.H<M>, view: ViewOptions<M>) {
           }),
         onOrder: (next) => change({ columnOrder: next }),
       }),
-      view.usageHref !== null &&
-        h.a
-          .key("usage")
-          .attr("href", view.usageHref)
-          .class(menuItemClass)
-          .children(Icon(h, ArrowRight), "Open Usage"),
-      view.csv !== null &&
-        h.div
-          .key("csv")
-          .class(menuDivider)
-          .children(
-            h.a
-              .attrs({
-                href: `data:text/csv;charset=utf-8,${encodeURIComponent(view.csv.text)}`,
-                download: view.csv.name,
-              })
-              .class(menuItemClass)
-              .children(Icon(h, Download), "Download as CSV"),
-          ),
+      openUsage,
+      download && h.div.key("csv").class(menuDivider).children(download),
     ],
   });
 }
@@ -125,6 +149,7 @@ export function UsageToolbar<M>(
     readonly period: PageFilter<M, DatesField>;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
     readonly by: UsageGrouping;
+    readonly hasFast: boolean;
     readonly view: ViewOptions<M>;
     readonly onGroup: (by: UsageGrouping) => M;
     readonly onClear: M;
@@ -140,8 +165,8 @@ export function UsageToolbar<M>(
     period,
     filters,
     search: null,
-    grouping: [groupBy(h, by, onGroup, view.usageHref !== null)],
-    actions: [viewOptions(h, view)],
+    grouping: [groupBy(h, by, onGroup, view.usageHref !== null, options.hasFast)],
+    actions: [viewOptions(h, by, view)],
     onClear,
     onOpened,
   });

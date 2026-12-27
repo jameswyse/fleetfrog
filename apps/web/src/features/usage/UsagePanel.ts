@@ -17,7 +17,14 @@ import {
   UsageAgentIcon,
   UsageNames,
 } from "./usageLabels.ts";
-import { amountOf, isSameScope, largestFirst, SeriesColors, UsagePeriod } from "./usageView.ts";
+import {
+  isBreakdown,
+  amountOf,
+  isSameScope,
+  largestFirst,
+  SeriesColors,
+  UsagePeriod,
+} from "./usageView.ts";
 
 const Measured = { measure: UsageMeasure };
 const Events = UiSchema.TaggedEnum({ Measured });
@@ -56,6 +63,12 @@ export const UsagePanel = Html.component({
   view: (h, { cursor, labelsThatFit }) => {
     const { period, measure, names, colors } = h.props;
     const { total, agents } = period;
+
+    const fast =
+      period.by === "speed" && measure === "cost"
+        ? period.groups.find(({ id }) => id === "fast")
+        : undefined;
+
     const all = amountOf(measure, total).value;
 
     return h.section
@@ -102,6 +115,8 @@ export const UsagePanel = Html.component({
                               AmountFigure(h, {
                                 measure: option,
                                 amount: amountOf(option, total),
+                                size:
+                                  option === "cost" && isBreakdown(period.by) ? "whole" : "compact",
                               }),
                             ),
                         ),
@@ -138,14 +153,21 @@ export const UsagePanel = Html.component({
                     "flex justify-between gap-2 border-t border-line px-3 pt-3 text-[0.8125rem] text-ink-muted @max-[14rem]:flex-wrap",
                   )
                   .children(
-                    measure === "cost" ? "Saved by caching" : "Read from cache",
-                    h.span
-                      .class("font-semibold whitespace-nowrap text-ink tabular-nums")
-                      .children(
-                        measure === "cost"
+                    fast
+                      ? "Extra for fast"
+                      : measure === "cost"
+                        ? "Saved by caching"
+                        : "Read from cache",
+                    h.span.class("font-semibold whitespace-nowrap text-ink tabular-nums").children(
+                      fast
+                        ? AmountFigure(h, {
+                            measure,
+                            amount: { value: fast.extraForFast ?? 0, unpriced: fast.unpriced },
+                          })
+                        : measure === "cost"
                           ? shortMoney(total.cacheSaving ?? 0)
                           : percent.format(total.cacheRead / totalTokens(total)),
-                      ),
+                    ),
                   ),
               ),
             UsageChart(h, {

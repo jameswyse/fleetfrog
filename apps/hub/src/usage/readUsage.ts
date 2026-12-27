@@ -26,6 +26,7 @@ const decodeReport = Schema.decodeUnknownEffect(
         Schema.Struct({
           ...UsageGroup.fields,
           agent: Schema.NullOr(HistoryTool),
+          hasFast: Schema.Boolean,
           level: Schema.Literals(["group", "agent", "total"]),
         }),
       ),
@@ -102,6 +103,8 @@ const usageReport = Effect.fnUntraced(function* (
     ...filters,
   });
 
+  const fast = sql`u.speed in ('fast','ultrafast')`;
+
   const groupings = {
     project: sql`s.project`,
     repository: sql`s.repository`,
@@ -110,22 +113,58 @@ const usageReport = Effect.fnUntraced(function* (
     model: sql`u.model`,
     agent: sql`s.tool`,
     day: sql`to_char(${local},'YYYY-MM-DD')`,
+    speed: sql`case when ${fast} then 'fast' else 'standard' end`,
+    type: sql`null::text`,
   };
 
-  const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
+  const split = by === "type" || by === "speed";
+  const sessionRows = split ? sql`where bucket is null` : sql``;
+
+  const parts =
+    by === "type"
+      ? sql`,
+      sum(u.input_cost) filter (where u.input>0) as input_cost,
+      sum(u.read_cost) filter (where u.cache_read>0) as read_cost,
+      sum(u.write_cost) filter (where u.cache_write>0) as write_cost,
+      sum(u.output_cost) filter (where u.output>0) as output_cost,
+      sum(u.read_saving) filter (where u.cache_read>0) as read_saving,
+      sum(u.write_saving) filter (where u.cache_write>0) as write_saving,
+      sum(u.input) filter (where u.input_cost is null) as input_unpriced,
+      sum(u.cache_read) filter (where u.read_cost is null) as read_unpriced,
+      sum(u.cache_write) filter (where u.write_cost is null) as write_unpriced,
+      sum(u.output) filter (where u.output_cost is null) as output_unpriced`
+      : sql``;
+
+  const grouped = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
       s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
       sum(u.input) as input,sum(u.cache_read) as cache_read,sum(u.cache_write) as cache_write,
       sum(u.output) as output,sum(u.reasoning) as reasoning,
-      sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced
+      bool_or(${fast}) as fast,
+      ${by === "speed" ? sql`sum(u.cost-u.cost/u.factor) filter (where ${fast})` : sql`null::numeric`} as extra,
+      sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced${parts}
     from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
-    where ${where} group by 1,2,3,4,5`;
+    where ${where} group by ${split ? sql`grouping sets ((1,2,3,4),(4,5))` : sql`1,2,3,4,5`}`;
+
+  const rows =
+    by === "type"
+      ? sql`select session,conversation,agent,bucket,fast,extra,t.*,
+      t.price/1000000 as cost,t.saved/1000000 as saving,coalesce(t.unknown,0) as unpriced
+    from (${grouped}) g cross join lateral (values
+      ('input',g.input,0,0,0,null,g.input_cost,0*g.input_cost,g.input_unpriced),
+      ('cacheRead',0,g.cache_read,0,0,null,g.read_cost,g.read_saving,g.read_unpriced),
+      ('cacheWrite',0,0,g.cache_write,0,null,g.write_cost,g.write_saving,g.write_unpriced),
+      ('output',0,0,0,g.output,g.reasoning,g.output_cost,0*g.output_cost,g.output_unpriced)
+    ) as t(id,input,cache_read,cache_write,output,reasoning,price,saved,unknown)
+    where t.input+t.cache_read+t.cache_write+t.output>0`
+      : grouped;
 
   const [{ totals, series, topSessions, uncounted, claudeUsageMayBeIncompleteBefore }] =
     yield* sql`with recursive rows as materialized (${rows}),
     totals as (
       select id,agent,
         case when grouping(id)=0 then 'group' when grouping(agent)=0 then 'agent' else 'total' end as level,
+        coalesce(bool_or(fast),false) as "hasFast",sum(extra) as "extraForFast",
         count(distinct conversation) as sessions,
         coalesce(sum(input),0) as input,
         coalesce(sum(cache_read),0) as "cacheRead",
@@ -133,15 +172,15 @@ const usageReport = Effect.fnUntraced(function* (
         coalesce(sum(output),0) as output,
         sum(reasoning) as reasoning,
         sum(cost) as cost,sum(saving) as "cacheSaving",coalesce(sum(unpriced),0) as unpriced
-      from rows group by grouping sets ((id),(agent),())
+      from rows ${sessionRows} group by grouping sets ((id),(agent),())
     ), series as (
       select bucket as start,id,sum(input+cache_read+cache_write+output) as tokens,
         sum(cost) as cost,sum(unpriced) as unpriced
-      from rows group by bucket,id
+      from rows ${split ? sql`where bucket is not null` : sql``} group by bucket,id
     ), spent as (
       select session,sum(input+cache_read+cache_write+output) as tokens,
         sum(cost) as cost,sum(unpriced) as unpriced
-      from rows group by session
+      from rows ${sessionRows} group by session
     ), parents as (
       select s.session,p.session as parent,s.parent is not null as started
       from retained_history_sessions s
@@ -187,9 +226,21 @@ const usageReport = Effect.fnUntraced(function* (
     );
 
   const level = (name: (typeof totals)[number]["level"]) =>
-    totals.flatMap(({ level: found, agent, ...group }) =>
-      found === name ? [name === "agent" ? { ...group, id: agent } : group] : [],
-    );
+    totals.flatMap(({ level: found, agent, hasFast: _, extraForFast, ...group }) => {
+      if (found !== name) {
+        return [];
+      }
+
+      if (name === "agent") {
+        return [{ ...group, id: agent }];
+      }
+
+      return [
+        by === "speed" && name === "group" && group.id === "fast"
+          ? { ...group, extraForFast }
+          : group,
+      ];
+    });
 
   const whole = yield* wholeCosts(
     reader,
@@ -206,6 +257,7 @@ const usageReport = Effect.fnUntraced(function* (
     });
 
   return yield* Schema.decodeUnknownEffect(UsageReport)({
+    hasFast: totals.some((row) => row.hasFast),
     total: level("total")[0],
     agents: level("agent"),
     groups: level("group"),

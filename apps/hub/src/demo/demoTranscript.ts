@@ -196,7 +196,13 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
       asked: ReadonlyArray<Event>,
     ): ReadonlyArray<Moment> => {
       const reported = (reports[step] ?? []).map(
-        (usage) => ({ ...about, kind: "usage", ...usage }) satisfies Usage,
+        (usage) =>
+          ({
+            ...about,
+            kind: "usage",
+            ...usage,
+            ...(agent === "sol" && { speed: "fast" }),
+          }) satisfies Usage,
       );
 
       const writing = (part: number) =>

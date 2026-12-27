@@ -60,6 +60,8 @@ const groupIds = {
   machine: null,
   agent: "codex",
   day: null,
+  type: "input",
+  speed: "fast",
 };
 
 function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
@@ -952,7 +954,57 @@ test(
 );
 
 test(
-  "Usage opens on projects and offers groups and filters in the same order",
+  "fast usage offers Speed and saves the choice, and Type hides the repeated token columns",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          hasFast: by !== "speed",
+        }),
+      );
+
+      yield* play.expect(HtmlLocator.role("option", { name: "Speed" })).toExist();
+      yield* play.change(grouping, "speed");
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "speed", sort: null } });
+      yield* play.expect(column("Speed")).toExist();
+      yield* play.expect(HtmlLocator.role("option", { name: "Speed" })).toExist();
+      yield* play.change(grouping, "type");
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "type", sort: null } });
+      yield* play.expect(column("Type")).toExist();
+      yield* play.expect(column("Input")).toBeAbsent();
+      yield* play.expect(button("Show only Input")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Type offers CSV without editing the extra columns saved for Project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+      const view = button("View options");
+
+      yield* play.click(view);
+      yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
+      yield* play.click(button("Apply"));
+      yield* play.change(grouping, "type");
+      yield* play.click(view);
+      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
+      assert.equal(link.attrs?.["download"], "usage-by-type-2026-03-30-to-2026-04-01.csv");
+      yield* play.expect(HtmlLocator.role("checkbox", { name: "Reasoning" })).toBeAbsent();
+      yield* play.expect(button("Reset columns")).toBeAbsent();
+      yield* play.expect(button("Apply")).toBeAbsent();
+      yield* play.click(view);
+      yield* play.change(grouping, "project");
+      yield* play.expect(column("Input")).toExist();
+      yield* play.expect(column("Reasoning")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Usage offers Type but hides Speed without fast responses",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
@@ -968,6 +1020,7 @@ test(
         "Branch",
         "Machine",
         "Day",
+        "Type",
       ]);
 
       yield* play.click(button("Filters"));
@@ -1015,6 +1068,15 @@ test(
         }),
       );
       yield* play.click(button("Cancel"));
+      yield* play.change(grouping, "type");
+      yield* play.click(button("View options"));
+      assert.equal(
+        play.root.get(HtmlLocator.role("link", { name: "Open Usage" })).attrs?.href,
+        AppRoute.Usage.href({
+          search: { by: "type", model: "swift", project: projectId, range: "month" },
+        }),
+      );
+      yield* play.click(button("View options"));
       yield* play.click(button("Remove filter: swift, model"));
       yield* play.expect(button("Filters")).toBeFocused();
       yield* play.change(grouping, "day");

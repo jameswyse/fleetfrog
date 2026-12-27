@@ -23,6 +23,8 @@ export const UsageGrouping = Schema.Literals([
   "branch",
   "machine",
   "day",
+  "type",
+  "speed",
 ]);
 export type UsageGrouping = typeof UsageGrouping.Type;
 
@@ -76,6 +78,7 @@ export type UsageTotal = typeof UsageTotal.Type;
 export const UsageGroup = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   ...UsageTotal.fields,
+  extraForFast: Schema.optionalKey(Schema.NullOr(Amount)),
   pullRequest: Schema.optionalKey(Schema.Struct({ number: Count, url: Schema.String })),
 });
 export type UsageGroup = typeof UsageGroup.Type;
@@ -96,6 +99,7 @@ const SessionUsage = Schema.Struct({
 });
 
 export const UsageReport = Schema.Struct({
+  hasFast: Schema.optionalKey(Schema.Boolean),
   total: UsageTotal,
   agents: Schema.Array(UsageGroup),
   groups: Schema.Array(UsageGroup),
