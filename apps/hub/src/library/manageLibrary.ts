@@ -110,7 +110,7 @@ export const renameFolder = Effect.fn("Library.renameFolder")(function* ({
         ),
       );
 
-      if (caller._tag === "Grant" && changed.some(({ saved, trashed }) => !saved || trashed)) {
+      if (caller._tag === "Grant" && changed.some(({ trashed }) => trashed)) {
         return yield* new Denied();
       }
 

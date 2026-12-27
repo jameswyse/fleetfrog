@@ -323,6 +323,7 @@ test(
       ];
 
       assert.contains(yield* refusal(...rename, "--pinned"), "only project");
+      assert.contains(yield* refusal(...rename.slice(0, -1), "Drawings"), "different folder name");
       assert.match(JSON.parse(yield* cli(...rename)), {
         project: projectId,
         previousFolder: "Drawings",

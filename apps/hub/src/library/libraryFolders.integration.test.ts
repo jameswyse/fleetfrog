@@ -236,7 +236,7 @@ test(
   "a Library editor can rename a folder only when every item is editable",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { dashboard, editor, reader, project, save, sql } = yield* librarySetup;
+      const { dashboard, editor, reader, project, save, sql, start, put } = yield* librarySetup;
       const folder = "Plans";
 
       const add = (title: string) =>
@@ -256,9 +256,17 @@ test(
       );
       assert.equal((yield* dashboard("LibraryItem", { item: first.item })).folder, folder);
       yield* dashboard("RestoreToLibrary", { item: second.item, version: null });
-      yield* editor.client("RenameLibraryFolder", rename);
 
-      for (const { item } of [first, second]) {
+      const upload = yield* start(editor.client, {
+        save: randomUUID(),
+        to: { _tag: "New", title: "Pipe", project, folder },
+        files: describe(contents),
+      });
+
+      yield* editor.client("RenameLibraryFolder", rename);
+      yield* put(upload.address, "a.md", contents["a.md"]);
+
+      for (const { item } of [first, second, upload]) {
         assert.equal((yield* dashboard("LibraryItem", { item })).folder, rename.name);
       }
 

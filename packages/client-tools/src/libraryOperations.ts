@@ -468,7 +468,7 @@ export const libraryOperations = [
     "library-edit",
     "additive",
     [],
-    "Rename a saved item, move it to another project or folder, or pin it. To rename a whole folder, give only project, folder (its current name) and renameFolder (its new name). This moves every item together and requires edit access to all of them. Only what you set changes. A folder groups items inside one project, one level deep, and exists while an item is in it. Use one from the project's libraryFolders in projects-find when it fits, and make a new one only for a kind of file the project will have several of, such as Reports or Drawings. An item has one folder. Set folder or project to an empty string to take it out of that one. Set pinned for the few items someone new to the project should open first, and unpin what no longer is.",
+    "Rename a saved item, move it to another project or folder, or pin it. To rename a whole folder, give only project, folder (its current name) and renameFolder (its new name). This moves all items together. If any are in the trash, only the owner can rename the folder in the dashboard. Only what you set changes. A folder groups items inside one project, one level deep, and exists while an item is in it. Use one from the project's libraryFolders in projects-find when it fits, and make a new one only for a kind of file the project will have several of, such as Reports or Drawings. An item has one folder. Set folder or project to an empty string to take it out of that one. Set pinned for the few items someone new to the project should open first, and unpin what no longer is.",
     Schema.Struct({
       item: Schema.optionalKey(LibraryEdit.fields.item),
       ...Struct.pick(LibraryEdit.fields, ["title", "pinned"]),
@@ -490,6 +490,12 @@ export const libraryOperations = [
               argument: null,
               message: "To rename a folder, give only project, folder and renameFolder",
             },
+          ]);
+        }
+
+        if (folder === renameFolder) {
+          return yield* invalid([
+            { argument: "renameFolder", message: "Give a different folder name" },
           ]);
         }
 
