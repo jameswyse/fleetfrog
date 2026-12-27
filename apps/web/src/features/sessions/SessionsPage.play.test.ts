@@ -991,6 +991,27 @@ test(
 );
 
 test(
+  "deleting a session opened from Usage returns to the filtered report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const usage = { range: "week", by: "machine", agent: "codex", measure: "tokens" } as const;
+
+      const route = AppRoute.Session({
+        params: { session: pumpSession },
+        search: { from: "usage", usage },
+      });
+
+      const { play, pass, address } = yield* openPage(route);
+      yield* play.click(button("Session options"));
+      yield* play.click(button("Delete session…"));
+      yield* play.click(button("Delete session"));
+      yield* pass("300 millis");
+      assert.equal(address(), AppRoute.Usage.href({ search: usage }));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "deleting a session asks first, then returns to a list without it",
   testEffect(() =>
     Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import { Option, Predicate, Schema, SchemaGetter, Struct } from "effect";
+import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
@@ -157,9 +157,7 @@ export const SessionOrigin = Schema.Struct({
   from: Schema.optionalKey(Schema.Literals(["usage", "library", "insights"])),
   insights: Schema.optionalKey(Schema.fromJsonString(Schema.Struct(insightSearch))),
   usage: Schema.optionalKey(
-    Schema.fromJsonString(
-      Schema.Struct({ ...usageOptions, ...Struct.omit(reportFilters, ["project"]) }),
-    ),
+    Schema.fromJsonString(Schema.Struct({ ...usageOptions, ...reportFilters })),
   ),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
