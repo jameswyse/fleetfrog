@@ -84,12 +84,15 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Explains an expected failure on standard error and marks the process as failed.
 fn report_failure(message: &str) -> ExitCode {
-    eprintln!("{message}");
+    let _ = writeln!(std::io::stderr(), "{message}");
     ExitCode::FAILURE
 }
 
 fn usage_error(message: &str) -> ExitCode {
-    eprintln!("{message}\nRun `fleetfrog --help` to see every command.");
+    let _ = writeln!(
+        std::io::stderr(),
+        "{message}\nRun `fleetfrog --help` to see every command."
+    );
     ExitCode::from(2)
 }
 
@@ -162,8 +165,7 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             }
 
             if json {
-                println!("{}", json!({"machineId":machine_id,"paired":true}));
-                return ExitCode::SUCCESS;
+                return client::output_line(json!({"machineId":machine_id,"paired":true}));
             }
             println!(
                 "Paired as machine {machine_id}. Credentials saved to {}.\nRun `fleetfrog agent install` to keep the agent running, or `fleetfrog agent run` to try it in this terminal.",
@@ -349,8 +351,7 @@ fn service_command(arguments: &[String], json: bool) -> ExitCode {
     match arguments.first().map(String::as_str) {
         Some("install") => match runtime.block_on(service::install()) {
             Ok(definition) if json => {
-                println!("{}", json!({"installed":true,"definition":definition}));
-                ExitCode::SUCCESS
+                client::output_line(json!({"installed":true,"definition":definition}))
             }
             Ok(definition) if cfg!(target_os = "linux") => {
                 println!(
@@ -372,10 +373,9 @@ fn service_command(arguments: &[String], json: bool) -> ExitCode {
         Some("uninstall") => match runtime.block_on(service::uninstall()) {
             Ok(definition) => {
                 if json {
-                    println!("{}", json!({"installed":false,"definition":definition}));
-                } else {
-                    println!("Stopped the agent and removed {definition}.");
+                    return client::output_line(json!({"installed":false,"definition":definition}));
                 }
+                println!("Stopped the agent and removed {definition}.");
                 ExitCode::SUCCESS
             }
             Err(service::ServiceError::CommandFailed(message)) => {
@@ -425,11 +425,9 @@ fn keep_sessions(folder: &str, json: bool) -> ExitCode {
     match private_folders::keep(folder) {
         Err(error) => return list_not_updated(error),
         Ok(changed) if json => {
-            println!(
-                "{}",
-                json!({"folder":folder,"allowed":false,"changed":changed,"missing":private_folders::is_missing(folder)})
+            return client::output_line(
+                json!({"folder":folder,"allowed":false,"changed":changed,"missing":private_folders::is_missing(folder)}),
             );
-            return ExitCode::SUCCESS;
         }
         Ok(false) => println!("Sessions from {folder} already stay on this machine."),
         Ok(true) => println!(
@@ -455,10 +453,9 @@ fn share_sessions(folder: &str, json: bool) -> ExitCode {
         )),
         Ok(Ok(())) => {
             if json {
-                println!("{}", json!({"folder":folder,"allowed":true,"changed":true}));
-            } else {
-                println!("Sessions from {folder} can be sent to the hub again.");
+                return client::output_line(json!({"folder":folder,"allowed":true,"changed":true}));
             }
+            println!("Sessions from {folder} can be sent to the hub again.");
             ExitCode::SUCCESS
         }
     }
@@ -497,11 +494,9 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
         )),
         Ok(change) => {
             if json {
-                println!(
-                    "{}",
-                    json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged})
+                return client::output_line(
+                    json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged}),
                 );
-                return ExitCode::SUCCESS;
             }
             if change.replaced_damaged {
                 println!(
@@ -639,11 +634,9 @@ fn update_command(arguments: &[String], json: bool) -> ExitCode {
 
     if json {
         if update::compare_versions(current, &target) != std::cmp::Ordering::Less {
-            println!(
-                "{}",
-                json!({"version":current,"hubVersion":target,"updated":false})
+            return client::output_line(
+                json!({"version":current,"hubVersion":target,"updated":false}),
             );
-            return ExitCode::SUCCESS;
         }
         if !yes {
             return usage_error("Use --yes to update when requesting JSON.");
@@ -688,15 +681,9 @@ fn update_command(arguments: &[String], json: bool) -> ExitCode {
 
     if config.is_none() || !service::is_installed() {
         if json {
-            println!(
-                "{}",
-                json!({"version":target,"updated":true,"restarted":false})
-            );
-        } else {
-            println!(
-                "Restart any agent started with `fleetfrog agent run` to use the new version."
-            );
+            return client::output_line(json!({"version":target,"updated":true,"restarted":false}));
         }
+        println!("Restart any agent started with `fleetfrog agent run` to use the new version.");
         return ExitCode::SUCCESS;
     }
 
@@ -708,9 +695,8 @@ fn update_command(arguments: &[String], json: bool) -> ExitCode {
     {
         Ok(status) if status.success() => {
             if json {
-                println!(
-                    "{}",
-                    json!({"version":target,"updated":true,"restarted":true})
+                return client::output_line(
+                    json!({"version":target,"updated":true,"restarted":true}),
                 );
             }
             ExitCode::SUCCESS
@@ -726,28 +712,25 @@ fn update_command(arguments: &[String], json: bool) -> ExitCode {
 
 fn checked_version(mode: update::Check) -> ExitCode {
     match runtime().block_on(update::check(mode)) {
-        Ok(()) => {
-            println!("{}", machine::AGENT_VERSION);
-            ExitCode::SUCCESS
-        }
+        Ok(()) => client::output_line(machine::AGENT_VERSION),
         Err(message) => report_failure(message),
     }
 }
 
 fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
-    let option = arguments
-        .iter()
-        .take_while(|s| s.as_str() != "--")
-        .position(|arg| arg == "--json");
+    let options = arguments
+        .split(|arg| arg == "--")
+        .next()
+        .unwrap_or_default();
+    let option = options.iter().position(|arg| arg == "--json");
     let json = option.is_some();
     if arguments.is_empty()
-        || arguments
+        || options
             .iter()
             .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
     {
-        client::help::show(&arguments, json);
-        return ExitCode::SUCCESS;
+        return client::output_status(client::help::show(options, json));
     }
     if let Some(name) = instance::current().filter(|name| !instance::is_valid(name)) {
         return report_failure(&format!(
@@ -782,8 +765,7 @@ fn main() -> ExitCode {
                     update::Check::Pair
                 });
             }
-            println!("{}", machine::agent_build());
-            ExitCode::SUCCESS
+            client::output_line(machine::agent_build())
         }
         "update" => update_command(rest, structured),
         "agent" => {

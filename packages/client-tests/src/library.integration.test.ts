@@ -140,6 +140,24 @@ const lidFolder = Effect.gen(function* () {
 });
 
 test(
+  "a Library save finishes when the reader closes after the first progress line",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { env, cli, save } = yield* lidFolder;
+
+      const saving = yield* ChildProcess.make(
+        "bash",
+        ["-o", "pipefail", "-c", '"$@" 2>&1 | head -n 1', "bash", cliPath, ...save],
+        { env },
+      );
+
+      assert.equal<number>(yield* saving.exitCode, 0);
+      assert.contains(yield* cli("library", "show", "Heron lid"), "Print the heron lid slowly.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "the CLI saves a folder without its hidden files or links, and finds it by its text",
   liveEffect(() =>
     Effect.gen(function* () {
