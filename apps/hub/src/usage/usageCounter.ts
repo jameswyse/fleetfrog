@@ -220,6 +220,7 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   const { held, unusable } = heldResponses(session, counted.get(session) ?? modelResponses([]));
 
   const reported = new Set<string>();
+  const link = (turn: string, id: string) => `link/${JSON.stringify([turn, id])}`;
 
   for (const event of events) {
     const turn = codexTurnKey(event);
@@ -231,11 +232,19 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
     if (id) {
       reported.add(id);
+
+      if (turn) {
+        reported.add(link(turn, id));
+      }
     }
   }
 
-  const keys = held.flatMap((response) =>
-    responseKeys(response).map((key) => {
+  const keys = held.flatMap((response) => {
+    if (response.copyKey) {
+      reported.delete(link(response.key, response.copyKey));
+    }
+
+    return responseKeys(response).map((key) => {
       reported.delete(key);
 
       return {
@@ -244,8 +253,8 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
         output: response.output,
         alias: key === response.copyKey ? response.key : null,
       };
-    }),
-  );
+    });
+  });
 
   const first = held[0];
 
@@ -265,11 +274,14 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
       select key,at,output from history_responses where owner=${owner} and session=${session}
     ), changed as (
       (table current except table saved) union (table saved except table current)
-    ), affected as (
+    ), changed_keys as (
       select key from changed
       union select alias from holdings join changed using(key) where alias is not null
-      union select 'reported/' || key from changed where key like '[%'
-      union select substr(key,length('reported/')+1) from changed where key like 'reported/%'
+      union select substr(key,length('reported/link/')+1)::json->>0 from changed where key like 'reported/link/%'
+    ), affected as (
+      select key from changed_keys
+      union select 'reported/' || key from changed_keys where key like '[%'
+      union select substr(key,length('reported/')+1) from changed_keys where key like 'reported/%'
     ), recounted as (
       update history_sessions s set counted_chain=null
       where s.owner=${owner} and s.session<>${session} and s.session=any(array(

@@ -2027,7 +2027,7 @@ for (const scenario of [
   );
 }
 
-for (const scenario of ["mutual replays", "purged source"] as const) {
+for (const scenario of ["mutual replays", "purged source", "late ID"] as const) {
   test(
     `Codex replays stop recounting when the available IDs settle (${scenario})`,
     liveEffect(() =>
@@ -2072,10 +2072,30 @@ for (const scenario of ["mutual replays", "purged source"] as const) {
             target: pieces.length,
           });
 
-          assert.equal(saved._tag, "Position");
+          assert(saved._tag === "Position");
 
-          return SessionId.make(session);
+          return { session, position: saved.position };
         });
+
+        if (scenario === "late ID") {
+          const legacy = report(undefined, "shared", 10, 10);
+          const source = yield* upload([report("x", "new", 10, 10), legacy]);
+          yield* readTokens(hub, reader.client);
+          yield* upload([legacy]);
+          assert.match(yield* readTokens(hub, reader.client), [{ input: 20, output: 2 }]);
+
+          const saved = yield* history.append(machineId, {
+            ...key,
+            ...source,
+            target: 5,
+            pieces: [report("x", "shared", 10, 10)],
+          });
+
+          assert.equal(saved._tag, "Position");
+          assert.match(yield* readTokens(hub, reader.client), [{ input: 10, output: 1 }]);
+
+          return;
+        }
 
         if (scenario === "mutual replays") {
           yield* upload([
@@ -2106,7 +2126,13 @@ for (const scenario of ["mutual replays", "purged source"] as const) {
           report(undefined, "shared", 30, 60),
         ]);
         yield* readTokens(hub, reader.client);
-        const purge = yield* hub.rpc(hub.owner, { _tag: "Purge", session: source, otherCopies: 0 });
+
+        const purge = yield* hub.rpc(hub.owner, {
+          _tag: "Purge",
+          session: SessionId.make(source.session),
+          otherCopies: 0,
+        });
+
         assert.equal(purge.outcome, "Success");
         assert.match(yield* readTokens(hub, reader.client), [{ input: 70, output: 7 }]);
       }),
