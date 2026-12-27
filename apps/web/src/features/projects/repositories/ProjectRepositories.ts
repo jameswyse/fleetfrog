@@ -191,7 +191,7 @@ export const ProjectRepositories = Html.component({
 
       if (repo !== undefined) {
         if (snapshot === null) {
-          return waitingForHub(h, hub, "pane");
+          return waitingForHub(h, hub, "pane", "Repositories");
         }
 
         const { receivedAt } = snapshot;
@@ -266,7 +266,7 @@ export const ProjectRepositories = Html.component({
       }
 
       if (snapshot === null) {
-        return waitingForHub(h, hub, "pane");
+        return waitingForHub(h, hub, "pane", "Repositories");
       }
 
       const fleet = repositoryFleet(snapshot.fleet);

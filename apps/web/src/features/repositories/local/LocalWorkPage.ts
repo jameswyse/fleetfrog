@@ -253,7 +253,7 @@ export const LocalWorkPage = Html.component({
       const fleet = currentFleet(hub);
 
       if (!fleet) {
-        return waitingForHub(h, hub, "page");
+        return waitingForHub(h, hub, "page", "Hub");
       }
 
       const machines = fleet.machines.filter((m) => m.features.repositories);
@@ -368,7 +368,7 @@ export const LocalWorkPage = Html.component({
                   .on("click", Message.ChoseProject({ project: null }))
                   .children("Clear project filter"),
               )
-          : result === null && pageLoadingMark(h),
+          : result === null && pageLoadingMark(h, "Hub"),
         page && [
           warnings(h, page, names),
           page.rows.length

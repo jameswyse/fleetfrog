@@ -63,7 +63,7 @@ export const PageFrame = Html.component({
       .key("page")
       .class("relative size-full")
       .children(
-        state === "Loading" && paneLoadingMark(h, "absolute inset-0"),
+        state === "Loading" && paneLoadingMark(h, "Hub", "absolute inset-0"),
         h.iframe
           .key("frame")
           .attrs({

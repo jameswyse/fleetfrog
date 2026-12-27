@@ -721,7 +721,7 @@ export const SessionReader = Html.component({
           panel: [
             backLink,
             failure === undefined
-              ? pageLoadingMark(h)
+              ? pageLoadingMark(h, "Hub")
               : LoadFailed(h, {
                   key: "failure",
                   props: {
@@ -1149,7 +1149,7 @@ export const SessionReader = Html.component({
                 earlier ? "Show the previous prompt" : "Show the start of the session",
               ),
           loaded === null
-            ? reading && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
+            ? reading && (opened ? paneLoadingMark(h, "Hub") : pageLoadingMark(h, "Hub"))
             : loaded.items.length === 0
               ? h.p
                   .key("empty")

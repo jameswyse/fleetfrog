@@ -150,7 +150,7 @@ export const LibraryTrash = Html.component({
       const busy = h.isRunning(ChangeItem);
 
       if (h.props.holdsPage && failure === undefined && entries === null) {
-        return LoadingTrash(h, { key: "loading" });
+        return LoadingTrash(h, { key: "loading", props: { reason: "Hub" } });
       }
 
       return trashSection(h, {

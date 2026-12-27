@@ -280,7 +280,7 @@ export const FleetOverview = Html.component({
         return page.children(
           announcement,
           h.div.class("flex justify-end").children(addMachineLink(h)),
-          waitingForHub(h, h.queries.fleet, "page"),
+          waitingForHub(h, h.queries.fleet, "page", "Hub"),
         );
       }
 

@@ -285,7 +285,7 @@ export const AuditLogPage = Html.component({
                   .children("Too many filters selected. Choose fewer items or clear the filters."),
                 clearFilters,
               ),
-          state === null && !oversized && waitingForHub(h, h.queries.fleet, "settings"),
+          state === null && !oversized && waitingForHub(h, h.queries.fleet, "settings", "Hub"),
           state?._tag === "Failed" &&
             h.p
               .attr("role", "alert")

@@ -263,7 +263,7 @@ export const ProjectOverview = Html.component({
           .attr("role", "status")
           .class(error === null ? "sr-only" : "text-danger")
           .children(error ?? announcement),
-        waiting ? paneLoadingMark(h) : (linked || recorded) && panels(),
+        waiting ? paneLoadingMark(h, "Hub") : (linked || recorded) && panels(),
         RefreshNotice(h, {
           subject: "this project",
           results: [records, problems, sessions],

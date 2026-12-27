@@ -423,7 +423,7 @@ export const UsageView = Html.component({
     }
 
     if (period === null || projectsLoading) {
-      return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
+      return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h, "Hub"));
     }
 
     const { total, uncounted } = period;

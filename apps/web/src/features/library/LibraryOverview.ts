@@ -608,8 +608,8 @@ export const LibraryOverview = Html.component({
           (refined
             ? !searching && PanelLoading(h, "Loading the Library…")
             : project === null
-              ? pageLoadingMark(h)
-              : paneLoadingMark(h)),
+              ? pageLoadingMark(h, "Hub")
+              : paneLoadingMark(h, "Hub")),
         grouped && loaded && day !== null && groupList(day, headingArea),
         !grouped &&
           list !== null &&

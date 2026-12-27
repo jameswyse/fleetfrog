@@ -39,7 +39,7 @@ const Redirect = Html.component({
   .make({
     init: ($) => $.set(null).run(ReplaceLocation.make({ href: $.props.href }).pipe(Command.asNoop)),
     update: () => null,
-    view: (h) => firstLoading(h, h.props.route),
+    view: (h) => firstLoading(h, h.props.route, "Hub"),
   })
   .pipe(Component.provide(ReplaceLocation.layer));
 
@@ -129,7 +129,7 @@ export const App = Html.component({
     const current = h.queries.session;
 
     if (!AsyncResult.isSuccess(current) || current.value._tag === "Loading") {
-      return firstLoading(h, route);
+      return firstLoading(h, route, "Hub");
     }
 
     const state = current.value;
@@ -169,7 +169,7 @@ export const App = Html.component({
         ? LoginPage(h, {
             props: { route, methods: state.methods, sessionEnded: state.sessionEnded === true },
           })
-        : firstLoading(h, route);
+        : firstLoading(h, route, "Hub");
     }
 
     if (route._tag === "ClientSignIn" && state._tag !== "Unreachable") {

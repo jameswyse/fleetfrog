@@ -20,7 +20,7 @@ document.body.className = "h-dvh";
 document.body.replaceChildren(root);
 document.body.insertAdjacentHTML(
   "beforeend",
-  '<div class="page-loader" role="status"><p>Loading…</p><p class="anchored-loader">Loading…</p></div>',
+  '<div class="page-loader" role="status"><p><span>Loading…</span></p><p class="anchored-loader"><span>Loading…</span></p></div>',
 );
 
 for (const animation of document.getAnimations()) {

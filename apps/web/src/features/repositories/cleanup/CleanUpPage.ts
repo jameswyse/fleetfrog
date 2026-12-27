@@ -133,11 +133,11 @@ export const CleanUpPage = Html.component({
       const fleet = currentFleet(hub);
 
       if (!fleet) {
-        return waitingForHub(h, hub, "page");
+        return waitingForHub(h, hub, "page", "Repositories");
       }
 
       if (!AsyncResult.isSuccess(sizes)) {
-        return pageLoadingMark(h);
+        return pageLoadingMark(h, "Hub");
       }
 
       if (sizes.value._tag === "Failed") {

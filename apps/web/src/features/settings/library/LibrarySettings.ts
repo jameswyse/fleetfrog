@@ -168,7 +168,7 @@ export const LibrarySettings = Html.component({
                       .children(
                         "Couldn’t load these settings. FleetFrog tries again every 30 seconds.",
                       )
-                  : settingsLoadingMark(h),
+                  : settingsLoadingMark(h, "Hub"),
               ]
             : [
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),
