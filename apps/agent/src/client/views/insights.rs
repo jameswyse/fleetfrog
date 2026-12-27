@@ -161,15 +161,9 @@ fn nested_more(more: u64, columns: usize) -> Option<Vec<Cell>> {
     })
 }
 
-fn note_nested(page: &mut Page, by: &str, split: &str) {
-    if matches!(
-        by,
-        "tool" | "program" | "model" | "project" | "agent" | "machine"
-    ) {
-        page.hint(
-            &format!("See more of one {by} with the same dates and filters, and"),
-            format!("--by {split} --{by} <{by}> --limit 25"),
-        );
+fn note_nested(page: &mut Page, mut left_out: impl Iterator<Item = u64>) {
+    if left_out.any(|more| more > 0) {
+        page.note("Narrow the dates or add filters to see the rest of a group.");
     }
 }
 
@@ -220,9 +214,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             &rows,
         );
         note_more(page, "insights-show", groups.len(), more);
-        if groups.iter().any(|group| group.more > 0) {
-            note_nested(page, by, split);
-        }
+        note_nested(page, groups.iter().map(|group| group.more));
         return Some(());
     }
     let Calls {
@@ -267,9 +259,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         &rows,
     );
     note_more(page, "insights-show", groups.len(), more);
-    if groups.iter().any(|group| group.more > 0) {
-        note_nested(page, by, split);
-    }
+    note_nested(page, groups.iter().map(|group| group.more));
     if total.failed > 0 {
         page.hint("See what went wrong with", "fleetfrog insights failures");
     }
