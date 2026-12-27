@@ -80,7 +80,11 @@ function during(
     ${activeTo ? sql`and ${startedAt}<${activeTo}::timestamptz` : sql``}`;
 }
 
-function doing(sql: SqlClient.SqlClient, { folder, worktrees, edits }: Counts, session: string) {
+function doing(
+  sql: SqlClient.SqlClient,
+  { folder, repository, worktrees, edits }: Counts,
+  session: string,
+) {
   const startedIn = sql`${sql(session)}.folder`;
   const top = folder === undefined ? undefined : endedBySlash(folder);
 
@@ -98,6 +102,7 @@ function doing(sql: SqlClient.SqlClient, { folder, worktrees, edits }: Counts, s
           }`
       : sql``
   }
+    ${repository === undefined ? sql`` : sql`and ${sql(session)}.repository=${repository}`}
     ${edits ? sql`and ${sql(session)}.session=any(${[...edits.keys()]}::uuid[])` : sql``}`;
 }
 
@@ -115,7 +120,8 @@ const chosenSessions = Effect.fnUntraced(function* (
     ${tools ? sql`and ${sql(session)}.tool=any(${tools}::text[])` : sql``}`;
 });
 
-const narrowsCopies = ({ folder, edits }: Counts) => folder !== undefined || edits !== null;
+const narrowsCopies = ({ folder, repository, edits }: Counts) =>
+  folder !== undefined || repository !== undefined || edits !== null;
 
 function hasNewerCopy(
   sql: SqlClient.SqlClient,

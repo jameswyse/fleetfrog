@@ -106,7 +106,13 @@ export const SessionOptions = Html.component({
                         .attr(
                           "href",
                           AppRoute.Sessions.href({
-                            search: { machines: [session.machine], folder },
+                            search: {
+                              machines: [session.machine],
+                              folder,
+                              ...(session.repository !== null && {
+                                repository: session.repository,
+                              }),
+                            },
                           }),
                         )
                         .class("inline-block py-1 text-accent-text hover:underline")

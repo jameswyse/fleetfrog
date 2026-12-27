@@ -85,7 +85,7 @@ function countSearched(
     owner,
     purges,
     text,
-    ...Struct.pick(filter, ["activeFrom", "activeTo", "edited", "folder"]),
+    ...Struct.pick(filter, ["activeFrom", "activeTo", "edited", "folder", "repository"]),
   };
 
   const narrowed =

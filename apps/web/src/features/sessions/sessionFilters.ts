@@ -4,6 +4,7 @@ import { agentNames } from "#/ui/agentNames.ts";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { FilePath, FolderPath, HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { endOf } from "../overview/filters/filterFields.ts";
 import {
@@ -29,6 +30,7 @@ export const SessionsPatch = Schema.Struct({
   to: Schema.optional(CalendarDay),
   edited: Schema.optional(FilePath),
   folder: Schema.optional(FolderPath),
+  repository: Schema.optional(RepositoryKey),
 });
 export type SessionsPatch = typeof SessionsPatch.Type;
 
@@ -42,6 +44,7 @@ export const noFilters = {
   to: undefined,
   edited: undefined,
   folder: undefined,
+  repository: undefined,
 } satisfies Record<keyof SessionSearch, undefined>;
 
 export function sessionFilters<M>(options: {
@@ -52,6 +55,10 @@ export function sessionFilters<M>(options: {
   readonly onChange: (patch: SessionsPatch) => M;
 }) {
   const { search, counts, places, project, onChange } = options;
+
+  const repository = search.repository?.startsWith("root:")
+    ? `Local (${search.repository.slice(5, 12)})`
+    : search.repository?.replace(/^remote:/u, "");
 
   return [
     project === null &&
@@ -94,6 +101,13 @@ export function sessionFilters<M>(options: {
         label: `Folder ${endOf(search.folder)}`,
         name: `Folder ${search.folder}`,
         onRemove: onChange({ folder: undefined }),
+      }),
+    repository !== undefined &&
+      linkedFilter({
+        id: "repository",
+        label: `Repo ${repository.split("/").slice(-2).join("/")}`,
+        name: `Repository ${repository}`,
+        onRemove: onChange({ repository: undefined }),
       }),
   ];
 }

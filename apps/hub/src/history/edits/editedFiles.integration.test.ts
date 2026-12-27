@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubSessionId } from "../recordingId.ts";
@@ -414,6 +415,27 @@ test(
         ],
       );
       assert.equal(before, null);
+    }),
+  ),
+);
+
+test(
+  "a checkout filter distinguishes repositories that used the same folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record, machineId } = yield* orchard;
+      const wanted = yield* record({ folder: `${clone}/src` });
+      yield* record({ folder: `${clone}/src`, repository: pondRepository });
+      yield* record({ folder: secondClone });
+      yield* record({ folder: linkedWorktree });
+      const checkout = { folder: clone, repository: repositoryKey(orchardRepository) };
+
+      assert.deepEqual(yield* listed(client, { ...checkout, machines: [machineId] }), [
+        wanted.session,
+      ]);
+      assert.deepEqual(yield* listed(client, { ...checkout, text: "basket" }), [wanted.session]);
+      assert.equal(yield* counted(client, checkout), 1);
+      assert.equal(yield* counted(client, { folder: clone }), 2);
     }),
   ),
 );

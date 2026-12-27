@@ -51,6 +51,7 @@ export function projectSessions({ search }: ProjectRoute) {
       ...(to && { to }),
       ...(edited && { edited }),
       ...(folder && { folder }),
+      ...(search.repository && { repository: search.repository }),
     },
   });
 }

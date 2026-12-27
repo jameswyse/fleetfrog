@@ -126,6 +126,21 @@ const openMove = Effect.fnUntraced(function* (lostAnswers: number = 0, delay: Du
 });
 
 test(
+  "the folder link keeps the session's repository and machine",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openOptions({});
+      const link = play.root.get(HtmlLocator.role("link", { name: "Sessions in this folder" }));
+      const search = new URL(link.attrs?.href ?? "", "https://example.test").searchParams;
+
+      assert.equal(search.get("folder"), "/srv/orchard");
+      assert.equal(search.get("repository"), pump.key);
+      assert.equal(search.get("machines"), JSON.stringify([studio]));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "session options show an agent's own session ID, and leave it out when FleetFrog only has a key it made",
   testEffect(() =>
     Effect.gen(function* () {

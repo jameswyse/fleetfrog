@@ -250,6 +250,7 @@ export const AppRoute = Route.union({
       to: Schema.optionalKey(CalendarDay),
       edited: HistoryRead.Sessions.fields.edited,
       folder: HistoryRead.Sessions.fields.folder,
+      repository: HistoryRead.Sessions.fields.repository,
     },
   }),
   Session: Route.make("/sessions/:session", {
