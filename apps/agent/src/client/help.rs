@@ -365,6 +365,9 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
         "status" => {
             "Check your sign-in and this machine's pairing\n\nUsage\n  fleetfrog status [--json]"
         }
+        "ssh" => {
+            "Connect to a machine using OpenSSH\n\nUsage\n  fleetfrog ssh <machine>\n\nGive its label, hostname, SSH name or ID."
+        }
         "logout" => "Revoke this sign-in on the hub\n\nUsage\n  fleetfrog logout",
         "mcp" => "Start the MCP server on standard input and output\n\nUsage\n  fleetfrog mcp",
         "update" => {

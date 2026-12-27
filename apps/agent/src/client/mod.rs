@@ -8,6 +8,7 @@ mod retry;
 mod select;
 mod settings;
 mod sign_in;
+mod ssh;
 pub mod terminal;
 pub mod this_machine;
 mod values;
@@ -236,6 +237,19 @@ pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
                 &Value::Null,
                 json,
             );
+        }
+        "ssh" => {
+            let name = match rest {
+                [name] if !name.is_empty() && !name.starts_with('-') => name,
+                [dash, name] if dash == "--" && !name.is_empty() => name,
+                _ => return usage_error_for("ssh", "Give one machine name or ID."),
+            };
+            return match connection::account()
+                .and_then(|account| runtime().block_on(ssh::connect(&account, name)))
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(reason) => report_failure(&reason),
+            };
         }
         "logout" if rest.is_empty() => {
             return finish(
