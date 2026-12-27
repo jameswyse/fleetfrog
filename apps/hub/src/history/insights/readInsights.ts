@@ -72,7 +72,8 @@ export const readToolInsights = Effect.fnUntraced(function* (
       from ${calls.from} where ${calls.areChosen}
     ), tools as (
       select current,agent,tool,${statistics(sql)},sum(duration)::double precision as duration,
-        (count(*) filter(where reason='nothing-found'))::int as "noMatch"
+        (count(*) filter(where reason='nothing-found'))::int as "noMatch",
+        (count(*) filter(where outcome='denied'))::int as denied
       from available ${model === undefined ? sql`` : sql`where model is not distinct from ${model}::text`}
       group by current,agent,tool
     )

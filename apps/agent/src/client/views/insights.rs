@@ -1,6 +1,6 @@
 use super::super::page::{Cell, Page, cell, column, one_line};
 use super::super::terminal::Tone;
-use super::super::values::{count, counted, percent};
+use super::super::values::{count, counted, duration, percent};
 use super::usage::{group_name, heading, period};
 use super::{agent_name, more as more_pages, note_more, read, typed, when};
 use crate::time::Utc;
@@ -286,6 +286,7 @@ struct Failure {
     tool: Option<String>,
     input: String,
     outcome: String,
+    duration_ms: Option<f64>,
     output: Option<String>,
     error: Option<String>,
     reason: Option<String>,
@@ -348,10 +349,12 @@ pub fn failures_list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             },
             reason,
         );
+        let elapsed = failure.duration_ms.map(duration).unwrap_or_default();
         page.facts(
             2,
             &[
                 &why,
+                &elapsed,
                 &when(page, failure.at),
                 failure.project_name.as_deref().unwrap_or_default(),
                 agent_name(&failure.agent),

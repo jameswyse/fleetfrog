@@ -86,6 +86,7 @@ export const ToolInsight = Schema.Struct({
   tool: Schema.String,
   duration: Schema.NullOr(Amount),
   noMatch: Count,
+  denied: Schema.optionalKey(Count),
 });
 export type ToolInsight = typeof ToolInsight.Type;
 

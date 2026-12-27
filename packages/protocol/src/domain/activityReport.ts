@@ -204,6 +204,7 @@ const FailedCall = Schema.Struct({
   input: Schema.String,
   outcome: ToolFailure.fields.outcome,
   exitCode: ToolFailure.fields.exitCode,
+  durationMs: Schema.optionalKey(Count),
   error: Schema.NullOr(Schema.String),
   output: Schema.NullOr(Schema.String),
   reason: Schema.optionalKey(Schema.NullOr(replyName(FailureReason))),
