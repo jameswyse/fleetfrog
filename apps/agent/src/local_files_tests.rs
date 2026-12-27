@@ -10,8 +10,8 @@ use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::output::ActionOutput;
 use crate::process::{Cancel, GitError};
 use crate::protocol::{
-    ActionOutcome, ActionResult, Inspection, RemoteCheck, SizedPath, SkipReason, UnpushedBranch,
-    WorktreeInspection,
+    ActionOutcome, ActionResult, Inspection, Operation, RemoteCheck, SizedPath, SkipReason,
+    UnpushedBranch, WorktreeInspection,
 };
 use crate::test_support::{Sandbox, context, git, worktree_pair};
 
@@ -166,6 +166,86 @@ async fn removing_a_worktree_stashes_changes_and_deletes_the_listed_files() {
     assert_eq!(
         git(&main.path, &["show", "stash@{0}^3:service/index"]).await,
         "new"
+    );
+}
+
+#[tokio::test]
+async fn a_worktree_with_a_paused_rebase_is_kept_with_its_autostashed_edits() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, "first", "first").await;
+    commit_file(&linked.path, "second", "second").await;
+    fs::write(home.path("linked/first"), "not committed").unwrap();
+    git(
+        &linked.path,
+        &[
+            "-c",
+            "rebase.autoStash=true",
+            "-c",
+            "sequence.editor=echo break >>",
+            "rebase",
+            "--interactive",
+            "HEAD~1",
+        ],
+    )
+    .await;
+
+    let inspection = inspect(&main, &linked).await;
+    assert_eq!(inspection.changed_files + inspection.untracked_files, 0);
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
+
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::OperationInProgress {
+                    operation: Operation::Rebase
+                }
+            }
+        ),
+        "{outcome:?}"
+    );
+
+    git(&linked.path, &["rebase", "--continue"]).await;
+    assert_eq!(
+        fs::read_to_string(home.path("linked/first")).unwrap(),
+        "not committed"
+    );
+}
+
+#[tokio::test]
+async fn a_worktree_with_a_paused_squash_merge_is_kept_with_its_autostashed_edits() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, "edited", "committed").await;
+    git(&linked.path, &["branch", "other"]).await;
+    commit_file(&linked.path, "shared", "ours").await;
+    let ours = git(&linked.path, &["rev-parse", "--abbrev-ref", "HEAD"]).await;
+    git(&linked.path, &["switch", "-q", "other"]).await;
+    commit_file(&linked.path, "shared", "theirs").await;
+    git(&linked.path, &["switch", "-q", &ours]).await;
+    fs::write(home.path("linked/edited"), "not committed").unwrap();
+    crate::process::run_git(&linked.path, &["merge", "--autostash", "--squash", "other"])
+        .await
+        .unwrap_err();
+    git(&linked.path, &["checkout", "HEAD", "--", "shared"]).await;
+
+    let inspection = inspect(&main, &linked).await;
+    assert_eq!(inspection.changed_files + inspection.untracked_files, 0);
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
+
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::OperationInProgress {
+                    operation: Operation::Merge
+                }
+            }
+        ),
+        "{outcome:?}"
     );
 }
 

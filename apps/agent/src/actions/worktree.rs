@@ -1,12 +1,12 @@
 use super::archive::Folders;
-use super::git_actions::delete_branches;
+use super::git_actions::{delete_branches, ref_commit};
 use crate::discovery::recovery_checkout;
-use crate::git::list_worktrees;
+use crate::git::{git_file_target, list_worktrees, read_operation};
 use crate::inspect::{inspect_worktree, read_uncommitted_files};
 use crate::process::{GitAction, GitError, run_git_action};
 use crate::protocol::{
-    ActionOutcome, ActionResult, BranchAtCommit, SkipReason, WorktreeInspection, failed, skipped,
-    succeeded,
+    ActionOutcome, ActionResult, BranchAtCommit, Operation, SkipReason, WorktreeInspection, failed,
+    skipped, succeeded,
 };
 use crate::time::{Utc, stash_date};
 
@@ -25,6 +25,16 @@ fn force_flags(inspection: &WorktreeInspection) -> &'static [&'static str] {
     } else {
         &[]
     }
+}
+
+async fn operation_in_progress(worktree: &str) -> Option<Operation> {
+    let marked = git_file_target(worktree).and_then(|directory| read_operation(&directory));
+    if marked.is_some() {
+        return marked;
+    }
+
+    let squash_merge_autostash = ref_commit(worktree, "MERGE_AUTOSTASH").await;
+    squash_merge_autostash.map(|_| Operation::Merge)
 }
 
 pub async fn remove_worktree(
@@ -61,12 +71,16 @@ pub async fn remove_worktree(
             return Ok(skipped(SkipReason::NoSuchWorktree));
         };
 
+        if inspection.fingerprint != fingerprint {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+
         if let Some(nested) = &inspection.nested_repository {
             return Ok(failed(crate::inspect::nested_repository_problem(nested)));
         }
 
-        if inspection.fingerprint != fingerprint {
-            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        if let Some(operation) = operation_in_progress(worktree).await {
+            return Ok(skipped(SkipReason::OperationInProgress { operation }));
         }
 
         if let Some(target) = delete_branch

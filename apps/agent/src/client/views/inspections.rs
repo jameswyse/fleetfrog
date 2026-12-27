@@ -3,7 +3,7 @@ use super::super::terminal::Tone;
 use super::super::values::{bytes, count, counted};
 use super::{read, typed};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const NAMES: usize = 20;
 
@@ -164,17 +164,29 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             format!("fleetfrog actions inspection-files --target {id}"),
         );
     }
-    let main_copy = current["nothingUnique"].is_boolean();
-    if !has_names && !main_copy {
-        page.note(format!("Inspection {id}"));
-    }
-    if main_copy {
+    if current["nothingUnique"].is_boolean() {
         page.hint(
             "Move this copy to the Trash with",
             format!("fleetfrog actions trash --target {id}"),
         );
+    } else {
+        page.hint(
+            "Remove this worktree with",
+            format!("fleetfrog actions remove-worktree --target {id}"),
+        );
     }
     Some(())
+}
+
+pub fn with_counts(named: &Value) -> Option<Value> {
+    let caches = named["caches"].as_array()?;
+    let mut counts = named.clone();
+    counts["ignored"] = named["ignored"]["total"].clone();
+    counts["caches"] = json!({
+        "total": caches.len(),
+        "bytes": caches.iter().filter_map(|cache| cache["sizeBytes"].as_f64()).sum::<f64>(),
+    });
+    Some(counts)
 }
 
 pub fn contents(page: &mut Page, found: Found) {

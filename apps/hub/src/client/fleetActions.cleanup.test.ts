@@ -6,136 +6,14 @@ import { assert, test } from "ubqtest";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { adminClient, checkoutPath, orchard, startInspection } from "./testFleetClient.ts";
-
-import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
-import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
-import type { InspectionResult } from "@fleetfrog/protocol/domain/trash";
-
-const done: ActionOutcome = { _tag: "Succeeded", result: { _tag: "Trashed", freedBytes: 0 } };
-const none = { items: [], total: 0 };
-
-const inspected: InspectionResult = {
-  _tag: "Inspected",
-  inspection: {
-    fingerprint: "machine-secret",
-    sizeBytes: 9000,
-    remote: { _tag: "Fetched" },
-    unpushedBranches: [{ name: "grafting", commits: 3 }],
-    unpushedCommits: 3,
-    unpushedTags: 0,
-    operation: null,
-    submodules: 0,
-    stashes: 1,
-    changedFiles: 0,
-    untrackedFiles: 0,
-    ignored: { items: [{ path: ".env", sizeBytes: 10 }], total: 1 },
-    caches: [{ path: "node_modules", sizeBytes: 4000 }],
-    linkedWorktrees: 1,
-    brokenWorktrees: 0,
-    deletionProblem: null,
-  },
-};
-
-const setup = Effect.gen(function* () {
-  const client = yield* adminClient({ allowedTiers: ["git", "cleanup"] });
-  const { hub, machineId, setRoots, next } = client;
-  const { now } = hub;
-
-  const git: GitStatus = {
-    head: { _tag: "Branch", name: "main", upstream: null },
-    operation: null,
-    lastCommit: null,
-    changed: none,
-    untracked: none,
-    stashes: {
-      items: [{ index: 0, sha: "b2", message: "Half a trellis" }],
-      total: 1,
-    },
-    branches: {
-      items: [
-        {
-          name: "grafting",
-          upstream: null,
-          tip: {
-            sha: "a1",
-            subject: "Graft the pear",
-            committedAt: now,
-            merged: false,
-            pushed: false,
-            localCommits: 3,
-          },
-        },
-      ],
-      total: 1,
-    },
-    defaultBranch: "main",
-    deletedBranches: none,
-    droppedStashes: {
-      items: [
-        {
-          ref: "refs/fleetfrog/stashes/c3",
-          sha: "c3",
-          message: "Old fence",
-          droppedAt: now,
-        },
-      ],
-      total: 1,
-    },
-    worktrees: [{ path: "/elsewhere/pruning", branch: "pruning", state: "Present" }],
-    lastFetchedAt: null,
-  };
-
-  yield* setRoots(["/private-path"]);
-  yield* hub.machines.setArchiveFolder({ machineId, folder: "/archive" });
-  const [base] = (yield* hub.checkouts.onMachine(machineId)).values();
-  assert(base);
-  const copy = { ...base, status: { _tag: "Read" as const, git } };
-  const sibling = { ...copy, path: "/private-path/shed", directoryName: "shed" };
-
-  const report = (...changed: ReadonlyArray<typeof base>) =>
-    hub.checkouts
-      .apply({ machineId, changed, removedPaths: [] })
-      .pipe(Effect.andThen(hub.feed.invalidate));
-
-  yield* report(copy);
-
-  const finish = Effect.fnUntraced(function* (outcome: ActionOutcome) {
-    const { runId, request } = yield* next("RunAction");
-    yield* hub.agent.ReportAction(
-      { runId, update: { _tag: "Finished", outcome, output: [] } },
-      hub.asMachine,
-    );
-
-    return request;
-  });
-
-  const inspect = Effect.fnUntraced(function* (result: InspectionResult) {
-    const id = yield* startInspection(client);
-    const { requestId } = yield* next("Inspect");
-    yield* hub.agent.ReportInspection({ requestId, result }, hub.asMachine);
-    yield* client.list("inspection", id);
-
-    return id;
-  });
-
-  return { ...client, git, copy, sibling, report, finish, inspect };
-});
-
-const batchOf = Effect.fnUntraced(function* (
-  { list }: Pick<Effect.Success<typeof setup>, "list">,
-  { batchId }: { readonly batchId?: string },
-) {
-  assert(batchId);
-
-  return yield* list("batch", batchId);
-});
+import { batchOf, cleanupClient, done, inspected, none } from "./testCleanupClient.ts";
+import { adminClient, checkoutPath, orchard } from "./testFleetClient.ts";
 
 test(
   "archive says where each copy goes and skips only the one that changed",
   liveEffect(() =>
     Effect.gen(function* () {
-      const client = yield* setup;
+      const client = yield* cleanupClient;
       const { machineId, copy, sibling, git, report, list, act, finish } = client;
       yield* report(sibling);
       const page = yield* list("archive", orchard);
@@ -182,7 +60,7 @@ test(
   "archive refuses copies outside the review and machines that can't archive",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, machineId, copy, sibling, report, act, list, review } = yield* setup;
+      const { hub, machineId, copy, sibling, report, act, list, review } = yield* cleanupClient;
       const revision = yield* review("archive", "all");
       const chosen = { machineId, path: checkoutPath };
       yield* report(sibling);
@@ -215,7 +93,7 @@ test(
   "unarchive puts a copy back in its repository folder",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, machineId, copy, list, act, finish } = yield* setup;
+      const { hub, machineId, copy, list, act, finish } = yield* cleanupClient;
       const path = "/archive/backend";
       yield* hub.checkouts.replace({
         machineId,
@@ -244,7 +122,7 @@ test(
   "trash names what moves, keeps the caches and sends the inspected fingerprint",
   liveEffect(() =>
     Effect.gen(function* () {
-      const client = yield* setup;
+      const client = yield* cleanupClient;
       const { list, act, inspect, finish } = client;
       const inspectionId = yield* inspect(inspected);
       const page = yield* list("trash", inspectionId);
@@ -282,7 +160,7 @@ test(
   "a stale inspection reaches the machine, which refuses it and says to inspect again",
   liveEffect(() =>
     Effect.gen(function* () {
-      const client = yield* setup;
+      const client = yield* cleanupClient;
       const { git, copy, report, act, inspect, review, finish } = client;
       const inspectionId = yield* inspect(inspected);
       const revision = yield* review("trash", inspectionId);
@@ -295,7 +173,7 @@ test(
         _tag: "Trash",
         fingerprint: "machine-secret",
       });
-      assert.contains((yield* batchOf(client, started)).help ?? "", "Nothing moved");
+      assert.contains((yield* batchOf(client, started)).help ?? "", "was left alone");
       assert.contains((yield* batchOf(client, started)).help ?? "", "Inspect it again");
     }),
   ),
@@ -305,7 +183,7 @@ test(
   "trash waits for a scan that can name every stash and linked worktree",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { copy, git, report, list, inspect } = yield* setup;
+      const { copy, git, report, list, inspect } = yield* cleanupClient;
       const inspectionId = yield* inspect(inspected);
 
       for (const missing of [{ worktrees: [] }, { stashes: none }]) {
@@ -325,7 +203,7 @@ test(
   "an inspection can't move another repo's copy that has taken the same path",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { copy, report, list, act, inspect, review } = yield* setup;
+      const { copy, report, list, act, inspect, review } = yield* cleanupClient;
       const inspectionId = yield* inspect(inspected);
       const revision = yield* review("trash", inspectionId);
       yield* report({
@@ -347,7 +225,7 @@ test(
   "a new Trash deadline needs another look before anything moves",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, owner, list, act, inspect, review } = yield* setup;
+      const { hub, owner, list, act, inspect, review } = yield* cleanupClient;
       const inspectionId = yield* inspect(inspected);
       const revision = yield* review("trash", inspectionId);
       yield* hub.dashboard.UpdateAutomation(
@@ -372,7 +250,7 @@ test(
   "trash needs a finished inspection of a main copy by the same client",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, owner, list, inspect, access } = yield* setup;
+      const { hub, owner, list, inspect, access } = yield* cleanupClient;
       const failed = yield* inspect({ _tag: "Failed", message: "Git can't read this repository." });
       const inspectionId = yield* inspect(inspected);
       const other = yield* hub.grant(owner, "read");
@@ -431,7 +309,7 @@ test(
   "restore puts back chosen copies and stashes and says how long each is kept",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, machineId, copy, list, act, commands } = yield* setup;
+      const { hub, machineId, copy, list, act, commands } = yield* cleanupClient;
       const id = TrashId.make(randomUUID());
       yield* hub.agent.Report(
         {
@@ -506,7 +384,7 @@ test(
   "forget takes only an unavailable copy off the list",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, machineId, sibling, report, list, act, review } = yield* setup;
+      const { hub, machineId, sibling, report, list, act, review } = yield* cleanupClient;
       yield* report(sibling);
 
       const unplug = hub.checkouts

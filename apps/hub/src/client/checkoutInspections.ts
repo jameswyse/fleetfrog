@@ -4,6 +4,7 @@ import { Clock, Deferred, Duration, Effect, Option, Schema, Struct } from "effec
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { InspectionResult, nothingUnique } from "@fleetfrog/protocol/domain/trash";
@@ -37,6 +38,7 @@ export const Inspect = Schema.Struct({
 export interface HeldInspection {
   readonly id: string;
   readonly copy: { readonly machineId: MachineId; readonly name: string; readonly path: string };
+  readonly clonePath: string;
   readonly repositoryKey: string;
   readonly pairedAt: DateTime.Utc;
   readonly startedAt: number;
@@ -57,7 +59,10 @@ function inspectionProblem(machine: Machine) {
     : `${machineLabel(machine)} doesn't allow cleanup actions, which an inspection needs.`;
 }
 
-function inspectableCopies({ repositories, archive, machines }: Fleet, target: string) {
+export function inspectableCopies(
+  { repositories, archive, machines, hubVersion }: Fleet,
+  target: string,
+) {
   return [...repositories, ...archive]
     .filter(({ key }) => key === target)
     .flatMap(({ checkouts }) =>
@@ -66,7 +71,7 @@ function inspectableCopies({ repositories, archive, machines }: Fleet, target: s
         const problem = inspectionProblem(machine);
 
         return outlineCell({ entries, ignoredBranches: [] }).flatMap((clone) =>
-          workingTreesOf(clone).map(({ kind, path, branch, presence, entry }) => {
+          workingTreesOf(clone).map(({ kind, path, branch, presence, entry, git }) => {
             const away = entry?.checkout.unavailable ?? clone.main?.entry?.checkout.unavailable;
 
             return {
@@ -81,6 +86,8 @@ function inspectableCopies({ repositories, archive, machines }: Fleet, target: s
                 blocked: problem ?? (away ? unavailable : null),
               },
               pairedAt: machine.pairedAt,
+              operation: git?.operation ?? null,
+              agentOutdated: agentBehindHub(machine, hubVersion),
               selection: {
                 machineId: machine.id,
                 path: clone.path,
@@ -235,7 +242,7 @@ export const checkoutInspections = Effect.gen(function* () {
         }
       : {
           current: { ...copy, ...summariseInspection(result.value) },
-          help: "These are counts. List inspection-files with the same ID for names and sizes. To move the copy to the Trash, list the trash area with the same ID. Files can change after an inspection.",
+          help: "These are counts. List inspection-files with the same ID for names and sizes. To move the copy to the Trash, list the trash area with the same ID, or the remove-worktree area for a linked worktree. Files can change after an inspection.",
         };
   });
 
@@ -277,6 +284,7 @@ export const checkoutInspections = Effect.gen(function* () {
     const inspection: HeldInspection = {
       id: randomUUID(),
       copy: { machineId, name: copy.current.machine, path },
+      clonePath: copy.selection.path,
       repositoryKey: target,
       pairedAt: copy.pairedAt,
       startedAt,

@@ -1,13 +1,13 @@
 import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { isPreselected, tidyCandidates } from "./branchTidying.ts";
+import { MachineId } from "./machine.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
+import { branchesInOtherWorktrees } from "./switchEligibility.ts";
 
-import { branchesInOtherWorktrees, isPreselected, tidyCandidates } from "./branchTidying.ts";
-
-import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
-import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Checkout, GitStatus } from "./checkout.ts";
+import type { Repository } from "./fleet.ts";
 
 const at = DateTime.makeUnsafe("2026-09-26T00:00:00Z");
 

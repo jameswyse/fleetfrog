@@ -40,7 +40,13 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { UpdateAgent, agentUpdateActions } from "./agentUpdateActions.ts";
 import { Inspect, checkoutInspections } from "./checkoutInspections.ts";
-import { cleanupActions, cleanupAreas, cleanupInputs } from "./cleanupActions.ts";
+import {
+  cleanupActions,
+  cleanupAreas,
+  cleanupInputs,
+  isCleanupAction,
+  isCleanupArea,
+} from "./cleanupActions.ts";
 import { MeasureDiskUse, diskUseActions } from "./diskUseActions.ts";
 import { ChangeFolder, folderActions } from "./folderActions.ts";
 import { ForgetCopy, forgetCopyActions } from "./forgetCopyActions.ts";
@@ -78,6 +84,9 @@ const adminAreas = [
   "archive",
   "unarchive",
   "trash",
+  "delete-branches",
+  "drop-stashes",
+  "remove-worktree",
   "restore",
   "forget",
 ] as const satisfies ReadonlyArray<FleetArea>;
@@ -137,6 +146,10 @@ const descriptions = {
   Archive: "Move one or more copies to the Archive folder on their machine.",
   Unarchive: "Move one or more archived copies back.",
   Trash: "Move an inspected copy to the Trash on its machine. It can be restored.",
+  DeleteBranches: "Move one or more local branches to the Trash on their machine.",
+  DropStashes: "Move one or more stashes to the Trash on their machine.",
+  RemoveWorktree:
+    "Remove an inspected linked worktree and its caches. Its branch stays in the repo.",
   Restore: "Put back copies, branches or stashes from the Trash.",
   ForgetCopy: "Stop listing a copy FleetFrog can't reach. No files are deleted.",
 };
@@ -284,7 +297,7 @@ function settledHelp({ batch, runs }: BatchDetail) {
   }
 
   const staleInspection =
-    batch.kind === "Trash" &&
+    (batch.kind === "Trash" || batch.kind === "RemoveWorktree") &&
     runs.some(
       ({ run: { state } }) =>
         state._tag === "Finished" &&
@@ -293,7 +306,7 @@ function settledHelp({ batch, runs }: BatchDetail) {
     );
 
   return staleInspection
-    ? "Nothing moved, because the copy changed after the inspection. Inspect it again, check what it holds now, and use the new inspection ID."
+    ? "A copy that changed after its inspection was left alone. Inspect it again, check what it holds now, and use the new inspection ID."
     : "The batch has finished. Check each outcome.";
 }
 
@@ -455,7 +468,7 @@ export const fleetActions = Effect.gen(function* () {
         return { ...result, inputs: inputsFor(action) };
       }
 
-      if (area === "archive" || area === "unarchive" || area === "trash" || area === "restore") {
+      if (isCleanupArea(area)) {
         const page = yield* cleanup.read(caller, yield* feed.current(caller.role), area, target);
 
         if (target === undefined || !("revision" in page)) {
@@ -858,17 +871,15 @@ export const fleetActions = Effect.gen(function* () {
         const by = yield* requester;
         const fleet = yield* lockedFleet(caller);
 
-        const target = action._tag === "Trash" ? action.input.inspectionId : action.input.target;
+        const target =
+          "inspectionId" in action.input ? action.input.inspectionId : action.input.target;
 
         const review = reviewFor(caller, action._tag, target, revision);
 
         const plan =
           action._tag === "Fetch"
             ? yield* planFetch(fleet, action, review)
-            : action._tag === "Archive" ||
-                action._tag === "Unarchive" ||
-                action._tag === "Trash" ||
-                action._tag === "Restore"
+            : isCleanupAction(action)
               ? yield* cleanup.plan(caller, fleet, action, review)
               : yield* planGit(fleet, action, review);
 

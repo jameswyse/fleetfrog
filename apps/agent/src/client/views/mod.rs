@@ -13,6 +13,7 @@ mod projects;
 mod repos;
 mod sessions;
 pub mod settings;
+mod tidy;
 mod usage;
 
 use super::arguments::commands;

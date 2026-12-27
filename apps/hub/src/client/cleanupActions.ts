@@ -1,8 +1,7 @@
-import { Array as Arr, Deferred, Effect, Equal, Option, Schema, Struct } from "effect";
+import { Array as Arr, Deferred, Effect, Equal, Option, Order, Schema, Struct } from "effect";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
-import { TrashTarget, type ActionRequest } from "@fleetfrog/protocol/domain/action";
-import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import { BranchAtCommit, TrashTarget, type ActionRequest } from "@fleetfrog/protocol/domain/action";
 import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
 import {
   archivePlan,
@@ -21,8 +20,9 @@ import {
   type checkoutInspections,
   type HeldInspection,
 } from "./checkoutInspections.ts";
+import { machineProblem, pageOf } from "./cleanupPage.ts";
 import { blockedAction, changed, location, matchesReview, unavailable } from "./gitActions.ts";
-import { revisionOf } from "./settingActions.ts";
+import { branchesPage, branchKey, stashesPage, stashKey, worktreePage } from "./tidyPages.ts";
 
 import type { BatchRequest, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
@@ -32,17 +32,36 @@ import type { Inspection, InspectionResult } from "@fleetfrog/protocol/domain/tr
 import type { Grant } from "../approvals/approvalRequests.ts";
 import type { Identities, Reviewed } from "./gitActions.ts";
 
+const inCopy = { machineId: MachineId, path: Schema.NonEmptyString };
+
 const Copies = Schema.Struct({
   target: Schema.NonEmptyString,
-  copies: Schema.NonEmptyArray(
-    Schema.Struct({ machineId: MachineId, path: Schema.NonEmptyString }),
-  ).check(Schema.isMaxLength(maximumBatchRuns)),
+  copies: Schema.NonEmptyArray(Schema.Struct(inCopy)).check(Schema.isMaxLength(maximumBatchRuns)),
 });
+
+const Inspected = Schema.Struct({ inspectionId: Schema.NonEmptyString });
 
 export const cleanupInputs = {
   Archive: { input: Copies },
   Unarchive: { input: Copies },
-  Trash: { input: Schema.Struct({ inspectionId: Schema.NonEmptyString }) },
+  Trash: { input: Inspected },
+  DeleteBranches: {
+    input: Schema.Struct({
+      target: Schema.NonEmptyString,
+      branches: Schema.NonEmptyArray(Schema.Struct({ ...inCopy, ...BranchAtCommit.fields })).check(
+        Schema.isMaxLength(maximumBatchRuns),
+      ),
+    }),
+  },
+  DropStashes: {
+    input: Schema.Struct({
+      target: Schema.NonEmptyString,
+      stashes: Schema.NonEmptyArray(Schema.Struct({ ...inCopy, sha: Schema.NonEmptyString })).check(
+        Schema.isMaxLength(maximumBatchRuns),
+      ),
+    }),
+  },
+  RemoveWorktree: { input: Inspected },
   Restore: {
     input: Schema.Struct({
       target: Schema.NonEmptyString,
@@ -56,20 +75,20 @@ export const cleanupInputs = {
 const CleanupAction = Schema.TaggedUnion(cleanupInputs);
 type CleanupAction = typeof CleanupAction.Type;
 
+export const isCleanupAction = Schema.is(CleanupAction);
+
 export const cleanupAreas = {
   archive: "Archive",
   unarchive: "Unarchive",
   trash: "Trash",
+  "delete-branches": "DeleteBranches",
+  "drop-stashes": "DropStashes",
+  "remove-worktree": "RemoveWorktree",
   restore: "Restore",
 } as const;
 
+export const isCleanupArea = Schema.is(Schema.Literals(Struct.keys(cleanupAreas)));
 type CleanupArea = keyof typeof cleanupAreas;
-
-interface Entry<Current> {
-  readonly key: string;
-  readonly current: Current;
-  readonly identity: unknown;
-}
 
 const invalid = (reason: string) => new InvalidAction({ reason });
 
@@ -81,52 +100,35 @@ function itemKey(machineId: MachineId, item: TrashTarget) {
   );
 }
 
-function runKey(machineId: MachineId, request: ActionRequest) {
+function runKeys(machineId: MachineId, request: ActionRequest) {
   if (request._tag === "Restore") {
-    return itemKey(machineId, request.target);
+    return [itemKey(machineId, request.target)];
   }
 
-  return "path" in request ? location(machineId, request.path) : machineId;
+  if (request._tag === "DeleteBranches") {
+    return request.branches.map((branch) => branchKey(machineId, request.path, branch));
+  }
+
+  if (request._tag === "DropStashes") {
+    return request.stashes.map((stash) => stashKey(machineId, request.path, stash));
+  }
+
+  if (request._tag === "RemoveWorktree") {
+    return [location(machineId, request.worktree)];
+  }
+
+  return ["path" in request ? location(machineId, request.path) : machineId];
 }
 
-function machineProblem(machine: Machine) {
-  const label = machineLabel(machine);
-  const blocker = actionBlocker(machine, "Trash");
-
-  if (blocker === null) {
-    return null;
-  }
-
-  if (!machine.features.repositories) {
-    return `Turn on Repositories for ${label} first.`;
-  }
-
-  return blocker._tag === "MachineOffline"
-    ? `${label} is offline. Reconnect it first.`
-    : `${label} doesn't allow cleanup actions.`;
-}
-
-function pageOf<Current extends { readonly blocked: string | null }>(
-  action: CleanupAction["_tag"],
-  target: string,
-  help: string,
-  entries: ReadonlyArray<Entry<Current>>,
+function perCopy<Item extends { readonly machineId: MachineId; readonly path: string }>(
+  items: Arr.NonEmptyReadonlyArray<Item>,
 ) {
-  if (!entries.length) {
-    return undefined;
-  }
+  const copy = ({ machineId, path }: Item) => location(machineId, path);
 
-  const identities = new Map(
-    entries.map(({ key, identity }) => [key, revisionOf(action, identity)]),
+  return Arr.groupWith(
+    Arr.sortWith(items, copy, Order.String),
+    (left, right) => copy(left) === copy(right),
   );
-
-  return {
-    current: entries.map(({ current }) => current),
-    revision: revisionOf(action, [target, ...identities]),
-    help,
-    identities,
-    blocked: new Map(entries.map(({ key, current: { blocked } }) => [key, blocked])),
-  };
 }
 
 function localWork({ status, github }: Checkout) {
@@ -288,6 +290,8 @@ const trashDeadline = ({ automation: { emptyTrashDays } }: Fleet) =>
     ? "It stays there until someone empties the Trash."
     : `FleetFrog deletes it for good after ${emptyTrashDays} days there.`;
 
+const replaced = "The copy at this path isn't the one you inspected any more. Inspect it again.";
+
 const noStashes = { total: 0, items: [] };
 
 const scanDisagrees =
@@ -348,25 +352,65 @@ function trashPage(
   );
 }
 
+const putBack =
+  "To put one back, list the restore area with its machine ID. It stays in the Trash until someone empties it.";
+
 const resultHelp = {
   Archive: "To put a copy back, list the unarchive area with its machine ID.",
   Unarchive: "Each run that worked gives the copy's new path.",
   Trash:
     "The copy goes to the Trash on its machine, which holds its space, caches included, until it's emptied. To put it back, list the restore area with its machine ID.",
+  DeleteBranches: `Each finished run says how many branches went to the Trash and which it kept. ${putBack}`,
+  DropStashes: `Each finished run says how many stashes went to the Trash. ${putBack}`,
+  RemoveWorktree:
+    "If the run works, the worktree's folder and caches are gone. To get it back, run git worktree add with its path and branch, or with --detach, its path and its sha if it had no branch. savedCommits counts commits from a detached HEAD, which are in the Trash as a branch.",
   Restore: "A run that restored a copy or branch gives its path or name.",
 };
 
 const choose = {
+  "delete-branches": "Give a repo key, machine ID or all to see the branches you can delete.",
+  "drop-stashes": "Give a repo key, machine ID or all to see the stashes you can drop.",
   archive: "Give a repo key, machine ID or all to see the copies you can archive.",
   unarchive: "Give a repo key, machine ID or all to see the copies you can unarchive.",
   restore: "Give a repo key, machine ID or all to see what's in the Trash.",
 };
 
 const nothing = {
+  "delete-branches": "No local branches match this target.",
+  "drop-stashes": "No stashes match this target.",
   archive: "Choose a listed repo or a machine with copies to archive.",
   unarchive: "Nothing in the Archive matches this target.",
   restore: "Nothing in the Trash matches this target.",
 };
+
+function listedRepositories(fleet: Fleet, area: keyof typeof choose) {
+  if (area === "restore") {
+    return trashEntries(fleet).map(({ repositoryKey, repositoryLabel }) => ({
+      key: repositoryKey,
+      label: repositoryLabel,
+    }));
+  }
+
+  if (area === "archive") {
+    return fleet.repositories;
+  }
+
+  return area === "unarchive" ? fleet.archive : [...fleet.archive, ...fleet.repositories];
+}
+
+function targetPage(fleet: Fleet, area: keyof typeof choose, target: string) {
+  if (area === "restore") {
+    return restorePage(fleet, target);
+  }
+
+  if (area === "delete-branches") {
+    return branchesPage(fleet, target);
+  }
+
+  return area === "drop-stashes"
+    ? stashesPage(fleet, target)
+    : placePage(fleet, cleanupAreas[area], target);
+}
 
 export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInspections>, "find">) {
   const inspected = Effect.fnUntraced(function* (caller: Grant, target: string | undefined) {
@@ -383,17 +427,34 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
 
     const result = yield* answer.value;
 
-    if (result._tag === "WorktreeInspected") {
-      return yield* invalid(
-        "This inspection is of a linked worktree. Inspect the main copy to move it to the Trash.",
-      );
-    }
-
     if (result._tag === "Failed") {
       return yield* invalid("This inspection failed. Inspect the copy again.");
     }
 
-    return { held, inspection: result.inspection };
+    return { held, result };
+  });
+
+  const inspectedCopy = Effect.fnUntraced(function* (caller: Grant, target: string | undefined) {
+    const { held, result } = yield* inspected(caller, target);
+
+    return result._tag === "Inspected"
+      ? { held, inspection: result.inspection }
+      : yield* invalid(
+          "This inspection is of a linked worktree. Inspect the main copy to move it to the Trash, or list the remove-worktree area.",
+        );
+  });
+
+  const inspectedWorktree = Effect.fnUntraced(function* (
+    caller: Grant,
+    target: string | undefined,
+  ) {
+    const { held, result } = yield* inspected(caller, target);
+
+    return result._tag === "WorktreeInspected"
+      ? { held, inspection: result.inspection }
+      : yield* invalid(
+          "This inspection is of a main copy. Inspect a linked worktree to remove it, or list the trash area.",
+        );
   });
 
   const read = Effect.fnUntraced(function* (
@@ -403,13 +464,11 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
     target: string | undefined,
   ) {
     if (area === "trash") {
-      const { held, inspection } = yield* inspected(caller, target);
+      const { held, inspection } = yield* inspectedCopy(caller, target);
       const page = trashPage(fleet, held, inspection);
 
       if (!page) {
-        return yield* invalid(
-          "The copy at this path isn't the one you inspected any more. Inspect it again.",
-        );
+        return yield* invalid(replaced);
       }
 
       const { scanAgrees, ...reviewed } = page;
@@ -417,33 +476,27 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
       return scanAgrees ? { ...reviewed, current: page.current[0] } : yield* invalid(scanDisagrees);
     }
 
-    if (target === undefined) {
-      const repositories =
-        area === "restore"
-          ? new Map(
-              trashEntries(fleet).map(({ repositoryKey, repositoryLabel }) => [
-                repositoryKey,
-                { key: repositoryKey, label: repositoryLabel },
-              ]),
-            ).values()
-          : fleet[area === "archive" ? "repositories" : "archive"].map(
-              Struct.pick(["key", "label"]),
-            );
+    if (area === "remove-worktree") {
+      const { held, inspection } = yield* inspectedWorktree(caller, target);
+      const page = worktreePage(fleet, held, inspection);
 
-      return { current: [...repositories], help: choose[area] };
+      return page ? { ...page, current: page.current[0] } : yield* invalid(replaced);
     }
 
-    const page =
-      area === "restore"
-        ? restorePage(fleet, target)
-        : placePage(fleet, cleanupAreas[area], target);
+    if (target === undefined) {
+      const repositories = new Map(
+        listedRepositories(fleet, area).map(({ key, label }) => [key, { key, label }]),
+      );
 
-    return page ?? (yield* invalid(nothing[area]));
+      return { current: [...repositories.values()], help: choose[area] };
+    }
+
+    return targetPage(fleet, area, target) ?? (yield* invalid(nothing[area]));
   });
 
   const selection = Effect.fnUntraced(function* (caller: Grant, action: CleanupAction) {
     if (action._tag === "Trash") {
-      const { held, inspection } = yield* inspected(caller, action.input.inspectionId);
+      const { held, inspection } = yield* inspectedCopy(caller, action.input.inspectionId);
       const { machineId, path } = held.copy;
       const { fingerprint } = inspection;
 
@@ -456,7 +509,55 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
       };
     }
 
+    if (action._tag === "RemoveWorktree") {
+      const { held, inspection } = yield* inspectedWorktree(caller, action.input.inspectionId);
+      const { machineId, path } = held.copy;
+
+      return {
+        runs: Arr.of<TargetedRun>({
+          machineId,
+          request: {
+            _tag: "RemoveWorktree",
+            path: held.clonePath,
+            worktree: path,
+            fingerprint: inspection.fingerprint,
+            discardChanges: false,
+            deleteBranch: null,
+          },
+        }),
+        pageIn: (fleet: Fleet) => worktreePage(fleet, held, inspection),
+      };
+    }
+
     const { target } = action.input;
+
+    if (action._tag === "DeleteBranches") {
+      return {
+        runs: Arr.map(perCopy(action.input.branches), (branches): TargetedRun => ({
+          machineId: branches[0].machineId,
+          request: {
+            _tag: "DeleteBranches",
+            path: branches[0].path,
+            branches: Arr.map(branches, Struct.pick(["name", "sha"])),
+          },
+        })),
+        pageIn: (fleet: Fleet) => branchesPage(fleet, target),
+      };
+    }
+
+    if (action._tag === "DropStashes") {
+      return {
+        runs: Arr.map(perCopy(action.input.stashes), (stashes): TargetedRun => ({
+          machineId: stashes[0].machineId,
+          request: {
+            _tag: "DropStashes",
+            path: stashes[0].path,
+            stashes: Arr.map(stashes, ({ sha }, index) => ({ index, sha })),
+          },
+        })),
+        pageIn: (fleet: Fleet) => stashesPage(fleet, target),
+      };
+    }
 
     if (action._tag === "Restore") {
       return {
@@ -491,14 +592,17 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
     }
 
     const reviewed = yield* review(page);
-    const keys = runs.map(({ machineId, request }) => runKey(machineId, request));
+    const keysByRun = runs.map(({ machineId, request }) => runKeys(machineId, request));
+    const keys = keysByRun.flat();
 
     if (new Set(keys).size !== keys.length || !keys.every((key) => reviewed.has(key))) {
       return yield* invalid("Choose each item once from the list you reviewed.");
     }
 
-    const matches = (current: Identities, key: string) => matchesReview(reviewed, current, key);
-    const unchanged = keys.filter((key) => matches(page.identities, key));
+    const matches = (current: Identities, chosen: ReadonlyArray<string>) =>
+      chosen.every((key) => matchesReview(reviewed, current, key));
+
+    const unchanged = keysByRun.filter((chosen) => matches(page.identities, chosen)).flat();
 
     if (!unchanged.length) {
       return yield* new ActionChanged();
@@ -520,7 +624,7 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
         const current: Identities = pageIn(latest)?.identities ?? new Map();
 
         return (machineId: MachineId, _path: string, _key: string | null, request: ActionRequest) =>
-          matches(current, runKey(machineId, request)) ? null : changed;
+          matches(current, runKeys(machineId, request)) ? null : changed;
       },
     };
   });

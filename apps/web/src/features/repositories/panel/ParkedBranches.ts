@@ -1,14 +1,11 @@
 import { GitBranch, Trash2 } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { recentFirst, tidyCandidates } from "@fleetfrog/protocol/domain/branchTidying";
+import { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { BranchState } from "../../branches/BranchState.ts";
-import {
-  branchesInOtherWorktrees,
-  recentFirst,
-  tidyCandidates,
-} from "../../branches/branchTidying.ts";
 import { ListSection, shortListInCard } from "./ListSection.ts";
 import { ShortList } from "./ShortList.ts";
 

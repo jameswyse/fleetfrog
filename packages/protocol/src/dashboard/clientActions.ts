@@ -15,6 +15,9 @@ export const fleetCommands = [
   "archive",
   "unarchive",
   "trash",
+  "delete-branches",
+  "drop-stashes",
+  "remove-worktree",
   "restore",
   "forget",
 ] as const;

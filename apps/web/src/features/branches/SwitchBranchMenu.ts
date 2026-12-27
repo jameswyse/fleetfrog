@@ -9,13 +9,14 @@ import { LiveRuns } from "#/rpc/Hub.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
+import { recentFirst } from "@fleetfrog/protocol/domain/branchTidying";
+import { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import { switchSkipReason } from "../actions/actionAvailability.ts";
 import { CheckoutActionProps } from "../actions/ActionForm.ts";
 import { activeRunFor } from "../actions/runLookup.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { BranchState } from "./BranchState.ts";
-import { branchesInOtherWorktrees, recentFirst } from "./branchTidying.ts";
 import { SwitchBranchDialog } from "./SwitchBranchDialog.ts";
 
 import type { View } from "effect/ui";

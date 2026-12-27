@@ -3,8 +3,8 @@ use super::super::terminal::Tone;
 use super::super::values::{bytes, counted, duration, memory, percent};
 use super::machines::{NetworkSpeed, speed};
 use super::{
-    agent_updates, cleanup, disk_use, folders, inspections, place_name, read, repo_name, typed,
-    when,
+    agent_updates, cleanup, disk_use, folders, inspections, place_name, read, repo_name, tidy,
+    typed, when,
 };
 use crate::time::Utc;
 use serde::Deserialize;
@@ -31,6 +31,9 @@ fn about(area: &str) -> &'static str {
         "archive" => "Move a copy to its machine's Archive folder",
         "unarchive" => "Move an archived copy back",
         "trash" => "Move a copy you inspected to the Trash",
+        "delete-branches" => "Move local branches to the Trash",
+        "drop-stashes" => "Move stashes to the Trash",
+        "remove-worktree" => "Delete a linked worktree you inspected",
         "restore" => "Put something back from the Trash",
         "forget" => "Take a copy that can't be read off the list",
         "live" => "A machine's CPU, memory and network now",
@@ -84,6 +87,8 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "folders" => folders::list(page, current),
             "archive" | "unarchive" => cleanup::places(page, current, area, input),
             "trash" => cleanup::trash(page, current, input),
+            "delete-branches" | "drop-stashes" => tidy::list(page, current, area, input),
+            "remove-worktree" => tidy::worktree(page, current, input),
             "restore" => cleanup::trashed(page, current, input),
             "forget" => cleanup::forgettable(page, current),
             "live" => live(page, answer),
@@ -97,7 +102,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         "activity" => activity(page, current),
         "requests" => requests(page, current),
         "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" | "archive"
-        | "unarchive" | "restore" => {
+        | "unarchive" | "delete-branches" | "drop-stashes" | "restore" => {
             #[derive(Deserialize)]
             struct Repo {
                 label: String,
@@ -112,9 +117,8 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 return Some(());
             };
             page.title(match area {
-                "fetch" | "pull" | "archive" | "unarchive" | "restore" => {
-                    "Choose a repo, a machine or all."
-                }
+                "fetch" | "pull" | "archive" | "unarchive" | "delete-branches" | "drop-stashes"
+                | "restore" => "Choose a repo, a machine or all.",
                 "clone" => "Choose a repo or all.",
                 _ => "Choose a repo.",
             });
@@ -122,10 +126,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 page.line(2, &[cell(&repo.label)]);
             }
             page.hint(
-                if area == "restore" {
-                    "See what's in the Trash from one with"
-                } else {
-                    "Look at its copies with"
+                match area {
+                    "restore" => "See what's in the Trash from one with",
+                    "delete-branches" => "Look at its branches with",
+                    "drop-stashes" => "Look at its stashes with",
+                    _ => "Look at its copies with",
                 },
                 format!(
                     "fleetfrog actions {area} --target {}",
@@ -1049,6 +1054,9 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         "ChangeFolder" => return folders::changed(page, answer, input),
         "Archive" | "Unarchive" | "Trash" | "Restore" | "ForgetCopy" => {
             return cleanup::started(page, applied, answer, input);
+        }
+        "DeleteBranches" | "DropStashes" | "RemoveWorktree" => {
+            return tidy::started(page, applied, answer, input);
         }
         _ => {}
     }

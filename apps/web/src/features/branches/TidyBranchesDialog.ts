@@ -5,7 +5,9 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { isPreselected, tidyCandidates } from "@fleetfrog/protocol/domain/branchTidying";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import {
   ActionEvents,
@@ -16,9 +18,8 @@ import {
   submission,
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { branchesInOtherWorktrees, isPreselected, tidyCandidates } from "./branchTidying.ts";
 
-import type { TidyCandidate } from "./branchTidying.ts";
+import type { TidyCandidate } from "@fleetfrog/protocol/domain/branchTidying";
 
 const branchNames = new Intl.ListFormat("en-AU", { type: "conjunction" });
 

@@ -21,7 +21,7 @@ use crate::silent_drives::{ask, ask_in_steps};
 
 /// Ignored folders and files that tools rebuild or recreate, such as dependencies, build output
 /// and caches. Only ignored entries with these names count, so a tracked `build` folder never does.
-const CACHE_NAMES: [&str; 26] = [
+const CACHE_NAMES: [&str; 27] = [
     "node_modules",
     ".next",
     ".nuxt",
@@ -40,6 +40,7 @@ const CACHE_NAMES: [&str; 26] = [
     ".mypy_cache",
     ".ruff_cache",
     ".tox",
+    ".ubq",
     ".gradle",
     "coverage",
     ".nyc_output",
@@ -1062,6 +1063,7 @@ mod tests {
         assert!(is_cache("node_modules/"));
         assert!(is_cache("packages/web/.next-e2e/"));
         assert!(is_cache("tsconfig.tsbuildinfo"));
+        assert!(is_cache("apps/hub/.ubq/"));
         assert!(!is_cache(".env"));
     }
 

@@ -332,10 +332,10 @@ const OPERATION_MARKERS: [(&str, Operation); 6] = [
     ("BISECT_LOG", Operation::Bisect),
 ];
 
-fn read_operation(git_directory: &str) -> Option<Operation> {
+pub fn read_operation(git_directory: &Path) -> Option<Operation> {
     OPERATION_MARKERS
         .iter()
-        .find(|(marker, _)| std::fs::metadata(paths::join(git_directory, marker)).is_ok())
+        .find(|(marker, _)| std::fs::metadata(git_directory.join(marker)).is_ok())
         .map(|(_, operation)| *operation)
 }
 
@@ -352,7 +352,7 @@ fn read_files_in_git(location: &CheckoutLocation) -> FilesInGit {
     .then(|| location.common_directory.clone());
     FilesInGit {
         last_fetched_at: read_last_fetch(&location.common_directory),
-        operation: read_operation(&location.git_directory),
+        operation: read_operation(Path::new(&location.git_directory)),
         worktree_owner,
     }
 }

@@ -3,7 +3,7 @@ use super::super::settings::spelling;
 use super::super::terminal::{Screen, Tone};
 use super::super::values::{bytes, counted, duration};
 use super::{
-    actions, agent_updates, cleanup, disk_use, folders, inspections, read, repo_name, typed,
+    actions, agent_updates, cleanup, disk_use, folders, inspections, read, repo_name, tidy, typed,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -580,6 +580,8 @@ pub fn review(
         }
         "trash" => cleanup::trash_question(&mut page, current),
         "restore" => cleanup::restore_question(&mut page, current, change),
+        "delete-branches" | "drop-stashes" => tidy::question(&mut page, current, area, change),
+        "remove-worktree" => tidy::worktree_question(&mut page, current),
         "forget" => cleanup::forget_question(current, change),
         _ => None,
     };
