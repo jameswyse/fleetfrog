@@ -476,6 +476,7 @@ const inspection = {
     ...worktreeNames,
     stashes: capped(),
     unpushedTags: capped(),
+    commitsOnNoBranch: capped("aaaaaaa fixture"),
     deletedBranches: capped(branch),
     droppedStashes: capped("On topic: fixture"),
   },

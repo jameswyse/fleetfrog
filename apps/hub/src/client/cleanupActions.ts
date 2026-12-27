@@ -294,7 +294,7 @@ function trashItemsPage(fleet: Fleet, action: keyof typeof trashHelp, target: st
         ...describeEntry(entry),
         trashedAt: deletedAt.toJSON(),
         keptUntil: keptUntil?.toJSON() ?? null,
-        blocked: machineProblem(machine),
+        blocked: machineProblem(machine, action),
       };
 
       return { key: itemKey(machine.id, item), current, identity: [current, machine.pairedAt] };

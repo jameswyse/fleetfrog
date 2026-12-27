@@ -3,7 +3,7 @@ import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
 import { dayAndTime } from "./approvalTime.ts";
-import { joined, lossesOf, trashedItems } from "./removalCopy.ts";
+import { isAllSafe, joined, lossesOf, trashedItems } from "./removalCopy.ts";
 
 import type {
   Approval,
@@ -113,9 +113,13 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
       return lostForGood(losses, phase);
     }
 
-    return findings._tag === "DeleteCopy"
+    if (findings._tag === "RemoveWorktree") {
+      return "Nothing is lost for good";
+    }
+
+    return isAllSafe(findings)
       ? "Everything here is on its remote or can be rebuilt"
-      : "Nothing is lost for good";
+      : "There may be work here that FleetFrog can't list";
   }
 
   const [count, what, done] =
@@ -196,7 +200,7 @@ export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
   if (findings._tag === "EmptyTrash") {
     return findings.alreadyGone === 0
       ? null
-      : `${plural(findings.alreadyGone, "item")} ${client} asked about ${findings.alreadyGone === 1 ? "is" : "are"} already gone from the Trash.`;
+      : `FleetFrog can't find ${plural(findings.alreadyGone, "item")} ${client} asked about, so ${findings.alreadyGone === 1 ? "it isn't" : "they aren't"} included.`;
   }
 
   if (findings._tag === "DeleteCopy" || findings._tag === "RemoveWorktree") {
@@ -288,7 +292,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     return {
       title: `${done.toLocaleString()} of ${plural(done + kept, "item")} deleted`,
       lead: approved,
-      text: `${kept === 1 ? "The other one is" : `The other ${kept.toLocaleString()} are`} still in the Trash. ${detail ?? summary}. ${askAgain}`,
+      text: `FleetFrog couldn't confirm that the other ${kept === 1 ? "one was" : `${kept.toLocaleString()} were`} deleted. ${detail ?? summary}. Check the Trash before you ask ${client} again.`,
       trash: true,
     };
   }

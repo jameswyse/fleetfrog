@@ -277,3 +277,18 @@ test(
     }),
   ),
 );
+
+test(
+  "a person who is no longer an admin is told so, without waiting for a check that won't run",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, page, ask } = yield* setup;
+      const { requestId } = yield* ask(ofCopy());
+      yield* hub.sql`update users set role='user'`;
+      assert.match(waiting(yield* page.show(requestId)), {
+        checking: false,
+        problem: "Only an admin can approve this.",
+      });
+    }),
+  ),
+);

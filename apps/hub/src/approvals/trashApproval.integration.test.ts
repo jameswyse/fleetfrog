@@ -7,7 +7,6 @@ import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cleanupClient } from "../client/testCleanupClient.ts";
-import { orchard } from "../client/testFleetClient.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
 const Listed = Schema.Array(Schema.Struct({ name: Schema.String, item: Schema.JsonObject }));
@@ -22,7 +21,7 @@ const setup = Effect.gen(function* () {
     identity: copy.identity,
     directoryName: name,
     branch: "main",
-    lastCommit: null,
+    lastCommit: { sha: "f00dcafe99", subject: "Fix the gate", committedAt: hub.now },
     trashedAt: hub.now,
     sizeBytes: 5000,
     worktrees: [{ originalPath: "/private-path/pruning", trashedPath: "/trash/pruning" }],
@@ -34,14 +33,14 @@ const setup = Effect.gen(function* () {
       .pipe(Effect.andThen(hub.feed.invalidate));
 
   const ask = Effect.gen(function* () {
-    const page = yield* list("empty-trash", orchard);
+    const page = yield* list("empty-trash", "all");
     const listed = yield* Schema.decodeUnknownEffect(Listed)(page.current);
     assert(page.revision);
 
     return yield* receiptOf(
       yield* act(
         "EmptyTrash",
-        { target: orchard, items: listed.map(({ item }) => ({ machineId, item })) },
+        { target: "all", items: listed.map(({ item }) => ({ machineId, item })) },
         page.revision,
       ),
     );
@@ -69,8 +68,13 @@ test(
           _tag: "EmptyTrash",
           alreadyGone: 0,
           items: [
-            { kind: "Checkout", name: "/private-path/shed", worktrees: ["/private-path/pruning"] },
-            { kind: "Stash", name: "Old fence" },
+            {
+              kind: "Checkout",
+              name: "/private-path/shed",
+              commit: "f00dcaf Fix the gate",
+              worktrees: ["/private-path/pruning"],
+            },
+            { kind: "Stash", name: "Old fence", folder: "/private-path/backend" },
           ],
         },
       });
@@ -142,6 +146,23 @@ test(
         name: "stash Old fence",
         findings: { alreadyGone: 1, items: [{ kind: "Stash" }] },
       });
+    }),
+  ),
+);
+
+test(
+  "a copy in the Trash can be deleted for good, but not restored, once Repositories is off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, trashed, report, ask, list, page } = yield* setup;
+      yield* report(trashed("shed"));
+      yield* hub.sql`update machines set has_repositories=false`;
+      yield* hub.feed.invalidate;
+
+      assert.match((yield* list("restore", "all")).current, [{ blocked: /Turn on Repositories/ }]);
+      assert.match((yield* list("empty-trash", "all")).current, [{ blocked: null }]);
+      const { requestId } = yield* ask;
+      assert.match(waiting(yield* page.show(requestId)), { problem: null });
     }),
   ),
 );

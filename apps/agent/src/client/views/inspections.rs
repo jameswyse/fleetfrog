@@ -358,6 +358,7 @@ pub fn name_all(page: &mut Page, current: &Value) -> Option<bool> {
         untracked: Named,
         stashes: Named,
         unpushed_tags: Named,
+        commits_on_no_branch: Named,
         deleted_branches: Named,
         dropped_stashes: Named,
     }
@@ -410,6 +411,11 @@ pub fn name_all(page: &mut Page, current: &Value) -> Option<bool> {
     let mut empty = true;
     for (title, rows, total) in [
         ("Unpushed branches", &branches, branches.len() as u64),
+        (
+            "Unpushed commits on no branch",
+            &named(&listed.commits_on_no_branch),
+            listed.commits_on_no_branch.total,
+        ),
         (
             "Changed files",
             &named(&listed.changed),

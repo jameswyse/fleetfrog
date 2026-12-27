@@ -20,6 +20,7 @@ export const foundNames = {
   untracked: none,
   stashes: { items: ["Half a trellis"], total: 1 },
   unpushedTags: none,
+  commitsOnNoBranch: none,
   deletedBranches: none,
   droppedStashes: { items: ["Old fence"], total: 1 },
 };

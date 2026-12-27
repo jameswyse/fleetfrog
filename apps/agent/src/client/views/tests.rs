@@ -770,6 +770,7 @@ fn inspected_to_delete() -> Value {
 
 fn with_names(mut inspection: Value) -> Value {
     inspection["names"] = json!({
+        "commitsOnNoBranch": {"items": ["a1b2c3d Try a sensor"], "total": 1},
         "changed": {"items": ["src/gate.ts"], "total": 1},
         "untracked": {"items": ["notes.md"], "total": 3},
         "stashes": {"items": ["On main: cuttings"], "total": 1},
@@ -784,6 +785,7 @@ fn asking_to_delete_a_copy_for_good_names_what_it_would_lose() {
     let input = json!({"area": "delete-copy", "target": "i-1"});
     let shown = at(80, "actions-list", &answer, input);
     for part in [
+        "Unpushed commits on no branch\n  a1b2c3d Try a sensor",
         "Changed files\n  src/gate.ts",
         "Untracked files\n  notes.md\n  and 2 the machine didn't name",
         "\nStashes\n  On main: cuttings",

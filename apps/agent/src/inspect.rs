@@ -603,6 +603,24 @@ async fn read_unpushed_tags(
         .collect())
 }
 
+async fn read_branch_commits(path: &str) -> Result<Vec<(String, String)>, CommandFailed> {
+    let branches = run_git(
+        path,
+        &[
+            "for-each-ref",
+            "--format=%(objectname)%09%(refname:lstrip=2)",
+            "refs/heads",
+        ],
+    )
+    .await?;
+
+    Ok(branches
+        .lines()
+        .filter_map(|branch| branch.split_once('\t'))
+        .map(|(sha, name)| (sha.to_string(), name.to_string()))
+        .collect())
+}
+
 /// Submodules whose Git directories are inside the checkout, holding work of their own.
 async fn count_submodules(location: &CheckoutLocation) -> Result<Count, CommandFailed> {
     let modules = paths::join(&location.common_directory, "modules");
@@ -785,7 +803,11 @@ pub async fn checkout_contents(
     })
 }
 
-fn checkout_names(status: &GitStatus, unpushed_tags: &[String]) -> CheckoutNames {
+fn checkout_names(
+    status: &GitStatus,
+    unpushed_tags: &[String],
+    commits_on_no_branch: Vec<String>,
+) -> CheckoutNames {
     CheckoutNames {
         changed: status.changed.map(|file| file.path.clone()),
         untracked: status.untracked.clone(),
@@ -793,9 +815,11 @@ fn checkout_names(status: &GitStatus, unpushed_tags: &[String]) -> CheckoutNames
         unpushed_tags: git::capped(
             unpushed_tags
                 .iter()
-                .map(|tag| tag.rsplit("refs/tags/").next().unwrap_or(tag).to_string())
+                .filter_map(|tag| tag.split_once("\trefs/tags/"))
+                .map(|(_, name)| name.to_string())
                 .collect(),
         ),
+        commits_on_no_branch: git::capped(commits_on_no_branch),
         deleted_branches: status.deleted_branches.map(|branch| branch.name.clone()),
         dropped_stashes: status.dropped_stashes.map(|stash| stash.message.clone()),
     }
@@ -832,26 +856,36 @@ pub async fn inspect_checkout(
 
     let unpushed_commits = count_unpushed(&tips).await?;
     let mut unpushed_branches = Vec::new();
+    let mut commits_on_no_branch = Vec::new();
 
     if unpushed_commits > 0 {
-        for branch in &status.branches.items {
-            if let Some(tip) = &branch.tip {
-                let commits = count_unpushed(&[&tip.sha]).await?;
+        for (sha, name) in read_branch_commits(&location.path).await? {
+            let commits = count_unpushed(&[&sha]).await?;
 
-                if commits > 0 {
-                    unpushed_branches.push(UnpushedBranch {
-                        name: branch.name.clone(),
-                        commits,
-                    });
-                }
+            if commits > 0 {
+                unpushed_branches.push(UnpushedBranch { name, commits });
             }
         }
+
+        let elsewhere = [
+            &["--oneline"],
+            tips.as_slice(),
+            &["--not", "--branches", "--glob=refs/fleetfrog", "--not"],
+        ]
+        .concat();
+
+        commits_on_no_branch = list_unpushed(&elsewhere)
+            .await?
+            .lines()
+            .map(String::from)
+            .collect();
     }
 
-    let unpushed_tags = if remote == RemoteCheck::Fetched {
-        read_unpushed_tags(location, &remote_refs).await?
-    } else {
-        Vec::new()
+    let unpushed_tags = match remote {
+        RemoteCheck::Unreachable { .. } => Vec::new(),
+        RemoteCheck::Fetched | RemoteCheck::NoRemote => {
+            read_unpushed_tags(location, &remote_refs).await?
+        }
     };
     let CheckoutContents {
         fingerprint,
@@ -859,7 +893,7 @@ pub async fn inspect_checkout(
         deletion_problem,
     } = checkout_contents(location, &status.worktrees).await?;
     let unsaved = unsaved_files_digest(&location.path).await?;
-    let names = checkout_names(&status, &unpushed_tags);
+    let names = checkout_names(&status, &unpushed_tags, commits_on_no_branch);
     let submodules = count_submodules(location).await?;
     let on_no_remote = digest(&[
         &(remote == RemoteCheck::Fetched).to_string(),

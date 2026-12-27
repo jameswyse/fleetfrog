@@ -94,6 +94,7 @@ function details<M>(
   h: Html.H<M>,
   findings: ApprovalFindings,
   revision: string,
+  phase: Phase,
 ): ReadonlyArray<Child<M>> {
   switch (findings._tag) {
     case "Discard":
@@ -112,7 +113,7 @@ function details<M>(
     case "RemoveWorktree":
       return worktreeLoss(h, findings, revision);
     case "EmptyTrash":
-      return trashLoss(h, findings, revision);
+      return trashLoss(h, findings, revision, phase);
 
     default: {
       const _exhaustive: never = findings;
@@ -140,7 +141,7 @@ export function whatIsLost<M>(
       how !== null &&
         h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
     ),
-    ...details(h, findings, revision),
+    ...details(h, findings, revision, phase),
   ];
 }
 

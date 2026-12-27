@@ -701,6 +701,7 @@ pub struct CheckoutNames {
     pub untracked: Capped<String>,
     pub stashes: Capped<String>,
     pub unpushed_tags: Capped<String>,
+    pub commits_on_no_branch: Capped<String>,
     pub deleted_branches: Capped<String>,
     pub dropped_stashes: Capped<String>,
 }

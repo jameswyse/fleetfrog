@@ -7,7 +7,6 @@ import {
   changesNote,
   copyNotes,
   foundHeadings,
-  remoteNote,
   trashedNote,
   trashNotes,
   worktreeNotes,
@@ -20,6 +19,8 @@ import { code, listRow, scrollingList } from "./scrollingList.ts";
 import type { Html } from "effect/ui/html";
 
 import type { FoundItems } from "@fleetfrog/protocol/dashboard/approvals";
+
+import type { Phase } from "./approvalCopy.ts";
 
 const day = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
@@ -60,7 +61,7 @@ function groups<M>(h: Html.H<M>, found: ReadonlyArray<FoundItems>) {
 export function copyLoss<M>(h: Html.H<M>, copy: Copy, revision: string) {
   return [
     copy.lost.length > 0 && scrollingList(h, "What would be lost", revision, groups(h, copy.lost)),
-    ...notes(h, [...remoteNote(copy), ...copyNotes(copy)]),
+    ...notes(h, copyNotes(copy)),
   ];
 }
 
@@ -75,7 +76,7 @@ export function worktreeLoss<M>(h: Html.H<M>, worktree: Worktree, revision: stri
   ];
 }
 
-export function trashLoss<M>(h: Html.H<M>, trash: Trash, revision: string) {
+export function trashLoss<M>(h: Html.H<M>, trash: Trash, revision: string, phase: Phase) {
   const severalMachines = new Set(trash.items.map(({ machine }) => machine)).size > 1;
 
   const rows = trash.items.map((item) =>
@@ -87,6 +88,6 @@ export function trashLoss<M>(h: Html.H<M>, trash: Trash, revision: string) {
 
   return [
     scrollingList(h, "Items to delete", revision, [h.ul.children(rows)]),
-    ...notes(h, trashNotes(trash)),
+    ...notes(h, trashNotes(trash, phase)),
   ];
 }

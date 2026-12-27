@@ -389,6 +389,7 @@ const copy = (
   operation: null,
   lost: [
     found("UnpushedBranch", [{ name: "feat/irrigation", commits: 3 }]),
+    found("CommitOnNoBranch", [{ name: "a1b2c3d Try a rain sensor" }]),
     found("NewFile", [{ name: "notes.md" }]),
     found("IgnoredFile", [{ name: ".env", sizeBytes: 1200 }], 4),
     found("Stash", [{ name: "On main: half a trellis" }]),
@@ -405,6 +406,8 @@ test("deleting a copy leads with everything only it has, by name", () => {
     "3 unpushed commits, 5 files and folders and 1 stash will be lost for good",
     "You can't undo this. Nothing goes to the Trash.",
     "feat/irrigation",
+    "Unpushed commits on no branch",
+    "a1b2c3d Try a rain sensor",
     "notes.md",
     ".env",
     "and 3 more",
@@ -417,12 +420,28 @@ test("deleting a copy leads with everything only it has, by name", () => {
   scene.click(button("Approve and delete")).expectExact(approval());
 });
 
-test("a copy with nothing of its own says so, and one without a remote says that first", () => {
-  const safe = open(
-    waiting({ action: "DeleteCopy", findings: copy({ lost: [], unpushedCommits: 0 }) }),
-  );
+test("a copy is called safe only when FleetFrog could check everything in it", () => {
+  const empty = { lost: [], unpushedCommits: 0 };
+  const isSafe = "Everything here is on its remote or can be rebuilt";
+  const safe = open(waiting({ action: "DeleteCopy", findings: copy(empty) }));
+  assert(seen(safe, isSafe));
 
-  assert(seen(safe, "Everything here is on its remote or can be rebuilt"));
+  for (const [unchecked, note] of [
+    [
+      { remote: { _tag: "Unreachable", message: "No route to host" } },
+      "didn't check whether tags are pushed",
+    ],
+    [{ submodules: 1 }, "FleetFrog didn't check its branches and changes."],
+    [{ operation: "rebase" }, "in progress here."],
+  ] as const) {
+    const scene = open(
+      waiting({ action: "DeleteCopy", findings: copy({ ...empty, ...unchecked }) }),
+    );
+
+    assert(!seen(scene, isSafe));
+    assert(seen(scene, "There may be work here that FleetFrog can't list"));
+    assert(seen(scene, note), note);
+  }
 
   const alone = open(
     waiting({
@@ -431,8 +450,7 @@ test("a copy with nothing of its own says so, and one without a remote says that
     }),
   );
 
-  assert(seen(alone, "It has no remote, so every commit is only here."));
-  assert(seen(alone, "Some of the unpushed commits aren't on a branch."));
+  assert(seen(alone, "It has no remote, so every commit and tag is only here."));
 });
 
 test("a folder is checked before it can be approved, and the page says when it changed", () => {
@@ -445,7 +463,7 @@ test("a folder is checked before it can be approved, and the page says when it c
 
   const scene = open(unchecked);
   assert(seen(scene, "Checking what this folder holds now."));
-  assert(isOff(scene, "Approve and delete"));
+  assert.equal(scene.query(button("Approve and delete")), undefined);
 
   show(
     scene,
@@ -505,6 +523,8 @@ test("emptying the Trash lists each item, and says how many went if some stayed"
     machine: "workshop",
     repository: "orchard",
     branch: null,
+    folder: null,
+    commit: null,
     sizeBytes: null,
     trashedAt: at,
     worktrees: [],
@@ -519,10 +539,17 @@ test("emptying the Trash lists each item, and says how many went if some stayed"
         kind: "Checkout",
         name: "~/code/orchard-old",
         branch: "main",
+        commit: "f00dcaf Fix the gate",
         sizeBytes: 8_000_000,
         worktrees: ["~/code/orchard-fix"],
       },
-      { ...item, kind: "Stash", name: "On main: old fence" },
+      {
+        ...item,
+        kind: "Stash",
+        name: "On main: old fence",
+        folder: "~/code/orchard",
+        commit: "beefbee",
+      },
     ],
   };
 
@@ -532,10 +559,10 @@ test("emptying the Trash lists each item, and says how many went if some stayed"
 
   for (const text of [
     "1 copy and 1 stash will be deleted for good",
-    "Copy, on main, 8 MB, with worktree ~/code/orchard-fix, trashed 4 May 2026",
-    "Stash from orchard",
+    "Copy, on main, at f00dcaf Fix the gate, 8 MB, with worktree ~/code/orchard-fix, trashed 4 May 2026",
+    "Stash from orchard, in ~/code/orchard, at beefbee, trashed",
     "FleetFrog can't list what's inside a copy in the Trash.",
-    "1 item Notebook asked about is already gone from the Trash.",
+    "FleetFrog can't find 1 item Notebook asked about, so it isn't included.",
   ]) {
     assert(seen(scene, text), text);
   }
@@ -550,5 +577,37 @@ test("emptying the Trash lists each item, and says how many went if some stayed"
   );
 
   assert(partly.query(title("1 of 2 items deleted")));
-  assert(seen(partly, "The other one is still in the Trash."));
+  assert(seen(partly, "FleetFrog couldn't confirm that the other one was deleted."));
+});
+
+test("what to do before deciding on the Trash goes once it's approved", () => {
+  const findings: ApprovalFindings = {
+    _tag: "EmptyTrash",
+    alreadyGone: 0,
+    items: [
+      {
+        kind: "Checkout",
+        name: "~/code/orchard-old",
+        machine: "workshop",
+        repository: "orchard",
+        branch: "main",
+        folder: null,
+        commit: null,
+        sizeBytes: 8_000_000,
+        trashedAt: at,
+        worktrees: [],
+      },
+    ],
+  };
+
+  const about = { action: "EmptyTrash", name: "orchard-old" } as const;
+  const scene = open(waiting({ ...about, findings }));
+  assert(seen(scene, "decline this and restore it first"));
+
+  scene
+    .click(button("Approve and delete"))
+    .resolve(Decide, ApprovalMessage.Answered({ approval: { ...running, ...about } }))
+    .resolve(focusOutcome, { found: true });
+
+  assert(!seen(scene, "decline this and restore it first"));
 });

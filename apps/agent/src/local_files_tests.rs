@@ -147,6 +147,49 @@ async fn an_inspection_names_everything_a_checkout_would_lose() {
     assert_eq!(names.unpushed_tags.items, ["v1"]);
     assert_eq!(names.deleted_branches.items, ["abandoned"]);
     assert_eq!(names.dropped_stashes.items, ["On main: old idea"]);
+    assert!(names.commits_on_no_branch.items.is_empty());
+}
+
+#[tokio::test]
+async fn a_repository_without_a_remote_names_its_tags_and_commits_on_no_branch() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+
+    git(&main.path, &["tag", "-a", "refs/tags/v1", "-m", "notes"]).await;
+    git(&main.path, &["switch", "-q", "--detach"]).await;
+    commit_file(&main.path, "sketch", "untracked idea").await;
+
+    let subject = git(&main.path, &["log", "-1", "--oneline"]).await;
+    let names = inspect_clone(&main).await.names;
+
+    assert_eq!(names.unpushed_tags.items, ["refs/tags/v1"]);
+    assert_eq!(names.commits_on_no_branch.items, [subject]);
+}
+
+#[tokio::test]
+async fn an_inspection_names_every_unpushed_branch() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    commit_file(&checkout.path, "work", "unpushed").await;
+
+    let sha = git(&checkout.path, &["rev-parse", "HEAD"]).await;
+    let more_than_a_scan_lists = 201;
+
+    for index in 0..more_than_a_scan_lists {
+        let name = format!("refs/heads/idea-{index}");
+
+        git(&checkout.path, &["update-ref", &name, &sha]).await;
+    }
+
+    let inspection = inspect_clone(&checkout).await;
+
+    assert_eq!(
+        inspection.unpushed_branches.len(),
+        more_than_a_scan_lists + 1
+    );
+    assert_eq!(inspection.unpushed_commits, 1);
 }
 
 #[tokio::test]

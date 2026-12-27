@@ -282,15 +282,16 @@ function decision(
         focusableWhenDisabled: true,
         onPress: ApprovalMessage.Declined(),
       }).children("Decline"),
-      Button(h, {
-        tone: "danger",
-        className: "min-h-11 flex-auto",
-        disabled: answering || current.problem !== null || current.revision !== shown.revision,
-        focusableWhenDisabled: true,
-        onPress: ApprovalMessage.Approved(),
-      })
-        .attr("aria-describedby", statusId)
-        .children(approveLabels[current.action]),
+      !(shown.checking && shown.findings === null) &&
+        Button(h, {
+          tone: "danger",
+          className: "min-h-11 flex-auto",
+          disabled: answering || current.problem !== null || current.revision !== shown.revision,
+          focusableWhenDisabled: true,
+          onPress: ApprovalMessage.Approved(),
+        })
+          .attr("aria-describedby", statusId)
+          .children(approveLabels[current.action]),
     ),
   ];
 }

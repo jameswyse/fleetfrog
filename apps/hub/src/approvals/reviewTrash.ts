@@ -28,34 +28,50 @@ const titles = {
   Stash: (name) => `stash ${name}`,
 } satisfies Record<TrashedItem["kind"], (name: string) => string>;
 
-function describeItem({ machine, repositoryLabel, deletedAt, item }: TrashEntry): TrashedItem {
+const commitLabel = ({ sha, subject }: { readonly sha: string; readonly subject: string }) =>
+  showUnseen(`${sha.slice(0, 7)} ${subject}`.trimEnd());
+
+function describeItem({
+  machine,
+  repositoryLabel,
+  target,
+  deletedAt,
+  item,
+}: TrashEntry): TrashedItem {
+  const shown = (path: string) =>
+    showUnseen(homeRelative(path, machine.info.homeDirectory) ?? path);
+
   const shared = {
     kind: item._tag,
     machine: showUnseen(machineLabel(machine)),
     repository: showUnseen(repositoryLabel),
     trashedAt: deletedAt,
     branch: null,
+    folder: target._tag === "Checkout" ? null : shown(target.path),
+    commit: null,
     sizeBytes: null,
     worktrees: [],
   };
 
   if (item._tag === "Branch") {
-    return { ...shared, name: showUnseen(item.branch.name) };
+    return { ...shared, name: showUnseen(item.branch.name), commit: commitLabel(item.branch) };
   }
 
   if (item._tag === "Stash") {
-    return { ...shared, name: showUnseen(item.stash.message) };
+    return {
+      ...shared,
+      name: showUnseen(item.stash.message),
+      commit: commitLabel({ sha: item.stash.sha, subject: "" }),
+    };
   }
 
-  const { originalPath, branch, sizeBytes, worktrees } = item.checkout;
-
-  const shown = (path: string) =>
-    showUnseen(homeRelative(path, machine.info.homeDirectory) ?? path);
+  const { originalPath, branch, lastCommit, sizeBytes, worktrees } = item.checkout;
 
   return {
     ...shared,
     name: shown(originalPath),
     branch: branch && showUnseen(branch),
+    commit: lastCommit && commitLabel(lastCommit),
     sizeBytes,
     worktrees: worktrees.map((tree) => shown(tree.originalPath)),
   };
@@ -89,7 +105,7 @@ export function findTrash(fleet: Fleet, { items }: TrashDeletion) {
       found[index],
     ]),
     problem: entries.length
-      ? (entries.map(({ machine }) => machineProblem(machine)).find(Boolean) ?? null)
+      ? (entries.map(({ machine }) => machineProblem(machine, "Purge")).find(Boolean) ?? null)
       : "Nothing this asked to delete is in the Trash any more.",
     runs: entries.map(({ machine, target }): TargetedRun => ({
       machineId: machine.id,

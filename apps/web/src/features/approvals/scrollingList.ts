@@ -29,12 +29,14 @@ export function scrollingList<M>(
 ) {
   return h.div
     .key(`${label} ${revision}`)
-    .class("rounded-md border border-line")
+    .class(
+      "rounded-md border border-line outline-offset-2 has-focus-visible:outline-2 has-focus-visible:outline-accent",
+    )
     .children(
       h.div
         .attrs({ role: "region", "aria-label": label, tabindex: "0" })
         .class(
-          "fades-above-and-below max-h-58 overflow-auto overscroll-contain rounded-md px-3 py-1.5",
+          "fades-above-and-below max-h-58 overflow-auto overscroll-contain rounded-md px-3 py-1.5 outline-none",
         )
         .children(...content),
     );

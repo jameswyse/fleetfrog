@@ -73,6 +73,7 @@ const ignoredIn = ({ ignored }: Inspection | WorktreeInspection) =>
 
 const lostWithCopy = (inspection: Inspection) => [
   ...group("UnpushedBranch", inspection.unpushedBranches),
+  ...named("CommitOnNoBranch", inspection.names?.commitsOnNoBranch),
   ...named("ChangedFile", inspection.names?.changed),
   ...named("NewFile", inspection.names?.untracked),
   ...ignoredIn(inspection),

@@ -137,7 +137,7 @@ export const approvals = Effect.gen(function* () {
 
       return request.role === "admin"
         ? found
-        : { ...found, problem: "Only an admin can approve this." };
+        : { ...found, checking: false, problem: "Only an admin can approve this." };
     }
 
     const found = findDiscard(fleet, yield* decodeDiscard(request.input_json));

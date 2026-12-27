@@ -21,15 +21,15 @@ export function itemKey(machineId: MachineId, item: TrashTarget) {
   );
 }
 
-export function machineProblem(machine: Machine) {
+export function machineProblem(machine: Machine, action: ActionKind = "Trash") {
   const label = machineLabel(machine);
-  const blocker = actionBlocker(machine, "Trash");
+  const blocker = actionBlocker(machine, action);
 
   if (blocker === null) {
     return null;
   }
 
-  if (!machine.features.repositories) {
+  if (blocker._tag === "Skipped" && blocker.reason._tag === "RepositoriesOff") {
     return `Turn on Repositories for ${label} first.`;
   }
 

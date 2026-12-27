@@ -28,6 +28,7 @@ export const AskingReason = Schema.Trim.check(
 
 export const FoundKind = Schema.Literals([
   "UnpushedBranch",
+  "CommitOnNoBranch",
   "ChangedFile",
   "NewFile",
   "IgnoredFile",
@@ -94,6 +95,8 @@ export const ApprovalFindings = Schema.TaggedUnion({
         machine: Schema.String,
         repository: Schema.String,
         branch: Schema.NullOr(Schema.String),
+        folder: Schema.NullOr(Schema.String),
+        commit: Schema.NullOr(Schema.String),
         sizeBytes: Schema.NullOr(Count),
         trashedAt: Schema.DateTimeUtc,
         worktrees: Schema.Array(Schema.String),

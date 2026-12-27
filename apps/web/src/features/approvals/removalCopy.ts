@@ -10,6 +10,8 @@ import type {
   FoundKind,
 } from "@fleetfrog/protocol/dashboard/approvals";
 
+import type { Phase } from "./approvalCopy.ts";
+
 export type Copy = Extract<ApprovalFindings, { _tag: "DeleteCopy" }>;
 export type Worktree = Extract<ApprovalFindings, { _tag: "RemoveWorktree" }>;
 export type Trash = Extract<ApprovalFindings, { _tag: "EmptyTrash" }>;
@@ -18,6 +20,7 @@ const list = new Intl.ListFormat("en-AU", { type: "conjunction" });
 
 export const foundHeadings = {
   UnpushedBranch: "Unpushed branches",
+  CommitOnNoBranch: "Unpushed commits on no branch",
   ChangedFile: "Changed files",
   NewFile: "Untracked files",
   IgnoredFile: "Ignored files",
@@ -39,6 +42,9 @@ function countOf(found: ReadonlyArray<FoundItems>, kinds: ReadonlySet<FoundKind>
 
 const counted = (parts: ReadonlyArray<readonly [number, string, string?]>) =>
   parts.flatMap(([count, one, several]) => (count > 0 ? [plural(count, one, several)] : []));
+
+export const isAllSafe = ({ remote, submodules, operation }: Copy) =>
+  remote._tag === "Fetched" && submodules === 0 && operation === null;
 
 export function lossesOf(findings: Copy | Worktree) {
   const { lost } = findings;
@@ -69,19 +75,12 @@ export const joined = (parts: ReadonlyArray<string>) => list.format(parts);
 
 const sentences = (parts: ReadonlyArray<string | false | null>) => parts.filter(Predicate.isString);
 
-export function remoteNote({ remote, unpushedCommits, lost }: Copy) {
-  const onBranches = lost
-    .filter(({ kind }) => kind === "UnpushedBranch")
-    .flatMap(({ items }) => items)
-    .reduce((total, { commits = 0 }) => total + commits, 0);
-
-  return sentences([
-    remote._tag === "NoRemote" && "It has no remote, so every commit is only here.",
+const remoteNote = ({ remote }: Copy) =>
+  sentences([
+    remote._tag === "NoRemote" && "It has no remote, so every commit and tag is only here.",
     remote._tag === "Unreachable" &&
-      `FleetFrog couldn't fetch from its remotes (${remote.message}), so some of these commits may already be there.`,
-    onBranches < unpushedCommits && "Some of the unpushed commits aren't on a branch.",
+      `FleetFrog couldn't fetch from its remotes (${remote.message}). It compared commits with the last fetch, and didn't check whether tags are pushed.`,
   ]);
-}
 
 function cacheNote({ caches }: Copy | Worktree) {
   if (caches === null) {
@@ -97,6 +96,7 @@ function cacheNote({ caches }: Copy | Worktree) {
 
 export const copyNotes = (copy: Copy) =>
   sentences([
+    ...remoteNote(copy),
     copy.operation !== null && `${operationNames[copy.operation]} is in progress here.`,
     copy.submodules > 0 &&
       `It has ${plural(copy.submodules, "submodule")}. FleetFrog didn't check ${copy.submodules === 1 ? "its" : "their"} branches and changes.`,
@@ -135,12 +135,23 @@ const trashedKinds = { Checkout: "Copy", Branch: "Branch", Stash: "Stash" } sati
 >;
 
 export function trashedNote(
-  { kind, branch, sizeBytes, repository, machine, worktrees }: Trash["items"][number],
+  {
+    kind,
+    branch,
+    folder,
+    commit,
+    sizeBytes,
+    repository,
+    machine,
+    worktrees,
+  }: Trash["items"][number],
   { severalMachines }: { severalMachines: boolean },
 ) {
   return sentences([
     kind === "Checkout" ? trashedKinds[kind] : `${trashedKinds[kind]} from ${repository}`,
+    folder !== null && `in ${folder}`,
     branch !== null && `on ${branch}`,
+    commit !== null && `at ${commit}`,
     sizeBytes !== null && formatBytes(sizeBytes),
     severalMachines && machine,
     worktrees.length > 0 &&
@@ -148,11 +159,12 @@ export function trashedNote(
   ]).join(", ");
 }
 
-export const trashNotes = ({ items }: Trash) =>
+export const trashNotes = ({ items }: Trash, phase: Phase) =>
   sentences([
-    items.some(({ kind }) => kind === "Checkout") &&
+    phase === "Waiting" &&
+      items.some(({ kind }) => kind === "Checkout") &&
       "FleetFrog can't list what's inside a copy in the Trash. If you're not sure about one, decline this and restore it first.",
     items.some(({ kind }) => kind !== "Checkout") &&
       "Git removes the commits of a deleted branch or stash the next time it cleans up the repo.",
-    "Anything that went to the Trash after this was asked stays there.",
+    phase === "Waiting" && "Anything that went to the Trash after this was asked stays there.",
   ]);

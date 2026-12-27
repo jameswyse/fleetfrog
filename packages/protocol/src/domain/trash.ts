@@ -43,6 +43,7 @@ export const CheckoutNames = Schema.Struct({
   untracked: CappedNames,
   stashes: CappedNames,
   unpushedTags: CappedNames,
+  commitsOnNoBranch: CappedNames,
   deletedBranches: CappedNames,
   droppedStashes: CappedNames,
 });
