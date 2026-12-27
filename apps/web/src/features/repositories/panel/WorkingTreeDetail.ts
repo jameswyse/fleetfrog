@@ -304,10 +304,15 @@ export function WorkingTreeDetail<M>(
           .class("px-3 py-2.5")
           .children(
             h.div
-              .class("mb-2 flex items-center gap-2")
+              .class("mb-2 flex flex-wrap items-center gap-2")
               .children(
                 h.h4.attr("id", `${id}-changes`).class(sectionTitleClass).children("Changes"),
                 CountPill(h, { count: changes }),
+                git !== null &&
+                  git.untracked.total > 0 &&
+                  h.span
+                    .class("text-xs text-ink-muted")
+                    .children(`including ${plural(git.untracked.total, "untracked file")}`),
               ),
             ShortList(h, {
               items: files,

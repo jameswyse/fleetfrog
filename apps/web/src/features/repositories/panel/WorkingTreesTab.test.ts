@@ -58,6 +58,24 @@ const session = {
 
 const runs = { active: [], activeBatches: [], latest: [] };
 
+test("the changes total explains how many files are untracked", () => {
+  const dirty = checkoutWith({
+    ...mainGit,
+    changed: {
+      items: [{ path: "tracked", originalPath: null, staged: ".", unstaged: "M" }],
+      total: 1,
+    },
+    untracked: { items: ["notes"], total: 1 },
+  });
+
+  const scene = HtmlScene.start(WorkingTreesTab, {
+    ...props,
+    repository: { ...repository, checkouts: [{ machineId: machine.id, checkout: dirty }] },
+  });
+
+  assert(scene.query(Locator.text("including 1 untracked file")));
+});
+
 test("a suggested pull runs on the worktree that is behind even when a different one is open", () => {
   const feature = checkoutWith(
     {
