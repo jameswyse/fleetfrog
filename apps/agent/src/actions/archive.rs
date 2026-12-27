@@ -23,6 +23,15 @@ pub struct Folders {
 }
 
 impl Folders {
+    pub async fn is_archived(&self, path: &str) -> bool {
+        self.archive_folder.is_some()
+            && self
+                .resolve()
+                .await
+                .archive
+                .is_some_and(|archive| paths::is_within(path, &archive))
+    }
+
     pub async fn resolve(&self) -> LocalFolders {
         LocalFolders::resolve(&self.roots, self.archive_folder.as_deref()).await
     }

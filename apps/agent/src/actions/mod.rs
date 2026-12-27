@@ -16,6 +16,7 @@ use crate::protocol::{ActionOutcome, failed};
 
 /// What an action writes its output to, and what stops it part-way.
 pub struct Context<'a> {
+    pub guard: Option<&'a crate::protocol::GitGuard>,
     pub output: &'a ActionOutput,
     /// Cancelled for a cancellable action the owner or a lost connection stops. Actions that move,
     /// delete or rewrite refs get one that is never cancelled, so nothing is left half done.

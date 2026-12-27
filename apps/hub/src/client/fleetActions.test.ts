@@ -1,59 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { Context, Effect, Fiber, Option, Predicate, Stream } from "effect";
+import { Effect, Fiber, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { installationWithMachine } from "./testInstallation.ts";
+import { fleetClient as setup } from "./testFleetClient.ts";
 import { connect, reply } from "./testMcpClient.ts";
-
-const setup = Effect.gen(function* () {
-  const hub = yield* installationWithMachine;
-  const owner = yield* hub.signIn("member", "user");
-  const grant = yield* hub.grant(owner, "read");
-
-  const access = (revision: number, fleetActions: boolean) =>
-    hub.rpc(owner, {
-      _tag: "Update",
-      id: grant.id,
-      revision,
-      label: "Workshop",
-      historyRead: false,
-      projects: "all",
-      fleetActions,
-    });
-
-  assert.equal((yield* access(1, true)).outcome, "Success");
-  const { machineId } = hub;
-
-  const commands = yield* hub.agents.connect({
-    machineId,
-    capabilities: {
-      allowedTiers: ["git"],
-      policyReadable: true,
-      updatesItself: false,
-      reportsLiveUsage: true,
-    },
-  });
-
-  yield* hub.scan("orchard");
-
-  const review = (area: string, target: string) =>
-    grant.client("Actions", { area, target }).pipe(
-      Effect.map((page) => {
-        assert(page.revision);
-
-        return page.revision;
-      }),
-    );
-
-  const fetch = (revision: string) =>
-    grant.client("Act", { action: "Fetch", input: { target: "all" }, revision });
-
-  return { hub, owner, grant, commands, access, machineId, review, fetch };
-});
 
 test(
   "an opt-in client can fetch, see the dashboard batch, cancel and check its outcome",
@@ -320,8 +274,7 @@ for (const change of ["replacement", "removed selection", "linked origin change"
     "a report waiting for fetch to commit stops dispatch after a " + change,
     liveEffect(() =>
       Effect.gen(function* () {
-        const { hub, grant, machineId, review, fetch } = yield* setup;
-        const { sql } = hub;
+        const { hub, grant, machineId, review, fetch, reportDuringDispatch } = yield* setup;
         const [checkout] = (yield* hub.checkouts.onMachine(machineId)).values();
         assert(checkout);
 
@@ -353,8 +306,8 @@ for (const change of ["replacement", "removed selection", "linked origin change"
           removedPaths: change === "removed selection" ? [linked.path] : [],
         });
 
-        const [, result] = yield* overlapWrites(
-          sql`lock table action_batches in access exclusive mode`,
+        const result = yield* reportDuringDispatch(
+          report,
           change === "removed selection"
             ? grant.client("Act", {
                 action: "Fetch",
@@ -362,25 +315,7 @@ for (const change of ["replacement", "removed selection", "linked origin change"
                 revision,
               })
             : fetch(revision),
-          Effect.gen(function* () {
-            const writer = yield* report.pipe(
-              Effect.updateContext((context: Context.Context<never>) =>
-                Context.omit(sql.transactionService)(context),
-              ),
-              Effect.forkScoped,
-            );
-
-            yield* sql`select 1 from pg_locks l where not l.granted and exists (
-            select 1 from pg_locks blocked where not blocked.granted
-            and pg_backend_pid() = any(pg_blocking_pids(blocked.pid))
-            and blocked.pid = any(pg_blocking_pids(l.pid))
-          )`.pipe(
-              Effect.repeat({
-                until: (locks) => locks.length > 0 || writer.pollUnsafe() !== undefined,
-              }),
-            );
-          }),
-        ).pipe(Effect.provide(hub.database));
+        );
 
         assert(result.batchId);
         const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
@@ -564,6 +499,67 @@ test(
       );
 
       assert.deepEqual(sent.request, { _tag: "Fetch", path: other.path });
+    }),
+  ),
+);
+
+test(
+  "a conflicting origin outside the reviewed repo tells the client to rescan",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, grant, copy } = yield* twoCopies;
+      const [repository] = (yield* hub.feed.current("user")).repositories;
+      assert(repository);
+
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [
+          {
+            ...copy,
+            path: "/work/linked",
+            worktree: { _tag: "Linked", mainPath: copy.path },
+            identity: { _tag: "Remote", host: "example.test", path: "replacement" },
+            originUrl: "https://example.test/replacement",
+          },
+        ],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+
+      const target = repository.key;
+      const page = yield* grant.client("Actions", { area: "fetch", target });
+      assert(page.revision);
+      assert.match(page.current, [
+        {
+          path: copy.path,
+          blocked:
+            "The worktrees report different origins. Rescan the machine before trying again.",
+        },
+        { blocked: null },
+      ]);
+
+      const failure = yield* Effect.flip(
+        grant.client("Act", {
+          action: "Fetch",
+          input: { target, machineId, path: copy.path },
+          revision: page.revision,
+        }),
+      );
+
+      assert(failure._tag === "InvalidAction" && /rescan/i.test(failure.reason));
+
+      yield* hub.checkouts.apply({ machineId, changed: [], removedPaths: ["/work/linked"] });
+      yield* hub.feed.invalidate;
+
+      const stale = yield* Effect.flip(
+        grant.client("Act", {
+          action: "Fetch",
+          input: { target, machineId, path: copy.path },
+          revision: page.revision,
+        }),
+      );
+
+      assert.equal(stale._tag, "ActionChanged");
     }),
   ),
 );

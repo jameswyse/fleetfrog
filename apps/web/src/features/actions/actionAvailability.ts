@@ -1,6 +1,5 @@
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
-import { checkCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { validateCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
 import { pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
 import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
 import { switchBlocker } from "@fleetfrog/protocol/domain/switchEligibility";
@@ -31,59 +30,6 @@ export function cloneBlocker(machine: Machine): string | null {
     machineBlocker(machine, "Clone") ??
     (machine.discoveryRoots.length === 0 ? "No repository folders set" : null)
   );
-}
-
-export function checkoutPaths(
-  repositories: ReadonlyArray<Repository>,
-  machineId: Machine["id"],
-): ReadonlySet<string> {
-  return new Set(
-    repositories.flatMap(({ checkouts }) =>
-      checkouts
-        .filter((entry) => entry.machineId === machineId)
-        .map(({ checkout }) => checkout.path),
-    ),
-  );
-}
-
-const destinationHints = {
-  NotAbsolute: "Enter a full path, or one starting with ~.",
-  Hidden: "Choose a folder that isn't hidden and has no . or .. in its path.",
-  OutsideRoots: "Choose a folder inside one of this machine's repository folders.",
-  InArchive: "Choose a folder outside the Archive folder.",
-} as const;
-
-export function cloneDestinationProblem(options: {
-  readonly destination: string;
-  readonly machine: Machine;
-  readonly repositories: ReadonlyArray<Repository>;
-}): string | null {
-  const { machine } = options;
-
-  const check = checkCloneDestination({
-    destination: options.destination,
-    home: machine.info.homeDirectory,
-    roots: machine.discoveryRoots.map(({ path }) => path),
-    archive: machine.archiveFolder,
-  });
-
-  if (check._tag !== "Valid") {
-    return destinationHints[check._tag];
-  }
-
-  const root = machine.discoveryRoots.find(({ path }) => path === check.root);
-
-  if (root?.status === "Unavailable") {
-    return "This folder is unavailable. Choose another folder or check that the agent can read this one.";
-  }
-
-  if (root?.status === "Missing" || root?.status === "NotFolder") {
-    return `${check.root} doesn't exist on ${machineLabel(machine)}. Check the repository folders in Fleet.`;
-  }
-
-  return checkoutPaths(options.repositories, machine.id).has(check.path)
-    ? "Another repository is already there. Choose a different folder."
-    : null;
 }
 
 function checkoutSkipReason(
@@ -175,4 +121,12 @@ export function canFetch(fleet: RepositoryFleet, repositories: ReadonlyArray<Rep
 
 export function canPull(fleet: RepositoryFleet, scope: PullScope): boolean {
   return pullTargets(fleet, scope).some(({ skip }) => skip === null);
+}
+
+export { checkoutPaths } from "@fleetfrog/protocol/domain/cloneDestination";
+
+export function cloneDestinationProblem(options: Parameters<typeof validateCloneDestination>[0]) {
+  const result = validateCloneDestination(options);
+
+  return "problem" in result ? result.problem : null;
 }

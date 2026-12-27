@@ -1,5 +1,6 @@
 import { Option } from "effect";
 
+import { machineLabel } from "./fleet.ts";
 import { remoteKey } from "./repositoryIdentity.ts";
 
 import type { DiscoveryRoot, Machine, Repository } from "./fleet.ts";
@@ -172,4 +173,62 @@ export function suggestCloneDestination(options: {
         destination: `${stripTrailingSlashesExceptRoot(defaultRoot.path)}/${repository.name}`,
         root: defaultRoot,
       };
+}
+
+export function checkoutPaths(
+  repositories: ReadonlyArray<Repository>,
+  machineId: Machine["id"],
+): ReadonlySet<string> {
+  return new Set(
+    repositories.flatMap(({ checkouts }) =>
+      checkouts
+        .filter((entry) => entry.machineId === machineId)
+        .map(({ checkout }) => checkout.path),
+    ),
+  );
+}
+
+const destinationHints = {
+  NotAbsolute: "Enter a full path, or one starting with ~.",
+  Hidden: "Choose a folder that isn't hidden and has no . or .. in its path.",
+  OutsideRoots: "Choose a folder inside one of this machine's repository folders.",
+  InArchive: "Choose a folder outside the Archive folder.",
+} as const;
+
+export function validateCloneDestination(options: {
+  readonly destination: string;
+  readonly machine: Machine;
+  readonly repositories: ReadonlyArray<Repository>;
+}): { readonly problem: string } | { readonly path: string } {
+  const { machine } = options;
+
+  const check = checkCloneDestination({
+    destination: options.destination,
+    home: machine.info.homeDirectory,
+    roots: machine.discoveryRoots.map(({ path }) => path),
+    archive: machine.archiveFolder,
+  });
+
+  if (check._tag !== "Valid") {
+    return { problem: destinationHints[check._tag] };
+  }
+
+  const root = machine.discoveryRoots.find(({ path }) => path === check.root);
+
+  if (root?.status === "Unavailable") {
+    return {
+      problem:
+        "This folder is unavailable. Choose another folder or check that the agent can read this one.",
+    };
+  }
+
+  if (root?.status === "Missing" || root?.status === "NotFolder") {
+    return {
+      problem: `${check.root} doesn't exist on ${machineLabel(machine)}. Check the repository folders in Fleet.`,
+    };
+  }
+
+  return checkoutPaths(options.repositories, machine.id).has(check.path)
+    ? { problem: "Another repository is already there. Choose a different folder." }
+    : { path: check.path };
 }

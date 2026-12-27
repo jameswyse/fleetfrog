@@ -64,6 +64,10 @@ fleetfrog-cli actions --area fetch --target "$key"
 
 Use the revision and inputs from that answer to run `Fetch`. Check the returned batch ID in the `batch` area for progress, skipped copies and cancellation. If a checkout is unavailable, reconnect its drive and rescan the machine.
 
+For `pull` and `clone`, use a repo key or `all`, then choose the copies to pull or the destinations to clone into. Pull only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
+
+For `switch` and `stash`, give a repo key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
+
 ## Projects
 
 Find the project for the repo you're in, with its records and problems:

@@ -347,6 +347,7 @@ pub struct AgentCapabilities {
     pub reports_live_usage: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
+    pub checks_git_state: bool,
 }
 
 // Checkouts.
@@ -994,6 +995,36 @@ impl Configuration {
 
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewedFile {
+    pub path: String,
+    pub original_path: Option<String>,
+    pub staged: String,
+    pub unstaged: String,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize, Clone, Debug)]
+pub struct ReviewedChanges {
+    pub changed: Vec<ReviewedFile>,
+    pub untracked: Vec<String>,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGuard {
+    pub repository_key: String,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    #[cfg_attr(test, serde(skip_serializing_if = "Option::is_none"))]
+    pub upstream: Option<String>,
+    #[cfg_attr(test, serde(skip_serializing_if = "Option::is_none"))]
+    pub changes: Option<ReviewedChanges>,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum HubCommand {
     Configure(Configuration),
@@ -1002,6 +1033,8 @@ pub enum HubCommand {
     RunAction {
         run_id: String,
         request: ActionRequest,
+        #[cfg_attr(test, serde(skip_serializing_if = "Option::is_none"))]
+        guard: Option<Box<GitGuard>>,
     },
     CancelAction {
         run_id: String,

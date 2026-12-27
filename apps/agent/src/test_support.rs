@@ -35,6 +35,7 @@ impl Drop for Sandbox {
 
 pub fn context() -> Context<'static> {
     Context {
+        guard: None,
         cancel: Box::leak(Box::new(Cancel::new())),
         output: Box::leak(Box::new(ActionOutput::new())),
     }

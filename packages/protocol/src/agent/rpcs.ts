@@ -3,7 +3,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
-import { ReportedCheckout } from "../domain/checkout.ts";
+import { ChangedFile, ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Count } from "../domain/count.ts";
 import { DiskUseResult } from "../domain/diskUse.ts";
@@ -12,6 +12,7 @@ import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
+import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
@@ -20,6 +21,20 @@ import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } f
 import { ReportedUsage } from "./reportedUsage.ts";
 
 import type { MachineId } from "../domain/machine.ts";
+
+export const GitGuard = Schema.Struct({
+  repositoryKey: RepositoryKey,
+  branch: Schema.NullOr(Schema.String),
+  commit: Schema.NullOr(Schema.String),
+  upstream: Schema.optionalKey(Schema.String),
+  changes: Schema.optionalKey(
+    Schema.Struct({
+      changed: Schema.Array(ChangedFile),
+      untracked: Schema.Array(Schema.String),
+    }),
+  ),
+});
+export type GitGuard = typeof GitGuard.Type;
 
 export class CurrentMachine extends Context.Service<CurrentMachine, { readonly id: MachineId }>()(
   "fleetfrog/CurrentMachine",
@@ -57,7 +72,7 @@ export const HubCommand = Schema.TaggedUnion({
   },
   Refresh: {},
   RefreshLimits: {},
-  RunAction: { runId: RunId, request: ActionRequest },
+  RunAction: { runId: RunId, request: ActionRequest, guard: Schema.optionalKey(GitGuard) },
   CancelAction: { runId: RunId },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {

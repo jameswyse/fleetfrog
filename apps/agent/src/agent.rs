@@ -77,6 +77,7 @@ fn read_capabilities() -> AgentCapabilities {
         reports_live_usage: true,
         paces_git_status: true,
         measures_disk_use: true,
+        checks_git_state: true,
     }
 }
 
@@ -384,7 +385,11 @@ impl Session {
             }
             HubCommand::Refresh {} => self.reschedule(true),
             HubCommand::RefreshLimits {} => self.limits_refresh.notify_one(),
-            HubCommand::RunAction { run_id, request } => self.runner.run(run_id, request),
+            HubCommand::RunAction {
+                run_id,
+                request,
+                guard,
+            } => self.runner.run(run_id, request, guard),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();

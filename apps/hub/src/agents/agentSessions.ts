@@ -319,7 +319,16 @@ export class AgentSessions extends Context.Service<
             const session = current.get(machineId);
 
             return session
-              ? Option.some(new Map(current).set(machineId, { ...session, capabilities }))
+              ? Option.some(
+                  new Map(current).set(machineId, {
+                    ...session,
+                    capabilities: {
+                      ...session.capabilities,
+                      allowedTiers: capabilities.allowedTiers,
+                      policyReadable: capabilities.policyReadable,
+                    },
+                  }),
+                )
               : Option.none();
           }),
         ),
@@ -328,7 +337,10 @@ export class AgentSessions extends Context.Service<
 
           if (
             session === undefined ||
-            (expectedSince !== undefined && session.since !== expectedSince)
+            (expectedSince !== undefined && session.since !== expectedSince) ||
+            (command._tag === "RunAction" &&
+              command.guard !== undefined &&
+              session.capabilities.checksGitState !== true)
           ) {
             return null;
           }

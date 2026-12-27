@@ -116,6 +116,63 @@ pub async fn fetch_repository(
     Ok(succeeded(ActionResult::Fetched))
 }
 
+async fn checked_status(
+    location: &CheckoutLocation,
+    status: Result<GitStatus, CommandFailed>,
+    context: &Context<'_>,
+    pull_key: Option<&str>,
+) -> Result<Option<GitStatus>, CommandFailed> {
+    let guard = context.guard;
+    let Some(key) = pull_key.or_else(|| guard.map(|review| review.repository_key.as_str())) else {
+        return status.map(Some);
+    };
+    let Some(live) = git::locate_checkout(&location.path).await else {
+        return Ok(None);
+    };
+
+    if live.path != location.path
+        || live.common_directory != location.common_directory
+        || live.identity.key() != key
+    {
+        return Ok(None);
+    }
+
+    let status = status?;
+    if let Some(review) = guard {
+        if review.repository_key != key
+            || review.branch.as_deref() != status.head.name()
+            || review.commit.as_ref() != status.last_commit.as_ref().map(|commit| &commit.sha)
+            || review.upstream.as_ref().is_some_and(|name| {
+                !matches!(&status.head, Head::Branch { upstream: Some(upstream), .. } if upstream.name == *name)
+            })
+        {
+            return Ok(None);
+        }
+
+        if let Some(changes) = &review.changes
+            && (status.changed.total != changes.changed.len() as Count
+                || status.untracked.total != changes.untracked.len() as Count
+                || status.untracked.items != changes.untracked
+                || status.changed.items.len() != changes.changed.len()
+                || status
+                    .changed
+                    .items
+                    .iter()
+                    .zip(&changes.changed)
+                    .any(|(file, expected)| {
+                        file.path != expected.path
+                            || file.original_path != expected.original_path
+                            || file.staged != expected.staged
+                            || file.unstaged != expected.unstaged
+                    }))
+        {
+            return Ok(None);
+        }
+    }
+
+    Ok(Some(status))
+}
+
 /// Fetches and fast-forwards the checked-out branch. The checkout's state is checked before the
 /// fetch and again after it, so changes made meanwhile still stop the pull.
 pub async fn pull_checkout(
@@ -123,21 +180,16 @@ pub async fn pull_checkout(
     repository_key: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let checked_status = async || {
-        let status = git::selected_status(location).await;
-        let confirmed = git::locate_checkout(&location.path)
-            .await
-            .is_some_and(|live| {
-                live.path == location.path
-                    && live.common_directory == location.common_directory
-                    && live.identity.key() == repository_key
-            });
-        if !confirmed {
-            return Ok(None);
-        }
-        status.map(Some)
+    let read = async || {
+        checked_status(
+            location,
+            git::selected_status(location).await,
+            context,
+            Some(repository_key),
+        )
+        .await
     };
-    let Some(before) = checked_status().await? else {
+    let Some(before) = read().await? else {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     };
     if let Some(reason) = pull_blocker(&before) {
@@ -146,7 +198,7 @@ pub async fn pull_checkout(
 
     fetch_all(location, context).await?;
 
-    let Some(status) = checked_status().await? else {
+    let Some(status) = read().await? else {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     };
     if let Some(reason) = pull_blocker(&status) {
@@ -257,7 +309,16 @@ pub async fn switch_branch(
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
     say_where_changes_went(location, async {
-        let status = git::read_git_status(location).await?;
+        let Some(status) = checked_status(
+            location,
+            git::read_git_status(location).await,
+            context,
+            None,
+        )
+        .await?
+        else {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        };
 
         if let Some(reason) = switch_blocker(&status, branch) {
             return Ok(skipped(reason));
@@ -352,7 +413,16 @@ pub async fn stash_changes(
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
     say_where_changes_went(location, async {
-        let status = git::selected_status(location).await?;
+        let Some(status) = checked_status(
+            location,
+            git::selected_status(location).await,
+            context,
+            None,
+        )
+        .await?
+        else {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        };
 
         if let Some(reason) = stash_blocker(&status) {
             return Ok(skipped(reason));
