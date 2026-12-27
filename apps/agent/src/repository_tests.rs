@@ -2988,7 +2988,16 @@ async fn untracked_work_where_git_puts_a_tracked_file_back_is_never_lost() {
     git(&home.path("main"), &["init", "plan"]).await;
     git(
         &home.path("main/plan"),
-        &["commit", "--allow-empty", "-m", "Inner"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Inner",
+        ],
     )
     .await;
     refuses("plan").await;
