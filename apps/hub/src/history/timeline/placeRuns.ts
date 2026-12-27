@@ -53,51 +53,53 @@ export function ownRuns(
 
 type Runs = Array.NonEmptyReadonlyArray<Run>;
 
-function runAt(runs: Runs, at: number | null) {
-  const current = runs.findLast((run) => at !== null && run.at !== null && run.at <= at);
+type Sources = ReadonlyMap<FamilySession["session"], readonly OwnRun[]>;
 
-  return current ?? runs[1] ?? runs[0];
+function runAt(runs: Runs, times: readonly OwnRun[], at: number | null) {
+  const current = times.findLastIndex((run) => at !== null && run.at !== null && run.at <= at);
+
+  return runs[current] ?? runs[1] ?? runs[0];
 }
 
 export function placeRuns(
-  root: FamilySession,
+  own: Runs,
+  sources: Sources,
   subagents: readonly FamilySession[],
-  prompts: readonly PromptEvent[],
+  asked: ReadonlyMap<string, readonly PromptEvent[]>,
   copies: ReadonlyMap<string, PromptEvent>,
 ) {
-  const asked = Map.groupBy(prompts, ({ session }) => session);
   const children = Map.groupBy(subagents, ({ parent }) => parent);
   const started: Run[] = [];
 
-  const runsOf = (member: FamilySession, hosts: Runs | null) =>
-    Array.map(
-      ownRuns(member, asked.get(member.session) ?? [], copies.get(member.session)),
-      (run): Run => ({ ...run, host: hosts && runAt(hosts, run.at) }),
-    );
+  const placeChildren = (
+    parent: FamilySession["session"],
+    hosts: Runs,
+    times: readonly OwnRun[] = hosts,
+  ) => {
+    for (const child of children.get(parent) ?? []) {
+      const runs = Array.map(
+        ownRuns(child, asked.get(child.session) ?? [], copies.get(child.session)),
+        (run): Run => ({ ...run, host: runAt(hosts, times, run.at) }),
+      );
 
-  const placeChildren = (parent: FamilySession, hosts: Runs) => {
-    for (const child of children.get(parent.session) ?? []) {
-      const runs = runsOf(child, hosts);
       started.push(...runs);
-      placeChildren(child, runs);
+      placeChildren(child.session, runs);
     }
   };
 
-  const own = runsOf(root, null);
-  placeChildren(root, own);
+  for (const [session, times] of sources) {
+    placeChildren(session, own, times);
+  }
 
-  return { prompts: own, started };
+  return started;
 }
 
 export function copiedRuns(
-  copy: FamilySession,
-  prompts: readonly PromptEvent[],
+  runs: readonly OwnRun[],
   latest: readonly Run[],
   match: "position" | "time",
 ) {
-  const runs = ownRuns(copy, prompts, undefined);
-
-  if (match === "position" && runs.length === latest.length) {
+  if (match === "position") {
     return runs.map(({ from }, index) => ({ from, run: latest[index] }));
   }
 
@@ -129,43 +131,34 @@ export function runsWithWork(runs: readonly Run[], worked: (run: Run) => boolean
   return runs.filter((run) => kept.has(run));
 }
 
-export function runDuring(root: FamilySession, prompts: readonly PromptEvent[], ordinal: number) {
-  const runs = ownRuns(
-    root,
-    prompts.filter(({ session }) => session === root.session),
-    undefined,
-  );
-
+export function runDuring(runs: Runs, ordinal: number) {
   const index = runs.findLastIndex(({ from }) => from <= ordinal);
-  const run = runs[index] ?? runs[0];
 
-  return {
-    ...run,
-    startsAfter: index > 1 ? run.at : null,
-    startsBefore: Math.min(...runs.slice(index + 1).map(({ at }) => at ?? Infinity)),
-  };
+  return { ...(runs[index] ?? runs[0]), index };
 }
 
 export function startedDuring<Subagent extends FamilySession>(
-  { session, startsAfter, startsBefore }: ReturnType<typeof runDuring>,
+  { index }: ReturnType<typeof runDuring>,
+  sources: Sources,
   subagents: readonly Subagent[],
 ) {
   const children = Map.groupBy(subagents, ({ parent }) => parent);
   const running: Subagent[] = [];
 
-  const visit = (parent: FamilySession["session"], before: number) => {
+  const visit = (parent: FamilySession["session"], after: number, before: number) => {
     for (const child of children.get(parent) ?? []) {
-      if (
-        (child.activeAt ?? Infinity) >= (startsAfter ?? -Infinity) &&
-        (child.startedAt ?? -Infinity) < before
-      ) {
+      if ((child.activeAt ?? Infinity) >= after && (child.startedAt ?? -Infinity) < before) {
         running.push(child);
-        visit(child.session, Infinity);
+        visit(child.session, after, Infinity);
       }
     }
   };
 
-  visit(session, startsBefore);
+  for (const [session, runs] of sources) {
+    const after = index > 1 ? (runs[index]?.at ?? -Infinity) : -Infinity;
+    const before = Math.min(...runs.slice(index + 1).map(({ at }) => at ?? Infinity));
+    visit(session, after, before);
+  }
 
   return running;
 }

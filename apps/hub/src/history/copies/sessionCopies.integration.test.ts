@@ -71,8 +71,8 @@ const recordings = Effect.gen(function* () {
       startedIn?: string | null;
     } = {},
   ) {
-    const session = parent ? parent.native : native;
-    const subagent = parent ? SubagentId.make(native) : null;
+    const session = parent && tool !== "codex" ? parent.native : native;
+    const subagent = parent && tool !== "codex" ? SubagentId.make(native) : null;
 
     const appended = yield* history.append(machineId, {
       ...claude,
@@ -1516,6 +1516,69 @@ test(
         (yield* listed(reader.client)).map((row) => row.session),
         [from.id, latest.id].toSorted(),
       );
+    }),
+  ),
+);
+
+test(
+  "a retimed Codex copy keeps subagents and their usage under the original prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter } = yield* recordings;
+      const tool = "codex";
+
+      const messages = [
+        start,
+        line({ ...common, at: time(1), kind: "user", body: "Check the pump" }),
+        reply(2, "Done"),
+        line({ ...common, at: time(3), kind: "user", body: "Check the valve" }),
+        reply(8, "Done"),
+      ];
+
+      const original = yield* record(messages, { tool });
+
+      const run = (parent: Recorded, minute: number, output: number) => {
+        const last = { input: 400, output, cached: 0, reasoning: 0 };
+        const at = time(minute);
+
+        return record(
+          [
+            line({ ...common, at, kind: "session", body: folder }),
+            line({
+              ...common,
+              at,
+              kind: "usage",
+              model: "gpt-5",
+              turn: randomUUID(),
+              request: null,
+              last,
+              total: last,
+            }),
+          ],
+          { tool, parent },
+        );
+      };
+
+      const helper = yield* run(original, 4, 100);
+      const nested = yield* run(helper, 5, 50);
+
+      const { id: session } = yield* record(
+        messages.map((row) => row.replace("T10:", "T11:")),
+        { tool, from: original },
+      );
+
+      yield* usageCounter.countStale;
+      const { prompts } = yield* reader.client("Timeline", { session, order: "time" });
+      assert.deepEqual(
+        prompts.map(({ tokens }) => tokens?.output ?? 0),
+        [0, 150],
+      );
+      const steps = yield* reader.client("PromptSteps", { session, at: 3 });
+      assert.match(steps.runs, [
+        { session },
+        { session: helper.id, parent: 0 },
+        { session: nested.id, parent: 1 },
+      ]);
     }),
   ),
 );
