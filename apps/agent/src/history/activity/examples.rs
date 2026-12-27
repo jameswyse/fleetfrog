@@ -215,6 +215,96 @@ fn uploaded(upload: ActivityUpload) -> (Vec<Batch>, Ended) {
 }
 
 #[test]
+fn codex_renames_record_both_paths_without_counting_the_patch_twice() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::Codex;
+    let change = json!({"type":"event_msg","payload":{"type":"item_completed","item":{
+        "type":"FileChange","id":"move","status":"completed","changes":{
+            "/orchard/old.rs":{"type":"update","move_path":"/orchard/new.rs",
+                "unified_diff":"@@ -1 +1,2 @@\n-old\n+new\n+another"}
+        }
+    }}});
+    let file = log_file(tool, &home, &format!("{change}\n"));
+    let (facts, _) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
+
+    assert_eq!(
+        facts[0]["files"],
+        json!([
+            {"path":"/orchard/old.rs","added":2,"removed":1},
+            {"path":"/orchard/new.rs","added":0,"removed":0}
+        ])
+    );
+
+    let call = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call","name":"apply_patch","call_id":"move","input":"patch"
+    }});
+    let output = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call_output","call_id":"move","output":"Success"
+    }});
+    let before = format!("{call}\n{change}\n");
+    let file = log_file(tool, &home, &format!("{before}{output}\n"));
+    let (_, checkpoint) = facts_from(
+        &file,
+        &Checkpoint::start(tool, Some(3)),
+        Some(before.len() as u64),
+    );
+    let saved = serde_json::to_vec(&checkpoint).unwrap();
+    let (direct, _) = facts_from(&file, &serde_json::from_slice(&saved).unwrap(), None);
+    assert_eq!(
+        direct.iter().find_map(|row| row.get("files")),
+        Some(&facts[0]["files"])
+    );
+
+    let mut failed = change;
+    failed["payload"]["item"]["status"] = json!("failed");
+    let file = log_file(tool, &home, &format!("{call}\n{failed}\n{output}\n"));
+    let (rows, _) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
+    assert!(rows.iter().all(|row| row.get("files").is_none()));
+}
+
+#[test]
+fn claude_records_only_successful_notebook_edits() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let call = json!({"type":"assistant","message":{"role":"assistant","content":[
+        {"type":"tool_use","id":"cell","name":"NotebookEdit","input":{"notebook_path":"fruit.ipynb"}}
+    ]}});
+    let result = json!({"type":"user","message":{"role":"user","content":[
+        {"type":"tool_result","tool_use_id":"cell","content":"Done"}
+    ]},"toolUseResult":{"notebook_path":"fruit.ipynb","edit_mode":"replace",
+        "old_source":"apple","new_source":"lime\npear"}});
+    let mut insert = result.clone();
+    insert["toolUseResult"]["edit_mode"] = json!("insert");
+    let mut delete = result.clone();
+    delete["toolUseResult"]["edit_mode"] = json!("delete");
+    let mut failed = result.clone();
+    failed["message"]["content"][0]["is_error"] = json!(true);
+    let mut error = result.clone();
+    error["toolUseResult"]["error"] = json!("No such cell");
+    let mut read = result.clone();
+    read["toolUseResult"] = json!({"notebook_path":"fruit.ipynb","cells":[]});
+    for (row, counts) in [
+        (result, Some((2, 1))),
+        (insert, Some((2, 0))),
+        (delete, Some((0, 1))),
+        (failed, None),
+        (error, None),
+        (read, None),
+    ] {
+        let file = log_file(tool, &home, &format!("{call}\n{row}\n"));
+        let (facts, _) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
+        let files = facts.iter().find_map(|fact| fact.get("files"));
+
+        assert_eq!(
+            files.cloned(),
+            counts.map(|(added, removed)| json!([
+                {"path":"fruit.ipynb","added":added,"removed":removed}
+            ]))
+        );
+    }
+}
+
+#[test]
 fn claude_counts_the_recorded_attachment_even_when_it_ends_mid_instruction() {
     let home = Sandbox::new();
     let tool = HistoryTool::ClaudeCode;
