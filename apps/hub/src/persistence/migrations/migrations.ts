@@ -115,6 +115,7 @@ import { approvalRequests } from "./0115_approvalRequests.ts";
 import { permanentApprovals } from "./0116_permanentApprovals.ts";
 import { settingsApprovals } from "./0117_settingsApprovals.ts";
 import { personalApprovals } from "./0118_personalApprovals.ts";
+import { activityRereads } from "./0119_activityRereads.ts";
 import { earlierCalls } from "./0120_earlierCalls.ts";
 
 export const migrations = {
@@ -235,5 +236,6 @@ export const migrations = {
   "0116_permanentApprovals": permanentApprovals,
   "0117_settingsApprovals": settingsApprovals,
   "0118_personalApprovals": personalApprovals,
+  "0119_activityRereads": activityRereads,
   "0120_earlierCalls": earlierCalls,
 };

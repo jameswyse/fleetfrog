@@ -132,7 +132,9 @@ export const saveActivity = Effect.fnUntraced(function* (
   }
 
   if (startsAgain && to.reader === stored.activity.reader && stored.activity.rows > 0) {
-    yield* detachActivity(owner, session);
+    yield* sql`update history_activity set awaiting_reread=true
+      where owner=${owner} and session=${session} and source='log'
+        and reader=${to.reader} and not awaiting_reread`;
   }
 
   const latest = new Map(rows.map((row) => [`${row.kind} ${row.key}`, row]));
@@ -144,9 +146,9 @@ export const saveActivity = Effect.fnUntraced(function* (
       as r(kind text,key text,at timestamptz,until timestamptz,event integer,turn text,call text,
         request text,details jsonb)
     on conflict(owner,session,source,kind,key) do update
-    set reader=excluded.reader,at=excluded.at,until=excluded.until,event=excluded.event,
+    set awaiting_reread=false,reader=excluded.reader,at=excluded.at,until=excluded.until,event=excluded.event,
       turn=excluded.turn,call=excluded.call,request=excluded.request,details=excluded.details
-    where (a.reader,a.at,a.until,a.event,a.turn,a.call,a.request,a.details) is distinct from
+    where a.awaiting_reread or (a.reader,a.at,a.until,a.event,a.turn,a.call,a.request,a.details) is distinct from
       (excluded.reader,excluded.at,excluded.until,excluded.event,excluded.turn,excluded.call,
         excluded.request,excluded.details)`;
 
@@ -154,21 +156,27 @@ export const saveActivity = Effect.fnUntraced(function* (
     yield* stopCountingSummaries(owner, session, summaries);
   }
 
-  const recordsBranch = rows.some((row) => row.kind === "settings" && row.branch !== undefined);
+  const recordsSettings = rows.some((row) => row.kind === "settings");
+
+  const complete = to.events === stored.events;
 
   yield* sql`with removed as (
       delete from history_activity where owner=${owner} and session=${session}
-        and ${to.events === stored.events} and source='log' and reader<${to.reader}
+        and ${complete} and source='log' and (awaiting_reread or reader<${to.reader})
       returning kind,key
     )
     update history_sessions set activity_reader=${to.reader},activity_events=${to.events},
+      previous_activity_events=case when ${complete} then 0
+        when ${startsAgain} then greatest(previous_activity_events,activity_events)
+        else previous_activity_events end,
       activity_rows=${to.rows},activity_chain=${to.chain},
       read_events=case when exists(
         select 1 from history_thread_evidence where owner=${owner} and session=${session}
           and sent_at is not null and (${startsAgain} or call=any(${calls}::text[])
             or call in (select key from removed where kind='tool'))
-      ) then 0 else read_events end
-      ${recordsBranch ? sql`,counted_chain=null` : sql``}
+      ) then 0 else read_events end,
+      counted_chain=case when ${recordsSettings} or exists(select 1 from removed where kind='settings')
+        then null else counted_chain end
     where owner=${owner} and session=${session}`;
 
   return Position.make({ position: to });

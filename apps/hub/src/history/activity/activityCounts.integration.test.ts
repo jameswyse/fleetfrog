@@ -832,6 +832,26 @@ test(
 );
 
 test(
+  "a prepared call kept during a reread is not also counted as missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, history, machineId } = yield* countedHub;
+      const events = [said("user", 0), ...ran("one", "pnpm test", minute(1))];
+      const { recording, position } = yield* upload({ events, rows: [] });
+      yield* prepare;
+      yield* history.activity(machineId, {
+        ...recording,
+        transcript: position,
+        events: 1,
+        chain: "b".repeat(32),
+        rows: [{ kind: "settings", key: "start", version: "2" }],
+      });
+      assert.match(yield* countCalls(reader.client), { total: { calls: 1 }, uncounted: 0 });
+    }),
+  ),
+);
+
+test(
   "a session that changed is left out and reported until its calls are prepared again",
   liveEffect(() =>
     Effect.gen(function* () {

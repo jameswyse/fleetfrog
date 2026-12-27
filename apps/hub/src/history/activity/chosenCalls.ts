@@ -41,10 +41,15 @@ export const chosenCalls = Effect.fnUntraced(function* (
   const inPeriod = source === "history_skill_loads" ? sql`true` : overlaps;
   const sessions = sql.and([visible, inPeriod, ...chosenSessions(sql, read)]);
 
+  const available = sql`(s.calls_prepared or exists(
+      select 1 from history_sessions h where h.owner=s.owner and h.session=s.session
+        and h.previous_activity_events>0 and starts_with(h.calls_prepared_from,h.chain || '/')
+    ))`;
+
   const readable = sql`select c.*,s.project,s.machine,s.tool as agent,s.fork_seen_at,
       s.numbering,${sessions} as chosen
     from ${sql(source)} c join retained_history_sessions s using(owner,session)
-    where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}`;
+    where ${available} and ${readableBy(sql, reader, "s")} and ${considered}`;
 
   const possibleOriginal = sql`(c.agent=any(${copiesWithoutTime}::text[]) or ${holds(sql`c.at`)})`;
   const originals = sql`select * from (${readable}) c where ${possibleOriginal}`;
@@ -76,6 +81,6 @@ export const chosenCalls = Effect.fnUntraced(function* (
       ...(program === undefined ? [] : [sql`${ranPrograms(sql, program)}<>'{}'`]),
       ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),
     ]),
-    uncounted: sql`(${sessions} and not s.calls_prepared)`,
+    uncounted: sql`(${sessions} and not ${available})`,
   };
 });
