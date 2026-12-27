@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
-import { HubRequestUnconfirmed, HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
+import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import {
@@ -318,56 +318,6 @@ const tools = {
 };
 
 const grouped = { ...layout, groups: [work, tools] };
-
-test(
-  "reverting a rename and display settings survives a second uncertain response",
-  testEffect(() => {
-    const changes: RepositoryLayout[] = [];
-
-    return Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(ViewControls, { ...props, layout: grouped });
-      const name = HtmlLocator.role("textbox", { name: "Name" });
-      yield* play.click(trigger);
-      yield* play.click(updatedRadio);
-      yield* play.click(groupByOwner);
-      yield* play.click(groups);
-      yield* play.click(HtmlLocator.role("button", { name: "Edit Work" }));
-      yield* play.type(name, "Client");
-      yield* play.click(apply);
-      yield* play.expect(Locator.text("may have applied")).toExist();
-      yield* play.type(name, "Work");
-      yield* play.click(HtmlLocator.role("tab", { name: "Display" }));
-      yield* play.click(nameRadio);
-      yield* play.click(groupByOwner);
-      yield* play.click(apply);
-      yield* play.expect(Locator.text("may have applied")).toExist();
-      yield* play.click(apply);
-      assert.equal(changes.length, 3);
-      assert.deepEqual(changes[2], grouped);
-      assert.deepEqual(changes[1], grouped);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          CurrentLayout.toLayer(() => Stream.make(grouped).pipe(Stream.concat(Stream.never))),
-          Layer.mock(RepositoryLayoutService, {
-            change: (update) =>
-              Effect.gen(function* () {
-                const result = update(changes[0] ?? grouped);
-                assert(!(result instanceof WriteRejected));
-                changes.push(result);
-
-                if (changes.length < 3) {
-                  return yield* new HubRequestUnconfirmed();
-                }
-
-                return undefined;
-              }),
-          }),
-        ).pipe(Layer.provideMerge(TestHost.layer())),
-      ),
-    );
-  }),
-);
 
 test(
   "undoing a move restores the previous group while unchecking the owner removes membership",

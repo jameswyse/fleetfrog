@@ -25,7 +25,6 @@ export const GroupOpening = Schema.Struct({
 export const GroupChanges = Schema.Struct({
   expected: Schema.Array(RepositoryGroup),
   next: Schema.Array(RepositoryGroup),
-  unconfirmed: Schema.optionalKey(Schema.Array(Schema.Array(RepositoryGroup))),
 });
 
 export function repositoryMembers(
@@ -95,10 +94,9 @@ export function repositoryGroups(set: GroupSet): RepositoryGroup[] {
   }));
 }
 
-function mergeGroups(
+export function applyGroups(
   layout: RepositoryLayout,
-  expected: readonly RepositoryGroup[],
-  next: readonly RepositoryGroup[],
+  { expected, next }: typeof GroupChanges.Type,
 ) {
   let updated = layout;
 
@@ -156,21 +154,4 @@ function mergeGroups(
       (a, b) => (ranked.get(a.id) ?? Infinity) - (ranked.get(b.id) ?? Infinity),
     ),
   };
-}
-
-export function applyGroups(
-  layout: RepositoryLayout,
-  { expected, next, unconfirmed }: typeof GroupChanges.Type,
-) {
-  let baseline = expected;
-
-  for (const attempt of unconfirmed ?? []) {
-    const replay = mergeGroups(layout, baseline, attempt);
-
-    if (!(replay instanceof WriteRejected) && Equal.equals(replay.groups, layout.groups)) {
-      baseline = attempt;
-    }
-  }
-
-  return mergeGroups(layout, baseline, next);
 }
