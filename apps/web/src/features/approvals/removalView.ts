@@ -23,8 +23,11 @@ import type { FoundItems } from "@fleetfrog/protocol/dashboard/approvals";
 
 const day = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
-const named = <M>(h: Html.H<M>, name: string) =>
-  h.span.attr("translate", "no").class(`min-w-0 grow basis-28 break-all ${code}`).children(name);
+const named = <M>(h: Html.H<M>, name: string, basis: "basis-28" | "basis-full" = "basis-28") =>
+  h.span
+    .attr("translate", "no")
+    .class(`min-w-0 grow ${basis} wrap-anywhere ${code}`)
+    .children(name);
 
 const notes = <M>(h: Html.H<M>, lines: ReadonlyArray<string>) =>
   lines.map((line) => h.p.children(line));
@@ -77,7 +80,7 @@ export function trashLoss<M>(h: Html.H<M>, trash: Trash, revision: string) {
 
   const rows = trash.items.map((item) =>
     listRow(h, {
-      name: named(h, item.name),
+      name: named(h, item.name, "basis-full"),
       note: `${trashedNote(item, { severalMachines })}, trashed ${day.format(DateTime.toEpochMillis(item.trashedAt))}`,
     }),
   );
