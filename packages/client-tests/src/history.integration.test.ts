@@ -134,6 +134,15 @@ test(
         ],
         before: null,
       });
+      const checkout = { machine: machineId, folder, repository: "example.test/orchard" };
+      assert.match((yield* query("sessions-list", checkout)).structuredContent, {
+        sessions: [{ session: key.session }],
+      });
+      assert.match(
+        (yield* query("sessions-list", { ...checkout, repository: "example.test/pond" }))
+          .structuredContent,
+        { sessions: [] },
+      );
       assert.match((yield* query("sessions-search", { text })).structuredContent, {
         hits: [{ session: key.session, ...described }],
       });

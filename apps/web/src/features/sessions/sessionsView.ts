@@ -103,7 +103,7 @@ function chosen<Item>(items: ReadonlyArray<Item> | undefined) {
 }
 
 export function worked(search: SessionSearch, day: Day) {
-  const { edited, folder } = search;
+  const { edited, folder, repository } = search;
   const { from, to } = chosenDays(search, day);
 
   return {
@@ -111,6 +111,7 @@ export function worked(search: SessionSearch, day: Day) {
     ...(to !== undefined && { activeTo: to }),
     ...(edited !== undefined && { edited }),
     ...(folder !== undefined && { folder }),
+    ...(repository !== undefined && { repository }),
   };
 }
 

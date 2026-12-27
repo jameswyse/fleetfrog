@@ -159,6 +159,29 @@ test(
 );
 
 test(
+  "clearing the repository keeps the folder and machine selected",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const folder = "/srv/orchard";
+      const repository = "remote:example.test/orchard";
+      const machines = [MachineId.make(studio)];
+      const route = AppRoute.Sessions({ search: { folder, machines, repository } });
+      const { play, hub, pass, address } = yield* openPage(route);
+
+      assert.match(filtersAsked(hub.requests).at(-1), { folder, machines, repository });
+      const counted = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.match(counted?.payload, { folder, repository });
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      const searched = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.match(searched?.payload, { text: "sent. order", folder, repository });
+      yield* play.click(button("Remove filter: Repository example.test/orchard"));
+      assert.equal(address(), AppRoute.Sessions.href({ search: { folder, machines } }));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "typing a path in the filter row shows the sessions that edited that file",
   testEffect(() =>
     Effect.gen(function* () {
