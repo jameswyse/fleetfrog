@@ -432,7 +432,19 @@
     { "_tag": "ActionApproved", "action": "EmptyTrashAutomatically" },
     { "_tag": "ActionApproved", "action": "RemoveMachine" },
     { "_tag": "ActionDeclined", "action": "EmptyTrashAutomatically" },
-    { "_tag": "ActionDeclined", "action": "RemoveMachine" }
+    { "_tag": "ActionDeclined", "action": "RemoveMachine" },
+    { "_tag": "ActionRequested", "action": "DeleteProject" },
+    { "_tag": "ActionRequested", "action": "DeleteRecord" },
+    { "_tag": "ActionRequested", "action": "DeleteSession" },
+    { "_tag": "ActionRequested", "action": "DeleteLibraryVersion" },
+    { "_tag": "ActionApproved", "action": "DeleteProject" },
+    { "_tag": "ActionApproved", "action": "DeleteRecord" },
+    { "_tag": "ActionApproved", "action": "DeleteSession" },
+    { "_tag": "ActionApproved", "action": "DeleteLibraryVersion" },
+    { "_tag": "ActionDeclined", "action": "DeleteProject" },
+    { "_tag": "ActionDeclined", "action": "DeleteRecord" },
+    { "_tag": "ActionDeclined", "action": "DeleteSession" },
+    { "_tag": "ActionDeclined", "action": "DeleteLibraryVersion" }
   ],
   "details": [
     { "fleetAccess": true },

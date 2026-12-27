@@ -19,6 +19,10 @@ fn about(area: &str) -> &'static str {
         "stash" => "Put a copy's changes aside",
         "discard" => "Ask to throw away a copy's changes",
         "library-item" => "Ask to permanently delete a Library item",
+        "delete-project" => "Ask to permanently delete a project and its records",
+        "delete-record" => "Ask to permanently delete a project record",
+        "delete-session" => "Ask to permanently delete a session and its copies",
+        "library-version" => "Ask to permanently delete one version of a Library item",
         "requests" => "What you were asked to approve, and what you decided",
         "rescan" => "Look for repos and changes again",
         "inspect" => "Check what only one copy of a repo holds",
@@ -78,6 +82,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return match area {
             "fetch" | "pull" | "switch" | "stash" | "discard" => copies(page, current, area, input),
             "library-item" => library_item(page, current),
+            "delete-project" => delete_project(page, current),
+            "delete-record" => delete_record(page, current),
+            "delete-session" => delete_session(page, current),
+            "library-version" => library_version(page, current),
             "requests" => requests(page, current),
             "clone" => clone(page, current, input),
             "rescan" => rescan(page, current),
@@ -519,6 +527,8 @@ pub fn library_question(current: &Value) -> Option<String> {
     ))
 }
 
+const ASKS: &str = "Nothing is deleted until you approve it.";
+
 fn library_item(page: &mut Page, current: &Value) -> Option<()> {
     page.title(library_question(current)?);
     let item = shell_word(current["item"].as_str()?);
@@ -526,12 +536,231 @@ fn library_item(page: &mut Page, current: &Value) -> Option<()> {
         "Ask to delete it for good with",
         format!("fleetfrog actions run library-item --target {item}"),
     );
-    page.note("Nothing is deleted until you approve it.");
+    page.note(ASKS);
     page.hint(
         "Put it aside instead with",
         format!("fleetfrog library archive {item}"),
     );
     Some(())
+}
+
+fn version_details(entry: &Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(kind) = entry["kind"].as_str().filter(|kind| !kind.is_empty()) {
+        parts.push(one_line(kind));
+    }
+    if let Some(file) = entry["file"].as_str().filter(|file| !file.is_empty()) {
+        parts.push(one_line(file));
+    }
+    if let Some(files) = entry["files"].as_u64().filter(|files| *files > 0) {
+        parts.push(counted(files, "file", "files"));
+    }
+    if let Some(size) = entry["size"].as_f64() {
+        parts.push(bytes(size));
+    }
+    parts.join(", ")
+}
+
+fn delete_project(page: &mut Page, current: &Value) -> Option<()> {
+    let id = current["projectId"].as_str()?;
+    let records = current["records"].as_u64()?;
+    let problems = current["openProblems"].as_u64()?;
+    let links = current["links"].as_u64()?;
+    page.title(one_line(current["name"].as_str()?));
+    page.facts(
+        0,
+        &[
+            &counted(records, "record", "records"),
+            &counted(problems, "open problem", "open problems"),
+            &counted(links, "link", "links"),
+        ],
+        None,
+    );
+    page.hint(
+        "Ask to delete it for good with",
+        format!(
+            "fleetfrog actions run delete-project --target {}",
+            shell_word(id)
+        ),
+    );
+    page.note(ASKS);
+    page.note("Files, Library items and sessions stay.");
+    Some(())
+}
+
+pub fn delete_project_question(current: &Value) -> Option<String> {
+    let name = one_line(current["name"].as_str()?);
+    let records = current["records"].as_u64()?;
+    let problems = current["openProblems"].as_u64()?;
+    let links = current["links"].as_u64()?;
+    Some(format!(
+        "Ask to permanently delete the project {name}? It has {}, {} and {}. Files, Library items and sessions stay. {ASKS}",
+        counted(records, "record", "records"),
+        counted(problems, "open problem", "open problems"),
+        counted(links, "link", "links"),
+    ))
+}
+
+fn delete_record(page: &mut Page, current: &Value) -> Option<()> {
+    let id = current["recordId"].as_str()?;
+    let title = one_line(current["title"].as_str()?);
+    let kind = one_line(current["kind"].as_str()?);
+    let project = one_line(current["project"].as_str()?);
+    let reports = current["reports"].as_u64().unwrap_or(0);
+    let place = format!("{kind} in {project}");
+    let report = if reports > 0 {
+        counted(reports, "report", "reports")
+    } else {
+        String::new()
+    };
+    page.title(title);
+    page.facts(0, &[&place, &report], None);
+    page.hint(
+        "Ask to delete it for good with",
+        format!(
+            "fleetfrog actions run delete-record --target {}",
+            shell_word(id)
+        ),
+    );
+    page.note(ASKS);
+    if kind == "problem" {
+        page.note("Deleting a problem deletes every report of it.");
+    }
+    Some(())
+}
+
+pub fn delete_record_question(current: &Value) -> Option<String> {
+    let title = one_line(current["title"].as_str()?);
+    let project = one_line(current["project"].as_str()?);
+    let kind = one_line(current["kind"].as_str()?);
+    let reports = current["reports"].as_u64().unwrap_or(0);
+    let reports = if kind == "problem" && reports > 0 {
+        format!(
+            " It has {}. Deleting a problem deletes every report of it.",
+            counted(reports, "report", "reports")
+        )
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "Ask to permanently delete the {kind} record {title} from {project}?{reports} {ASKS}"
+    ))
+}
+
+fn delete_session(page: &mut Page, current: &Value) -> Option<()> {
+    let id = current["session"].as_str()?;
+    let started = current["startedAt"]
+        .as_str()
+        .and_then(Utc::parse)
+        .map(|at| format!("started {}", page.screen.when(at)))
+        .unwrap_or_else(|| "start time unknown".into());
+    let copies = current["copies"].as_u64()?;
+    let subagents = current["subagents"].as_u64()?;
+    let copies = if copies > 0 {
+        counted(copies, "other copy", "other copies")
+    } else {
+        "no other copies".into()
+    };
+    let subagents = if subagents > 0 {
+        counted(subagents, "subagent", "subagents")
+    } else {
+        "no subagents".into()
+    };
+    page.title(format!("Session {}", one_line(id)));
+    page.facts(0, &[&started, &copies, &subagents], None);
+    page.hint(
+        "Ask to delete it for good with",
+        format!(
+            "fleetfrog actions run delete-session --target {}",
+            shell_word(id)
+        ),
+    );
+    page.note(ASKS);
+    page.note("Collection stops even if work continues.");
+    Some(())
+}
+
+pub fn delete_session_question(current: &Value) -> Option<String> {
+    let id = one_line(current["session"].as_str()?);
+    let copies = current["copies"].as_u64()?;
+    let subagents = current["subagents"].as_u64()?;
+    let extra = match (copies, subagents) {
+        (0, 0) => "It has no other copies or subagents.".to_owned(),
+        (0, subagents) => format!("It has {}.", counted(subagents, "subagent", "subagents")),
+        (copies, 0) => format!("It has {}.", counted(copies, "other copy", "other copies")),
+        (copies, subagents) => format!(
+            "It has {} and {}.",
+            counted(copies, "other copy", "other copies"),
+            counted(subagents, "subagent", "subagents")
+        ),
+    };
+    Some(format!(
+        "Ask to permanently delete the session {id}? {extra} Collection stops even if work continues. {ASKS}"
+    ))
+}
+
+fn library_version(page: &mut Page, current: &Value) -> Option<()> {
+    let versions = current["versions"].as_array()?;
+    page.title(library_question(current)?);
+
+    page.gap();
+    let rows: Vec<Vec<Cell>> = versions
+        .iter()
+        .map(|entry| {
+            vec![
+                cell(entry["version"].as_u64().unwrap_or_default().to_string()).strong(),
+                cell(entry["kind"].as_str().unwrap_or_default()).quiet(),
+                cell(entry["file"].as_str().unwrap_or_default()),
+                cell(
+                    entry["files"]
+                        .as_u64()
+                        .filter(|files| *files > 1)
+                        .map(|files| files.to_string())
+                        .unwrap_or_default(),
+                ),
+                cell(entry["size"].as_f64().map(bytes).unwrap_or_default()),
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("VERSION").right(),
+            column("KIND").optional(),
+            column("FILE").shrinks_to(14).keeps_end(),
+            column("FILES").right().optional(),
+            column("SIZE").right(),
+        ],
+        &rows,
+    );
+    let item = shell_word(current["item"].as_str()?);
+    let version = versions.first()?["version"].as_u64()?;
+    page.hint(
+        "Ask to delete one version for good with",
+        format!("fleetfrog actions run library-version --target {item} version={version}"),
+    );
+    page.note(ASKS);
+    page.note("This skips the Trash, so it can't be put back.");
+    Some(())
+}
+
+pub fn library_version_question(current: &Value, change: &Value) -> Option<String> {
+    let title = one_line(current["title"].as_str()?);
+    let version = change["version"].as_u64()?;
+    let details = current["versions"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["version"].as_u64() == Some(version))
+        .map(version_details)
+        .unwrap_or_default();
+    let subject = if details.is_empty() {
+        format!("version {version} of {title}")
+    } else {
+        format!("version {version} of {title} ({details})")
+    };
+    Some(format!(
+        "Ask to permanently delete {subject}? This skips the Trash, so it can't be put back. {ASKS}"
+    ))
 }
 
 fn requests(page: &mut Page, current: &Value) -> Option<()> {
@@ -556,7 +785,10 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
     for request in &requests {
         let action = match request.action.as_str() {
             "Discard" => "Discard changes in",
-            "DeleteLibraryItem" => "Permanently delete",
+            "DeleteLibraryItem" | "DeleteLibraryVersion" => "Permanently delete",
+            "DeleteProject" => "Permanently delete the project",
+            "DeleteRecord" => "Permanently delete the project record",
+            "DeleteSession" => "Permanently delete the session",
             "DeleteCopy" => "Delete for good",
             "RemoveWorktree" => "Remove the worktree",
             "EmptyTrash" => "Delete for good from the Trash:",

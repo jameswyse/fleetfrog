@@ -126,7 +126,11 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             query["target"] = filter["machine"].take();
         }
-        if query["area"] == "library-item" && query["target"].is_string() {
+        if matches!(
+            query["area"].as_str(),
+            Some("library-item" | "library-version")
+        ) && query["target"].is_string()
+        {
             let mut filter = json!({"item":query["target"]});
             self.resolve("library-show", &mut filter).await?;
             query["target"] = filter["item"].take();
@@ -168,8 +172,17 @@ impl Account {
                         "Check what the worktree holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
                     ));
                 }
-                "library-item" => {
+                "library-item" | "library-version" => {
                     return Err(invalid("Choose a Library item with --target <item>."));
+                }
+                "delete-project" => {
+                    return Err(invalid("Choose a project with --target <project-id>."));
+                }
+                "delete-record" => {
+                    return Err(invalid("Choose a record with --target <record-id>."));
+                }
+                "delete-session" => {
+                    return Err(invalid("Choose a session with --target <session-id>."));
                 }
                 _ => {}
             }
@@ -211,6 +224,9 @@ impl Account {
                     fields.remove("item");
                     fields.remove("inspection-id");
                     fields.remove("target");
+                    fields.remove("project-id");
+                    fields.remove("record-id");
+                    fields.remove("session");
                 }
                 page["fields"] = json!(fields);
             }
@@ -274,7 +290,10 @@ impl Account {
                 Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",
-                Some("library-item") => "item",
+                Some("library-item" | "library-version") => "item",
+                Some("delete-project") => "project-id",
+                Some("delete-record") => "record-id",
+                Some("delete-session") => "session",
                 Some("prices") => "model",
                 _ => return Err(invalid("Only machines and prices take --target.")),
             };
@@ -379,5 +398,26 @@ mod tests {
             let fields = Map::from_iter([("custom-name".into(), json!(name))]);
             assert_eq!(changes(&schema, &fields, &typed), Some(typed));
         }
+    }
+
+    #[test]
+    fn library_version_takes_a_whole_number_as_a_field_value() {
+        let schema = json!({
+            "properties": {
+                "item": {"type": "string"},
+                "version": {"type": "integer"},
+                "reason": {"type": "string"}
+            },
+            "required": ["item", "version"]
+        });
+        let given = Map::from_iter([
+            ("item".into(), json!("i-1")),
+            ("version".into(), json!("2")),
+            ("reason".into(), json!("Old draft")),
+        ]);
+        assert_eq!(
+            changes(&schema, &given, &Value::Null),
+            Some(json!({"item": "i-1", "version": 2, "reason": "Old draft"}))
+        );
     }
 }

@@ -1,35 +1,15 @@
 import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { ApprovalFindings, AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
-import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
-import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
+import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
-import { revisionOf } from "../client/settingActions.ts";
 import { isArchived } from "../library/archivedItems.ts";
-import { libraryEditor } from "../library/libraryAccess.ts";
 import { recordsAbout } from "../projects/projectRecords.ts";
-import { askForApproval, lockRequests } from "./approvalRequests.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
-
-export const LibraryDeletion = Schema.Struct({
-  item: LibraryTarget.fields.item,
-  reason: Schema.optionalKey(AskingReason),
-});
-
-function describeInput() {
-  const { schema, definitions } = Schema.toJsonSchemaDocument(LibraryDeletion);
-
-  return {
-    ...schema,
-    description: "Ask your person to approve permanently deleting an active Library item.",
-    additionalProperties: false,
-    ...(Object.keys(definitions).length && { $defs: definitions }),
-  };
-}
 
 const isItem = Schema.is(LibraryTarget.fields.item);
 
@@ -46,7 +26,11 @@ const decodeItems = Schema.decodeUnknownEffect(
   ),
 );
 
-export const findLibraryItem = Effect.fnUntraced(function* (owner: UserId, item: string) {
+export const findLibraryItem = Effect.fnUntraced(function* (
+  owner: UserId,
+  item: string,
+  scope: "item" | "version" = "item",
+) {
   const sql = yield* SqlClient.SqlClient;
   const about = sql`s.item_id=i.id`;
 
@@ -67,7 +51,9 @@ export const findLibraryItem = Effect.fnUntraced(function* (owner: UserId, item:
         ) a) as records
     from library_items i
     where i.owner=${owner} and i.id=${item} and i.last_version>0 and i.trashed_at is null
-      and not ${isArchived(sql)}`.pipe(Effect.flatMap(decodeItems));
+      ${scope === "item" ? sql`and not ${isArchived(sql)}` : sql``}`.pipe(
+    Effect.flatMap(decodeItems),
+  );
 
   if (!found) {
     return {
@@ -101,11 +87,13 @@ export const findLibraryItem = Effect.fnUntraced(function* (owner: UserId, item:
   };
 });
 
-export const readDeletableItem = Effect.fnUntraced(function* (item: string) {
-  const { owner } = yield* libraryEditor;
-
+export const readDeletableItem = Effect.fnUntraced(function* (
+  owner: UserId,
+  item: string,
+  scope: "item" | "version",
+) {
   const { title, facts } = isItem(item)
-    ? yield* findLibraryItem(owner, item)
+    ? yield* findLibraryItem(owner, item, scope)
     : { title: undefined, facts: null };
 
   if (title === undefined) {
@@ -120,43 +108,72 @@ export const readDeletableItem = Effect.fnUntraced(function* (item: string) {
       .map(({ version, kind, file, files, size }) => ({ version, kind, file, files, size })),
   };
 
-  return {
-    current,
-    revision: revisionOf("DeleteLibraryItem", current),
-    inputs: { DeleteLibraryItem: describeInput() },
-    help: "Give item to ask for permanent deletion of every version. Your person approves it on a page, and it can't be undone. To put an item aside instead, use library-archive. Give a short reason for them to read, without secrets.",
-  };
+  return current;
 });
 
-export const askToDelete = Effect.fnUntraced(function* (
-  input: typeof LibraryDeletion.Type,
-  revision: string,
+export const lastVersion =
+  "This is the only version left. If the item is archived, ask the owner to restore it first. To delete the whole item, ask for approval through library-item.";
+
+const versionFields = ApprovalFindings.cases.DeleteLibraryVersion.fields;
+
+const decodeVersions = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      title: Schema.String,
+      files: versionFields.files,
+      records: Schema.Array(
+        Schema.Struct({ ...versionFields.records.value.fields, recordId: Schema.String }),
+      ),
+      remaining: versionFields.remaining,
+      save: Schema.String,
+    }),
+  ),
+);
+
+export const findLibraryVersion = Effect.fnUntraced(function* (
+  owner: UserId,
+  item: string,
+  version: number,
+  lock?: "forDecision",
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const caller = yield* CurrentCaller;
+  if (lock) {
+    yield* sql`select 1 from library_items where owner=${owner} and id=${item} for update`;
+    yield* sql`select 1 from library_versions where item_id=${item} and number=${version} for update`;
+  }
 
-      if (caller._tag !== "Grant") {
-        return yield* new Denied();
-      }
+  const [found] = yield* sql`select i.title,v.save_id as save,
+    (select json_agg(json_build_object('path',path,'size',size) order by position)
+      from library_files where save_id=v.save_id) as files,
+    array(select number from library_versions where item_id=i.id and number<>${version}
+      and trashed_at is null order by number desc) as remaining,
+    (select coalesce(json_agg(json_build_object('kind',kind,'title',title,'recordId',record_id) order by sequence desc),'[]')
+      from project_records where owner=${owner} and library_item=i.id and library_version=v.number
+        and title is not null) as records
+    from library_items i join library_versions v on v.item_id=i.id
+    where i.owner=${owner} and i.id=${item} and v.number=${version} and v.trashed_at is null
+      and i.trashed_at is null`.pipe(Effect.flatMap(decodeVersions));
 
-      yield* lockRequests(caller.owner);
-      const page = yield* readDeletableItem(input.item);
-
-      if (page.revision !== revision) {
-        return yield* new ActionChanged();
-      }
-
-      return yield* askForApproval(caller, {
-        action: "DeleteLibraryItem",
-        target: input.item,
-        name: page.current.title,
-        input,
-        revision,
-        seen: page.current.versions.map(({ version }) => String(version)),
-      });
-    }),
-  );
-}, Effect.uninterruptible);
+  return {
+    title: found && `${found.title} · version ${version}`,
+    machine: undefined,
+    facts: found,
+    problem: !found
+      ? "This version is no longer available."
+      : found.remaining.length === 0
+        ? lastVersion
+        : null,
+    describe: (): ApprovalFindings | null =>
+      !found
+        ? null
+        : {
+            _tag: "DeleteLibraryVersion",
+            item,
+            version,
+            remaining: found.remaining,
+            files: found.files.map(({ path, size }) => ({ path: showUnseen(path), size })),
+            records: found.records.map(({ kind, title }) => ({ kind, title: showUnseen(title) })),
+          },
+  };
+});

@@ -2,6 +2,7 @@ import { Array, Effect, Schema, SchemaGetter, Struct } from "effect";
 
 import { LibrarySort } from "../library/libraryItem.ts";
 import { ProjectId, SessionOrder } from "./history.ts";
+import { MachineId } from "./machine.ts";
 import { ReadingRange } from "./machineReading.ts";
 import { UsageGrouping } from "./usage.ts";
 
@@ -120,6 +121,7 @@ export type LibrarySectioning = typeof LibrarySectioning.Type;
 
 export const LibraryView = Schema.Struct({
   layout: Schema.Literals(["list", "grid"]),
+  smallTiles: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   sort: LibrarySort,
   sections: LibrarySectioning.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("folder" as const)),
@@ -133,6 +135,7 @@ export type LibraryView = typeof LibraryView.Type;
 
 export const defaultLibraryView: LibraryView = {
   layout: "grid",
+  smallTiles: false,
   sort: { by: "saved", descending: true },
   sections: "folder",
   sidebar: false,
@@ -210,7 +213,15 @@ export const defaultLocalWorkView: LocalWorkView = {
   columnOrder: [],
 };
 
+export const GridColumns = Schema.Struct({
+  columnOrder: Schema.Array(MachineId),
+  hiddenColumns: Schema.Array(MachineId),
+});
+export type GridColumns = typeof GridColumns.Type;
+export const defaultGridColumns: GridColumns = { columnOrder: [], hiddenColumns: [] };
+
 const preferences = {
+  gridColumns: GridColumns,
   repositoryView: RepositoryView,
   localWork: LocalWorkView,
   colorScheme: ColorScheme,
@@ -227,6 +238,7 @@ const preferences = {
 
 export const Preferences = Schema.Struct({
   ...preferences,
+  gridColumns: GridColumns.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultGridColumns))),
   repositoryView: RepositoryView.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("local-work" as const)),
   ),
@@ -248,6 +260,7 @@ export const PreferencesPatch = Schema.Struct(Struct.map(preferences, Schema.opt
 export type PreferencesPatch = typeof PreferencesPatch.Type;
 
 export const defaultPreferences: Preferences = {
+  gridColumns: defaultGridColumns,
   repositoryView: "local-work",
   localWork: defaultLocalWorkView,
   colorScheme: "system",

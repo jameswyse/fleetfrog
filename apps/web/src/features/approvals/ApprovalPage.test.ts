@@ -11,6 +11,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -754,4 +755,90 @@ test("removing a machine says what FleetFrog forgets, what stays and how to get 
 
   const declined = open(Approval.cases.Declined.make({ ...decided, ...about }));
   assert(seen(declined, "workshop is still in FleetFrog"));
+});
+
+test("a refused project deletion tells the owner the project remains", () => {
+  const scene = open(
+    Approval.cases.Finished.make({
+      ...approved,
+      action: "DeleteProject",
+      machine: null,
+      batchId: null,
+      done: 0,
+      kept: 0,
+      outcome: ActionOutcome.cases.Failed.make({ message: "The project is still there." }),
+    }),
+  );
+
+  scene.get(title("Nothing was deleted"));
+  assert(seen(scene, "The project is still there."));
+  assert(seen(scene, "Ask Notebook again if you still want this."));
+  assert(!seen(scene, "Check the folder"));
+});
+
+test("the four personal deletion requests distinguish what goes from what stays", () => {
+  const recordedAt = "2026-05-04T04:00:00.000Z";
+
+  const review = (name: string, findings: ApprovalFindings) =>
+    open(waiting({ action: findings._tag, name, findings, reason: null, machine: null }));
+
+  const project = review("Orchard", {
+    _tag: "DeleteProject",
+    projectId: id,
+    records: ["Fit a valve"],
+    openProblems: ["Pressure drops"],
+    closedProblems: 2,
+    links: ["example.test/pond"],
+    references: [],
+    items: 3,
+  });
+
+  project.get(title("Permanently delete the project “Orchard”?"));
+  assert(seen(project, "Pressure drops"));
+  assert(seen(project, "example.test/pond"));
+
+  const problem = review("Pressure drops", {
+    _tag: "DeleteRecord",
+    projectId: id,
+    recordId: id,
+    project: "Orchard",
+    kind: "problem",
+    confirmed: false,
+    reports: 3,
+    previous: null,
+    recordedAt,
+  });
+
+  assert(seen(problem, "The problem and 3 reports will be lost for good"));
+
+  const session = review(id, {
+    _tag: "DeleteSession",
+    session: SessionId.make(id),
+    title: "Check the valves",
+    startedAt: recordedAt,
+    copies: 1,
+    subagents: 2,
+    events: 18,
+  });
+
+  session.get(title("Permanently delete the session “Check the valves”?"));
+  assert(
+    seen(
+      session,
+      "The session, 1 other copy, 2 subagents and their token counts will be lost for good",
+    ),
+  );
+
+  const version = review("Drawing · version 2", {
+    _tag: "DeleteLibraryVersion",
+    item: id,
+    version: 2,
+    files: [{ path: "valve.svg", size: 140 }],
+    remaining: [1],
+    records: [{ title: "Pump tested", kind: "result" }],
+  });
+
+  assert(seen(version, "Pump tested"));
+  assert(seen(version, "valve.svg"));
+  assert(seen(version, "The other versions stay. The item opens at version 1."));
 });

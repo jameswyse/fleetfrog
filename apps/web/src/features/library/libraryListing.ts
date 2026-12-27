@@ -83,6 +83,7 @@ export const withinProject = <Listing extends { readonly filter: LibraryFilter }
 export function listArgs(
   { owner, overview, text, project }: LibraryListingProps,
   { day, preferences }: Loaded,
+  preview?: LibraryView,
 ) {
   return AsyncResult.isSuccess(day) && AsyncResult.isSuccess(preferences)
     ? {
@@ -90,7 +91,7 @@ export function listArgs(
         text,
         filter: libraryFilter(inProject(overview.search, project), day.value),
         ...(typedText(text) === ""
-          ? arrangement(preferences.value.library)
+          ? arrangement(preview ?? preferences.value.library)
           : { sort: newestFirst }),
       }
     : undefined;

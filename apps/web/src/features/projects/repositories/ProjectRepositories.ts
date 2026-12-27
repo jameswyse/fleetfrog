@@ -19,6 +19,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { Project } from "@fleetfrog/protocol/projects";
 
+import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { Filter } from "../../repositories/gridLayout.ts";
 import { missingRepository } from "../../repositories/panel/missingRepository.ts";
 import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
@@ -26,7 +27,7 @@ import { repositoryMatches } from "../../repositories/repositoryFilter.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
 import { repositoryBar, repositorySearch } from "../../repositories/RepositoryToolbar.ts";
-import { repositoryViewMenu } from "../../repositories/ViewControls.ts";
+import { repositoryViewOptions } from "../../repositories/ViewControls.ts";
 import { addTo } from "../addTo.ts";
 import { icon } from "../directoryIcons.ts";
 import { Page } from "../directoryModel.ts";
@@ -47,7 +48,7 @@ const Message = UiSchema.TaggedEnum({
   Opened: { page: Page },
   Searched: { query: Schema.String },
   ClearedSearch: {},
-  ChangedView: { open: Schema.Boolean },
+  ChangedView: { draft: viewDraft(RepositorySort) },
   Sorted: { sort: RepositorySort },
   ChangedMenu: { change: ContextMenuChange },
   Filtered: { filter: Filter },
@@ -81,14 +82,14 @@ export const ProjectRepositories = Html.component({
     blocked: Schema.Boolean,
   }),
   model: Schema.Struct({
-    viewing: Schema.Boolean,
+    viewing: viewDraft(RepositorySort),
     menu: Schema.NullOr(OpenContextMenu),
   }),
   message: Message,
   events: Events,
   queries: { ...panelQueries, fleet: repositoryQuery },
 }).make({
-  init: () => ({ viewing: false, menu: null }),
+  init: () => ({ viewing: null, menu: null }),
   onPropsChange: ({ route }, previous) => {
     const { repo: repository, machine = null } = previous.route.search;
 
@@ -107,9 +108,9 @@ export const ProjectRepositories = Html.component({
         Router.patchSearch(AppRoute, $.props.route, { q: undefined }).pipe(Command.asNoop),
         HtmlCommand.focus(repositorySearch, () => Component.noop),
       ),
-    ChangedView: ($, { open }) => $.evolve({ viewing: open }),
+    ChangedView: ($, { draft }) => $.evolve({ viewing: draft }),
     Sorted: ($, { sort }) =>
-      $.evolve({ viewing: false }).run(
+      $.evolve({ viewing: null }).run(
         Router.patchSearch(AppRoute, $.props.route, {
           repoSort: sort === "attention" ? undefined : sort,
         }).pipe(Command.asNoop),
@@ -268,7 +269,7 @@ export const ProjectRepositories = Html.component({
               repository !== null && repositoryMatches({ repository, filter: value, query: "" }),
           );
 
-    const shown = sortedCopies(byState(chosen), sort);
+    const shown = sortedCopies(byState(chosen), preview(viewing) ?? sort);
 
     const emptySearch =
       matching.length === 0 ? "No repos match your search." : "No repos match these filters.";
@@ -305,11 +306,11 @@ export const ProjectRepositories = Html.component({
         onSearch: (value) => Message.Searched({ query: value }),
         onClearSearch: Message.ClearedSearch(),
         actions: [
-          repositoryViewMenu(h, {
-            open: viewing,
-            sort,
-            onOpenChange: (open) => Message.ChangedView({ open }),
-            onSort: (value) => Message.Sorted({ sort: value }),
+          repositoryViewOptions(h, {
+            draft: viewing,
+            view: sort,
+            onDraft: (draft) => Message.ChangedView({ draft }),
+            onApply: (value) => Message.Sorted({ sort: value }),
           }),
           RepositoryBatchActions(h, {
             key: "actions",

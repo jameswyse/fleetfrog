@@ -589,6 +589,10 @@ pub fn review(
         "remove-worktree" => tidy::worktree_question(&mut page, current, change),
         "forget" => cleanup::forget_question(current, change),
         "remove-machine" => machine_removal::question(current),
+        "delete-project" => actions::delete_project_question(current),
+        "delete-record" => actions::delete_record_question(current),
+        "delete-session" => actions::delete_session_question(current),
+        "library-version" => actions::library_version_question(current, change),
         _ => None,
     };
     if let Some(question) = question {

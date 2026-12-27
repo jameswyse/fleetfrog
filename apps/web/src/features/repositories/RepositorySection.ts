@@ -62,6 +62,7 @@ export function SectionHeader(
     readonly area: MenuArea<typeof Message.Type>;
     readonly drag: GroupDrag | null;
     readonly landing: boolean;
+    readonly machineCount: number;
     readonly managing: boolean;
   },
 ) {
@@ -81,7 +82,7 @@ export function SectionHeader(
 
   return h.tr.key("header").children(
     h.th
-      .attrs({ colspan: String(fleet.machines.length + 1), scope: "rowgroup" })
+      .attrs({ colspan: String(options.machineCount + 1), scope: "rowgroup" })
       .class(
         "border-b border-line p-0 text-start font-normal",
         landing ? landingClass : "section-heading",

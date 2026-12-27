@@ -2,6 +2,8 @@ import { Option, Schema } from "effect";
 
 import {
   defaultFleetView,
+  GridColumns,
+  defaultGridColumns,
   defaultLocalWorkView,
   LocalWorkView,
   RepositoryView,
@@ -59,6 +61,7 @@ function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, defaultV
 }
 
 const repositoryCopy = viewCopy("fleetfrog.repositoryView", RepositoryView, "local-work");
+const gridCopy = viewCopy("fleetfrog.gridColumns", GridColumns, defaultGridColumns);
 const workCopy = viewCopy("fleetfrog.localWork", LocalWorkView, defaultLocalWorkView);
 const fleetCopy = viewCopy("fleetfrog.fleetView", FleetView, defaultFleetView);
 const machineCopy = viewCopy("fleetfrog.machineView", MachineView, defaultMachineView);
@@ -79,6 +82,7 @@ export function loadCopy(): Preferences {
     blurPersonal: readItem(blurPersonalKey) === "on",
     fleet: fleetCopy.load(),
     repositoryView: repositoryCopy.load(),
+    gridColumns: gridCopy.load(),
     localWork: workCopy.load(),
     machine: machineCopy.load(),
     projects: projectsCopy.load(),
@@ -98,6 +102,7 @@ export function saveCopy(preferences: Preferences) {
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
   fleetCopy.save(fleet);
   repositoryCopy.save(preferences.repositoryView);
+  gridCopy.save(preferences.gridColumns);
   workCopy.save(preferences.localWork);
   machineCopy.save(preferences.machine);
   projectsCopy.save(projects);
@@ -128,6 +133,7 @@ export function preferenceKey(key: string | null) {
       blurPersonalKey,
       fleetCopy.key,
       repositoryCopy.key,
+      gridCopy.key,
       workCopy.key,
       machineCopy.key,
       projectsCopy.key,

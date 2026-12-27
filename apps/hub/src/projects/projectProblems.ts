@@ -30,7 +30,7 @@ interface Scope {
 export const isReport = (sql: SqlClient.SqlClient, row: string) =>
   sql`(${sql(row)}.kind='problem' and (${sql(row)}.replaces is null or ${sql(row)}.recorded_by is not null))`;
 
-const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sql`
+export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sql`
   entries as (
     select *,${isReport(sql, "r")} as reported from project_records r where owner=${owner}
       ${projectId === undefined ? sql`` : sql`and project_id=${projectId}`}

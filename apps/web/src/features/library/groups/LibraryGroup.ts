@@ -15,7 +15,7 @@ import {
 } from "#/ui/ContextMenu.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { LibraryView, defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
 import { itemsPerPage, LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
 import { GroupDrag } from "../../groups/groupDrag.ts";
@@ -56,6 +56,7 @@ export const LibraryGroup = Html.component({
     folders: Schema.Array(
       Schema.Struct({ folder: Schema.NullOr(LibraryFolder), items: Schema.Int }),
     ),
+    preview: Schema.NullOr(LibraryView),
     drag: Schema.NullOr(GroupDrag),
   }),
   model: Schema.Struct({ actions: Schema.NullOr(OpenContextMenu) }),
@@ -69,8 +70,12 @@ export const LibraryGroup = Html.component({
     status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
     items: {
       query: ListItems,
-      args: ({ props: { owner, overview, project }, queries }) => {
-        const listing = listArgs({ owner, overview, text: noText, project: null }, queries);
+      args: ({ props: { owner, overview, project, preview }, queries }) => {
+        const listing = listArgs(
+          { owner, overview, text: noText, project: null },
+          queries,
+          preview ?? undefined,
+        );
 
         return listing && { ...withinProject(listing, project), first: firstItems };
       },
@@ -90,7 +95,10 @@ export const LibraryGroup = Html.component({
     const list = AsyncResult.isSuccess(items) ? items.value : null;
     const shown = list && itemsToShow(list, overview.search, Math.min(count, firstItems));
     const day = loadedValue(h.queries.day);
-    const view = loadedValue(h.queries.preferences)?.library ?? defaultLibraryView;
+
+    const view =
+      h.props.preview ?? loadedValue(h.queries.preferences)?.library ?? defaultLibraryView;
+
     const failure = failureOf(shown === null ? h.queries.items : items);
     const archived = list?.pages[0]?.archived || null;
     const grid = view.layout === "grid";

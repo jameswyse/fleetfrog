@@ -13,11 +13,13 @@ import { changedMenu, ContextMenu, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { notice } from "#/ui/notice.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { GridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { PullDialog } from "../actions/PullDialog.ts";
 import { actionStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { afterDrag, dropGroup, GroupDrag, holdsLiftedRow } from "../groups/groupDrag.ts";
+import { shownColumns } from "../overview/columnOrder.ts";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { TrackGridDrag } from "./gridDrag.ts";
@@ -93,6 +95,7 @@ export const RepositoryGrid = Html.component({
   name: "RepositoryGrid",
   props: Schema.Struct({
     ...GridOptions.fields,
+    columns: GridColumns,
     selection: Schema.NullOr(RepositorySelection),
     admin: Schema.Boolean,
     sessionOwner: Schema.optionalKey(Schema.String),
@@ -267,7 +270,12 @@ export const RepositoryGrid = Html.component({
     },
     view: (h, { drag, actions, dialog }) => {
       const { fleet, live, layout, selection, admin, query } = h.props;
-      const { machines } = fleet;
+
+      const machines = shownColumns(
+        fleet.machines.map((machine) => ({ column: machine.id, machine })),
+        h.props.columns,
+      ).map(({ machine }) => machine);
+
       const { arrangement, pinnable, landing } = gridLayout(h.props, drag);
       const landingOn = landing(drag?.over ?? null) === null ? null : drag;
       const managed = dialog === null || dialog.action === "Choose" ? null : managedSection(dialog);
@@ -281,7 +289,7 @@ export const RepositoryGrid = Html.component({
         ? h.queries.runs.value
         : { active: [], activeBatches: [], latest: [] };
 
-      const searching = machines.some(({ lastDiscoveryAt }) => lastDiscoveryAt === null);
+      const searching = fleet.machines.some(({ lastDiscoveryAt }) => lastDiscoveryAt === null);
 
       const menu = gridMenu(h, h.props, arrangement.sections, actions?.target);
 
@@ -306,7 +314,7 @@ export const RepositoryGrid = Html.component({
             !searching &&
               admin &&
               h.ul.class("mt-4 space-y-2 text-sm").children(
-                machines.map((machine) =>
+                fleet.machines.map((machine) =>
                   h.li.key(machine.id).children(
                     h.a
                       .attr(
@@ -338,6 +346,7 @@ export const RepositoryGrid = Html.component({
               )
           : h.div
               .attr(keepsPlace, "")
+              .attr("data-preview-grid", "")
               .class(
                 `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
@@ -413,6 +422,7 @@ export const RepositoryGrid = Html.component({
                                 .children(
                                   arrangement.headed &&
                                     SectionHeader(h, h.props, arranged, {
+                                      machineCount: machines.length,
                                       area,
                                       drag,
                                       landing: landingOn?.over === id,
@@ -424,7 +434,7 @@ export const RepositoryGrid = Html.component({
                                   !collapsed &&
                                     repositories.map((repository) =>
                                       RepositoryRow(h, {
-                                        fleet,
+                                        machines,
                                         actions: h.children.actions(repository.key),
                                         rows,
                                         row: row++,

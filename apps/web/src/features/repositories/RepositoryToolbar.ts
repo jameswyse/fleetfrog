@@ -6,6 +6,7 @@ import { Archive, ClipboardList } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { GridColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { singleFilter } from "../overview/filters/pageFilters.ts";
@@ -15,7 +16,7 @@ import { FleetActions } from "./FleetActions.ts";
 import { Filter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { repositoryViews } from "./repositoryViews.ts";
-import { ViewControls } from "./ViewControls.ts";
+import { GridViewEvents, ViewControls } from "./ViewControls.ts";
 
 export const repositorySearch = Html.ref("Repository search", "input");
 export const summaryButtonId = "repository-summary";
@@ -24,7 +25,7 @@ export const ToolbarEvents = {
   Searched: { query: Schema.String },
   Filtered: { filter: Filter },
   OpenedSummary: {},
-  ToggledSessions: {},
+  ...GridViewEvents,
 };
 
 const Events = UiSchema.TaggedEnum(ToolbarEvents);
@@ -103,6 +104,7 @@ export const RepositoryToolbar = Html.component({
   name: "RepositoryToolbar",
   props: Schema.Struct({
     ...GridOptions.fields,
+    columns: GridColumns,
     archived: Schema.Int,
     covered: Schema.Boolean,
     sessions: Schema.optionalKey(Schema.Boolean),
@@ -115,7 +117,8 @@ export const RepositoryToolbar = Html.component({
   update: {
     Searched: ($, { query }) => $.emit(Events.Searched({ query })),
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
-    ToggledSessions: ($) => $.emit(Events.ToggledSessions()),
+    Previewed: ($, event) => $.emit(event),
+    Applied: ($, event) => $.emit(event),
     OpenedSummary: ($) => $.emit(Events.OpenedSummary()),
     Cleared: ($) =>
       $.emit(Events.Searched({ query: "" })).run(
@@ -158,11 +161,13 @@ export const RepositoryToolbar = Html.component({
                 key: "views",
                 props: {
                   repositories,
+                  machines: fleet.machines,
+                  columns: h.props.columns,
                   layout,
                   archived,
                   ...(h.props.sessions !== undefined && { sessions: h.props.sessions }),
                 },
-                onEmit: { ToggledSessions: () => Message.ToggledSessions() },
+                onEmit: { Previewed: Message.Previewed, Applied: Message.Applied },
               }),
               archived > 0 &&
                 h.a

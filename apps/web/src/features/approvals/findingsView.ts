@@ -1,6 +1,7 @@
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 
@@ -71,7 +72,10 @@ const versionRows = <M>(h: Html.H<M>, { versions }: Findings<"DeleteLibraryItem"
     }),
   );
 
-function records<M>(h: Html.H<M>, { records: pointing }: Findings<"DeleteLibraryItem">) {
+function records<M>(
+  h: Html.H<M>,
+  { records: pointing }: Findings<"DeleteLibraryItem" | "DeleteLibraryVersion">,
+) {
   if (pointing.length === 0) {
     return null;
   }
@@ -104,6 +108,59 @@ function details<M>(
         findings.files.length > 0 &&
           scrollingList(h, "Files to discard", revision, [h.ul.children(fileRows(h, findings))]),
         h.p.children(whatStays(findings)),
+      ];
+
+    case "DeleteProject": {
+      const names = (items: readonly string[], kind: string) =>
+        items.map((name) => listRow(h, { name: h.bdi.children(name), note: kind }));
+
+      const rows = [
+        ...names(findings.records, "Record"),
+        ...names(findings.openProblems, "Open problem"),
+        ...names(findings.links, "Repo"),
+        ...names(findings.references, "Reference"),
+      ];
+
+      return [
+        rows.length > 0 && scrollingList(h, "Project contents", revision, [h.ul.children(rows)]),
+        h.p.children(
+          "Your repos and files stay where they are. Sessions stay and can match other projects. Library items stay, but lose their project and folder.",
+        ),
+      ];
+    }
+
+    case "DeleteRecord":
+      return [
+        findings.previous !== null &&
+          h.p.children(
+            h.bdi.children("“" + findings.previous + "”"),
+            " becomes the current record again.",
+          ),
+        h.p.children("Your sessions and Library files stay."),
+      ];
+    case "DeleteSession":
+      return [
+        h.p.children(
+          "Local files stay on your machines. The hub stops collecting these sessions, even if an agent keeps writing to them. Restoring an older backup can bring them back.",
+        ),
+      ];
+    case "DeleteLibraryVersion":
+      return [
+        scrollingList(h, "Files to erase", revision, [
+          h.ul.children(
+            findings.files.map(({ path, size }) =>
+              listRow(h, {
+                name: h.bdi.class(code).attr("translate", "no").children(path),
+                note: formatBytes(size),
+              }),
+            ),
+          ),
+        ]),
+        records(h, findings),
+        findings.remaining.length > 0 &&
+          h.p.children(
+            `The other versions stay. The item opens at version ${findings.remaining[0]}.`,
+          ),
       ];
     case "DeleteLibraryItem":
       return [
@@ -157,19 +214,66 @@ export function whereItIs<M>(
   name: string,
   phase: Phase,
 ): ReadonlyArray<readonly [string, Child<M>]> {
-  if (findings._tag === "DeleteLibraryItem") {
+  const link = (href: string, label: Child<M>) =>
+    phase === "Waiting"
+      ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
+      : label;
+
+  if (findings._tag === "DeleteSession") {
+    return [
+      [
+        "Started",
+        findings.startedAt ? dateAndTime.format(new Date(findings.startedAt)) : "Unknown",
+      ],
+      [
+        "Session ID",
+        link(
+          AppRoute.Session.href({ params: { session: findings.session } }),
+          h.span.class(code).children(findings.session),
+        ),
+      ],
+      ["Recorded events", findings.events.toLocaleString()],
+    ];
+  }
+
+  if (findings._tag === "DeleteRecord") {
+    return [
+      [
+        "Project",
+        link(
+          AppRoute.Project.href({
+            params: { projectId: findings.projectId },
+            search:
+              findings.kind === "problem"
+                ? { tab: "problems", problem: findings.recordId }
+                : { tab: "records", record: findings.recordId },
+          }),
+          findings.project,
+        ),
+      ],
+      ["Recorded", dateAndTime.format(new Date(findings.recordedAt))],
+    ];
+  }
+
+  if (findings._tag === "DeleteProject") {
+    return [
+      ["Project", link(AppRoute.Project.href({ params: { projectId: findings.projectId } }), name)],
+      ["Library items kept", findings.items.toLocaleString()],
+    ];
+  }
+
+  if (findings._tag === "DeleteLibraryItem" || findings._tag === "DeleteLibraryVersion") {
     return [
       [
         "Item",
-        phase === "Waiting"
-          ? h.a
-              .attrs({
-                href: AppRoute.LibraryItem.href({ params: { item: findings.item } }),
-                target: "_blank",
+        link(
+          findings._tag === "DeleteLibraryVersion"
+            ? AppRoute.LibraryVersion.href({
+                params: { item: findings.item, version: findings.version },
               })
-              .class(linkClass)
-              .children(name)
-          : name,
+            : AppRoute.LibraryItem.href({ params: { item: findings.item } }),
+          name,
+        ),
       ],
     ];
   }

@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
+  defaultGridColumns,
   defaultLibraryView,
   defaultLocalWorkView,
   defaultSessionsView,
@@ -69,6 +70,7 @@ test(
         libraryScripts: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
+        gridColumns: defaultGridColumns,
       };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);

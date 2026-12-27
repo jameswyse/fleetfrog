@@ -1342,3 +1342,168 @@ fn a_narrow_terminal_without_colour_still_says_which_branches_are_only_here() {
     let row = shown.lines().nth(1).unwrap();
     assert!(row.contains("only here"), "{shown}");
 }
+
+#[test]
+fn asking_to_delete_a_project_shows_what_it_holds_and_keeps_its_name_on_one_line() {
+    let answer = json!({"current": {
+        "projectId": "p-1", "name": "Orchard\nand greenhouse",
+        "records": 3, "openProblems": 1, "links": 2
+    }});
+    let input = json!({"area": "delete-project", "target": "p-1"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "Orchard and greenhouse",
+        "3 records · 1 open problem · 2 links",
+        "Ask to delete it for good with fleetfrog actions run delete-project --target p-1",
+        "Files, Library items and sessions stay.",
+        "Nothing is deleted until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    assert!(!shown.contains("Orchard\nand greenhouse"), "{shown}");
+    let shown = settings::review(
+        &plain(240),
+        "delete-project",
+        &answer,
+        &json!({"projectId": "p-1"}),
+        &Value::Null,
+    );
+    assert!(
+        shown.ends_with(
+            "Ask to permanently delete the project Orchard and greenhouse? It has 3 records, 1 open problem and 2 links. Files, Library items and sessions stay. Nothing is deleted until you approve it.\n"
+        ),
+        "{shown}"
+    );
+}
+
+#[test]
+fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
+    let answer = json!({"current": {
+        "recordId": "r-1", "title": "The pear press needs a warm start",
+        "project": "Orchard", "kind": "problem", "reports": 3
+    }});
+    let input = json!({"area": "delete-record", "target": "r-1"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "The pear press needs a warm start",
+        "problem in Orchard · 3 reports",
+        "Ask to delete it for good with fleetfrog actions run delete-record --target r-1",
+        "Deleting a problem deletes every report of it.",
+        "Nothing is deleted until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    let shown = settings::review(
+        &plain(240),
+        "delete-record",
+        &answer,
+        &json!({"recordId": "r-1"}),
+        &Value::Null,
+    );
+    assert!(
+        shown.ends_with(
+            "Ask to permanently delete the problem record The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes every report of it. Nothing is deleted until you approve it.\n"
+        ),
+        "{shown}"
+    );
+}
+
+#[test]
+fn asking_to_delete_a_session_shows_its_start_time_copies_and_subagents() {
+    let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
+    let answer = json!({"current": {
+        "session": session, "startedAt": "2026-06-10T01:00:00Z",
+        "copies": 2, "subagents": 3
+    }});
+    let input = json!({"area": "delete-session", "target": session});
+    let shown = at(80, "actions-list", &answer, input.clone());
+    let command = format!("fleetfrog actions run delete-session --target {session}");
+    for part in [
+        session,
+        "started 1h ago · 2 other copies · 3 subagents",
+        "Ask to delete it for good with",
+        command.as_str(),
+        "Collection stops even if work continues.",
+        "Nothing is deleted until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    let shown = settings::review(
+        &plain(240),
+        "delete-session",
+        &answer,
+        &json!({"session": session}),
+        &Value::Null,
+    );
+    assert!(
+        shown.ends_with(
+            "Ask to permanently delete the session 8a72b4e2-5409-8624-ace2-d80629dc22c7? It has 2 other copies and 3 subagents. Collection stops even if work continues. Nothing is deleted until you approve it.\n"
+        ),
+        "{shown}"
+    );
+    let mut unknown = answer;
+    unknown["current"]["startedAt"] = Value::Null;
+    let shown = at(80, "actions-list", &unknown, input);
+    assert!(shown.contains("start time unknown"), "{shown}");
+}
+
+#[test]
+fn choosing_a_library_version_lists_versions_and_asks_about_that_version() {
+    let answer = json!({"current": {
+        "item": "i-1", "title": "Notes",
+        "versions": [
+            {"version": 2, "kind": "document", "file": "notes/pears.md", "files": 2, "size": 2048.0},
+            {"version": 1, "kind": "document", "file": "notes/old.md", "files": 1, "size": 1024.0}
+        ]
+    }});
+    let input = json!({"area": "library-version", "target": "i-1"});
+    let shown = at(120, "actions-list", &answer, input);
+    for part in [
+        "Notes, 2 versions",
+        "notes/pears.md",
+        "2.0 KB",
+        "Ask to delete one version for good with fleetfrog actions run library-version --target i-1 version=2",
+        "This skips the Trash, so it can't be put back.",
+        "Nothing is deleted until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    let shown = settings::review(
+        &plain(240),
+        "library-version",
+        &answer,
+        &json!({"item": "i-1", "version": 2}),
+        &Value::Null,
+    );
+    assert!(
+        shown.ends_with(
+            "Ask to permanently delete version 2 of Notes (document, notes/pears.md, 2 files, 2.0 KB)? This skips the Trash, so it can't be put back. Nothing is deleted until you approve it.\n"
+        ),
+        "{shown}"
+    );
+}
+
+#[test]
+fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
+    let answer = json!({"current": [
+        {"requestId": "r-1", "action": "DeleteProject", "name": "Orchard\nand more",
+            "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"},
+        {"requestId": "r-2", "action": "DeleteRecord", "name": "Fix pear press",
+            "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"},
+        {"requestId": "r-3", "action": "DeleteSession",
+            "name": "8a72b4e2 · 2026-06-10T01:00:00Z",
+            "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"},
+        {"requestId": "r-4", "action": "DeleteLibraryVersion", "name": "Notes · version 2",
+            "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"}
+    ]});
+    let shown = at(300, "actions-list", &answer, json!({"area": "requests"}));
+    for part in [
+        "Permanently delete the project Orchard and more",
+        "Permanently delete the project record Fix pear press",
+        "Permanently delete the session 8a72b4e2 · 2026-06-10T01:00:00Z",
+        "Permanently delete Notes · version 2",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    assert!(!shown.contains("Orchard\nand more"), "{shown}");
+}

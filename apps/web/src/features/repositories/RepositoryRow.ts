@@ -43,7 +43,7 @@ export function columnBackground(machine: Machine) {
 export function RepositoryRow<R>(
   h: GridView,
   options: {
-    fleet: RepositoryFleet;
+    machines: RepositoryFleet["machines"];
     actions: View.Child<typeof Message.Type, R> | null;
     rows: ReadonlyArray<Repository>;
     row: number;
@@ -56,7 +56,7 @@ export function RepositoryRow<R>(
     drag: GroupDrag | null;
   },
 ) {
-  const { fleet, rows, row, repository, selection, runs, pinned, area, drag } = options;
+  const { machines, rows, row, repository, selection, runs, pinned, area, drag } = options;
   const dragged = drag?.id === repository.key;
   const host = gitHost(repository.identity);
 
@@ -94,17 +94,17 @@ export function RepositoryRow<R>(
 
       return Message.Navigated({
         selection:
-          next === undefined || x < 0 || x > fleet.machines.length
+          next === undefined || x < 0 || x > machines.length
             ? null
             : {
                 repository: next.key,
-                machine: fleet.machines[x - 1]?.id ?? null,
+                machine: machines[x - 1]?.id ?? null,
               },
       });
     };
 
   function cellButton(column: number) {
-    const target = { repository: repository.key, machine: fleet.machines[column - 1]?.id ?? null };
+    const target = { repository: repository.key, machine: machines[column - 1]?.id ?? null };
 
     const selected =
       selection?.repository === repository.key && selection.machine === target.machine;
@@ -180,7 +180,7 @@ export function RepositoryRow<R>(
               options.actions,
             ),
         ),
-      fleet.machines.map((machine, index) => {
+      machines.map((machine, index) => {
         const cell = cellFor(repository, machine.id);
         const offline = machine.connection._tag === "Offline";
         const background = rowSelected ? "bg-accent-soft" : columnBackground(machine);

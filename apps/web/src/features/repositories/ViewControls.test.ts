@@ -5,17 +5,26 @@ import { assert, isMatch, test } from "ubqtest";
 
 import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
+import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { repository } from "../actions/testActionTargets.ts";
+import { fleet, repository } from "../actions/testActionTargets.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { ViewControls } from "./ViewControls.ts";
 
 import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 const layout = defaultRepositoryLayout;
-const props = { repositories: [repository], layout, archived: 0 };
+const apply = HtmlLocator.role("button", { name: "Apply" });
+
+const props = {
+  machines: fleet.machines,
+  columns: defaultGridColumns,
+  repositories: [repository],
+  layout,
+  archived: 0,
+};
 
 const trigger = HtmlLocator.role("button", { name: "View options" });
 const nameRadio = HtmlLocator.role("radio", { name: /^Name/ });
@@ -55,7 +64,7 @@ function testLayer(changes: RepositoryLayout[], failure: () => string | null = (
 }
 
 test(
-  "the view controls keep focus on their button, expose sort and grouping controls and close on Escape",
+  "the dialog exposes sort and grouping and drops edits on Escape",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
@@ -67,9 +76,9 @@ test(
       yield* play.expect(Locator.text("Newest commit on any machine first")).toExist();
       yield* play.expect(Locator.text("Needs attention")).toExist();
       yield* play.expect(Locator.text("Problems, then changes, then out of sync")).toExist();
-      yield* play.expect(trigger).toBeFocused();
       assert.equal(HtmlLocator.checked(play.root.get(nameRadio)), true);
       assert.equal(HtmlLocator.checked(play.root.get(updatedRadio)), false);
+      yield* play.click(updatedRadio);
 
       const { host } = yield* TestHost.TestHost;
 
@@ -84,19 +93,47 @@ test(
 
       const menu = host
         .mounts()
-        .find(({ mount }) => isMatch(mount.args, { open: true, initialFocus: false }));
+        .find(({ mount }) => isMatch(mount.args, { open: true, initialFocus: true }));
 
       assert(menu);
       menu.answer({ _tag: "PressedEscape" });
       yield* TestHost.settle;
       yield* play.expect(groupByOwner).toBeAbsent();
-      yield* play.expect(trigger).toBeFocused();
+      yield* play.click(trigger);
+      assert.equal(HtmlLocator.checked(play.root.get(nameRadio)), true);
     }).pipe(Effect.provide(testLayer([]))),
   ),
 );
 
 test(
-  "choosing a sort order closes the menu and updates the layout",
+  "Preview and Apply keep a newer sort from another tab when only grouping changed",
+  testEffect(() => {
+    const changes: RepositoryLayout[] = [];
+
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ViewControls, {
+        ...props,
+        layout: { ...layout, sort: "updated" },
+      });
+
+      yield* play.click(trigger);
+      yield* play.click(groupByOwner);
+      play.root.setProps(props);
+      yield* TestHost.settle;
+      yield* play.click(HtmlLocator.role("button", { name: "Preview" }));
+      assert.match(play.root.emitted[0], {
+        _tag: "Previewed",
+        preview: { sort: "name", groupByOwner: true },
+      });
+      yield* play.click(HtmlLocator.role("button", { name: "Back to options" }));
+      yield* play.click(apply);
+      assert.deepEqual(changes, [{ ...layout, groupByOwner: true }]);
+    }).pipe(Effect.provide(testLayer(changes)));
+  }),
+);
+
+test(
+  "only Apply commits the chosen sort order",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
 
@@ -105,11 +142,13 @@ test(
 
       yield* play.click(trigger);
       yield* play.click(updatedRadio);
+      assert.deepEqual(changes, []);
+      yield* play.click(apply);
       yield* play.expect(updatedRadio).toBeAbsent();
       assert.deepEqual(changes, [{ ...layout, sort: "updated" }]);
 
       play.root.setProps({
-        repositories: [repository],
+        ...props,
         layout: { ...layout, sort: "updated" },
         archived: 0,
       });
@@ -120,35 +159,41 @@ test(
 );
 
 test(
-  "grouping by owner updates the layout and keeps the menu open",
+  "Preview and Cancel leave the layout intact, Apply saves both settings together",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
 
     return Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
-
+      const button = (name: string) => HtmlLocator.role("button", { name });
       yield* play.click(trigger);
       yield* play.click(groupByOwner);
-      assert.deepEqual(changes, [{ ...layout, groupByOwner: true }]);
-      yield* play.expect(groupByOwner).toExist();
-
-      play.root.setProps({
-        repositories: [repository],
-        layout: { ...layout, groupByOwner: true },
-        archived: 0,
-      });
-      yield* TestHost.settle;
-      assert.equal(HtmlLocator.checked(play.root.get(groupByOwner)), true);
-
-      yield* play.click(groupByOwner);
-      assert.deepEqual(changes, [
-        { ...layout, groupByOwner: true },
-        { ...layout, groupByOwner: false },
+      yield* play.click(updatedRadio);
+      yield* play.click(button("Hide all"));
+      yield* play.click(button("Preview"));
+      assert.deepEqual(play.root.emitted, [
+        {
+          _tag: "Previewed",
+          preview: {
+            groupByOwner: true,
+            sort: "updated",
+            sessions: false,
+            columns: { columnOrder: [], hiddenColumns: fleet.machines.map((m) => m.id) },
+          },
+        },
       ]);
+      yield* play.click(button("Back to options"));
+      yield* play.click(button("Cancel"));
+      assert.deepEqual(changes, []);
+      yield* play.click(trigger);
+      assert.equal(HtmlLocator.checked(play.root.get(groupByOwner)), false);
+      yield* play.click(groupByOwner);
+      yield* play.click(updatedRadio);
+      yield* play.click(apply);
+      assert.deepEqual(changes, [{ ...layout, groupByOwner: true, sort: "updated" }]);
     }).pipe(Effect.provide(testLayer(changes)));
   }),
 );
-
 test(
   "a failed layout change shows the supplied error and clears it on the next change",
   testEffect(() => {
@@ -162,11 +207,13 @@ test(
 
       yield* play.click(trigger);
       yield* play.click(attentionRadio);
+      yield* play.click(apply);
       yield* play.expect(attentionRadio).toBeAbsent();
       yield* play.expect(Locator.text("Check your connection")).toExist();
 
       yield* play.click(trigger);
       yield* play.click(groupByOwner);
+      yield* play.click(apply);
       yield* play
         .expect(Locator.text("You switched accounts before this change was saved."))
         .toExist();
@@ -186,7 +233,7 @@ test(
 );
 
 test(
-  "creating a group from the menu saves it and returns focus to the view button",
+  "creating a group from View options saves it and returns focus to the view button",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
 
@@ -236,6 +283,24 @@ test(
       yield* TestHost.settle;
       yield* play.expect(dialog).toBeAbsent();
       yield* play.expect(trigger).toBeFocused();
+    }).pipe(Effect.provide(testLayer([]))),
+  ),
+);
+
+test(
+  "opening New group suspends pending display changes without stacking dialogs",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ViewControls, props);
+
+      yield* play.click(trigger);
+      yield* play.click(groupByOwner);
+      yield* play.click(newGroup);
+      yield* play.expect(dialog).toExist();
+      yield* play.expect(groupByOwner).toBeAbsent();
+      yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+      yield* play.expect(dialog).toBeAbsent();
+      assert.equal(HtmlLocator.checked(play.root.get(groupByOwner)), true);
     }).pipe(Effect.provide(testLayer([]))),
   ),
 );

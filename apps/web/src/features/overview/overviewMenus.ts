@@ -1,13 +1,12 @@
 import { Equal } from "effect";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Settings2 } from "lucide";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide";
 
-import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { Menu } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 
 import { ColumnList } from "./ColumnList.ts";
+import { editView, ViewDialog, type ViewOptions } from "./ViewDialog.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -23,17 +22,12 @@ export const toolClass = (active: boolean) =>
     : "border-line bg-surface hover:bg-surface-raised");
 
 export const menuRow =
-  "flex min-h-11 items-center justify-between gap-3 px-3 max-xs:flex-wrap max-xs:gap-y-1 max-xs:px-0";
+  "flex min-h-11 items-center justify-between gap-2 max-sm:flex-wrap max-xs:gap-y-1 max-xs:px-0";
 
 export const menuDivider = "border-t border-line pt-1 mt-1";
 
 export const menuLegend =
   "px-3 pt-2 pb-1 text-xs text-ink-muted max-xs:px-0 max-xs:[&+*]:clear-both";
-
-interface OpenState<M> {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => M;
-}
 
 export function toggled<Item>(items: ReadonlyArray<Item>, item: Item, on: boolean) {
   return on ? [...items, item] : items.filter((other) => other !== item);
@@ -63,14 +57,14 @@ export function menuChoice<M, Value extends string>(
       h.span.attr("id", name).children(legend),
       h.span
         .class(
-          "ms-auto flex rounded-md border border-line bg-canvas p-0.5 max-xs:ms-0 max-xs:flex-wrap",
+          "ms-auto flex rounded-md border border-line bg-canvas p-0.5 max-sm:ms-0 max-sm:flex-wrap",
         )
         .children(
           choices.map(({ value, label }) =>
             h.label
               .key(value)
               .class(
-                "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-surface has-checked:text-accent-text has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent",
               )
               .children(
                 h.input
@@ -136,48 +130,26 @@ export function sortControl<M, By extends string>(
   );
 }
 
-export function resetView<M>(h: Html.H<M>, { changed, onPress }: { changed: boolean; onPress: M }) {
-  return h.div
-    .key("reset")
-    .class(menuDivider)
-    .children(
-      Button(h, {
-        tone: "quiet",
-        className: "w-full",
-        disabled: !changed,
-        focusableWhenDisabled: true,
-        onPress,
-      }).children("Reset view"),
-    );
-}
-
 interface ViewBasics<Column extends string> {
   readonly compact: boolean;
   readonly hiddenColumns: ReadonlyArray<Column>;
   readonly columnOrder: ReadonlyArray<Column>;
 }
 
-export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>, R = never>(
+export function DisplayOptions<M, Column extends string, V extends ViewBasics<Column>, R = never>(
   h: Html.H<M>,
-  options: OpenState<M> & {
-    readonly view: V;
+  options: ViewOptions<M, V> & {
     readonly defaultView: V;
     readonly columns: ReadonlyArray<OverviewColumn<Column>> | null;
     readonly offers?: (column: Column) => boolean;
+    readonly columnPanel?: View.Children<M, R>;
     readonly order?: View.Children<M, R>;
     readonly grouping?: View.Children<M, R>;
-    readonly onChange: (view: V) => M;
   },
 ) {
-  const {
-    view,
-    defaultView,
-    columns: rows,
-    offers = () => true,
-    order = [],
-    grouping = [],
-    onChange,
-  } = options;
+  const { defaultView, columns: rows, offers = () => true, order = [], grouping = [] } = options;
+  const view = options.draft?.view ?? options.view;
+  const onChange = (next: V) => options.onDraft(editView(options.draft, next));
 
   const { compact, hiddenColumns, columnOrder } = view;
 
@@ -186,14 +158,9 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
     hiddenColumns: compared.hiddenColumns.toSorted(),
   });
 
-  return Menu(h, {
-    key: "view",
-    label: "View options",
-    open: options.open,
-    onOpenChange: options.onOpenChange,
-    triggerClass: toolClass(false),
-    trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
-    content: [
+  return ViewDialog(h, {
+    ...options,
+    display: [
       ...order,
       rows !== null &&
         menuChoice(h, {
@@ -203,39 +170,52 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
           onChange: (height) => onChange({ ...view, compact: height === "compact" }),
         }),
       ...grouping,
-      rows !== null &&
-        h.div.class(menuDivider).children(
-          ColumnList(h, {
-            title: "Columns",
-            columns: rows,
-            offers,
-            order: columnOrder,
-            shows: (column) => !hiddenColumns.includes(column),
-            onToggle: (column, shown) =>
-              onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
-            onOrder: (next) => onChange({ ...view, columnOrder: next }),
-          }),
-        ),
-      resetView(h, {
-        changed: !Equal.equals(comparable(view), comparable(defaultView)),
-        onPress: onChange(defaultView),
-      }),
     ],
+    ...(rows !== null && {
+      columnPanel: [
+        ColumnList(h, {
+          title: "Columns",
+          columns: rows,
+          offers,
+          order: columnOrder,
+          shows: (column) => !hiddenColumns.includes(column),
+          onToggle: (column, shown) =>
+            onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
+          onOrder: (next) => onChange({ ...view, columnOrder: next }),
+          onAll: (shown) =>
+            onChange({
+              ...view,
+              hiddenColumns: [
+                ...hiddenColumns.filter((c) => !offers(c)),
+                ...rows.flatMap(({ column }) => (!shown && offers(column) ? [column] : [])),
+              ],
+            }),
+          onReset: onChange({
+            ...view,
+            hiddenColumns: defaultView.hiddenColumns,
+            columnOrder: defaultView.columnOrder,
+          }),
+        }),
+      ],
+    }),
+    ...(!Equal.equals(comparable(view), comparable(defaultView)) && {
+      reset: onChange(defaultView),
+    }),
   });
 }
 
-export function overviewViewMenu<M, Column extends string>(
+export function overviewOptions<M, Column extends string>(
   h: Html.H<M>,
-  options: OpenState<M> & {
-    readonly view: OverviewView<Column>;
+  options: ViewOptions<M, OverviewView<Column>> & {
     readonly defaultView: OverviewView<Column>;
     readonly columns: ReadonlyArray<OverviewColumn<Column>>;
     readonly offers?: (column: Column) => boolean;
     readonly hasGroups: boolean;
-    readonly onChange: (view: OverviewView<Column>) => M;
   },
 ) {
-  const { view, defaultView, columns, offers = () => true, hasGroups, onChange } = options;
+  const { defaultView, columns, offers = () => true, hasGroups } = options;
+  const view = options.draft?.view ?? options.view;
+  const onChange = (next: OverviewView<Column>) => options.onDraft(editView(options.draft, next));
   const { sort, grouped, hideEmptyGroups } = view;
 
   const sorts = [
@@ -243,7 +223,7 @@ export function overviewViewMenu<M, Column extends string>(
     ...columns.flatMap(({ column, label }) => (offers(column) ? [{ by: column, label }] : [])),
   ];
 
-  return ViewMenu(h, {
+  return DisplayOptions(h, {
     ...options,
     order: [
       sortControl(h, {
@@ -265,11 +245,11 @@ export function overviewViewMenu<M, Column extends string>(
           }),
         ),
       hasGroups &&
-        grouped &&
         h.div.class(menuRow).children(
           h.span.attr("aria-hidden", "true").children("Hide empty groups"),
           Switch(h, {
             label: "Hide empty groups",
+            disabled: !grouped,
             checked: hideEmptyGroups,
             onToggle: (on) => onChange({ ...view, hideEmptyGroups: on }),
           }),

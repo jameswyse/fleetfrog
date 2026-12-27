@@ -234,6 +234,10 @@ function lineAbove(
 const approveLabels = {
   Discard: "Approve and discard",
   DeleteLibraryItem: "Approve and delete",
+  DeleteProject: "Approve and delete",
+  DeleteRecord: "Approve and delete",
+  DeleteSession: "Approve and delete",
+  DeleteLibraryVersion: "Approve and delete",
   DeleteCopy: "Approve and delete",
   RemoveWorktree: "Approve and remove",
   EmptyTrash: "Approve and delete",
@@ -304,6 +308,10 @@ function decision(
 const activeWords = {
   Discard: "Discarding",
   DeleteLibraryItem: "Deleting",
+  DeleteProject: "Deleting",
+  DeleteRecord: "Deleting",
+  DeleteSession: "Deleting",
+  DeleteLibraryVersion: "Deleting",
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
   EmptyTrash: "Deleting",

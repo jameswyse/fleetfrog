@@ -570,6 +570,7 @@ test(
       showsLatestOnly();
       yield* play.click(button("View options"));
       yield* play.click(Locator.text("Grid"));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       yield* play.expect(HtmlLocator.role("button", { name: /^Sort by/u })).toBeAbsent();
       showsLatestOnly();
@@ -1195,13 +1196,26 @@ test(
 );
 
 test(
-  "choosing the grid saves it for next time",
+  "previewing small tiles leaves the saved list alone until Apply",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, preferences } = yield* openPage(AppRoute.Library());
       yield* play.click(button("View options"));
       yield* play.click(Locator.text("Grid"));
+      yield* play.click(Locator.text("Small"));
+      yield* play.click(button("Preview"));
       yield* TestHost.settle;
+      yield* play.expect(Locator.text("2 files · v2", { exact: true })).toExist();
+      assert.equal((yield* SubscriptionRef.get(preferences.state)).library.layout, "list");
+      yield* play.click(button("Back to options"));
+      yield* play.click(button("Cancel"));
+      yield* play.expect(Locator.text("2 files · v2", { exact: true })).toBeAbsent();
+      yield* play.click(button("View options"));
+      yield* play.click(Locator.text("Grid"));
+      yield* play.click(Locator.text("Small"));
+      yield* play.click(button("Apply"));
+      yield* TestHost.settle;
+      assert.equal((yield* SubscriptionRef.get(preferences.state)).library.smallTiles, true);
       assert.equal((yield* SubscriptionRef.get(preferences.state)).library.layout, "grid");
       yield* play.expect(Locator.text("2 files · v2", { exact: true })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1232,6 +1246,7 @@ test(
       yield* play.click(files);
       yield* play.keydown(files, "Home");
       yield* play.click(files);
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
 
       assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).library.columnOrder, [
@@ -2076,6 +2091,7 @@ test(
       yield* play.expect(entry(/^Orchard/u)).toBeAbsent();
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Project panel" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       yield* play.expect(entry(/^Drawings/u)).toBeAbsent();
       yield* follow(entry(/^Orchard/u));
@@ -2136,6 +2152,7 @@ test(
 
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Project panel" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       yield* play.expect(emptyWorkshop).toBeAbsent();
       yield* play.expect(entry).toBeAbsent();

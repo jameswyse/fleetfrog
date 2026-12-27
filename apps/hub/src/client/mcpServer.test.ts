@@ -699,6 +699,11 @@ test(
         "batch",
         "inspection",
         "requests",
+        "delete-project",
+        "delete-record",
+        "delete-session",
+        "library-item",
+        "library-version",
       ]);
 
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);

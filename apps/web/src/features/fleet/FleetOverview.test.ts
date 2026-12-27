@@ -181,13 +181,16 @@ test(
 
         yield* play.click(button("View options"));
         yield* play.click(groups);
+        yield* play.click(button("Apply"));
         assert.deepEqual(yield* Queue.take(saves), {
           fleet: { ...defaultFleetView, hiddenColumns: [], grouped: false },
         });
         yield* play.expect(heading).toBeAbsent();
 
         yield* Ref.set(outcome, Effect.fail(new HubRequestFailed({ message: "Offline." })));
+        yield* play.click(button("View options"));
         yield* play.click(groups);
+        yield* play.click(button("Apply"));
         yield* play.expect(Locator.text("Not saved. Offline.")).toExist();
         yield* play.expect(heading).toBeAbsent();
       }),
@@ -207,6 +210,7 @@ test(
         yield* play.keydown(network, "Home");
         yield* play.keydown(network, "ArrowDown");
         yield* play.click(network);
+        yield* play.click(button("Apply"));
 
         assert.deepEqual((yield* Queue.take(saves)).fleet?.columnOrder, [
           "status",
@@ -379,6 +383,7 @@ test(
           yield* play.click(button("View options"));
           yield* play.click(HtmlLocator.role("checkbox", { name: "Network" }));
           yield* play.click(HtmlLocator.role("checkbox", { name: "Temperature" }));
+          yield* play.click(button("Apply"));
 
           yield* play.expect(Locator.inside(link("nas"), speeds)).toExist();
           assert.match(Locator.textOf(play.root.get(link("nas"))), /CPU temperature 61°C/);
@@ -448,6 +453,11 @@ test(
         yield* play.expect(link("laptop")).toBeAbsent();
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+        yield* play.click(button("Preview"));
+        yield* play.expect(link("laptop")).toExist();
+        yield* play.click(button("Back to options"));
+        yield* play.expect(link("laptop")).toBeAbsent();
+        yield* play.click(button("Apply"));
 
         yield* play.expect(link("laptop")).toExist();
         yield* play.expect(button(/^Homelab\d/)).toBeAbsent();
@@ -464,6 +474,7 @@ test(
       Effect.gen(function* () {
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+        yield* play.click(button("Apply"));
         yield* router.navigate(AppRoute.Fleet.href({ search: { group: homelab.id } }));
 
         yield* play.expect(link("laptop")).toBeAbsent();
@@ -491,11 +502,14 @@ test(
         yield* TestHost.settle;
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+        yield* play.click(button("Apply"));
         yield* play.click(button(/^Cloud\d/));
         yield* play.expect(cloudHeading).toExist();
         yield* play.expect(link("nas")).toBeAbsent();
 
+        yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+        yield* play.click(button("Apply"));
 
         yield* play.expect(link("nas")).toExist();
         yield* play.expect(link("laptop")).toExist();
@@ -507,7 +521,9 @@ test(
         yield* play.expect(link("nas")).toBeAbsent();
         assert(play.root.query(button(/^Homelab\d/)));
 
+        yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+        yield* play.click(button("Apply"));
         yield* play.expect(button(/^Cloud\d/)).toHaveAttribute("aria-pressed", "true");
         yield* play.expect(link("laptop")).toBeAbsent();
       }),
@@ -549,6 +565,7 @@ test(
 
           yield* play.click(button("View options"));
           yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+          yield* play.click(button("Apply"));
           yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
           assert.deepEqual(listed(), ["nas", "laptop"]);
 
@@ -609,6 +626,7 @@ test(
 
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
+        yield* play.click(button("Apply"));
         yield* play.expect(button("Sort by Cost")).toBeAbsent();
         yield* TestClock.adjust("5 minutes");
         assert.equal(requests.length, reads);
@@ -626,6 +644,12 @@ test(
           yield* play.expect(link("nas")).toExist();
           yield* TestClock.adjust("5 minutes");
           assert.deepEqual(requests, []);
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
+          assert.deepEqual(requests, []);
+          yield* play.click(button("Preview"));
+          yield* TestHost.settle;
+          assert(requests.length > 0);
         }),
       { hiddenColumns: ["cost"] },
     ),
@@ -811,6 +835,7 @@ const hidesTheCostOfSandboxes = (shown: Fleet) =>
 
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
+        yield* play.click(button("Apply"));
 
         assert.deepEqual((yield* Queue.take(saves)).fleet?.hiddenColumns, [
           "network",

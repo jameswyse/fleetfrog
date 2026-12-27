@@ -114,6 +114,7 @@ import { wrappedRequests } from "./0114_wrappedRequests.ts";
 import { approvalRequests } from "./0115_approvalRequests.ts";
 import { permanentApprovals } from "./0116_permanentApprovals.ts";
 import { settingsApprovals } from "./0117_settingsApprovals.ts";
+import { personalApprovals } from "./0118_personalApprovals.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -232,4 +233,5 @@ export const migrations = {
   "0115_approvalRequests": approvalRequests,
   "0116_permanentApprovals": permanentApprovals,
   "0117_settingsApprovals": settingsApprovals,
+  "0118_personalApprovals": personalApprovals,
 };
