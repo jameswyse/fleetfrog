@@ -239,8 +239,16 @@ pub async fn plan_checkout_move(
             .flatten()
             .map_err(CommandFailed::from)?
         {
+            let repair = if crate::client::clean(known) == *known
+                && !known.contains(['\n', '\r'])
+                && !known.contains("  ")
+            {
+                crate::client::shell_word(known)
+            } else {
+                "<path-to-worktree>".into()
+            };
             return Ok(Err(failed(format!(
-                "The worktree at {known} still uses this checkout. Run `git worktree repair` from that worktree before moving this checkout."
+                "The worktree at {known} still uses this checkout. Run `git worktree repair {repair}` from this checkout before moving it."
             ))));
         }
     }
