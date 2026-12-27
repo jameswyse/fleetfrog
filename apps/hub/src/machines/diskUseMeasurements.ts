@@ -24,11 +24,14 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
+const maxRestarts = 2;
+
 type Attempt = Data.TaggedEnum<{
   Running: {
     readonly requestId: string;
     readonly sessionId: string;
     readonly startedAt: DateTime.Utc;
+    readonly restarts: number;
   };
   Failed: { readonly message: string };
 }>;
@@ -102,11 +105,17 @@ export class DiskUseMeasurements extends Context.Service<
         return row?.measurement ?? null;
       });
 
-      const start = Effect.fnUntraced(function* (machineId: MachineId, session: OnlineAgent) {
+      const start = Effect.fnUntraced(function* (
+        machineId: MachineId,
+        session: OnlineAgent,
+        restarts: number,
+      ) {
         if (!session.capabilities.measuresDiskUse) {
           yield* record(
             machineId,
-            Attempt.Failed({ message: "Update the agent before measuring this disk." }),
+            Attempt.Failed({
+              message: "Measurement stopped because that agent version couldn't measure disk use.",
+            }),
           );
 
           return;
@@ -118,6 +127,7 @@ export class DiskUseMeasurements extends Context.Service<
           Attempt.Running({
             requestId,
             sessionId: session.sessionId,
+            restarts,
             startedAt: yield* DateTime.now,
           }),
         );
@@ -134,8 +144,17 @@ export class DiskUseMeasurements extends Context.Service<
         for (const [machineId, attempt] of yield* SubscriptionRef.get(attempts)) {
           const session = online.get(machineId);
 
-          if (attempt._tag === "Running" && session && session.sessionId !== attempt.sessionId) {
-            yield* start(machineId, session);
+          if (attempt._tag !== "Running" || session?.sessionId === attempt.sessionId) {
+            continue;
+          }
+
+          if (attempt.restarts >= maxRestarts) {
+            yield* finish(
+              { machineId, requestId: attempt.requestId },
+              "Measurement stopped after two restarts. Try again when the connection is stable.",
+            );
+          } else if (session) {
+            yield* start(machineId, session, attempt.restarts + 1);
           }
         }
       }).pipe(Semaphore.withPermits(commands, 1));
@@ -177,7 +196,7 @@ export class DiskUseMeasurements extends Context.Service<
               return;
             }
 
-            yield* start(machineId, session);
+            yield* start(machineId, session, 0);
           },
           Semaphore.withPermits(commands, 1),
         ),
@@ -224,6 +243,13 @@ export class DiskUseMeasurements extends Context.Service<
                 machine_id: machineId,
                 measurement_json: encodeDiskUse(use),
               })} on conflict (machine_id) do update set measurement_json = excluded.measurement_json`.pipe(
+                Effect.andThen(SubscriptionRef.get(attempts)),
+                Effect.filterOrFail(
+                  (current) => current.get(machineId) === attempt,
+                  () => ({ _tag: "Superseded" as const }),
+                ),
+                sql.withTransaction,
+                Effect.catchTag("Superseded", () => Effect.void),
                 Effect.tapError(() =>
                   finish(request, "The hub couldn't save the measurement. Try again."),
                 ),

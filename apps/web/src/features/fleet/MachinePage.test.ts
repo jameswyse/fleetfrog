@@ -600,3 +600,52 @@ test(
     }),
   ),
 );
+
+test(
+  "opening Disk on an agent without measurement support explains how to update",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: AppRoute.Machine({ params: { machineId: machine.id }, search: { tab: "disk" } }),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      });
+
+      assert.equal(
+        Locator.textOf(play.root.get(HtmlLocator.role("alert"))),
+        "Update the agent before measuring this disk.",
+      );
+      yield* play
+        .expect(HtmlLocator.role("link", { name: "Open machine settings" }))
+        .toHaveAttribute("href", AppRoute.print(settings(machine.id)));
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(fleet)), Stream.never))),
+  ),
+);
+
+test(
+  "when settings have no agent update, the Disk notice links to the update guide",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: AppRoute.Machine({ params: { machineId: machine.id }, search: { tab: "disk" } }),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      });
+
+      const guide = play.root.get(
+        HtmlLocator.role("link", { name: "How to update (opens in a new tab)" }),
+      );
+
+      assert.match(String(guide.attrs?.href), /fleet\.md#update-an-agent$/);
+    }).pipe(
+      Effect.provide(
+        unconfirmedHub(
+          Stream.make(live({ ...fleet, hubVersion: machine.info.agentVersion })),
+          Stream.never,
+        ),
+      ),
+    ),
+  ),
+);

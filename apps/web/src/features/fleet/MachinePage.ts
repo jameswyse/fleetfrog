@@ -112,7 +112,7 @@ export const MachinePage = Html.component({
 
     const content = {
       overview: () => [
-        MachineNotices(h, described),
+        MachineNotices(h, described, { diskUnavailable: requested === "disk" }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
         MachineDisks(h, { key: "disks", props: { machine } }),
         owner !== null &&
