@@ -13,6 +13,7 @@ export type StartedSession = SessionOutline["started"][number];
 export interface ListedPrompt extends SentPrompt {
   readonly ordinal: number;
   readonly number: number | null;
+  readonly replyOutcome?: "failed" | "interrupted";
   readonly at: string | null;
   readonly text: string;
   readonly started: ReadonlyArray<StartedSession>;

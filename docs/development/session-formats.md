@@ -73,11 +73,13 @@ FleetFrog keeps prompts, replies, tool calls and results, compaction and branch 
 
 Pi can save several results at the same time. FleetFrog uses each tool's `durationMs` from its result when that duration fits between the call and the result. Otherwise it uses the result time.
 
+The conversation shows when Pi failed to reply or stopped partway through a reply. The hub reads the turn outcome for that prompt, so a failure is visible even when Pi wrote no text.
+
 ### Branches and forks
 
 A file is a tree, because `/tree` can return to an earlier point. Pi still adds each entry to the end, starting with the new prompt, so in file order each reply follows its own prompt. An extension can start a reply on another branch without a prompt, and two Pi processes can write to one file. Those replies appear under the last prompt before them in the file.
 
-A fork or clone is a new file that starts with copied entries. They keep their IDs and times, so they are older than the new file's first row. The first row names the original in `parentSession`. An extension can also set that for a new session with nothing copied, so the agent reports a fork only when the first entry is a copy. It leaves out the usage of copied entries while the original's file is in the same sessions folder and is version 3. Otherwise the fork sends it, so usage from an original that is gone or skipped still counts.
+A fork or clone is a new file that starts with copied entries. The hub links a fork to the original when the agent identified the source file and the reader can open the original. They keep their IDs and times, so they are older than the new file's first row. The first row names the original in `parentSession`. An extension can also set that for a new session with nothing copied, so the agent reports a fork only when the first entry is a copy. It leaves out the usage of copied entries while the original's file is in the same sessions folder and is version 3. Otherwise the fork sends it, so usage from an original that is gone or skipped still counts.
 
 ### Tokens and models
 

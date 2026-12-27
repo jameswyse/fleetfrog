@@ -793,3 +793,76 @@ test(
     }),
   ),
 );
+
+test(
+  "a Pi fork links only to its available source and shows both an empty failure and an interrupted reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, owner, rpc, project } = yield* setup;
+      const native = randomUUID();
+
+      const id = (value: string) =>
+        hubSessionId("pi", { session: NativeSessionId.make(value), subagent: null });
+
+      const session = id(key.session);
+      const source = id(native);
+      const recording = { ...key, tool: "pi" as const };
+      const entries = transcripts.pi.map((event) => line(event));
+
+      const saved = yield* history.append(machineId, {
+        ...recording,
+        position,
+        target: entries.length,
+        pieces: entries,
+        origin: { ...origin, forkedFrom: native },
+      });
+
+      assert(saved._tag === "Position");
+      const read = reader.client("Outline", { session });
+      assert(!("forkedFrom" in (yield* read)));
+      yield* history.append(machineId, {
+        ...recording,
+        session: native,
+        position,
+        target: 2,
+        pieces: [header, said("user", "The original")],
+        origin: { ...origin, repository: null },
+      });
+      const rows = yield* Schema.decodeUnknownEffect(Schema.Array(SessionActivity))(recorded.pi);
+      yield* history.activity(machineId, { ...recording, transcript: saved.position, rows });
+      const outline = yield* read;
+      assert.match(outline, { forkedFrom: { session: source } });
+      assert.match(outline.prompts.slice(-2), [
+        { ordinal: 35, replyOutcome: "failed" },
+        { ordinal: 37, replyOutcome: "interrupted" },
+      ]);
+      assert.equal(outline.session.startedBy, null);
+
+      const restrict = yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.equal(restrict.outcome, "Success");
+      assert(!("forkedFrom" in (yield* read)));
+
+      const restore = yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 3,
+        projects: "all",
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.equal(restore.outcome, "Success");
+      assert.match(yield* read, { forkedFrom: { session: source } });
+      yield* rpc(owner, { _tag: "Purge", session: source, otherCopies: 0 });
+      assert(!("forkedFrom" in (yield* read)));
+    }),
+  ),
+);

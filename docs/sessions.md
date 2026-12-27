@@ -28,6 +28,8 @@ When a message settles something, choose **Record a decision** beside its **Copy
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
+For Pi, the conversation marks failed and interrupted replies, including any partial text. A fork links to its original session when you can open it.
+
 A full copy of a Codex conversation can share one row with its original. Once the messages differ, the sessions appear separately.
 
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
