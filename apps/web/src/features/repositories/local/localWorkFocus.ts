@@ -1,8 +1,6 @@
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 
-import { nextFrame } from "#/ui/nextFrame.ts";
-
 const openedRows = new WeakMap<NavigationHistoryEntry, string>();
 
 export const localWorkFocus = Mount.make("LocalWorkFocus", {}, (list: HTMLUListElement) =>
@@ -55,16 +53,19 @@ export const localWorkFocus = Mount.make("LocalWorkFocus", {}, (list: HTMLUListE
     const opened = openedRows.get(entry);
 
     if (opened) {
-      yield* nextFrame;
+      const restore = () => {
+        if (document.activeElement?.matches("h1[autofocus]")) {
+          list
+            .querySelector(`[data-work-row="${CSS.escape(opened)}"]`)
+            ?.closest("a")
+            ?.focus({ preventScroll: true });
+        }
+      };
 
-      if (
-        document.activeElement === document.body ||
-        document.activeElement?.matches("h1[autofocus]")
-      ) {
-        list
-          .querySelector(`[data-work-row="${CSS.escape(opened)}"]`)
-          ?.closest("a")
-          ?.focus({ preventScroll: true });
+      if (document.activeElement === document.body) {
+        document.addEventListener("focusin", restore, { once: true, signal });
+      } else {
+        restore();
       }
     }
 
