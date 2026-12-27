@@ -63,6 +63,7 @@ import {
   CountSessions,
   isSearchable,
   ListSessions,
+  LastSuccessfulCommand,
   refreshSessions,
   SearchText,
   Today,
@@ -191,6 +192,25 @@ export const SessionsOverview = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.Read({ refused: isNextRefused(result.value) })
           : undefined,
+    },
+    lastCommand: {
+      query: LastSuccessfulCommand,
+      args: ({ queries }) => {
+        const { sessions } = queries;
+
+        if (!AsyncResult.isSuccess(sessions) || !sessions.value.items.length) {
+          return undefined;
+        }
+
+        const listed = sessions.value.pages[0]?.listing;
+
+        return listed &&
+          isSearchable(listed.text) &&
+          listed.filter.projects?.length === 1 &&
+          listed.filter.projects[0]
+          ? listed
+          : undefined;
+      },
     },
   },
 })
@@ -368,8 +388,17 @@ export const SessionsOverview = Html.component({
       const searching =
         searchable && !nothing && failure === undefined && (answersEarlierRequest || list === null);
 
+      const { lastCommand } = h.queries;
+
       const command =
-        searchable && !searching && !failure ? list?.pages[0]?.lastCommand : undefined;
+        searchable &&
+        !searching &&
+        !failure &&
+        AsyncResult.isSuccess(lastCommand) &&
+        !lastCommand.waiting &&
+        Equal.equals(lastCommand.value.listing, requested)
+          ? lastCommand.value.command
+          : undefined;
 
       const searchedTo = list?.pages.at(-1)?.searchedTo;
 
@@ -603,6 +632,7 @@ export const SessionsOverview = Html.component({
       Today.layer,
       TypedText.layer,
       ListSessions.layer,
+      LastSuccessfulCommand.layer,
       CountSessions.layer,
     ]),
   );

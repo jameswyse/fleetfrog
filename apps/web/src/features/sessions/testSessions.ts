@@ -690,6 +690,19 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
         return (yield* Ref.get(purged)).length;
       }),
+      LastSuccessfulCommand: answer("LastSuccessfulCommand", ({ text }) =>
+        Effect.succeed(
+          text === "spare valves"
+            ? {
+                session: pumpSession,
+                title: pumpTitle,
+                prompt: 500,
+                ordinal: 501,
+                summary: "pnpm test valves",
+              }
+            : null,
+        ),
+      ),
       Sessions: answer("Sessions", ({ text, startedBy, before, order, edited }) =>
         Effect.gen(function* () {
           const items = (yield* allowed).toSorted((one, other) =>
@@ -709,15 +722,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
             const match = { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" };
 
             return {
-              ...(text === "spare valves" && {
-                lastCommand: {
-                  session: pumpSession,
-                  title: pumpTitle,
-                  prompt: 500,
-                  ordinal: 501,
-                  summary: "pnpm test valves",
-                },
-              }),
               sessions: items.filter(isMatched).map((item) => ({ ...item, match })),
               before: null,
             };

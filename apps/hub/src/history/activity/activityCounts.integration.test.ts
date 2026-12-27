@@ -1387,13 +1387,15 @@ test(
       });
       yield* prepare;
       const text = "pond filter";
-      const found = yield* reader.client("Sessions", { projects: [project], text });
-      assert.match(found, { lastCommand: { session, ordinal: 4, summary: "pnpm test filter" } });
-      assert.equal("lastCommand" in (yield* reader.client("Sessions", { text })), false);
+      const found = yield* reader.client("LastSuccessfulCommand", { projects: [project], text });
+      assert.match(found, { session, ordinal: 4, summary: "pnpm test filter" });
+      assert.equal(yield* reader.client("LastSuccessfulCommand", { text }), null);
       assert.equal(
-        "lastCommand" in
-          (yield* reader.client("Sessions", { projects: [project], text: "Updated pond" })),
-        false,
+        yield* reader.client("LastSuccessfulCommand", {
+          projects: [project],
+          text: "Updated pond",
+        }),
+        null,
       );
     }),
   ),
@@ -1406,7 +1408,7 @@ test(
       const { upload, prepare, reader, project } = yield* countedHub;
 
       const shared = (at: number) => [
-        said("user", 0, "Check the pond filter"),
+        said("user", at - 1, "Check the pond filter"),
         ...ran("one", "ls", minute(at), "Done", "exec_command"),
       ];
 
@@ -1422,11 +1424,32 @@ test(
         place: { forkedFrom: original.native },
         rows: [],
       });
-      yield* prepare;
-      const found = yield* reader.client("Sessions", { projects: [project], text: "pond filter" });
-      assert.match(found, {
-        lastCommand: { session: original.session, ordinal: 4, summary: "pnpm test" },
+
+      const recent = yield* upload({
+        tool: "codex",
+        events: [
+          said("user", 4, "Check the pond filter"),
+          ...ran("three", "pwd", minute(5), "Done", "exec_command"),
+        ],
+        rows: [],
       });
+
+      yield* prepare;
+
+      const found = yield* reader.client("LastSuccessfulCommand", {
+        projects: [project],
+        text: "pond filter",
+      });
+
+      assert.match(found, { session: original.session, ordinal: 4, summary: "pnpm test" });
+
+      const filtered = yield* reader.client("LastSuccessfulCommand", {
+        projects: [project],
+        text: "pond filter",
+        from: minute(4),
+      });
+
+      assert.match(filtered, { session: recent.session, summary: "pwd" });
     }),
   ),
 );

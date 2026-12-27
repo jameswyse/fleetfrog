@@ -2036,8 +2036,15 @@ test(
         ...orderedValves,
         runs: [{ ...prompt, steps: [ran(501, [10, 30], "pnpm test valves")] }],
       });
+      const command = yield* hub.hold("LastSuccessfulCommand");
+      yield* hub.pauseSearches;
       yield* play.type(searchBox, "spare valves");
       yield* pass("300 millis");
+      yield* play.click(button("Search older sessions"));
+      yield* play.expect(link(/Which pump/)).toExist();
+      yield* play.expect(link(/pnpm test valves/)).toBeAbsent();
+      yield* command.release;
+      yield* TestHost.settle;
       yield* follow(link(/pnpm test valves/));
       yield* play.expect(HtmlLocator.role("region", { name: "Step contents" })).toExist();
       assert(address()?.includes("step=tool-501"));

@@ -384,14 +384,29 @@ const narrowed = Effect.fnUntraced(function* <Asked extends HistoryRead["Session
 
 const decodeCommands = Schema.decodeUnknownEffect(Schema.Array(LastCommand));
 
-const lastCommandForTask = Effect.fnUntraced(function* (visible: Statement.Fragment, text: string) {
-  const sql = yield* SqlClient.SqlClient;
+export const readLastSuccessfulCommand = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  asked: HistoryRead["Sessions"],
+) {
+  const { text, projects } = asked;
 
-  const [command] = yield* sql`with matches as (
-      select s.owner,s.session,s.title,s.numbering,p.ordinal as prompt,c.ordinal,c.at,
-        row_number() over (partition by c.identity,case when c.identity is null then c.session end,
-          case when c.identity is null then c.ordinal end
-          order by ${placeInTime(sql, "s", sql`c.at`)},c.ordinal) as copy
+  if (
+    !text ||
+    projects?.length !== 1 ||
+    !projects[0] ||
+    asked.before ||
+    asked.startedBy !== undefined ||
+    asked.saidBy
+  ) {
+    return null;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const input = yield* narrowed(reader, asked);
+  const visible = yield* listedSessions(reader, input, "s");
+
+  const [command] = yield* sql`with latest as (
+      select s.owner,s.session,s.title,s.numbering,p.ordinal as prompt,c.ordinal
       from retained_history_sessions s
       join history_events p using(owner,session)
       join history_tool_calls c using(owner,session)
@@ -404,15 +419,21 @@ const lastCommandForTask = Effect.fnUntraced(function* (visible: Statement.Fragm
         and not exists(
           select 1 from history_activity a where a.owner=s.owner and a.session=s.session
             and a.kind='tool' and a.event=c.ordinal and a.details->>'background'='true')
-    ), latest as (
-      select * from matches where copy=1 order by at desc,session,ordinal desc limit 1
+        and not exists (
+          select 1 from history_tool_calls earlier join retained_history_sessions original using(owner,session)
+          where earlier.owner=c.owner and earlier.identity=c.identity and original.calls_prepared
+            and ${readableBy(sql, reader, "original")}
+            and (${placeInTime(sql, "original", sql`earlier.at`)},earlier.ordinal)
+              < (${placeInTime(sql, "s", sql`c.at`)},c.ordinal))
+      order by c.at desc,c.session,c.ordinal desc limit 1
     )
     select l.session,l.title,l.numbering,l.prompt,l.ordinal,${callSummary(sql)} as summary
     from latest l join history_events e using(owner,session,ordinal)`.pipe(
     Effect.flatMap(decodeCommands),
+    runSearch,
   );
 
-  return command;
+  return command ?? null;
 });
 
 export const readSessions = Effect.fnUntraced(function* (
@@ -439,19 +460,6 @@ export const readSessions = Effect.fnUntraced(function* (
   const list = listSessions(reader, { visible, counted, latestListed }, input, limit + 1);
   const { found, stoppedAfter } = yield* text ? runSearch(list) : list;
 
-  const lastCommand =
-    text &&
-    asked.projects?.length === 1 &&
-    asked.projects[0] &&
-    !asked.before &&
-    !asked.startedBy &&
-    !asked.saidBy &&
-    found.length > 0
-      ? yield* sql
-          .withTransaction(runSearch(lastCommandForTask(visible, text)))
-          .pipe(Effect.catchTag("SearchTimeout", () => Effect.undefined))
-      : undefined;
-
   const page = found.slice(0, limit);
   const sessions = edits ? yield* withEdits(reader, page, edits) : page;
   const final = sessions.at(-1);
@@ -463,7 +471,6 @@ export const readSessions = Effect.fnUntraced(function* (
 
   return {
     sessions,
-    ...(lastCommand && { lastCommand }),
     before: last ? `${last.at ?? ""}/${last.session}` : null,
     ...(stoppedAfter && { searchedTo: stoppedAfter.at }),
   };

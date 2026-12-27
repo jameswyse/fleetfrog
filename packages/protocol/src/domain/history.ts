@@ -422,7 +422,6 @@ export const LastCommand = Schema.Struct({
 });
 
 export const SessionList = Schema.Struct({
-  lastCommand: Schema.optionalKey(LastCommand),
   sessions: Schema.Array(
     Schema.Struct({
       ...Session.fields,
