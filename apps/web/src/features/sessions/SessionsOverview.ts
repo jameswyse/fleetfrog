@@ -40,7 +40,9 @@ import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
+import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects, reopenRefused } from "../projects/projectCommands.ts";
+import { numbered } from "./eventPlace.ts";
 import { sessionMoved } from "./SessionChangeDialog.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
@@ -366,6 +368,9 @@ export const SessionsOverview = Html.component({
       const searching =
         searchable && !nothing && failure === undefined && (answersEarlierRequest || list === null);
 
+      const command =
+        searchable && !searching && !failure ? list?.pages[0]?.lastCommand : undefined;
+
       const searchedTo = list?.pages.at(-1)?.searchedTo;
 
       const paused =
@@ -459,6 +464,29 @@ export const SessionsOverview = Html.component({
           onRetry: Message.Retried(),
         }),
         failed,
+        command &&
+          h.div
+            .key("last-command")
+            .class("flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm")
+            .children(
+              h.span.class("text-ink-muted").children("Last successful command"),
+              h.a
+                .attr(
+                  "href",
+                  AppRoute.Session.href({
+                    params: { session: command.session },
+                    search: {
+                      ...openedFrom(project),
+                      at: command.prompt,
+                      ...numbered(command.numbering),
+                      view: "timeline",
+                      step: `tool-${command.ordinal}`,
+                    },
+                  }),
+                )
+                .class("min-w-0 max-w-full truncate font-mono text-accent-text hover:underline")
+                .children(command.summary),
+            ),
         failure === undefined &&
           awaitsRows &&
           (list === null || sessions.waiting) &&

@@ -412,7 +412,16 @@ export const EditedFiles = Schema.Struct({
 });
 export type EditedFiles = typeof EditedFiles.Type;
 
+export const LastCommand = Schema.Struct({
+  session: SessionId,
+  numbering,
+  prompt: ordinal,
+  ordinal,
+  summary: Schema.String,
+});
+
 export const SessionList = Schema.Struct({
+  lastCommand: Schema.optionalKey(LastCommand),
   sessions: Schema.Array(
     Schema.Struct({
       ...Session.fields,
