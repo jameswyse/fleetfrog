@@ -27,7 +27,7 @@ export function CodingAgents<M>(
   const running = currentUsage(machine)?.runningCodingAgents;
   const muted = h.span.class("text-ink-muted");
 
-  if (installed.length === 0 && !machine.features.sessions && !running) {
+  if (installed.length === 0 && !machine.features.sessions && running === undefined) {
     return h.text("");
   }
 

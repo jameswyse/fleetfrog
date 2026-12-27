@@ -10,13 +10,15 @@ pub async fn running_count() -> Option<usize> {
     } else {
         "-ww"
     };
-    let output = run_tool(
-        "/bin/ps",
-        "/",
-        &[flags, "-U", &user, "-o", "ppid=,stat=,comm="],
-    )
-    .await
-    .ok()?;
+    let list =
+        async |format: &str| run_tool("/bin/ps", "/", &[flags, "-U", &user, "-o", format]).await;
+    let output = if cfg!(target_os = "linux")
+        && let Ok(paths) = list("ppid=,stat=,exe=").await
+    {
+        paths
+    } else {
+        list("ppid=,stat=,comm=").await.ok()?
+    };
     Some(count(&output, std::process::id()))
 }
 
@@ -47,13 +49,14 @@ mod tests {
   10  R  codex
   12  SN /Applications/Agent Tools/claude
   12  S  /opt/claude/versions/2.0.1
+  12  S  /opt/grok/grok-linux-x86_64
   20  S  opencode
   11  Z+ pi
   11  S  agent-host
   11  S  codex-helper
   11  S  node
   11  S  fleetfrog";
-        assert_eq!(count(processes, 20), 4);
+        assert_eq!(count(processes, 20), 5);
         assert_eq!(count("12 S /bin/sh\n12 R ps", 20), 0);
     }
 }

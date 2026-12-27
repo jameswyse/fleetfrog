@@ -38,10 +38,14 @@ export function diskShare(disk: DiskSpace) {
   return disk.totalBytes === 0 ? null : Math.min(1, diskUsedBytes(disk) / disk.totalBytes);
 }
 
-function allTogether(disks: ReadonlyArray<Disk>): ShownDisk {
-  const counted = disks.filter(
+export function disksForTotal(disks: ReadonlyArray<Disk>) {
+  return disks.filter(
     (disk) => disk.thinPool === undefined || !disks.some((pool) => pool.name === disk.thinPool),
   );
+}
+
+function allTogether(disks: ReadonlyArray<Disk>): ShownDisk {
+  const counted = disksForTotal(disks);
 
   const sum = (field: keyof DiskSpace) => counted.reduce((total, disk) => total + disk[field], 0);
 

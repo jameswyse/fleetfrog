@@ -559,6 +559,54 @@ test(
 );
 
 test(
+  "Overview counts a pool once and shows zero running processes even without session collection",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const pool = {
+        name: "vg/store",
+        holdsHome: false,
+        totalBytes: 500e9,
+        freeBytes: 450e9,
+        purgeableBytes: 0,
+      };
+
+      const home = {
+        name: "/home",
+        holdsHome: true,
+        totalBytes: 50e9,
+        freeBytes: 2e9,
+        purgeableBytes: 0,
+        thinPool: pool.name,
+      };
+
+      const server = {
+        ...machine,
+        features: { repositories: false, sessions: false },
+        codingAgents: [],
+        usage: {
+          cpuUsedShare: null,
+          memoryUsedBytes: null,
+          disks: [home, pool],
+          loadAverage: [0, 0, 0] as const,
+          sampledAt: machine.pairedAt,
+          runningCodingAgents: 0,
+        },
+      };
+
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: AppRoute.Machine({ params: { machineId: machine.id } }),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [server] })))));
+
+      assert(play.root.query(Locator.text("500 GB", { exact: true })));
+      yield* play.expect(Locator.text("Running processes")).toExist();
+    }),
+  ),
+);
+
+test(
   "coding agents that aren't known yet say why, and never that none are installed",
   testEffect(() =>
     Effect.gen(function* () {
