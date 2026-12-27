@@ -62,6 +62,7 @@ test(
         "library-item",
         "requests",
       ]);
+      assert((yield* grant.client("Actions", {})).areas.includes("requests"));
       assert.equal(
         (yield* Effect.flip(editor.client("Actions", { area: "scanning" })))._tag,
         "Denied",
@@ -203,17 +204,16 @@ test(
         ))._tag,
         "InvalidAction",
       );
+      assert.match(
+        yield* Effect.flip(change("UpdateAutomation", original, { reason: "Tidy up." })),
+        { _tag: "InvalidAction", reason: "Check input against the input schema for this action." },
+      );
       assert.equal(yield* revision("automation"), original);
       yield* hub.dashboard.UpdateAutomation(
         { patch: { emptyTrashDays: 30 } },
         { headers: { cookie: owner } },
       );
       const current = yield* revision("automation");
-      assert.match(yield* Effect.flip(change("UpdateAutomation", current, { emptyTrashDays: 7 })), {
-        _tag: "InvalidAction",
-        reason:
-          "Ask your person to open Settings > Automation to shorten the time before trash is emptied.",
-      });
       yield* change("UpdateAutomation", current, { emptyTrashDays: 90 });
       assert.match((yield* read("automation")).current, { emptyTrashDays: 90 });
       const { call } = yield* connect(grant.env);

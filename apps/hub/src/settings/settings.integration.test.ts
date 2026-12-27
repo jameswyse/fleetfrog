@@ -1,5 +1,6 @@
 import { Effect, Layer, Option, Stream, SubscriptionRef } from "effect";
 import { RpcTest } from "effect/rpc";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -10,6 +11,7 @@ import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { HubServices } from "../hubServices.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { AutomationStore } from "./automationStore.ts";
 import { PollingStore } from "./pollingStore.ts";
 
 const dashboard = Layer.merge(DashboardHandlers, DashboardAuthenticationLive).pipe(
@@ -79,6 +81,33 @@ test(
         { _tag: "CleanupChanged", change: { branch: "release", ignored: true } },
         { _tag: "CleanupChanged", change: { branch, ignored: false } },
       ]);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "a setting changed inside something that fails never takes effect",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const automation = yield* AutomationStore;
+
+      yield* automation
+        .update({ emptyTrashDays: 7 })
+        .pipe(
+          Effect.andThen(Effect.fail("The approval wasn't saved.")),
+          sql.withTransaction,
+          Effect.flip,
+        );
+
+      assert.match(yield* SubscriptionRef.get(automation.settings), { emptyTrashDays: null });
+
+      yield* automation.update({ emptyTrashDays: 30 }).pipe(sql.withTransaction);
+      assert.match(yield* SubscriptionRef.get(automation.settings), { emptyTrashDays: 30 });
+
+      yield* sql`update settings set automation_json=null`;
+      yield* automation.update({ emptyTrashDays: null });
+      assert.match(yield* SubscriptionRef.get(automation.settings), { emptyTrashDays: null });
     }).pipe(Effect.provide(dashboard)),
   ),
 );

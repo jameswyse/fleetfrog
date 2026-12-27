@@ -426,7 +426,13 @@
     { "_tag": "ActionApproved", "action": "EmptyTrash" },
     { "_tag": "ActionDeclined", "action": "DeleteCopy" },
     { "_tag": "ActionDeclined", "action": "RemoveWorktree" },
-    { "_tag": "ActionDeclined", "action": "EmptyTrash" }
+    { "_tag": "ActionDeclined", "action": "EmptyTrash" },
+    { "_tag": "ActionRequested", "action": "EmptyTrashAutomatically" },
+    { "_tag": "ActionRequested", "action": "RemoveMachine" },
+    { "_tag": "ActionApproved", "action": "EmptyTrashAutomatically" },
+    { "_tag": "ActionApproved", "action": "RemoveMachine" },
+    { "_tag": "ActionDeclined", "action": "EmptyTrashAutomatically" },
+    { "_tag": "ActionDeclined", "action": "RemoveMachine" }
   ],
   "details": [
     { "fleetAccess": true },

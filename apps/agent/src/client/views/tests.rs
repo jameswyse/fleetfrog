@@ -935,6 +935,24 @@ fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
             "Take /mnt/pond on potting-shed off the list?",
         ),
         (
+            "remove-machine",
+            json!({"machine": "potting-shed", "copies": 2}),
+            json!({"machineId": "m-1"}),
+            "Ask to remove potting-shed from FleetFrog? Nothing changes until you approve it.",
+        ),
+        (
+            "automation",
+            json!({"emptyTrashDays": 30}),
+            json!({"emptyTrashDays": 7, "reason": "The disk is full."}),
+            "Ask to save this? Nothing changes until you approve it.",
+        ),
+        (
+            "automation",
+            json!({"emptyTrashDays": 30}),
+            json!({"emptyTrashDays": 90}),
+            "Save this?",
+        ),
+        (
             "machines",
             json!({"name": "potting-shed", "repos": true}),
             json!({"machineId": "m-1", "repos": false}),
@@ -946,6 +964,34 @@ fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
         assert!(shown.contains(question), "{area}\n{shown}");
         assert!(!shown.contains("barn"), "{area}\n{shown}");
     }
+}
+
+#[test]
+fn removing_a_machine_says_what_goes_and_what_stays() {
+    let answer = json!({"current": {"machineId": "m-1", "machine": "potting-shed", "online": false,
+        "hostname": "potting-shed.lan", "copies": 1, "repositories": 1}});
+    let input = json!({"area": "remove-machine", "target": "m-1"});
+    let shown = at(200, "actions-list", &answer, input);
+    for part in [
+        "potting-shed, offline",
+        "deletes its settings and performance history for good",
+        "its 1 copy of 1 repo.",
+        "sessions already collected stay",
+        "fleetfrog actions run remove-machine --target m-1",
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+}
+
+#[test]
+fn a_setting_that_needs_approval_gives_its_link_instead_of_saying_it_was_saved() {
+    let answer = json!({"applied": "ApprovalRequested", "result": {"requestId": "r-1",
+        "state": "Waiting", "link": "https://hub.example/approve/r-1",
+        "expiresAt": "2026-05-05T04:00:00Z"}});
+    let input = json!({"area": "automation", "changes": ["empty-trash-days=7"]});
+    let shown = at(100, "settings-set", &answer, input);
+    assert!(shown.contains("https://hub.example/approve/r-1"), "{shown}");
+    assert!(!shown.contains("Saved"), "{shown}");
 }
 
 #[test]

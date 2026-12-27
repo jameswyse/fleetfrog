@@ -49,9 +49,9 @@ Every client you allow can read all your projects, everything in your Library an
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
-- **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs the dashboard. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
+- **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
-A client can also ask to discard changes in a repo, delete a copy for good, delete items in the Trash, remove a worktree that holds work, or permanently delete a Library item. Nothing happens until [you approve it](#approve-a-request). No client can delete projects, sessions or records. Only you can confirm a result or mark a problem as not worth fixing.
+A client can also ask to discard changes in a repo, delete a copy for good, delete items in the Trash, remove a worktree that holds work, start emptying the Trash automatically, remove a machine from FleetFrog, or permanently delete a Library item. Nothing happens until [you approve it](#approve-a-request). No client can delete projects, sessions or records. Only you can confirm a result or mark a problem as not worth fixing.
 
 In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Its access doesn't expire.
 
@@ -63,9 +63,11 @@ When an agent asks for something that needs your approval, it gives you a link. 
 - **Deleting a copy for good** skips the Trash. FleetFrog checks the folder when you open the page and names what you'd lose, such as unpushed branches, stashes, and changed and ignored files.
 - **Removing a worktree** needs your approval when it holds changes, ignored files or a lock. Its changes go to a new stash or the Trash, and its branch stays. Its ignored files are deleted for good.
 - **Deleting items in the Trash** deletes only the ones listed. FleetFrog can't look inside a copy that's already in the Trash, so restore it first if you aren't sure.
+- **Emptying the Trash automatically**, or sooner than now, lists the copies that would go straight away and within 7 days. After you approve, FleetFrog deletes each copy once it's that old, without asking again. It needs **Allow changing settings**. You can turn it off in **Settings › Automation**.
+- **Removing a machine** deletes its settings and performance history and disconnects its agent. Its files and sessions stay. To use it with FleetFrog again, you pair it again.
 - **Permanently deleting a Library item** needs **Allow editing projects and saving to the Library**. It erases every version at once, skips the Trash and can't be undone.
 
-All but the last need **Allow repo and machine actions**, and only an admin can approve them. Update the agent on the machine first.
+The others need **Allow repo and machine actions**. Only an admin can approve anything but a Library item. Update the agent on the machine before you ask for a cleanup.
 
 Approve only what you asked for. A request lasts 24 hours, and only you can open it. The agent can see whether you approved it and how it went.
 

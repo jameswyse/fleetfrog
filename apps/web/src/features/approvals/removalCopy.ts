@@ -8,6 +8,7 @@ import type {
   ApprovalFindings,
   FoundItems,
   FoundKind,
+  TrashedItem,
 } from "@fleetfrog/protocol/dashboard/approvals";
 
 import type { Phase } from "./approvalCopy.ts";
@@ -70,7 +71,8 @@ export function trashedItems({ items }: Trash) {
 
 export const joined = (parts: ReadonlyArray<string>) => list.format(parts);
 
-const sentences = (parts: ReadonlyArray<string | false | null>) => parts.filter(Predicate.isString);
+export const sentences = (parts: ReadonlyArray<string | false | null>) =>
+  parts.filter(Predicate.isString);
 
 const remoteNote = ({ remote }: Copy) =>
   sentences([
@@ -132,16 +134,7 @@ const trashedKinds = { Checkout: "Copy", Branch: "Branch", Stash: "Stash" } sati
 >;
 
 export function trashedNote(
-  {
-    kind,
-    branch,
-    folder,
-    commit,
-    sizeBytes,
-    repository,
-    machine,
-    worktrees,
-  }: Trash["items"][number],
+  { kind, branch, folder, commit, sizeBytes, repository, machine, worktrees }: TrashedItem,
   { severalMachines }: { severalMachines: boolean },
 ) {
   return sentences([
@@ -156,11 +149,12 @@ export function trashedNote(
   ]).join(", ");
 }
 
+export const trashedContentsNote =
+  "FleetFrog can't list what's inside a copy in the Trash. If you're not sure about one, decline this and restore it first.";
+
 export const trashNotes = ({ items }: Trash, phase: Phase) =>
   sentences([
-    phase === "Waiting" &&
-      items.some(({ kind }) => kind === "Checkout") &&
-      "FleetFrog can't list what's inside a copy in the Trash. If you're not sure about one, decline this and restore it first.",
+    phase === "Waiting" && items.some(({ kind }) => kind === "Checkout") && trashedContentsNote,
     items.some(({ kind }) => kind !== "Checkout") &&
       "Git removes the commits of a deleted branch or stash the next time it cleans up the repo.",
     phase === "Waiting" && "Anything that went to the Trash after this was asked stays there.",

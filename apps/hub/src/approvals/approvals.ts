@@ -1,4 +1,14 @@
-import { Array as Arr, Duration, Effect, Equal, Schedule, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  DateTime,
+  Duration,
+  Effect,
+  Equal,
+  Schedule,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
@@ -14,12 +24,17 @@ import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
+import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { AutomationStore } from "../settings/automationStore.ts";
+import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
 import { approvalInspections } from "./approvalInspections.ts";
 import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
+import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
 import { findLibraryItem, LibraryDeletion } from "./reviewLibraryDeletion.ts";
+import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
 import { findTrash, TrashDeletion } from "./reviewTrash.ts";
 import { showUnseen, shownClient } from "./untrustedText.ts";
 
@@ -36,6 +51,8 @@ const decodeDiscard = Schema.decodeUnknownEffect(gitInputs.Discard.input);
 const decodeDeletion = Schema.decodeUnknownEffect(LibraryDeletion);
 const decodeRemoval = Schema.decodeUnknownEffect(FolderRemoval);
 const decodeTrash = Schema.decodeUnknownEffect(TrashDeletion);
+const decodeEmptying = Schema.decodeUnknownEffect(AutomaticEmptying);
+const decodeMachineRemoval = Schema.decodeUnknownEffect(MachineRemoval);
 const sameApproval = Schema.toEquivalence(Approval);
 const missing = Approval.cases.Missing.make({});
 const expiryCheck = Duration.seconds(15);
@@ -71,6 +88,9 @@ export const approvals = Effect.gen(function* () {
   const audit = yield* AuditLog;
   const upkeep = yield* LibraryUpkeep;
   const inspections = yield* approvalInspections;
+  const automation = yield* AutomationStore;
+  const settings = yield* changeSettings;
+  const remove = yield* removeMachine;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
     Effect.repeat(Schedule.spaced(cleanupInterval)),
@@ -92,6 +112,28 @@ export const approvals = Effect.gen(function* () {
           inspections.latest(id, scan),
         )
       : findTrash(fleet, yield* decodeTrash(input));
+  });
+
+  const findChange = Effect.fnUntraced(function* (
+    fleet: Fleet,
+    request: RequestRow,
+    lock?: "forDecision",
+  ) {
+    if (request.action === "RemoveMachine") {
+      return findMachineRemoval(fleet, yield* decodeMachineRemoval(request.input_json));
+    }
+
+    if (request.action === "EmptyTrashAutomatically") {
+      const saved = yield* lock
+        ? automation.readForUpdate
+        : SubscriptionRef.get(automation.settings);
+
+      const input = yield* decodeEmptying(request.input_json);
+
+      return findAutomaticEmptying(fleet, saved, input, yield* DateTime.now);
+    }
+
+    return yield* findRuns(fleet, request);
   });
 
   const checkFolder = Effect.fnUntraced(function* (
@@ -135,7 +177,7 @@ export const approvals = Effect.gen(function* () {
     const fleet = yield* lock ? lockedFleet(request.role) : feed.git(request.role);
 
     if (request.action !== "Discard") {
-      const found = yield* findRuns(fleet, request);
+      const found = yield* findChange(fleet, request, lock);
 
       return request.role === "admin"
         ? found
@@ -291,6 +333,11 @@ export const approvals = Effect.gen(function* () {
     });
   });
 
+  const recordFor =
+    (owner: UserId, { client }: RequestRow): RecordChange<never> =>
+    (event) =>
+      audit.person(owner).pipe(Effect.flatMap((by) => audit.record(event, by, client)));
+
   const eraseItem = Effect.fnUntraced(function* (request: RequestRow) {
     const { item } = yield* decodeDeletion(request.input_json);
     yield* trash({ item, version: null });
@@ -311,8 +358,8 @@ export const approvals = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       const { owner, write } = yield* requireOwner;
-      yield* write;
       yield* lockRequests(owner);
+      yield* write;
       const request = yield* findRequest(owner, id, "forDecision");
 
       if (!request || request.decided_at !== null || request.expired) {
@@ -348,13 +395,36 @@ export const approvals = Effect.gen(function* () {
           id,
           revision,
           Effect.fnUntraced(function* (owner, request, found) {
-            if (request.action === "DeleteLibraryItem") {
-              return yield* eraseItem(request);
-            }
+            switch (request.action) {
+              case "DeleteLibraryItem":
+                return yield* eraseItem(request);
+              case "Discard":
+                return yield* startDiscard(owner, request);
+              case "EmptyTrashAutomatically":
+                yield* settings(recordFor(owner, request)).UpdateAutomation(
+                  yield* decodeEmptying(request.input_json),
+                );
 
-            return yield* request.action === "Discard"
-              ? startDiscard(owner, request)
-              : startRuns(owner, request, "runs" in found ? found.runs : []);
+                return null;
+
+              case "RemoveMachine": {
+                const { machineId } = yield* decodeMachineRemoval(request.input_json);
+                yield* remove(machineId, recordFor(owner, request));
+
+                return null;
+              }
+
+              case "DeleteCopy":
+              case "RemoveWorktree":
+              case "EmptyTrash":
+                return yield* startRuns(owner, request, "runs" in found ? found.runs : []);
+
+              default: {
+                const exhaustive: never = request.action;
+
+                return exhaustive;
+              }
+            }
           }),
         ).pipe(
           Effect.catchTags({

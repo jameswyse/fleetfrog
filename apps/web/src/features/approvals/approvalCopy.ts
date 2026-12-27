@@ -3,6 +3,8 @@ import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
 import { dayAndTime } from "./approvalTime.ts";
+import { copiesGoing, emptyingNote } from "./automaticEmptying.ts";
+import { removalNote } from "./machineRemoval.ts";
 import { joined, lossesOf, trashedItems } from "./removalCopy.ts";
 
 import type {
@@ -61,6 +63,16 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     return `${removes} the worktree ${asked.name}${onMachine(asked)}${end}`;
   }
 
+  if (asked.action === "RemoveMachine") {
+    return `${removes} ${asked.name} from FleetFrog${end}`;
+  }
+
+  if (asked.action === "EmptyTrashAutomatically") {
+    return phase === "Waiting"
+      ? `Empty the Trash automatically ${asked.name}?`
+      : `The Trash now empties automatically ${asked.name}`;
+  }
+
   if (asked.action !== "Discard") {
     return `${deletes} ${asked.name}${onMachine(asked)}${end}`;
   }
@@ -100,6 +112,14 @@ function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
 }
 
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "EmptyTrashAutomatically") {
+    return copiesGoing(findings);
+  }
+
+  if (findings._tag === "RemoveMachine") {
+    return `Its settings and performance history ${verbs[phase].several} deleted for good`;
+  }
+
   if (findings._tag === "EmptyTrash") {
     const { items } = findings;
 
@@ -135,6 +155,14 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 }
 
 export function howItIsLost(findings: ApprovalFindings) {
+  if (findings._tag === "EmptyTrashAutomatically") {
+    return emptyingNote(findings);
+  }
+
+  if (findings._tag === "RemoveMachine") {
+    return removalNote(findings);
+  }
+
   if (findings._tag === "RemoveWorktree") {
     return findings.lost.length > 0 ? "You can't undo this." : null;
   }
@@ -193,6 +221,14 @@ export function whatStays({
 export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
   const client = clientName(asked);
 
+  if (findings._tag === "EmptyTrashAutomatically" || findings._tag === "RemoveMachine") {
+    const subject = findings._tag === "RemoveMachine" ? "This machine" : "This setting";
+
+    return findings.changedSinceAsked
+      ? `${subject} has changed since ${client} asked, so what it told you may be out of date.`
+      : null;
+  }
+
   if (findings._tag === "EmptyTrash") {
     return findings.alreadyGone === 0
       ? null
@@ -235,6 +271,8 @@ const nothingTitles = {
   DeleteCopy: "Nothing was deleted",
   RemoveWorktree: "Nothing was removed",
   EmptyTrash: "Nothing was deleted",
+  EmptyTrashAutomatically: "Nothing changed",
+  RemoveMachine: "Nothing was removed",
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
@@ -243,6 +281,8 @@ const mayBePartDone = {
   DeleteCopy: "Some files may already be gone.",
   RemoveWorktree: "It may be partly removed.",
   EmptyTrash: "Some files may already be gone.",
+  EmptyTrashAutomatically: "The setting may already be saved.",
+  RemoveMachine: "It may already be removed.",
 } satisfies Record<Asked["action"], string>;
 
 function describeDone(result: ActionResult, { action, machine }: Finished) {
@@ -267,6 +307,16 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
     : `The folder is gone from ${machine ?? "the machine"}.`;
 }
 
+function describeSaved(action: Asked["action"]) {
+  if (action === "EmptyTrashAutomatically") {
+    return "FleetFrog deletes each copy once it has been in the Trash that long.";
+  }
+
+  return action === "RemoveMachine"
+    ? "Files on the machine stay. To use it with FleetFrog again, pair it again."
+    : "Every version was erased.";
+}
+
 function finishedPage(finished: Finished, approved: string): ShortPage {
   const { action, outcome, name, machine, done, kept } = finished;
   const client = clientName(finished);
@@ -277,7 +327,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     return {
       title: phaseTitle(finished, "Done"),
       lead: approved,
-      text: "Every version was erased.",
+      text: describeSaved(action),
       trash: false,
     };
   }
@@ -335,6 +385,8 @@ const untouched = {
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
   RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,
   EmptyTrash: () => "Nothing was deleted from the Trash",
+  EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
+  RemoveMachine: ({ name }) => `${name} is still in FleetFrog`,
 } satisfies Record<Asked["action"], (asked: Asked) => string>;
 
 export function shortPage(decided: Decided, now: number): ShortPage {

@@ -5,6 +5,8 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
+import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
+import { machineFacts, machineLoss } from "./machineRemoval.ts";
 import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
 
@@ -114,6 +116,10 @@ function details<M>(
       return worktreeLoss(h, findings, revision);
     case "EmptyTrash":
       return trashLoss(h, findings, revision, phase);
+    case "EmptyTrashAutomatically":
+      return emptyingLoss(h, findings, revision, phase);
+    case "RemoveMachine":
+      return machineLoss(h, findings, revision);
 
     default: {
       const _exhaustive: never = findings;
@@ -176,6 +182,14 @@ export function whereItIs<M>(
       [machines.length === 1 ? "Machine" : "Machines", machines.join(", ")],
       ...(size > 0 ? [["Size", formatBytes(size)] as const] : []),
     ];
+  }
+
+  if (findings._tag === "EmptyTrashAutomatically") {
+    return [["Setting before", settingBefore(findings)]];
+  }
+
+  if (findings._tag === "RemoveMachine") {
+    return machineFacts(findings);
   }
 
   const { machine, path } = findings;

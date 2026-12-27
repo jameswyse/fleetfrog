@@ -1,5 +1,7 @@
-import { Effect, Schema, SubscriptionRef } from "effect";
+import { Effect, Schedule, Schema, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+
+import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -40,35 +42,38 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
 
   const settings = yield* SubscriptionRef.make(yield* read);
 
+  const showSaved = SubscriptionRef.updateEffect(settings, () => read).pipe(
+    Effect.tapError(logStorageFailure),
+    Effect.retry({ schedule: Schedule.spaced("1 second"), while: isStorageError }),
+    Effect.orDie,
+  );
+
   const update = Effect.fn("StoredSettings.update")(
-    <R = never, E = never>(
+    function* <R = never, E = never>(
       change: Change,
       recordChange: (change: Change) => Effect.Effect<void, StorageError, R> = () => Effect.void,
       check?: (current: A) => Effect.Effect<void, E, R>,
-    ) =>
-      SubscriptionRef.updateEffect(settings, () =>
-        Effect.gen(function* () {
-          yield* sql`insert into settings (id) values (1)
-            on conflict (id) do nothing`;
-          const current = yield* read;
+    ) {
+      yield* sql`insert into settings (id) values (1)
+        on conflict (id) do nothing`;
+      const current = yield* read;
 
-          if (check) {
-            yield* check(current);
-          }
+      if (check) {
+        yield* check(current);
+      }
 
-          const result = apply(current, change);
+      const result = apply(current, change);
+      yield* sql.afterCommit(showSaved);
 
-          if (result === null) {
-            return current;
-          }
+      if (result === null) {
+        return;
+      }
 
-          const encoded = yield* encode(result.next);
-          yield* sql`update settings set ${sql(column)} = ${encoded} where id = 1`;
-          yield* recordChange(result.applied);
-
-          return result.next;
-        }).pipe(sql.withTransaction),
-      ),
+      const encoded = yield* encode(result.next);
+      yield* sql`update settings set ${sql(column)} = ${encoded} where id = 1`;
+      yield* recordChange(result.applied);
+    },
+    sql.withTransaction,
     Effect.uninterruptible,
   );
 

@@ -22,6 +22,7 @@ export const fleetCommands = [
   "restore",
   "empty-trash",
   "forget",
+  "remove-machine",
 ] as const;
 
 export const libraryItemArea = "library-item";

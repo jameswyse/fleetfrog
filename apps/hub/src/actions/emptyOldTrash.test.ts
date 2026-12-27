@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, DateTime, Duration, Effect, Layer, Stream } from "effect";
+import { DateTime, Effect, Layer, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -17,6 +17,7 @@ import { machineInfo } from "../demo/demoWorld.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
+import { inDays } from "../testClock.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ActionDispatcher } from "./actionDispatcher.ts";
 import { emptyOldTrash, keepTrashEmptied } from "./emptyOldTrash.ts";
@@ -36,21 +37,6 @@ const trashedDaysAgo = (days: number): TrashedCheckout => ({
   sizeBytes: 4096,
   worktrees: [],
 });
-
-const inDays = (days: number) =>
-  Effect.updateService(Clock.Clock, (clock): Clock.Clock => {
-    const millis = () => clock.currentTimeMillisUnsafe() + Duration.toMillis(Duration.days(days));
-
-    return {
-      currentTimeMillisUnsafe: millis,
-      currentTimeMillis: Effect.sync(millis),
-      currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-      currentTimeNanos: clock.currentTimeNanos,
-      monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-      monotonicTimeNanos: clock.monotonicTimeNanos,
-      sleep: (duration) => clock.sleep(duration),
-    };
-  });
 
 const setUp = Effect.gen(function* () {
   const machines = yield* MachineStore;

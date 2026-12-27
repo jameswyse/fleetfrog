@@ -3,7 +3,8 @@ use super::super::settings::spelling;
 use super::super::terminal::{Screen, Tone};
 use super::super::values::{bytes, counted, duration};
 use super::{
-    actions, agent_updates, cleanup, disk_use, folders, inspections, read, repo_name, tidy, typed,
+    actions, agent_updates, cleanup, disk_use, folders, inspections, machine_removal, read,
+    repo_name, tidy, typed,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -506,7 +507,9 @@ fn ignored(
 }
 
 pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
-    answer["applied"].as_str()?;
+    if answer["applied"].as_str()? == "ApprovalRequested" {
+        return actions::asked(page, answer);
+    }
     let changes = input["changes"].as_array()?;
     let changes: Vec<_> = changes
         .iter()
@@ -585,6 +588,7 @@ pub fn review(
         "delete-branches" | "drop-stashes" => tidy::question(&mut page, current, area, change),
         "remove-worktree" => tidy::worktree_question(&mut page, current, change),
         "forget" => cleanup::forget_question(current, change),
+        "remove-machine" => machine_removal::question(current),
         _ => None,
     };
     if let Some(question) = question {
@@ -614,7 +618,7 @@ pub fn review(
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| !matches!(key.as_str(), "machineId" | "batchId"))
+        .filter(|(key, _)| !matches!(key.as_str(), "machineId" | "batchId" | "reason"))
         .map(|(key, next)| {
             let before = current.get(key).map_or(String::new(), |before| {
                 format!("{} → ", with_unit(key, before))
@@ -641,6 +645,15 @@ pub fn review(
         && current["archiveFolder"].is_string()
     {
         page.prose(0, Tone::Plain, "Nothing moves. FleetFrog stops listing copies in the old folder unless a repo folder holds them.", None);
+    }
+    let empties_sooner = change["emptyTrashDays"].as_u64().is_some_and(|days| {
+        current["emptyTrashDays"]
+            .as_u64()
+            .is_none_or(|before| days < before)
+    });
+    if empties_sooner {
+        page.title("Ask to save this? Nothing changes until you approve it.");
+        return page.finish();
     }
     page.title(
         match current["name"].as_str().filter(|_| area == "machines") {
