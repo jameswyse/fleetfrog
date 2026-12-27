@@ -9,7 +9,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { execute } from "../../client/testInstallation.ts";
 import { hubSessionId } from "../recordingId.ts";
-import { claudeResponse, common, folder, line, origin, usageRead } from "../testHistory.ts";
+import { claudeResponse, common, folder, header, line, origin, usageRead } from "../testHistory.ts";
 import { sessionLibrary } from "../testSessions.ts";
 
 import type { HistoryPosition } from "@fleetfrog/protocol/agent/history";
@@ -1493,6 +1493,28 @@ test(
       assert.deepEqual(
         (yield* listed(reader.client)).map((row) => row.session),
         [source.id, last.id].toSorted(),
+      );
+    }),
+  ),
+);
+
+test(
+  "an undated Codex source does not prevent its forks from grouping",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const tool = "codex";
+      const from = yield* record([header], { tool });
+      yield* record(turns(1), { tool, from });
+
+      const latest = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T11:")),
+        { tool, from },
+      );
+
+      assert.deepEqual(
+        (yield* listed(reader.client)).map((row) => row.session),
+        [from.id, latest.id].toSorted(),
       );
     }),
   ),
