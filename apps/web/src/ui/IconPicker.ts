@@ -7,6 +7,7 @@ import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
 import { FileButton } from "./FileButton.ts";
+import { groupSymbols } from "./groupSymbols.ts";
 import { PickedIcon } from "./PickedIcon.ts";
 import { drawImage } from "./resizeImage.ts";
 import { SymbolGrid } from "./SymbolGrid.ts";
@@ -25,25 +26,7 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const suggestions = {
-  group: [
-    "folder",
-    "monitor",
-    "laptop",
-    "server",
-    "cloud",
-    "house",
-    "building",
-    "briefcase",
-    "network",
-    "database",
-    "hard-drive",
-    "cpu",
-    "code",
-    "flask-conical",
-    "container",
-    "gamepad-2",
-    "tv",
-  ],
+  group: [...groupSymbols.keys()],
   project: [
     "folder",
     "layers",

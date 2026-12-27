@@ -8,9 +8,9 @@ You can search and sort the list, and organise machines into groups. The filter 
 
 Use **Needs attention** to find nearly full disks, expiring or expired Tailscale keys and failed agent updates. On a Mac, available space includes storage macOS can reclaim. Git changes don't put a machine in this list.
 
-Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups.
+Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to reorder your groups.
 
-In **View › Groups**, you can change several groups together. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+In **View › Groups**, you can change several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
@@ -38,6 +38,8 @@ If pairing fails on a Mac or the agent log says `No route to host`, macOS may ha
 
 ### Compare coding agent versions
 
+On an online machine, **Running processes** counts recognised coding agent executables under the same user account as FleetFrog. It updates once a minute and includes idle processes. Agents running under a generic name such as `node` can be missed. The agent sends only the count, and changes to it never trigger alerts.
+
 A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare versions** there to see which machines are behind the newest version you have. The FleetFrog agent checks every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
@@ -50,7 +52,7 @@ Fleet adds a machine's disks together. To show the fullest disk or a particular 
 
 On a Mac, Fleet includes writable local drives mounted under `/Volumes`. It skips disk images and APFS containers used for Time Machine. Other volumes that share an APFS container count once.
 
-On Linux, the agent runs as your user. If `lvs` needs root access, Fleet shows mounted filesystems. If your user can read active LVM thin pools, Overview counts each pool in place of its mounted thin volumes. The Disk tab still measures the filesystem that holds your home folder.
+On Linux, the agent runs as your user. If `lvs` needs root access, Fleet shows mounted filesystems. If your user can read active LVM thin pools, Overview counts each pool once. Fleet checks the filesystem that holds your home folder separately, so it can warn when that filesystem fills up even if the pool has room.
 
 ### Choose where it looks for repos
 

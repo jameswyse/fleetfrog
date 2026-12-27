@@ -815,6 +815,13 @@ test(
       assert.equal((yield* download(saved, "report.md", asReader)).status, 404);
       yield* dashboard("RestoreToLibrary", only);
       assert.equal((yield* dashboard("LibraryItem", { item })).versions.length, 2);
+      yield* dashboard("TrashFromLibrary", { item, version: 2 });
+      assert.match(yield* dashboard("LibraryItem", { item }), {
+        lastVersion: 2,
+        shown: { version: 1 },
+      });
+      assert(!Object.hasOwn(yield* reader.client("LibraryItem", { item }), "lastVersion"));
+      yield* dashboard("RestoreToLibrary", { item, version: 2 });
 
       const whole = { item, version: null };
       yield* dashboard("TrashFromLibrary", whole);

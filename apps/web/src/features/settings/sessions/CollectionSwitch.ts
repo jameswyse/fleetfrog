@@ -27,6 +27,7 @@ export const CollectionSwitch = Html.component({
   }),
   model: Schema.Struct({ state: SaveState }),
   message: Message,
+  events: SaveState,
 })
   .make({
     init: () => ({ state: SaveState.Idle() }),
@@ -40,7 +41,7 @@ export const CollectionSwitch = Html.component({
                 change: { _tag: "Collection", tool: $.props.tool, enabled },
               }).pipe(finishSaving(Message.FinishedSaving)),
             ),
-      FinishedSaving: ($, { state }) => $.set({ state }),
+      FinishedSaving: ($, { state }) => $.set({ state }).emit(state),
     },
     view: (h, { state }) => {
       const { machineId, tool, label, enabled, collected } = h.props;

@@ -101,6 +101,34 @@ const discard = Effect.fnUntraced(function* (play: Play) {
 const afterAMoment = TestClock.adjust("2 seconds").pipe(Effect.andThen(TestHost.settle));
 
 test(
+  "Find steps through literal matches in the draft without changing the text",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openReport(chores);
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "A.b a.b acb");
+      yield* play.click(button("Find"));
+      const search = Locator.attr("aria-label", "Find in file");
+      yield* play.type(search, "a.b");
+      yield* play.expect(Locator.text("2 matches")).toExist();
+      yield* play.keydown(search, "Enter");
+      yield* play.expect(Locator.text("1 of 2")).toExist();
+      yield* play.click(button("Previous match"));
+      yield* play.expect(Locator.text("2 of 2")).toExist();
+      yield* play.keydown(search, "Escape");
+      yield* play.expect(search).toHaveCount(0);
+      yield* play.click(button("Find"));
+      yield* play.type(search, "a".repeat(100_000));
+      yield* play.expect(Locator.text("No matches")).toExist();
+      yield* play.click(button("Close find"));
+      yield* play.expect(editor).toHaveValue("A.b a.b acb");
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "tasks ticked close together become one version that keeps the item's other files",
   testEffect(() =>
     Effect.gen(function* () {
@@ -180,6 +208,49 @@ test(
       yield* play.expect(Locator.text("Order a hose")).toExist();
       assert(!play.root.query(button("Edit")));
       assert(!play.root.query(task("Prime the pump")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a change to a companion file leaves the draft alone and is kept on save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport("First report.");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My revision.");
+      const revised = savedFile("charts/flow.png", 2400, "3");
+      yield* change([withVersion(report, [savedFile("report.md"), revised])]);
+
+      yield* play
+        .expect(Locator.text("Other files changed in version 3. Saving keeps those changes."))
+        .toExist();
+      yield* play.expect(editor).toHaveValue("My revision.");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal((yield* Ref.get(hub.items))[0]?.files[1]?.sha256, revised.sha256);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new version can change both the edited file and its companions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, change, hub } = yield* openReport("First report.");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My revision.");
+      yield* change([
+        withVersion(report, [
+          savedFile("report.md", 120, "3"),
+          savedFile("charts/flow.png", 2400, "3"),
+        ]),
+      ]);
+      yield* play.expect(Locator.text("Other files also changed")).toExist();
+      yield* play.expect(editor).toHaveValue("My revision.");
+      assert.deepEqual(hub.saves, []);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -372,6 +443,28 @@ test(
 );
 
 test(
+  "a different account using the same browser cannot resume the previous account's draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport(chores);
+      const key = newDraftKey({ owner: "another-account", item, path: "report.md" });
+      keepDraft(key, {
+        text: "Private notes",
+        form: { marked: false, newline: "\n" },
+        sha256: "0",
+      });
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.expect(button("Continue editing")).toHaveCount(0);
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(chores);
+      assert(kept.has(key));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "saving one editor's text keeps the text left in another tab",
   testEffect(() =>
     Effect.gen(function* () {
@@ -450,6 +543,26 @@ test(
       yield* change(yield* Ref.get(hub.items));
       yield* visit(AppRoute.print(latest));
       yield* play.expect(task("Prime the pump")).toBeChecked(false);
+      yield* play.click(button("Edit"));
+      yield* play.expect(editor).toHaveValue(chores);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Edit uses the current version when a checkbox save went straight to the trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* afterAMoment;
+      assert.equal(hub.saves.length, 1);
+      yield* play.expect(button("Edit")).toHaveAttribute("aria-disabled", "true");
+      yield* Ref.set(hub.trashed, [{ item, version: 3 }]);
+      yield* change(yield* Ref.get(hub.items));
+      yield* play.expect(task("Prime the pump")).toBeChecked(false);
+      yield* play.click(button("Edit"));
+      yield* play.expect(editor).toHaveValue(chores);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

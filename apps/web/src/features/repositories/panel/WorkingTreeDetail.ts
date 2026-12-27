@@ -5,6 +5,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
+import { fileSize } from "../folderSize.ts";
 import { pullRequestFor } from "../githubSummary.ts";
 import { UnavailableCheckout } from "../UnavailableCheckout.ts";
 import { CheckoutActions } from "./CheckoutActions.ts";
@@ -24,6 +25,7 @@ import type {
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
 import type { MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
+import type { CheckoutDiskUse } from "@fleetfrog/protocol/domain/diskUse";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { WorkingTree, WorkingTreeProblem } from "@fleetfrog/protocol/domain/workingTrees";
 
@@ -174,8 +176,10 @@ export function WorkingTreeDetail<M>(
     tree,
     checkout,
     onShowWorkingTree,
+    use,
   }: {
     readonly id: string;
+    readonly use: CheckoutDiskUse | undefined;
     readonly repository: Repository;
     readonly machine: Machine;
     readonly receivedAt: DateTime.Utc;
@@ -229,6 +233,19 @@ export function WorkingTreeDetail<M>(
       h.div.class("px-3 py-2.5").children(
         Facts(h, {
           children: [
+            use?.changedAt &&
+              Fact(h, {
+                term: "Last changed",
+                children: [
+                  RelativeTime(h, {
+                    key: "changed",
+                    props: { at: use.changedAt, format: "phrase" },
+                  }),
+                ],
+              }),
+            use &&
+              use.rebuildableBytes > 0 &&
+              Fact(h, { term: "Rebuildable", children: [fileSize(use.rebuildableBytes)] }),
             git !== null && HeadFact(h, { git, merge: tree.merge }),
             pullRequest !== null &&
               Fact(h, {
@@ -287,10 +304,15 @@ export function WorkingTreeDetail<M>(
           .class("px-3 py-2.5")
           .children(
             h.div
-              .class("mb-2 flex items-center gap-2")
+              .class("mb-2 flex flex-wrap items-center gap-2")
               .children(
                 h.h4.attr("id", `${id}-changes`).class(sectionTitleClass).children("Changes"),
                 CountPill(h, { count: changes }),
+                git !== null &&
+                  git.untracked.total > 0 &&
+                  h.span
+                    .class("text-xs text-ink-muted")
+                    .children(`including ${plural(git.untracked.total, "untracked file")}`),
               ),
             ShortList(h, {
               items: files,
