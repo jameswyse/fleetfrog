@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Pause } from "lucide";
+import { Gpu, Pause } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -386,9 +386,10 @@ export const MachinePerformance = Html.component({
             gpu !== undefined &&
               h.p
                 .class(
-                  "flex items-center gap-2 px-3 py-2.5 text-[0.9375rem] font-semibold max-xs:px-1.5",
+                  "flex items-center gap-2.5 px-3 py-2.5 text-[0.9375rem] font-semibold max-xs:px-1.5",
                 )
                 .children(
+                  Icon(h, Gpu, "text-ink-muted"),
                   "GPU use",
                   h.span
                     .class(
