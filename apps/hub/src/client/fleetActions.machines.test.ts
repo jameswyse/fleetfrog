@@ -61,6 +61,9 @@ test(
         "folders",
         "archive",
         "unarchive",
+        "delete-branches",
+        "drop-stashes",
+        "remove-worktree",
         "trash",
         "restore",
         "forget",
@@ -80,6 +83,15 @@ test(
         ["Archive", { target: "all", copies: [{ machineId, path: checkoutPath }] }],
         ["Unarchive", { target: "all", copies: [{ machineId, path: checkoutPath }] }],
         ["Trash", { inspectionId: randomUUID() }],
+        ["RemoveWorktree", { inspectionId: randomUUID() }],
+        [
+          "DeleteBranches",
+          { target: "all", branches: [{ machineId, path: checkoutPath, name: "main", sha: "a1" }] },
+        ],
+        [
+          "DropStashes",
+          { target: "all", stashes: [{ machineId, path: checkoutPath, index: 0, sha: "b2" }] },
+        ],
         [
           "Restore",
           {

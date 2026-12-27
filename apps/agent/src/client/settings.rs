@@ -98,6 +98,8 @@ impl Account {
                 | "archive"
                 | "unarchive"
                 | "restore"
+                | "delete-branches"
+                | "drop-stashes"
         );
         if repo_action && let Some(name) = query["target"].as_str() {
             query["target"] = json!(self.action_target(area, name).await?);
@@ -158,7 +160,7 @@ impl Account {
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
                 Some("machines" | "rescan" | "disk-use" | "folders" | "forget") => "machine-id",
-                Some("trash") => "inspection-id",
+                Some("trash" | "remove-worktree") => "inspection-id",
                 Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",

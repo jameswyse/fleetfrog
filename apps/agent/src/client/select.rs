@@ -65,8 +65,16 @@ async fn enclosing_checkout(directory: &str) -> Option<git::CheckoutLocation> {
 
 impl Account {
     pub async fn action_target(&self, area: &str, name: &str) -> Result<String, String> {
-        let accepts_machine =
-            matches!(area, "fetch" | "pull" | "archive" | "unarchive" | "restore");
+        let accepts_machine = matches!(
+            area,
+            "fetch"
+                | "pull"
+                | "archive"
+                | "unarchive"
+                | "restore"
+                | "delete-branches"
+                | "drop-stashes"
+        );
         if (name == "all" && (accepts_machine || area == "clone"))
             || (accepts_machine && config::is_uuid(name))
             || name.starts_with("remote:")

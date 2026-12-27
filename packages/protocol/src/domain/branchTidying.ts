@@ -1,12 +1,7 @@
-import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
+import { branchStanding } from "./branchStanding.ts";
 
-import type { BranchStanding } from "@fleetfrog/protocol/domain/branchStanding";
-import type {
-  BranchTip,
-  Checkout,
-  GitStatus,
-  LocalBranch,
-} from "@fleetfrog/protocol/domain/checkout";
+import type { BranchStanding } from "./branchStanding.ts";
+import type { BranchTip, Checkout, GitStatus, LocalBranch } from "./checkout.ts";
 
 export interface TidyCandidate {
   readonly name: string;
@@ -84,5 +79,3 @@ export function isPreselected(candidate: TidyCandidate): boolean {
     (standing._tag === "Merged" || standing._tag === "MergedPullRequest") && !candidate.isDefault
   );
 }
-
-export { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligibility";

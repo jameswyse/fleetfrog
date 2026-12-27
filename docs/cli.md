@@ -78,6 +78,9 @@ fleetfrog actions run update-agent --target all
 fleetfrog actions run folders --target studio change=Add 'path=~/Work'
 fleetfrog actions run archive --target orchard 'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'
 fleetfrog actions run trash --target "$inspection"
+fleetfrog actions run remove-worktree --target "$inspection"
+fleetfrog actions list delete-branches --target orchard
+fleetfrog actions list drop-stashes --target orchard
 fleetfrog actions list restore --target studio
 ```
 
@@ -87,6 +90,8 @@ fleetfrog actions list restore --target studio
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. The result lists the copies FleetFrog stops tracking until you add the folder again.
 - `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. Take each `machineId` and `path` from the list. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
 - `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes.
+- `remove-worktree` deletes the folder of the linked worktree you inspected. Its branch and commits stay in the repo. It refuses if the worktree has uncommitted changes or ignored files other than caches.
+- `delete-branches` and `drop-stashes` move local branches and stashes to the Trash. The list shows which branches hold commits that are only on that machine. Pass the ones you want from the list, such as `'branches=[{"machineId":"…","path":"/Users/sam/Projects/orchard","name":"old-gate","sha":"…"}]'`.
 - `forget` takes an unavailable copy off the list. No files are deleted, and it comes back if a scan finds it again.
 
 ## Scripts

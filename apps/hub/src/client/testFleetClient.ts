@@ -124,14 +124,13 @@ export const adminClient = Effect.fnUntraced(function* (
 export const checkoutPath = "/private-path/backend";
 export const orchard = repositoryKey({ _tag: "Remote", host: "example.test", path: "orchard" });
 
-export const startInspection = Effect.fnUntraced(function* ({
-  act,
-  review,
-  machineId,
-}: Effect.Success<ReturnType<typeof adminClient>>) {
+export const startInspection = Effect.fnUntraced(function* (
+  { act, review, machineId }: Effect.Success<ReturnType<typeof adminClient>>,
+  path: string = checkoutPath,
+) {
   const { result } = yield* act(
     "Inspect",
-    { target: orchard, machineId, path: checkoutPath },
+    { target: orchard, machineId, path },
     yield* review("inspect", orchard),
   );
 

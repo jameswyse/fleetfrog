@@ -42,7 +42,7 @@ Anyone who can open the project can read what you record or report, so leave out
 Machines, repos and settings change through two tools. Use them only for what the person asked for.
 
 1. Call \`actions-list\` to see the areas you can use, then again with an area, such as \`pull\` or \`scanning\`. Set \`target\` when it asks for one. It returns the current state, the actions with their inputs, and a \`revision\`.
-2. Check that what it lists is what the person meant. If it covers more than they asked for, choose only their part or ask. Before you archive a copy or move it to the Trash, inspect it and tell the person about work that's only there, such as unpushed commits, stashes and ignored files.
+2. Check that what it lists is what the person meant. If it covers more than they asked for, choose only their part or ask. Before you archive a copy, move it to the Trash or remove a worktree, inspect it and tell the person about work that's only there, such as unpushed commits, stashes and ignored files. Tell them too before you delete a branch whose commits are only on that machine, or drop a stash.
 3. Call \`actions-run\` with the action, the \`revision\` and the input. If something changed since you looked, list it again and check it before you retry.
 4. If it returns a batch, list the \`batch\` area with that ID until it finishes, then report what failed or was skipped as well as what worked, and where anything you moved went. If it returns an \`inspectionId\`, list the \`inspection\` area with it for what that copy holds.
 5. If it returns a link, nothing has changed yet. Give the person the link and a short line saying what approving it will do. Later, list the \`requests\` area with that ID to see what they decided.
