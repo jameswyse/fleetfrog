@@ -10,6 +10,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { lockHistory } from "./lockHistory.ts";
+import { placeScratchSessions } from "./matchSessions.ts";
 import { updateThreads } from "./threadEvidence.ts";
 
 import type { Statement } from "effect/sql";
@@ -64,6 +65,7 @@ export const moveSession = Effect.fnUntraced(function* (
         where owner=${owner} and session=any(${recordings}::uuid[]) and not purged`;
 
   yield* shareProjectWithSubagents(owner, recordings);
+  yield* placeScratchSessions(owner);
 
   if (current.moved) {
     yield* audit.recordForOwner({

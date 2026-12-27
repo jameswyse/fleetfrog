@@ -1161,3 +1161,67 @@ test(
     }),
   ),
 );
+
+test(
+  "a Claude scratchpad identifies a starter that arrives later without making the session a subagent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const { history, machineId, key, claude, position, project, reader, describer, owner, rpc } =
+        hub;
+
+      const starter = hubSessionId("claude-code", {
+        session: NativeSessionId.make(claude.session),
+        subagent: null,
+      });
+
+      const scratch = `/private/tmp/claude-501/-private-path-backend/${claude.session}/scratchpad`;
+
+      const upload = Effect.fnUntraced(function* (path: string, at: string) {
+        const session = randomUUID();
+        const pieces = [header, line({ ...common, at, kind: "user", body: "Check the pond." })];
+        yield* history.append(machineId, {
+          ...key,
+          session,
+          position,
+          pieces,
+          target: pieces.length,
+          origin: { ...origin, folder: path, repository: null },
+        });
+
+        return session;
+      });
+
+      const later = "2026-09-01T10:01:00.000Z";
+      const child = yield* upload(`${scratch}/work`, later);
+      const earlier = yield* upload(scratch, "2026-09-01T09:59:00.000Z");
+      const unrelated = yield* upload(scratch.replace("-backend", "-another"), later);
+      const escaped = yield* upload(`${scratch}/../elsewhere`, later);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, child), null);
+      const pieces = [header, claudeResponse("work", "2026-09-01T10:00:00.000Z", 4)];
+      yield* history.append(machineId, { ...claude, position, pieces, target: pieces.length });
+      yield* describer.describeUnread;
+      const children = yield* reader.client("Sessions", { startedBy: starter });
+      assert.match(children.sessions, [
+        { session: child, project, startedBy: { session: starter, kind: "app" } },
+      ]);
+
+      for (const id of [earlier, unrelated, escaped]) {
+        assert.equal(yield* projectOf(hub, id), null);
+      }
+
+      const separate = randomUUID();
+      yield* hub.create(separate, hub.editor.client, "remote:example.test/garden");
+      yield* addFolder(hub, separate, scratch);
+      assert.equal(yield* projectOf(hub, child), separate);
+      yield* rpc(owner, { _tag: "Purge", session: starter, otherCopies: 0 });
+      assert.equal(yield* projectOf(hub, child), separate);
+      assert.equal(
+        (yield* reader.client("Outline", { session: SessionId.make(child) })).session.startedBy,
+        null,
+      );
+    }),
+  ),
+);

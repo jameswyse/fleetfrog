@@ -92,7 +92,9 @@ Codex, Claude Code, DeepSeek Harness and Pi can name or rename a session at any 
 
 The title a [T3 Code thread](#t3-code-threads) has now replaces all of these.
 
-A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
+A session can start another in several ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
+
+A session in a Claude Code scratchpad can also have a starter. Its path must name a Claude Code session on the same machine and match that session's encoded folder. The session must have responded before the new one began. An explicit folder link or repository takes precedence over the starter's project. The two sessions keep separate usage and deletion controls.
 
 A prompt can name any thread, so the hub saves that claim as the session's `sender` and checks it. A session proves which thread it ran in when an app's tool result names the caller's thread or a handoff names it. Codex scripts can print as much or as little of a result as they like. The hub reads a result only when the script names the tool once and the result names one thread.
 

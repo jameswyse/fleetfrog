@@ -131,7 +131,7 @@ export const finishReplacement = Effect.fnUntraced(function* (
 
   yield* sql`update history_sessions h set pieces=r.pieces,chain=r.chain,events=r.events,
       target=r.target,pending=0,started_at=r.started_at,active_at=r.active_at,prompts=r.prompts,
-      reply=r.reply,parent=r.parent,folder=r.folder,
+      reply=r.reply,parent=r.parent,folder=r.folder,fork_of=r.fork_of,
       repository=case when r.folder is not distinct from h.folder
         then coalesce(h.repository,r.repository) else r.repository end,
       read_events=0,compared_events=0,

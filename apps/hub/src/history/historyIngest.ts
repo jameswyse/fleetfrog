@@ -238,6 +238,7 @@ const restart = Effect.fnUntraced(function* (
   const read = {
     target,
     parent,
+    fork_of: (tool === "pi" || tool === "codex") && forkedFrom !== session ? forkedFrom : null,
     folder: origin.folder,
     repository: origin.repository && repositoryKey(origin.repository),
   };

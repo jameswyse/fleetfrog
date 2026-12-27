@@ -26,7 +26,7 @@ export function promptBody(sql: SqlClient.SqlClient) {
 }
 
 export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
-  return sql`case when s.parent is not null or s.sender is not null then (
+  return sql`case when s.starter is not null or s.sender is not null then (
     select json_build_object('kind',case when s.parent is null then 'app' else 'subagent' end,
       'session',p.session,'title',p.title)
     from (select s.starter) known left join retained_history_sessions p
