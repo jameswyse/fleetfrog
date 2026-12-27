@@ -66,7 +66,7 @@ test("machines on an older version are behind the newest one, and a release is n
 });
 
 test("developer tools share the comparison without being listed as coding agents or guessed on older agents", () => {
-  const withTools = (name: string, node: string) => ({
+  const withTools = (name: string, nodejs: string) => ({
     ...named(name, "1.0.0"),
     info: {
       ...machine.info,
@@ -79,7 +79,7 @@ test("developer tools share the comparison without being listed as coding agents
         cpu: { model: "Example", cores: 4 },
         memoryBytes: 8192,
         bootedAt: machine.pairedAt,
-        versions: { git: "2.51.0", node, pnpm: "10.0.1", docker: "29.0.2" },
+        versions: { git: "2.51.0", nodejs, pnpm: "10.0.1", docker: "29.0.2" },
       },
     },
   });
@@ -104,7 +104,7 @@ test("developer tools share the comparison without being listed as coding agents
     ]),
     [
       [
-        "node",
+        "nodejs",
         1,
         [
           ["24.10.0", "Pond"],

@@ -828,7 +828,7 @@ pub struct Cpu {
 pub struct Versions {
     pub git: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub node: Option<String>,
+    pub nodejs: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pnpm: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
