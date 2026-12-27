@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { deflateRawSync, inflateRawSync } from "node:zlib";
 
-import { Clock, Context, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
@@ -39,6 +38,7 @@ export class OidcFailure extends Schema.TaggedError<
 }) {}
 
 const pendingLifetime = Duration.minutes(10);
+const longestPendingCookie = 3800;
 const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
@@ -56,20 +56,8 @@ export type OidcStart = { readonly redirect: string } & (
     }
 );
 
-function cookieRedirect(redirect: string) {
-  if (Buffer.byteLength(redirect) <= 2000) {
-    return redirect;
-  }
-
-  const deflated = deflateRawSync(redirect).toString("base64url");
-
-  return deflated.length <= 2000 ? { deflated } : null;
-}
-
 const pendingFields = {
-  redirect: Schema.NullOr(
-    Schema.Union([Schema.String, Schema.Struct({ deflated: Schema.String })]),
-  ),
+  redirect: Schema.String,
   state: Schema.String,
   origin: Schema.String,
   provider: Schema.String,
@@ -141,15 +129,10 @@ function failure(kind: SignInFailure, detail: string) {
   return new OidcFailure({ kind, detail, intent: "SignIn" });
 }
 
-function during({ intent, redirect }: { intent: OidcIntent; redirect: string | null }) {
+function during({ intent, redirect }: OidcStart) {
   return Effect.mapError((error: OidcFailure | StorageError) =>
     error._tag === "OidcFailure"
-      ? new OidcFailure({
-          kind: error.kind,
-          detail: error.detail,
-          intent,
-          redirect: redirect ?? "/",
-        })
+      ? new OidcFailure({ kind: error.kind, detail: error.detail, intent, redirect })
       : error,
   );
 }
@@ -170,7 +153,7 @@ export class OidcSignIn extends Context.Service<
     }) => Effect.Effect<
       {
         readonly token: string | null;
-        readonly redirect: string | null;
+        readonly redirect: string;
       },
       OidcFailure | StorageError,
       DashboardSessions
@@ -243,6 +226,22 @@ export class OidcSignIn extends Context.Service<
               oidc.calculatePKCECodeChallenge(verifier),
             );
 
+            const sealReturningTo = (redirect: string) =>
+              seal(
+                encodePending({
+                  ...request,
+                  redirect,
+                  state,
+                  origin,
+                  provider: fingerprintOf(settings),
+                  verifier,
+                  nonce,
+                  startedAt: now,
+                }),
+              );
+
+            const pending = sealReturningTo(request.redirect);
+
             return {
               url: oidc.buildAuthorizationUrl(config, {
                 redirect_uri: new URL("/auth/oidc/callback", origin).href,
@@ -255,39 +254,24 @@ export class OidcSignIn extends Context.Service<
                   max_age: "0",
                 }),
               }),
-              pending: seal(
-                encodePending({
-                  ...request,
-                  redirect: cookieRedirect(request.redirect),
-                  state,
-                  origin,
-                  provider: fingerprintOf(settings),
-                  verifier,
-                  nonce,
-                  startedAt: now,
-                }),
-              ),
+              pending:
+                pending.length <= longestPendingCookie
+                  ? pending
+                  : sealReturningTo(new URL(request.redirect, origin).pathname),
             };
           },
           (effect, request) => effect.pipe(during(request)),
         ),
         finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, pending, viewer }) {
-          const saved = open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
+          const started = open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
 
-          if (saved === null) {
+          if (started === null) {
             return yield* failure("Expired", "That sign-in was started before the hub restarted.");
           }
 
-          if (saved.state !== state) {
+          if (started.state !== state) {
             return yield* failure("OtherBrowser", "This browser started a different sign-in.");
           }
-
-          const redirect =
-            saved.redirect === null || Predicate.isString(saved.redirect)
-              ? saved.redirect
-              : inflateRawSync(Buffer.from(saved.redirect.deflated, "base64url")).toString("utf8");
-
-          const started = { ...saved, redirect };
 
           return yield* Effect.gen(function* () {
             const settings = yield* configured;

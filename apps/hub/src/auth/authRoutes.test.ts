@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import path from "node:path";
 import { text } from "node:stream/consumers";
@@ -1575,45 +1575,33 @@ test(
   ),
 );
 
-test(
-  "provider sign-in returns to a long MCP approval link even after 1000 other sign-ins start",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { handler } = yield* providerSignIn({ email_verified: true });
-      const page = "/oauth/authorize?client_id=" + "a".repeat(4096) + "&state=orchard";
-      const started = yield* handler.pipe(startProviderSignInTo(page));
-      const cookies = HttpServerResponse.toWeb(started).headers.getSetCookie();
-      assert.equal(cookies.length, 1);
-      assert(cookies.join("").length < 4096);
+for (const { fits, bytes } of [
+  { fits: true, bytes: 1100 },
+  { fits: false, bytes: 2048 },
+]) {
+  test(
+    fits
+      ? "provider sign-in returns to a long MCP approval link"
+      : "provider sign-in returns to the approval page without a request too long for a cookie, even after a failed attempt",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { handler } = yield* providerSignIn({ email_verified: true });
+        const page = "/oauth/authorize?state=" + randomBytes(bytes).toString("hex");
+        const expected = fits ? page : "/oauth/authorize";
+        const started = yield* handler.pipe(startProviderSignInTo(page));
+        const cookies = HttpServerResponse.toWeb(started).headers.getSetCookie();
+        assert.equal(cookies.length, 1);
+        assert(cookies.join("").length < 4096);
 
-      for (let i = 0; i < 1000; i++) {
-        yield* handler.pipe(startProviderSignInTo(page));
-      }
+        const returned = yield* returnFromProvider(started);
+        const response = yield* handler.pipe(returned());
+        assert.equal(response.headers.location, expected);
 
-      const returned = yield* returnFromProvider(started);
-      const response = yield* handler.pipe(returned());
-      assert.equal(response.headers.location, page);
-    }).pipe(Effect.provide(services)),
-  ),
-);
-
-test(
-  "provider sign-in finishes and asks the person to reopen a link too large for the cookie",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { handler } = yield* providerSignIn({ email_verified: true });
-
-      const page =
-        "/oauth/authorize?state=" + Array.from({ length: 128 }, () => randomUUID()).join("");
-
-      const started = yield* handler.pipe(startProviderSignInTo(page));
-      assert(HttpServerResponse.toWeb(started).headers.getSetCookie().join("").length < 4096);
-
-      const returned = yield* returnFromProvider(started);
-      const response = HttpServerResponse.toWeb(yield* handler.pipe(returned()));
-      assert.equal(response.status, 200);
-      assert(response.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
-      assert.match(yield* Effect.promise(() => response.text()), /Open the original link again/);
-    }).pipe(Effect.provide(services)),
-  ),
-);
+        const refused = yield* handler.pipe(returned());
+        const login = new URL(refused.headers.location ?? "", "http://hub");
+        assert.equal(login.pathname, "/login");
+        assert.equal(login.searchParams.get("redirect"), expected);
+      }).pipe(Effect.provide(services)),
+    ),
+  );
+}

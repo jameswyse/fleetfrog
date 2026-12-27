@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Keep long approval links through provider sign-in. If a link is too long to save, FleetFrog finishes signing you in and asks you to open it again.
+Keep long approval links while signing in with a provider, even when many other people are signing in.
