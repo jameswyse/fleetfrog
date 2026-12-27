@@ -48,6 +48,8 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 
 Fleet adds a machine's disks together. To show the fullest disk or a particular one instead, change **Disk use** in the machine's settings.
 
+On a Mac, Fleet includes writable local drives mounted under `/Volumes`. Volumes that share an APFS container count once. On Linux, Fleet shows active LVM thin pools when the agent can read them with `lvs`. A pool replaces its mounted thin volumes in the total. If the agent can't read the pool, it still reports the mounted filesystems.
+
 ### Choose where it looks for repos
 
 When you first pair a machine, the agent looks for `~/code`, `~/src`, `~/dev` and `~/Projects`. If `~/Projects` is missing, it looks for `~/projects` instead. It searches those folders up to five levels deep. Add any others, including folders you create later, under **Repository folders** in the machine's settings.
