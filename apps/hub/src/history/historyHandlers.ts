@@ -26,7 +26,12 @@ import {
   insightsReport,
 } from "./insights/readInsights.ts";
 import { readSkillInsights } from "./insights/readSkillInsights.ts";
-import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
+import {
+  readLastSuccessfulCommand,
+  readRecentSessions,
+  readSessionCounts,
+  readSessions,
+} from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
 import { repositoriesWithoutProject } from "./matchSessions.ts";
@@ -125,6 +130,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
 
     return HistoryRpcs.of({
       Sessions: (input) => read((reader) => readSessions(reader, input)),
+      LastSuccessfulCommand: (input) => read((reader) => readLastSuccessfulCommand(reader, input)),
       SessionCounts: (input) => read((reader) => readSessionCounts(reader, input)),
       RecentSessions: (input) => read((reader) => readRecentSessions(reader, input)),
       EditedFiles: (input) => read((reader) => readEditedFiles(reader, input)),

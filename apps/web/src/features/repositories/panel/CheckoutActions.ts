@@ -185,7 +185,8 @@ export const CheckoutActions = Html.component({
       ClosedDialog: ($) => {
         const closed = $.evolve({ dialog: null });
 
-        return $.model.dialog === "stash"
+        return $.model.dialog === "stash" ||
+          ($.model.dialog === "trash" && $.props.checkout.worktree._tag === "Linked")
           ? closed
           : closed.run(HtmlCommand.focus(trigger, () => Component.noop));
       },
@@ -296,6 +297,14 @@ export const CheckoutActions = Html.component({
                         Started: () => undefined,
                       },
                     }),
+                  linked !== null &&
+                    canRun(h.queries.session, "RemoveWorktree") &&
+                    Button(h, {
+                      tone: "quiet",
+                      size: "compact",
+                      disabled: trashBlocked !== null || busy,
+                      onPress: open("trash"),
+                    }).children("Remove worktree…"),
                 ),
               h.div
                 .class(
@@ -340,17 +349,18 @@ export const CheckoutActions = Html.component({
                     disabled: archive._tag === "Blocked" || busy,
                   }),
                   archive._tag === "Blocked" && reason(archive.reason),
-                  MenuItem(
-                    h,
-                    Trash2,
-                    linked === null ? "Move to the trash…" : "Remove worktree…",
-                    open("trash"),
-                    { disabled: trashBlocked !== null || busy },
-                  ),
-                  reason(trashBlocked),
+                  linked === null &&
+                    MenuItem(h, Trash2, "Move to the trash…", open("trash"), {
+                      disabled: trashBlocked !== null || busy,
+                    }),
+                  linked === null && reason(trashBlocked),
                 ],
               }),
           ),
+          linked !== null &&
+            trashBlocked !== fetchBlocked &&
+            canRun(h.queries.session, "RemoveWorktree") &&
+            reason(trashBlocked),
           (fetchBlocked ?? pullBlocked) !== null &&
             h.p
               .class("text-xs text-ink-muted")

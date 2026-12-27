@@ -13,6 +13,7 @@ import {
   EditedFiles,
   EventBody,
   HistoryRead,
+  LastCommand,
   PromptSteps,
   PromptTotals,
   SearchResults,
@@ -350,6 +351,11 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Sessions", {
     payload: HistoryRead.Sessions,
     success: SessionList,
+    error: SearchTimeout,
+  }),
+  Rpc.make("LastSuccessfulCommand", {
+    payload: HistoryRead.Sessions,
+    success: Schema.NullOr(LastCommand),
     error: SearchTimeout,
   }),
   Rpc.make("SessionCounts", {

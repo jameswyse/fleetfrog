@@ -17,7 +17,7 @@ Choose **Grid** to find a clean copy or compare machines. In **View**, hide mach
 | !             | Something needs attention, such as a merge conflict |
 | Dotted circle | The repo isn't on this machine                      |
 
-Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups, and choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
+Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
 
 Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups. On a touchscreen, hold the heading and choose **Move up** or **Move down**.
 
@@ -58,7 +58,7 @@ Use the menu on a repo, a group or the whole page to fetch or pull several at on
 
 Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off, so a pull or clone never runs scripts from a repo.
 
-You can also switch branches and stash changes from a repo's panel.
+You can also switch branches and stash changes on the repo page.
 
 ## Clean up
 

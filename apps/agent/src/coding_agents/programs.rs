@@ -244,9 +244,15 @@ pub(super) fn is_agent_executable(path: &Path) -> bool {
         return false;
     };
     let name = without_version(file);
+    if name == "agent-host" {
+        return file != name
+            && path
+                .parent()
+                .is_some_and(|dir| dir.ends_with(".grok/downloads"));
+    }
     HistoryTool::ALL.iter().any(|&tool| {
         let program = distribution(tool);
-        name == program.launcher || (name != "agent-host" && program.answers_as.contains(&name))
+        name == program.launcher || program.answers_as.contains(&name)
     }) || (path
         .parent()
         .is_some_and(|dir| dir.ends_with("claude/versions"))
