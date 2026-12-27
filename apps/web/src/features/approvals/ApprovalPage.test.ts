@@ -65,10 +65,11 @@ const waiting = (change: Partial<typeof Approval.cases.Waiting.Type> = {}) =>
 
 const batchId = BatchId.make("0f6e5e1c-54a5-4be5-9d0e-4c1b7f3a2d10");
 const decided = { ...asked, decidedAt: at };
-const running = Approval.cases.Running.make({ ...decided, batchId });
+const approved = { ...decided, revision: "first" };
+const running = Approval.cases.Running.make({ ...approved, batchId });
 
 const finished = (outcome: ActionOutcome) =>
-  Approval.cases.Finished.make({ ...decided, batchId, outcome });
+  Approval.cases.Finished.make({ ...approved, batchId, outcome });
 
 const discarded = finished(
   ActionOutcome.cases.Succeeded.make({ result: { _tag: "Discarded", files: 3 } }),
@@ -200,6 +201,24 @@ test("the list stays in place while the discard runs and finishes", () => {
   assert(scene.query(HtmlLocator.role("link", { name: "Open Trash" })));
 });
 
+test("another tab never lists files that weren't what was approved", () => {
+  const scene = show(
+    show(open(waiting()), waiting({ revision: "second" })),
+    Approval.cases.Finished.make({ ...discarded, revision: "second" }),
+  ).resolve(focusPage, { found: true });
+
+  assert(scene.query(title("Discarded changes in orchard on workshop")));
+  assert(!seen(scene, "scripts/calibrate.ts"));
+});
+
+test("a change that also blocks the request can still be reviewed", () => {
+  const problem = "workshop is offline. Reconnect it first.";
+  const scene = show(open(waiting()), waiting({ revision: "second", problem }));
+  assert(seen(scene, problem));
+  scene.click(button("Show what changed")).resolve(focusLoss, { found: true });
+  assert(isOff(scene, "Approve and discard"));
+});
+
 test("a discard that stopped safely says so, and one that may have started says to check", () => {
   const nothing = [
     ActionOutcome.cases.MachineOffline.make({}),
@@ -264,6 +283,7 @@ test("switching branches says what stays, and where commits on no branch go", ()
   assert(!seen(onBranch, "Commits that aren't on a branch"));
 
   const detached = open(waiting({ findings: discard({ files, switchTo: "main", branch: null }) }));
+  assert(seen(detached, "1 file and 3 unpushed commits will be discarded"));
   assert(seen(detached, "Commits that aren't on a branch go there too."));
   assert(!seen(detached, "unpushed commits stay"));
 });
@@ -314,7 +334,7 @@ test("deleting a Library item lists every version and says it can't be undone", 
       Decide,
       ApprovalMessage.Answered({
         approval: Approval.cases.Finished.make({
-          ...decided,
+          ...approved,
           action: item.action,
           name: item.name,
           machine: null,

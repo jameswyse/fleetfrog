@@ -8,7 +8,7 @@ import { branchProblem, checkoutPage, location } from "../client/gitActions.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
-import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
+import type { ChangedFile, GitStatus } from "@fleetfrog/protocol/domain/checkout";
 
 import type { GitFleet } from "../catalogue/fleetFeed.ts";
 import type { DiscardInput } from "../client/gitActions.ts";
@@ -27,6 +27,22 @@ function unpushedCommits({ head, branches }: GitStatus) {
   return tip && !tip.pushed && !tip.merged ? tip.localCommits : 0;
 }
 
+type DiscardedFile = Extract<ApprovalFindings, { _tag: "Discard" }>["files"][number];
+
+function changeTo({ staged, unstaged }: ChangedFile): DiscardedFile["kind"] {
+  const states = [staged, unstaged];
+
+  if (states.includes("D")) {
+    return "Deleted";
+  }
+
+  if (states.includes("R")) {
+    return "Renamed";
+  }
+
+  return states.includes("A") ? "Added" : "Changed";
+}
+
 const problemWith = ({ blocked }: { readonly blocked: unknown }) =>
   Predicate.isString(blocked) ? blocked : "Check this repo's Git status on the machine first.";
 
@@ -35,7 +51,7 @@ export function findDiscard(fleet: GitFleet, { target, machineId, path, branch }
 
   if (!copy || copy.checkout.status._tag !== "Read") {
     return {
-      label: copy?.label,
+      title: copy?.label,
       machine: copy && machineLabel(copy.machine),
       names: [],
       facts: null,
@@ -46,7 +62,13 @@ export function findDiscard(fleet: GitFleet, { target, machineId, path, branch }
 
   const { machine, checkout, current, label } = copy;
   const { git } = copy.checkout.status;
-  const untracked = branch === undefined ? git.untracked.items : [];
+
+  const putBack = new Set(
+    git.changed.items.map(({ path: name, originalPath }) => originalPath ?? name),
+  );
+
+  const untracked = git.untracked.items.filter((name) => branch === undefined || putBack.has(name));
+
   const names = [...git.changed.items.map((file) => file.path), ...untracked];
 
   const shown = {
@@ -65,18 +87,27 @@ export function findDiscard(fleet: GitFleet, { target, machineId, path, branch }
     ...shown,
     path: showUnseen(shown.path),
     files: [
-      ...git.changed.items.map((file) => ({ path: file.path, kind: "Changed" as const })),
+      ...git.changed.items.map((file) => ({
+        name: file.path,
+        path: file.originalPath === null ? file.path : `${file.originalPath} → ${file.path}`,
+        kind: changeTo(file),
+      })),
       ...untracked.map((name) => ({
+        name,
         path: name,
         kind: name.endsWith("/") ? ("UntrackedFolder" as const) : ("Untracked" as const),
       })),
     ]
-      .map((file) => ({ ...file, path: showUnseen(file.path), isNew: !seen.has(file.path) }))
+      .map(({ name, path: shownPath, kind }) => ({
+        path: showUnseen(shownPath),
+        kind,
+        isNew: !seen.has(name),
+      }))
       .toSorted((a, b) => Number(b.isNew) - Number(a.isNew)),
   });
 
   return {
-    label,
+    title: label,
     machine: shown.machine,
     names,
     facts: [

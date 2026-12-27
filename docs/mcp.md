@@ -59,7 +59,7 @@ In **Settings › Clients**, choose **Edit** to change what a client can do or *
 
 When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If anything changes after you open the page, you review it again before you can approve.
 
-- **Discarding changes** in a repo needs **Allow repo and machine actions**, and only an admin can approve it. The changes go to the Trash. Update the agent on the machine first.
+- **Discarding changes** in a repo needs **Allow repo and machine actions**, and only an admin can approve it. The changes go to the Trash. A new folder is one entry in the list, and everything in it goes. Update the agent on the machine first.
 - **Permanently deleting a Library item** needs **Allow editing projects and saving to the Library**. It erases every version at once, skips the Trash and can't be undone.
 
 Approve only what you asked for. A request lasts 24 hours, and only you can open it. The agent can see whether you approved it and how it went.

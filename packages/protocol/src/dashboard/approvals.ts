@@ -19,7 +19,7 @@ export const longestAskingReason = 280;
 export const AskingReason = Schema.Trim.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(longestAskingReason),
-  Schema.isPattern(/^[^\p{C}\p{Zl}\p{Zp}]+$/u, {
+  Schema.isPattern(/^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u{2800}]+$/u, {
     description: "one line of plain text without invisible characters",
   }),
 );
@@ -35,7 +35,14 @@ export const ApprovalFindings = Schema.TaggedUnion({
     files: Schema.Array(
       Schema.Struct({
         path: Schema.String,
-        kind: Schema.Literals(["Changed", "Untracked", "UntrackedFolder"]),
+        kind: Schema.Literals([
+          "Added",
+          "Changed",
+          "Deleted",
+          "Renamed",
+          "Untracked",
+          "UntrackedFolder",
+        ]),
         isNew: Schema.Boolean,
       }),
     ),
@@ -69,6 +76,12 @@ const asked = {
   client: Schema.NullOr(Schema.String),
 };
 
+const approved = {
+  ...asked,
+  decidedAt: Schema.DateTimeUtc,
+  revision: Schema.NullOr(Schema.String),
+};
+
 export const Approval = Schema.TaggedUnion({
   Missing: {},
   Waiting: {
@@ -80,10 +93,9 @@ export const Approval = Schema.TaggedUnion({
     findings: Schema.NullOr(ApprovalFindings),
     problem: Schema.NullOr(Schema.String),
   },
-  Running: { ...asked, decidedAt: Schema.DateTimeUtc, batchId: BatchId },
+  Running: { ...approved, batchId: BatchId },
   Finished: {
-    ...asked,
-    decidedAt: Schema.DateTimeUtc,
+    ...approved,
     batchId: Schema.NullOr(BatchId),
     outcome: Schema.NullOr(ActionOutcome),
   },

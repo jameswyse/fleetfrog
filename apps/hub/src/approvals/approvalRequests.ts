@@ -11,6 +11,7 @@ import { Role } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
+import { revisionOf } from "../client/settingActions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -41,6 +42,7 @@ const RequestRow = Schema.Struct({
   decision: Schema.NullOr(Schema.Literals(["Approved", "Declined"])),
   decided_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
   batch_id: Schema.NullOr(BatchId),
+  approved_revision: Schema.NullOr(Schema.String),
   label: Schema.NullOr(Schema.String),
   role: Role,
   permitted: Schema.Boolean,
@@ -86,6 +88,13 @@ export const lockRequests = Effect.fnUntraced(function* (owner: UserId) {
 export const subjectOf = ({ name, machine }: Pick<RequestRow, "name" | "machine">) =>
   machine === null ? name : `${name} on ${machine}`;
 
+export const forgetOldRequests = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`delete from approval_requests
+    where coalesce(decided_at,expires_at) < now() - ${keptAfterwards}::interval`;
+});
+
 export const askForApproval = Effect.fn("Approvals.ask")(function* (
   caller: Grant,
   request: {
@@ -94,6 +103,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly name: string;
     readonly machine?: string;
     readonly input: { readonly reason?: string };
+    readonly revision: string;
     readonly seen: ReadonlyArray<string>;
   },
 ) {
@@ -105,14 +115,11 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
   const origin = yield* currentOrigin;
   yield* lockRequests(owner);
 
-  yield* sql`delete from approval_requests
-    where coalesce(decided_at,expires_at) < now() - ${keptAfterwards}::interval`;
-
   const inputJson = JSON.stringify(input);
-  const seenJson = encodeNames(seen.toSorted());
+  const seenJson = encodeNames(seen);
+  const asked = revisionOf("asked", [request.input, name, machine, request.revision]);
 
-  const [waiting] = yield* sql`select id,expires_at,
-      (input_json,seen_json,coalesce(reason,''))=(${inputJson},${seenJson},${reason ?? ""}) as same
+  const [waiting] = yield* sql`select id,expires_at,asked_revision=${asked} as same
     from approval_requests where owner=${owner} and client=${client} and action=${action}
       and target=${target} and decision is null and expires_at>now()`.pipe(
     Effect.flatMap(decodeWaiting),
@@ -143,6 +150,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
 
     if (mine >= waitingPerClient || everyone >= waitingPerPerson) {
       return yield* new InvalidAction({
+        unavailable: true,
         reason:
           "Too many requests are waiting for your person. Ask them to decide on those first. The requests area lists yours.",
       });
@@ -152,11 +160,12 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
   const id = waiting?.id ?? randomUUID();
 
   const [saved] = yield* sql`insert into approval_requests
-      (id,owner,client,action,target,name,machine,input_json,reason,seen_json,expires_at)
+      (id,owner,client,action,target,name,machine,input_json,reason,seen_json,asked_revision,expires_at)
     values (${id},${owner},${client},${action},${target},${name},${machine},${inputJson},${reason ?? null},
-      ${seenJson},now()+${answerWithin}::interval)
+      ${seenJson},${asked},now()+${answerWithin}::interval)
     on conflict (id) do update set name=excluded.name,machine=excluded.machine,
       input_json=excluded.input_json,reason=excluded.reason,seen_json=excluded.seen_json,
+      asked_revision=excluded.asked_revision,
       requested_at=excluded.requested_at,expires_at=excluded.expires_at
     returning id,expires_at,false as same`.pipe(Effect.flatMap(decodeWaiting));
 
@@ -221,7 +230,7 @@ export const findRequest = Effect.fnUntraced(function* (
 
   const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=now() as expired,r.decision,
-      r.decided_at,r.batch_id,g.label,u.role,g.project_ids is null and case r.action
+      r.decided_at,r.batch_id,r.approved_revision,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteLibraryItem' then g.access='edit' else g.fleet_actions end as permitted
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner
@@ -234,21 +243,22 @@ export const findRequest = Effect.fnUntraced(function* (
 
 export const saveDecision = Effect.fnUntraced(function* (
   owner: UserId,
-  { id, action, label, ...subject }: RequestRow,
+  { id, action, label, name, machine }: RequestRow,
   decision: "Approved" | "Declined",
-  batchId: BatchId | null = null,
+  approved: { readonly batchId: BatchId | null; readonly revision: string } | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update approval_requests set decision=${decision},decided_at=now(),batch_id=${batchId},
-    reason=null,seen_json=null where id=${id}`;
+  yield* sql`update approval_requests set decision=${decision},decided_at=now(),
+    batch_id=${approved?.batchId ?? null},approved_revision=${approved?.revision ?? null},
+    name=${name},machine=${machine},reason=null,seen_json=null where id=${id}`;
 
   yield* AuditLog.use((audit) =>
     audit.recordForOwner({
       owner,
       by: { grant: null },
       event: { _tag: decision === "Approved" ? "ActionApproved" : "ActionDeclined", action },
-      detail: { name: subjectOf(subject), ...(label !== null && { askedBy: label }) },
+      detail: { name: subjectOf({ name, machine }), ...(label !== null && { askedBy: label }) },
     }),
   );
 });

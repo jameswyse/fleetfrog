@@ -5,8 +5,8 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { recordedEvents } from "../activity/testAuditLog.ts";
-import { librarySetup } from "../library/testLibrary.ts";
+import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
+import { describe, librarySetup } from "../library/testLibrary.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
 const deletionSetup = Effect.gen(function* () {
@@ -114,8 +114,64 @@ test(
       yield* dashboard("TrashFromLibrary", { item, version: null });
       assert.equal(
         waiting(yield* page.show(requestId)).problem,
-        "This item isn't in the Library any more.",
+        "This item isn't in the Library any more, or has been archived.",
       );
+    }),
+  ),
+);
+
+test(
+  "an item archived or still receiving a version can't be erased",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, start, put, dashboard, item, review, ask, page } = yield* deletionSetup;
+      const { requestId } = yield* ask;
+
+      const refusal = Effect.gen(function* () {
+        const { revision } = waiting(yield* page.show(requestId));
+
+        return waiting(yield* page.approve(requestId, revision)).problem;
+      });
+
+      const upload = yield* start(editor.client, {
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 3 },
+        files: describe({ "lid.md": "four" }),
+      });
+
+      assert((yield* refusal)?.includes("still uploading"));
+      assert.equal((yield* put(upload.address, "lid.md", "four"))._tag, "Saved");
+      assert.equal(waiting(yield* page.show(requestId)).problem, null);
+      yield* editor.client("ArchiveLibraryItem", { item });
+      assert((yield* refusal)?.includes("archived"));
+      assert.equal((yield* Effect.flip(review))._tag, "InvalidAction");
+      assert.equal((yield* dashboard("LibraryItem", { item })).title, "Lid drawing");
+    }),
+  ),
+);
+
+test(
+  "a renamed item is approved, erased and recorded under the name the person saw",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, editor, item, ask, page, sql } = yield* deletionSetup;
+      const { requestId } = yield* ask;
+      const before = waiting(yield* page.show(requestId));
+      yield* dashboard("EditLibraryItem", { item, title: "Signed contract" });
+      const refused = waiting(yield* page.approve(requestId, before.revision));
+      assert.equal(refused.name, "Signed contract");
+      assert.match(yield* page.approve(requestId, refused.revision), {
+        _tag: "Finished",
+        name: "Signed contract",
+        revision: refused.revision,
+      });
+      assert.match((yield* recordedEntries(sql, ["Clients"])).at(-1), {
+        event: { _tag: "ActionApproved" },
+        detail: { name: "Signed contract" },
+      });
+      assert.match((yield* editor.client("Actions", { area: "requests" })).current, [
+        { name: "Signed contract" },
+      ]);
     }),
   ),
 );

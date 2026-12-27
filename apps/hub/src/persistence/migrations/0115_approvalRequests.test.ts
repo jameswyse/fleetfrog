@@ -14,7 +14,7 @@ const owner = UserId.make(randomUUID());
 const client = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "9000_approvalRequests",
+  "0115_approvalRequests",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
@@ -31,8 +31,8 @@ test(
       const sql = yield* SqlClient.SqlClient;
       assert.match(yield* listGrants(owner), [{ id: client, fleetActions: true }]);
       yield* sql`insert into approval_requests
-          (id,owner,client,action,target,name,input_json,seen_json,expires_at)
-        values (${randomUUID()},${owner},${client},'Discard','barn','orchard','{}','[]',now())`;
+          (id,owner,client,action,target,name,input_json,seen_json,asked_revision,expires_at)
+        values (${randomUUID()},${owner},${client},'Discard','barn','orchard','{}','[]','first',now())`;
       yield* sql`delete from project_grants`;
       assert.deepEqual(yield* sql`select 1 from approval_requests`, []);
     }).pipe(Effect.provide(upgrade)),

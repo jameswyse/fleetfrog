@@ -1,4 +1,4 @@
-import { Duration, Effect, Schema, Stream } from "effect";
+import { Duration, Effect, Schedule, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
@@ -14,7 +14,8 @@ import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
-import { findRequest, lockRequests, saveDecision } from "./approvalRequests.ts";
+import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findLibraryItem, LibraryDeletion } from "./reviewLibraryDeletion.ts";
 import { showUnseen, shownClient } from "./untrustedText.ts";
@@ -30,6 +31,7 @@ const decodeDeletion = Schema.decodeUnknownEffect(LibraryDeletion);
 const sameApproval = Schema.toEquivalence(Approval);
 const missing = Approval.cases.Missing.make({});
 const expiryCheck = Duration.seconds(15);
+const cleanupInterval = Duration.hours(1);
 
 export const approvals = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -39,6 +41,11 @@ export const approvals = Effect.gen(function* () {
   const dispatcher = yield* ActionDispatcher;
   const audit = yield* AuditLog;
   const upkeep = yield* LibraryUpkeep;
+
+  yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
+    Effect.repeat(Schedule.spaced(cleanupInterval)),
+    Effect.forkScoped,
+  );
 
   const lockedFleet = Effect.fnUntraced(function* (role: Role) {
     yield* sql`select id from machines order by id for share`;
@@ -80,7 +87,7 @@ export const approvals = Effect.gen(function* () {
 
     const client = shownClient(request.label);
 
-    const asked = {
+    const asked: Pick<WaitingApproval, "action" | "name" | "machine" | "client"> = {
       action: request.action,
       name: showUnseen(request.name),
       machine: request.machine && showUnseen(request.machine),
@@ -98,6 +105,8 @@ export const approvals = Effect.gen(function* () {
 
       return Approval.cases.Waiting.make({
         ...asked,
+        ...(found.title !== undefined && { name: showUnseen(found.title) }),
+        ...(found.machine !== undefined && { machine: showUnseen(found.machine) }),
         reason: request.reason,
         requestedAt: request.requested_at,
         expiresAt: request.expires_at,
@@ -118,8 +127,10 @@ export const approvals = Effect.gen(function* () {
       return Approval.cases.Declined.make({ ...asked, decidedAt });
     }
 
+    const approved = { ...asked, decidedAt, revision: request.approved_revision };
+
     if (batchId === null) {
-      return Approval.cases.Finished.make({ ...asked, decidedAt, batchId, outcome: null });
+      return Approval.cases.Finished.make({ ...approved, batchId, outcome: null });
     }
 
     const { runs } = yield* activity
@@ -129,8 +140,8 @@ export const approvals = Effect.gen(function* () {
     const state = runs[0]?.run.state;
 
     return state?._tag === "Finished"
-      ? Approval.cases.Finished.make({ ...asked, decidedAt, batchId, outcome: state.outcome })
-      : Approval.cases.Running.make({ ...asked, decidedAt, batchId });
+      ? Approval.cases.Finished.make({ ...approved, batchId, outcome: state.outcome })
+      : Approval.cases.Running.make({ ...approved, batchId });
   });
 
   const read = Effect.fnUntraced(function* (owner: UserId, id: string, lock?: "forDecision") {
@@ -170,8 +181,7 @@ export const approvals = Effect.gen(function* () {
 
   const decide = <E, R>(
     id: string,
-    decision: "Approved" | "Declined",
-    accepts: (current: WaitingApproval) => boolean,
+    revision: string | null,
     act: (owner: UserId, request: RequestRow) => Effect.Effect<BatchId | null, E, R>,
   ) =>
     Effect.gen(function* () {
@@ -181,11 +191,21 @@ export const approvals = Effect.gen(function* () {
       const request = yield* findRequest(owner, id, "forDecision");
       const current = yield* describe(owner, request, "forDecision");
 
-      if (!request || current._tag !== "Waiting" || !accepts(current)) {
+      if (!request || current._tag !== "Waiting") {
         return current;
       }
 
-      yield* saveDecision(owner, request, decision, yield* act(owner, request));
+      const { name, machine, problem } = current;
+      const reviewed = request.permitted ? { ...request, name, machine } : request;
+
+      if (revision === null) {
+        yield* saveDecision(owner, reviewed, "Declined", null);
+      } else if (problem === null && current.revision === revision) {
+        const batchId = yield* act(owner, request);
+        yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
+      } else {
+        return current;
+      }
 
       return yield* read(owner, id);
     }).pipe(sql.withTransaction, Effect.uninterruptible);
@@ -195,8 +215,7 @@ export const approvals = Effect.gen(function* () {
       ({ id, revision }: { readonly id: string; readonly revision: string }) =>
         decide(
           id,
-          "Approved",
-          (current) => current.problem === null && current.revision === revision,
+          revision,
           Effect.fnUntraced(function* (owner, request) {
             return yield* request.action === "Discard"
               ? startDiscard(owner, request)
@@ -217,12 +236,7 @@ export const approvals = Effect.gen(function* () {
         ),
     ),
     decline: Effect.fn("Approvals.decline")(({ id }: { readonly id: string }) =>
-      decide(
-        id,
-        "Declined",
-        () => true,
-        () => Effect.succeed(null),
-      ),
+      decide(id, null, () => Effect.succeed(null)),
     ),
     watch: Effect.fnUntraced(function* (id: string) {
       const { owner, role, projects } = yield* requireOwner;

@@ -71,6 +71,11 @@ function filesAndFolders(files: Extract<ApprovalFindings, { _tag: "Discard" }>["
   ]);
 }
 
+const trashedCommits = (findings: ApprovalFindings) =>
+  findings._tag === "Discard" && findings.branch === null && findings.switchTo !== null
+    ? findings.unpushedCommits
+    : 0;
+
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   const [count, what, done] =
     findings._tag === "Discard"
@@ -81,17 +86,19 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
           "erased",
         ] as const);
 
-  const verb = verbs[phase][count === 1 ? "one" : "several"];
+  const commits = trashedCommits(findings);
+  const verb = verbs[phase][count === 1 && commits === 0 ? "one" : "several"];
+  const loss = commits === 0 ? what : `${what} and ${plural(commits, "unpushed commit")}`;
 
-  return count === 0 ? "No changes to discard" : `${what} ${verb} ${done}`;
+  return count === 0 ? "No changes to discard" : `${loss} ${verb} ${done}`;
 }
 
 export function howItIsLost(findings: ApprovalFindings) {
   if (findings._tag === "DeleteLibraryItem") {
-    return "You can't undo this. It skips the Trash and its 30 days.";
+    return "You can't undo this. Nothing goes to the Trash.";
   }
 
-  const untracked = findings.files.filter(({ kind }) => kind !== "Changed").length;
+  const untracked = findings.files.filter(({ kind }) => kind.startsWith("Untracked")).length;
 
   if (untracked === 0) {
     return null;
@@ -135,14 +142,17 @@ export function whatStays({
 }
 
 export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
-  const [count, singularName, pluralName] =
+  const found = findings._tag === "Discard" ? findings.files : findings.versions;
+  const count = found.filter(({ isNew }) => isNew).length;
+
+  const news =
     findings._tag === "Discard"
-      ? ([findings.files.filter(({ isNew }) => isNew).length, "file", "files"] as const)
-      : ([findings.versions.filter(({ isNew }) => isNew).length, "version", "versions"] as const);
+      ? filesAndFolders(findings.files.filter(({ isNew }) => isNew))
+      : plural(count, "version");
 
   return count === 0
     ? null
-    : `${plural(count, singularName, pluralName)} ${count === 1 ? "is" : "are"} new since ${clientName(asked)} asked.`;
+    : `${news} ${count === 1 ? "is" : "are"} new since ${clientName(asked)} asked.`;
 }
 
 const unchangedSince: ReadonlyArray<SkipReason["_tag"]> = [
@@ -195,7 +205,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     Skipped: ({ reason }) =>
       unchangedSince.includes(reason._tag)
         ? nothing(
-            "The files changed after you approved",
+            "The files changed since your review",
             `To protect the new work, ${where} stopped before changing anything.`,
           )
         : nothing(approved, `${describeOutcome(outcome).detail ?? ""}.`),

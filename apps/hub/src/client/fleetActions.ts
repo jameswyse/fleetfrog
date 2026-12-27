@@ -695,14 +695,15 @@ export const fleetActions = Effect.gen(function* () {
 
         if (action._tag === "Discard") {
           const { machineId, path } = action.input;
-          const { label = path, machine, names } = findDiscard(fleet, action.input);
+          const { title = path, machine, names, facts } = findDiscard(fleet, action.input);
 
           return yield* askForApproval(caller, {
             action: action._tag,
             target: location(machineId, path),
-            name: label,
+            name: title,
             ...(machine !== undefined && { machine }),
             input: action.input,
+            revision: revisionOf("Discard", facts),
             seen: names,
           });
         }

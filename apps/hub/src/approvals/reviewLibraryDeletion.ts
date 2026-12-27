@@ -7,6 +7,7 @@ import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs"
 import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
 import { revisionOf } from "../client/settingActions.ts";
+import { isArchived } from "../library/archivedItems.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
 import { recordsAbout } from "../projects/projectRecords.ts";
 import { askForApproval, lockRequests } from "./approvalRequests.ts";
@@ -38,6 +39,7 @@ const decodeItems = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       title: Schema.String,
+      uploading: Schema.Boolean,
       versions: Schema.Array(versions.value.mapFields(Struct.omit(["isNew"]))),
       records,
     }),
@@ -49,6 +51,8 @@ export const findLibraryItem = Effect.fnUntraced(function* (owner: UserId, item:
   const about = sql`s.item_id=i.id`;
 
   const [found] = yield* sql`select i.title,
+      exists(select 1 from library_versions v where v.item_id=i.id and v.number is null
+        and v.expires_at>clock_timestamp()) as uploading,
       (select json_agg(json_build_object('version',v.number,'kind',v.kind,'file',lead.path,
           'files',t.files,'size',t.size,'trashed',v.trashed_at is not null) order by v.number desc)
         from library_versions v
@@ -57,20 +61,20 @@ export const findLibraryItem = Effect.fnUntraced(function* (owner: UserId, item:
           from library_files f where f.save_id=v.save_id) t
         where v.item_id=i.id and v.number is not null) as versions,
       (select coalesce(json_agg(json_build_object('kind',a.kind,'title',a.title) order by a.sequence desc),'[]')
-        from (select 'result' as kind,title,sequence from (${recordsAbout(sql, "result", "all", about)}) results
+        from (select 'result' as kind,title,sequence from (${recordsAbout(sql, "result", "all", about, { earlier: true })}) results
           union all
-          select 'decision',title,sequence from (${recordsAbout(sql, "decision", "all", about)}) decisions
+          select 'decision',title,sequence from (${recordsAbout(sql, "decision", "all", about, { earlier: true })}) decisions
         ) a) as records
     from library_items i
-    where i.owner=${owner} and i.id=${item} and i.last_version>0 and i.trashed_at is null`.pipe(
-    Effect.flatMap(decodeItems),
-  );
+    where i.owner=${owner} and i.id=${item} and i.last_version>0 and i.trashed_at is null
+      and not ${isArchived(sql)}`.pipe(Effect.flatMap(decodeItems));
 
   if (!found) {
     return {
       title: undefined,
+      machine: undefined,
       facts: null,
-      problem: "This item isn't in the Library any more.",
+      problem: "This item isn't in the Library any more, or has been archived.",
       describe: () => null,
     };
   }
@@ -86,7 +90,15 @@ export const findLibraryItem = Effect.fnUntraced(function* (owner: UserId, item:
     records: found.records.map(({ kind, title }) => ({ kind, title: showUnseen(title) })),
   });
 
-  return { title: found.title, facts: found, problem: null, describe };
+  return {
+    title: found.title,
+    machine: undefined,
+    facts: found,
+    problem: found.uploading
+      ? "A new version is still uploading. Wait for it to finish, then review it here."
+      : null,
+    describe,
+  };
 });
 
 export const readDeletableItem = Effect.fnUntraced(function* (item: string) {
@@ -142,6 +154,7 @@ export const askToDelete = Effect.fnUntraced(function* (
         target: input.item,
         name: page.current.title,
         input,
+        revision,
         seen: page.current.versions.map(({ version }) => String(version)),
       });
     }),

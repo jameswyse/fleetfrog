@@ -143,12 +143,21 @@ function phaseOf(approval: Approval): Phase | null {
   return approval._tag === "Finished" && succeeded(approval) ? "Done" : null;
 }
 
+const isReviewedHere = (
+  latest: Approval,
+  reviewed: WaitingApproval | null,
+): reviewed is WaitingApproval =>
+  "revision" in latest &&
+  reviewed !== null &&
+  reviewed.findings !== null &&
+  latest.revision === reviewed.revision;
+
 function layoutOf({ latest, reviewed }: Model) {
   if (latest === null || latest._tag === "Waiting") {
     return "Review";
   }
 
-  return reviewed?.findings && phaseOf(latest) !== null ? "InPlace" : "Short";
+  return phaseOf(latest) !== null && isReviewedHere(latest, reviewed) ? "InPlace" : "Short";
 }
 
 function follow(model: Model, approval: Approval): Model {
@@ -193,11 +202,13 @@ function lineAbove(
     return { text: connection };
   }
 
+  const isStale = reviewed !== null && reviewed.revision !== current.revision;
+
   if (current.problem !== null) {
-    return { text: current.problem };
+    return { text: current.problem, ...(isStale && { showsChange: true }) };
   }
 
-  if (reviewed !== null && reviewed.revision !== current.revision) {
+  if (isStale) {
     return { text: "This request just changed.", tone: "changes", showsChange: true };
   }
 
@@ -261,7 +272,7 @@ function decision(
           .on("click", ApprovalMessage.ShowedChange())
           .children("Show what changed"),
     ),
-    h.div.class("flex gap-3").children(
+    h.div.class("flex flex-wrap gap-3").children(
       Button(h, {
         className: "min-h-11 flex-1",
         disabled: answering,
@@ -328,7 +339,7 @@ function review(
     h,
     phaseTitle(shown, phase, findings),
     [
-      ...(findings === null ? [] : whatIsLost(h, findings, phase)),
+      ...(findings === null ? [] : whatIsLost(h, findings, shown.revision, phase)),
       facts(h, [
         ...(findings === null ? [] : whereItIs(h, findings, shown.name, phase)),
         [
@@ -511,7 +522,7 @@ export const ApprovalPage = Html.component({
 
       const phase = phaseOf(latest);
 
-      if (phase !== null && reviewed?.findings) {
+      if (phase !== null && isReviewedHere(latest, reviewed)) {
         return review(h, reviewed, phase, ending(h, latest), user.email, null);
       }
 

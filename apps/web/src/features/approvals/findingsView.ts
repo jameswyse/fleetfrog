@@ -21,9 +21,12 @@ export const linkClass =
 const code = "font-mono text-[0.8125rem]";
 
 const fileKinds = {
+  Added: "Added",
   Changed: "Changed",
+  Deleted: "Deleted",
+  Renamed: "Renamed",
   Untracked: "Untracked",
-  UntrackedFolder: "Untracked folder",
+  UntrackedFolder: "Folder and its contents",
 } satisfies Record<Findings<"Discard">["files"][number]["kind"], string>;
 
 export function facts<M, R>(h: Html.H<M>, rows: ReadonlyArray<readonly [string, Child<M, R>]>) {
@@ -50,8 +53,14 @@ function row<M>(h: Html.H<M>, name: Child<M>, note: string, isNew: boolean) {
     );
 }
 
-function scrollingList<M>(h: Html.H<M>, label: string, rows: ReadonlyArray<Child<M>>) {
+function scrollingList<M>(
+  h: Html.H<M>,
+  label: string,
+  revision: string,
+  rows: ReadonlyArray<Child<M>>,
+) {
   return h.div
+    .key(revision)
     .class("rounded-md border border-line")
     .children(
       h.div
@@ -108,7 +117,12 @@ function records<M>(h: Html.H<M>, { records: pointing }: Findings<"DeleteLibrary
   );
 }
 
-export function whatIsLost<M>(h: Html.H<M>, findings: ApprovalFindings, phase: Phase) {
+export function whatIsLost<M>(
+  h: Html.H<M>,
+  findings: ApprovalFindings,
+  revision: string,
+  phase: Phase,
+) {
   const how = howItIsLost(findings);
 
   return [
@@ -122,8 +136,9 @@ export function whatIsLost<M>(h: Html.H<M>, findings: ApprovalFindings, phase: P
         h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
     ),
     findings._tag === "Discard"
-      ? findings.files.length > 0 && scrollingList(h, "Files to discard", fileRows(h, findings))
-      : scrollingList(h, "Versions to erase", versionRows(h, findings)),
+      ? findings.files.length > 0 &&
+        scrollingList(h, "Files to discard", revision, fileRows(h, findings))
+      : scrollingList(h, "Versions to erase", revision, versionRows(h, findings)),
     findings._tag === "Discard" ? h.p.children(whatStays(findings)) : records(h, findings),
   ];
 }

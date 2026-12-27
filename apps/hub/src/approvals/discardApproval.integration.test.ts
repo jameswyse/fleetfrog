@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
+import { forgetOldRequests } from "./approvalRequests.ts";
 import { approvalPage, discardSetup, receiptOf, waiting } from "./testApprovals.ts";
+
+import type { ChangedFile } from "@fleetfrog/protocol/domain/checkout";
 
 test(
   "a person sees what would go and approves it, and the machine gets exactly that",
@@ -212,6 +216,7 @@ test(
       yield* report(["valves.ts", "pumps.ts"]);
       const changed = yield* ask({ reason: "Try another way." });
       assert.equal(changed.requestId, first.requestId);
+      assert.notEqual(changed.expiresAt, reworded.expiresAt);
       assert.match(waiting(yield* page.show(first.requestId)).findings, {
         files: [{ isNew: false }, { isNew: false }],
       });
@@ -241,8 +246,8 @@ test(
       );
       yield* hub.sql`update approval_requests set expires_at=now()-interval '8 days',
         decided_at=case when decided_at is not null then now()-interval '8 days' end`;
-      const { requestId } = yield* ask();
-      assert.match((yield* requests()).current, [{ requestId }]);
+      yield* forgetOldRequests.pipe(Effect.provideService(SqlClient.SqlClient, hub.sql));
+      assert.deepEqual((yield* requests()).current, []);
       assert.equal((yield* page.show(expired.requestId))._tag, "Missing");
     }),
   ),
@@ -328,7 +333,7 @@ test(
   "discarding to switch lists tracked changes only and says what stays",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { page, ask, nextRun, path } = yield* discardSetup();
+      const { page, ask, nextRun, path, report } = yield* discardSetup();
       const { requestId } = yield* ask({ branch: "main" });
       const shown = waiting(yield* page.show(requestId));
       assert.match(shown.findings, {
@@ -346,6 +351,44 @@ test(
         discardChanges: true,
       });
       assert.match(sent.guard, { changes: { untracked: ["notes/"] } });
+      const removed = { path: "keys", originalPath: null, staged: "D", unstaged: "." } as const;
+
+      yield* report([], ["keys", "notes/"], { changed: { items: [removed], total: 1 } });
+      const again = yield* ask({ branch: "main" });
+      assert.match(waiting(yield* page.show(again.requestId)).findings, {
+        untrackedKept: 1,
+        files: [
+          { path: "keys", kind: "Deleted" },
+          { path: "keys", kind: "Untracked" },
+        ],
+      });
+    }),
+  ),
+);
+
+test(
+  "the list says what happened to each tracked file, and both names of a renamed one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { page, ask, report } = yield* discardSetup();
+
+      const files: ReadonlyArray<ChangedFile> = [
+        { path: "gate.ts", originalPath: "door.ts", staged: "R", unstaged: "M" },
+        { path: "old.ts", originalPath: null, staged: ".", unstaged: "D" },
+        { path: "new.ts", originalPath: null, staged: "A", unstaged: "." },
+        { path: "valves.ts", originalPath: null, staged: "M", unstaged: "." },
+      ];
+
+      yield* report([], [], { changed: { items: files, total: files.length } });
+      const { requestId } = yield* ask();
+      assert.match(waiting(yield* page.show(requestId)).findings, {
+        files: [
+          { path: "door.ts → gate.ts", kind: "Renamed" },
+          { path: "old.ts", kind: "Deleted" },
+          { path: "new.ts", kind: "Added" },
+          { path: "valves.ts", kind: "Changed" },
+        ],
+      });
     }),
   ),
 );
@@ -356,7 +399,15 @@ test(
     Effect.gen(function* () {
       const { hub, page, ask, discard, report } = yield* discardSetup();
 
-      for (const reason of ["", "a\u{202E}b", "a\nb", "a\u{200B}b", "x".repeat(281)]) {
+      for (const reason of [
+        "",
+        "a\u{202E}b",
+        "a\nb",
+        "a\u{200B}b",
+        "\u{3164}",
+        "\u{34F}",
+        "x".repeat(281),
+      ]) {
         assert.equal((yield* Effect.flip(discard({ reason })))._tag, "InvalidAction");
       }
 
@@ -377,8 +428,9 @@ test(
       const { hub, page, discard, ask } = yield* discardSetup();
       const { requestId } = yield* ask();
       yield* hub.sql`insert into approval_requests
-          (id,owner,client,action,target,name,input_json,seen_json,expires_at)
-        select id || n,owner,client,action,target || n,name,input_json,seen_json,expires_at
+          (id,owner,client,action,target,name,input_json,seen_json,asked_revision,expires_at)
+        select id || n,owner,client,action,target || n,name,input_json,seen_json,asked_revision,
+          expires_at
         from approval_requests,generate_series(1,4) n`;
       assert.equal((yield* ask()).requestId, requestId);
       yield* page.decline(requestId);
