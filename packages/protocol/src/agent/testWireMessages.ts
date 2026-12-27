@@ -265,7 +265,11 @@ const full = {
   originUrl: url,
   placement: tag("Repositories"),
   status: tag("Read", { git: fullGit }),
-  github: { ...github, mergedPullRequests: [{ number: 2, url, branch, sha }] },
+  github: {
+    ...github,
+    unmatchedPullRequests: [{ number: 19, title: "Repair the valve", url, branch, draft: false }],
+    mergedPullRequests: [{ number: 2, url, branch, sha }],
+  },
 };
 
 const other = {

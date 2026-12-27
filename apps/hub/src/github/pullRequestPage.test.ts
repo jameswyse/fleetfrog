@@ -29,7 +29,11 @@ const pull = (number: number, repo = path) => ({
 
 const none = { items: [], total: 0 };
 
-const copy = (pullRequests: ReadonlyArray<PullRequest>, minutes: number): Checkout => ({
+const copy = (
+  pullRequests: ReadonlyArray<PullRequest>,
+  minutes: number,
+  unmatchedPullRequests?: ReadonlyArray<PullRequest>,
+): Checkout => ({
   ...testCheckout("/pump", { _tag: "Remote", host: "github.com", path }),
   status: {
     _tag: "Read",
@@ -53,6 +57,7 @@ const copy = (pullRequests: ReadonlyArray<PullRequest>, minutes: number): Checko
     remoteSha: "a",
     trackingSha: null,
     pullRequests,
+    ...(unmatchedPullRequests && { unmatchedPullRequests }),
     mergedPullRequests: [],
     checkedAt: DateTime.add(now, { minutes }),
   },
@@ -61,10 +66,11 @@ const copy = (pullRequests: ReadonlyArray<PullRequest>, minutes: number): Checko
 function pageFromAgents(
   fleet: ReturnType<typeof buildFleet>,
   allowed = new Set(["remote:github.com/orchard/pump"]),
+  machine: typeof laptop | null = null,
 ) {
   return pullRequestPage(
     fleet,
-    { filter: "personal", page: 0, machine: null, query: "", repositories: null },
+    { filter: "personal", page: 0, machine, query: "", repositories: null },
     null,
     null,
     {
@@ -166,6 +172,41 @@ function pageWithHead(
     { demo: false, allowed },
   );
 }
+
+test("without a hub connection, the newest applicable agent reading adds PRs without a local branch", () => {
+  const fleet = buildFleet(
+    testFleet(
+      [testMachine(laptop), [copy([pull(2)], -5, [pull(6)])]],
+      [testMachine(desktop), [copy([], -2, [pull(9), pull(2), pull(88, "elsewhere/pump")])]],
+    ),
+  );
+
+  assert.deepEqual(
+    pageFromAgents(fleet).rows.map(({ number, copies }) => [
+      number,
+      copies.map(({ machine }) => machine),
+    ]),
+    [
+      [9, []],
+      [2, [laptop]],
+    ],
+  );
+  assert.deepEqual(
+    pageFromAgents(fleet, undefined, laptop).rows.map(({ number }) => number),
+    [6, 2],
+  );
+  assert.equal(pageFromAgents(fleet, new Set()).total, 0);
+  assert.notContains(JSON.stringify(pageWithHead(fleet)), "/pull/9");
+
+  const current = buildFleet(
+    testFleet(
+      [testMachine(laptop), [copy([], -5, [pull(6)])]],
+      [testMachine(desktop), [copy([], -2, [])]],
+    ),
+  );
+
+  assert.equal(pageFromAgents(current).total, 0);
+});
 
 test("an unavailable checkout keeps its branch but its last commit cannot confirm GitHub checks", () => {
   const checkout = copy([pull(2)], -1);

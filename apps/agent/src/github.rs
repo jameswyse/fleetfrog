@@ -13,7 +13,8 @@ use crate::git::{CheckoutLocation, RepositoryRefs};
 use crate::paths;
 use crate::process::run_tool;
 use crate::protocol::{
-    Count, GitStatus, GithubState, Head, MergedPullRequest, PullRequest, RepositoryIdentity,
+    Count, GitStatus, GithubState, Head, MergedPullRequest, Placement, PullRequest,
+    RepositoryIdentity, Worktree,
 };
 use crate::time::Utc;
 
@@ -138,10 +139,16 @@ struct Response<Repository> {
 }
 
 #[derive(Clone)]
+struct OpenPull {
+    pull: PullRequest,
+    can_match_branch: bool,
+}
+
+#[derive(Clone)]
 struct RemoteState {
     default_branch: String,
     remote_sha: String,
-    pull_requests: Vec<PullRequest>,
+    pull_requests: Vec<OpenPull>,
     merged_pull_requests: Vec<MergedPullRequest>,
     checked_at: Utc,
 }
@@ -365,13 +372,15 @@ impl GithubReader {
                 .pull_requests
                 .nodes
                 .into_iter()
-                .filter(|node| ours(node.is_cross_repository, &node.head_repository_owner))
-                .map(|node| PullRequest {
-                    number: node.number,
-                    title: node.title,
-                    url: node.url,
-                    branch: node.head_ref_name,
-                    draft: node.is_draft,
+                .map(|node| OpenPull {
+                    can_match_branch: ours(node.is_cross_repository, &node.head_repository_owner),
+                    pull: PullRequest {
+                        number: node.number,
+                        title: node.title,
+                        url: node.url,
+                        branch: node.head_ref_name,
+                        draft: node.is_draft,
+                    },
                 })
                 .collect(),
             merged_pull_requests: repository
@@ -508,23 +517,37 @@ impl GithubReader {
         };
         let tracking_sha = refs.remote_commit(&remote.default_branch);
 
-        Some(remote.for_checkout(tracking_sha, local_branches))
+        let report_unmatched = matches!(location.worktree, Worktree::Main)
+            && matches!(location.placement, Placement::Repositories);
+        Some(remote.for_checkout(tracking_sha, local_branches, report_unmatched))
     }
 }
 
 impl RemoteState {
-    fn for_checkout(self, tracking_sha: Option<String>, local_branches: &[String]) -> GithubState {
+    fn for_checkout(
+        self,
+        tracking_sha: Option<String>,
+        local_branches: &[String],
+        report_unmatched: bool,
+    ) -> GithubState {
         let branches: HashSet<&String> = local_branches.iter().collect();
+        let mut pull_requests = Vec::new();
+        let mut unmatched_pull_requests = report_unmatched.then(Vec::new);
+
+        for open in self.pull_requests {
+            if open.can_match_branch && branches.contains(&open.pull.branch) {
+                pull_requests.push(open.pull);
+            } else if let Some(unmatched) = &mut unmatched_pull_requests {
+                unmatched.push(open.pull);
+            }
+        }
 
         GithubState {
             default_branch: self.default_branch,
             remote_sha: self.remote_sha,
             tracking_sha,
-            pull_requests: self
-                .pull_requests
-                .into_iter()
-                .filter(|pull| branches.contains(&pull.branch))
-                .collect(),
+            pull_requests,
+            unmatched_pull_requests,
             merged_pull_requests: self
                 .merged_pull_requests
                 .into_iter()
@@ -735,7 +758,17 @@ mod tests {
             ]}
         }}}"#;
         let remote = reader.remote_state(reader.parse_response(response).unwrap());
-        let state = remote.for_checkout(Some("old".into()), &["feature".into()]);
+        let linked = remote
+            .clone()
+            .for_checkout(None, &["feature".into()], false);
+        assert!(linked.unmatched_pull_requests.is_none());
+
+        let state = remote.for_checkout(Some("old".into()), &["feature".into()], true);
+        let unmatched = state.unmatched_pull_requests.as_ref().unwrap();
+        assert_eq!(
+            unmatched.iter().map(|pull| pull.number).collect::<Vec<_>>(),
+            [2, 3]
+        );
         assert_eq!(state.default_branch, "trunk");
         assert_eq!(state.remote_sha, "new");
         assert_eq!(state.tracking_sha.as_deref(), Some("old"));

@@ -39,9 +39,9 @@ To see running jobs in [Fleet](fleet.md#see-cloud-sandboxes), add read access to
 
 To include [GitHub Actions costs](fleet.md#see-cloud-sandboxes), give the token read access to **Plan** for a personal account or **Administration** for an organisation you administer. Organisation access also covers other settings. You can leave billing access off and still see pull requests.
 
-You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
+You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there. When the hub has no GitHub connection, **Pull requests** also shows open requests the GitHub CLI found for your repos, including ones without a local branch.
 
-Everyone who can see a repo in FleetFrog can see the pull requests the hub reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
+Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
 Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pages start at 0.
 

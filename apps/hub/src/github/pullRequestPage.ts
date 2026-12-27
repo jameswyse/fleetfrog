@@ -267,6 +267,7 @@ export function pullRequestPage(
         : (hub ?? undefined),
       group.checkouts,
       group.matches,
+      connected ? undefined : input.machine,
     );
 
     if (!demo && !reading?.readable && !ignored.has(path.split("/")[0] ?? "")) {

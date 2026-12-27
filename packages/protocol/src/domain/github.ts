@@ -172,6 +172,7 @@ export function openPullRequests(
   byHub: PullRequestReading | undefined,
   checkouts: Repository["checkouts"],
   matches: PullMatches = () => true,
+  unmatchedFor?: string | null,
 ) {
   const byMachines = checkouts
     .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
@@ -194,6 +195,26 @@ export function openPullRequests(
       ),
     ),
   );
+
+  if (unmatchedFor !== undefined) {
+    const report = checkouts
+      .flatMap(({ machineId, checkout }) =>
+        !checkout.unavailable &&
+        checkout.github?.unmatchedPullRequests !== undefined &&
+        (unmatchedFor === null || unmatchedFor === machineId)
+          ? [checkout.github]
+          : [],
+      )
+      .toSorted((left, right) => DateTime.Order(right.checkedAt, left.checkedAt))[0];
+
+    if (report?.unmatchedPullRequests !== undefined) {
+      for (const pull of report.unmatchedPullRequests) {
+        if (!open.has(pull.number) && matches(pull)) {
+          open.set(pull.number, { pull, readAt: report.checkedAt });
+        }
+      }
+    }
+  }
 
   return {
     defaultBranch: latest?.defaultBranch ?? null,
