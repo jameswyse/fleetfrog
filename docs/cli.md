@@ -14,6 +14,8 @@ fleetfrog login https://hub.example.com
 
 Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this machine, add `--insecure` only if a service such as Tailscale encrypts the connection. On a machine without a browser, add `--no-browser`, open the link on another device and paste the one-use code back into the terminal where you started. Only do this for a sign-in you started yourself.
 
+When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
+
 `fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
 
 ## Find your work
@@ -64,6 +66,8 @@ Use the batch ID from the fetch to check progress or run `fleetfrog actions run 
 For `pull` and `clone`, use a repo name, key or `all`, then choose the copies to pull or the destinations to clone into. Pull also accepts a machine name or ID and only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
+
+`actions run discard` and `actions run library-item` change nothing by themselves. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
 ## Scripts
 

@@ -1,5 +1,6 @@
 import { Layer } from "effect";
 
+import { ApprovalHandlers } from "../approvals/approvalHandlers.ts";
 import { BackupHandlers } from "../backups/backupHandlers.ts";
 import { ProjectHandlers } from "../client/projectHandlers.ts";
 import { GithubHandlers } from "../github/githubHandlers.ts";
@@ -24,4 +25,5 @@ export const DashboardHandlers = Layer.mergeAll(
   SandboxHandlers,
   TailscaleHandlers,
   ProjectHandlers,
+  ApprovalHandlers,
 );

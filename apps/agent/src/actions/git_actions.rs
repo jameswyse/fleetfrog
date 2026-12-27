@@ -451,7 +451,16 @@ pub async fn discard_changes(
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
     say_where_changes_went(location, async {
-        let status = git::read_git_status(location).await?;
+        let Some(status) = checked_status(
+            location,
+            git::read_git_status(location).await,
+            context,
+            None,
+        )
+        .await?
+        else {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        };
 
         if let Some(reason) = discard_blocker(&status) {
             return Ok(skipped(reason));

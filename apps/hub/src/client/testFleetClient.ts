@@ -4,9 +4,11 @@ import { assert } from "ubqtest";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { installationWithMachine } from "./testInstallation.ts";
 
-export const fleetClient = Effect.gen(function* () {
+import type { Role } from "@fleetfrog/protocol/domain/user";
+
+export const fleetClientFor = Effect.fnUntraced(function* (role: Role) {
   const hub = yield* installationWithMachine;
-  const owner = yield* hub.signIn("member", "user");
+  const owner = yield* hub.signIn("member", role);
   const grant = yield* hub.grant(owner, "read");
 
   const access = (revision: number, fleetActions: boolean) =>
@@ -81,3 +83,5 @@ export const fleetClient = Effect.gen(function* () {
 
   return { hub, owner, grant, commands, access, machineId, review, fetch, reportDuringDispatch };
 });
+
+export const fleetClient = fleetClientFor("user");

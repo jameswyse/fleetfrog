@@ -55,8 +55,17 @@ test(
     Effect.gen(function* () {
       const { hub, owner, grant, allow, revision } = yield* setup;
       const editor = yield* hub.grant(owner, "edit");
-      const { tools } = yield* connect(editor.env);
+      const reader = yield* hub.grant(owner, "read");
+      const { tools } = yield* connect(reader.env);
       assert(!tools.some(({ name }) => name === "actions-run"));
+      assert.deepEqual((yield* editor.client("Actions", { area: "requests" })).areas, [
+        "library-item",
+        "requests",
+      ]);
+      assert.equal(
+        (yield* Effect.flip(editor.client("Actions", { area: "scanning" })))._tag,
+        "Denied",
+      );
 
       const update = {
         action: "UpdatePolling",

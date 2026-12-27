@@ -72,7 +72,10 @@ impl Account {
             query["target"] = filter["machine"].take();
         }
         let area = args["area"].as_str().unwrap_or_default();
-        let repo_action = matches!(area, "fetch" | "pull" | "clone" | "switch" | "stash");
+        let repo_action = matches!(
+            area,
+            "fetch" | "pull" | "clone" | "switch" | "stash" | "discard"
+        );
         if repo_action && let Some(name) = query["target"].as_str() {
             query["target"] = json!(self.action_target(area, name).await?);
         }
@@ -95,6 +98,7 @@ impl Account {
                     }
                     fields.remove("model");
                     fields.remove("batch-id");
+                    fields.remove("item");
                     fields.remove("target");
                 }
                 page["fields"] = json!(fields);
@@ -132,6 +136,7 @@ impl Account {
                 Some("machines" | "rescan") => "machine-id",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",
+                Some("library-item") => "item",
                 Some("prices") => "model",
                 _ => return Err(invalid("Only machines and prices take --target.")),
             };

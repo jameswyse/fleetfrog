@@ -340,7 +340,9 @@ export class AgentSessions extends Context.Service<
             (expectedSince !== undefined && session.since !== expectedSince) ||
             (command._tag === "RunAction" &&
               command.guard !== undefined &&
-              session.capabilities.checksGitState !== true)
+              (session.capabilities.checksGitState !== true ||
+                (command.request._tag === "Discard" &&
+                  session.capabilities.checksDiscard !== true)))
           ) {
             return null;
           }

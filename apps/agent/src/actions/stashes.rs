@@ -31,6 +31,15 @@ pub async fn stash_including_untracked(
 }
 
 pub async fn check_stash_saves_every_edit(path: &str) -> Result<(), GitError> {
+    let overwritten = crate::inspect::untracked_files_a_stash_overwrites(path).await?;
+
+    if !overwritten.is_empty() {
+        return Err(GitError::Failed(format!(
+            "These untracked files are where Git would put a tracked file or folder back, so stashing or discarding now could lose them for good: {}. Commit or move them, then try again.",
+            overwritten.join(", ")
+        )));
+    }
+
     let lost = crate::inspect::tracked_files_a_stash_loses(path).await?;
 
     if lost.is_empty() {

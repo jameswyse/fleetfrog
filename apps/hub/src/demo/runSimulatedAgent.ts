@@ -54,6 +54,8 @@ const capabilities: AgentCapabilities = {
   reportsLiveUsage: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
+  checksGitState: true,
+  checksDiscard: true,
 };
 
 const usageInterval = Duration.minutes(1);

@@ -54,6 +54,9 @@ const accountRole = {
 
 const credentialReplaced = { replaced: Schema.optionalKey(Schema.Literal(true)) };
 
+export const ApprovalAction = Schema.Literals(["Discard", "DeleteLibraryItem"]);
+export type ApprovalAction = typeof ApprovalAction.Type;
+
 export const HubEvent = Schema.TaggedUnion({
   RescanRequested: { machineId: MachineId, machineName: Schema.String },
   CancellationRequested: { batchId: Schema.String, runId: Schema.optionalKey(Schema.String) },
@@ -158,6 +161,9 @@ export const HubEvent = Schema.TaggedUnion({
     setting: Schema.Literals(["icon", "disk", "groups", "repos", "tailscale"]),
   },
   ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
+  ActionRequested: { action: ApprovalAction },
+  ActionApproved: { action: ApprovalAction },
+  ActionDeclined: { action: ApprovalAction },
   SessionMoved: {},
   SessionDeleted: {},
 });
@@ -195,6 +201,7 @@ export const OwnerDetail = Schema.Struct({
   settingsAccess: Schema.optionalKey(Schema.Boolean),
   fleetAccess: Schema.optionalKey(Schema.Boolean),
   viaClient: Schema.optionalKey(Schema.String),
+  askedBy: Schema.optionalKey(Schema.String),
 });
 export type OwnerDetail = typeof OwnerDetail.Type;
 
@@ -257,6 +264,9 @@ const eventRules = {
   ClientSettingChanged: { kind: "Settings", audience: "Owner" },
   ClientChanged: { kind: "Clients", audience: "Owner" },
   ClientRevoked: { kind: "Clients", audience: "Owner" },
+  ActionRequested: { kind: "Clients", audience: "Owner" },
+  ActionApproved: { kind: "Clients", audience: "Owner" },
+  ActionDeclined: { kind: "Clients", audience: "Owner" },
   SessionMoved: { kind: "Sessions", audience: "Owner" },
   SessionDeleted: { kind: "Sessions", audience: "Owner" },
 } as const satisfies Record<

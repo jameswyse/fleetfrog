@@ -138,5 +138,16 @@ export const librarySetup = Effect.gen(function* () {
     query = "",
   ) => request(libraryFileAddress(item, version, path) + query, { headers, ...init });
 
-  return { ...hub, dashboard, sql, request, put, beginPut, start, save, download };
+  return {
+    ...hub,
+    dashboard,
+    socket: hub.dashboard,
+    sql,
+    request,
+    put,
+    beginPut,
+    start,
+    save,
+    download,
+  };
 });

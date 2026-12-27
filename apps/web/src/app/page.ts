@@ -257,6 +257,7 @@ export function page<M>(
     Login: () => null,
     SetUp: () => null,
     ClientSignIn: () => null,
+    Approval: () => null,
     Settings: () => null,
     Cleanup: () => null,
     CleanupArchive: () => null,
