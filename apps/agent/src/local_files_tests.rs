@@ -316,6 +316,89 @@ async fn removing_a_worktree_stashes_changes_and_deletes_the_listed_files() {
 }
 
 #[tokio::test]
+async fn removal_keeps_a_clean_worktree_between_cherry_picks() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    commit_file(&main.path, "shared", "theirs").await;
+    commit_file(&main.path, "remaining", "second pick").await;
+    commit_file(&linked.path, "shared", "ours").await;
+    crate::process::run_git(&linked.path, &["cherry-pick", "main~", "main"])
+        .await
+        .unwrap_err();
+    commit_file(&linked.path, "shared", "resolved").await;
+
+    let inspection = inspect(&main, &linked).await;
+    assert_eq!(inspection.changed_files + inspection.untracked_files, 0);
+    fs::rename(&linked.path, home.path("offline")).unwrap();
+    let missing = inspect(&main, &linked).await;
+    let outcome = remove(&home, &main, &linked, &missing).await.unwrap();
+    assert!(matches!(outcome, ActionOutcome::Failed { message } if message.contains("Reconnect")));
+    fs::rename(home.path("offline"), &linked.path).unwrap();
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::OperationInProgress {
+                    operation: Operation::CherryPick
+                }
+            }
+        ),
+        "{outcome:?}"
+    );
+    git(&linked.path, &["cherry-pick", "--continue"]).await;
+    assert_eq!(
+        fs::read_to_string(home.path("linked/remaining")).unwrap(),
+        "second pick"
+    );
+}
+
+#[tokio::test]
+async fn removal_keeps_private_worktree_commits_in_trash() {
+    for missing in [false, true] {
+        let home = Sandbox::new();
+        let (main, linked) = worktree_pair(&home).await;
+        git(&linked.path, &["branch", "CHERRY_PICK_HEAD"]).await;
+        commit_file(&linked.path, "work", "only here").await;
+        git(&linked.path, &["update-ref", "refs/worktree/temp", "HEAD"]).await;
+        git(
+            &linked.path,
+            &["update-ref", "refs/worktree/duplicate", "HEAD"],
+        )
+        .await;
+        git(&linked.path, &["reset", "--hard", "HEAD~"]).await;
+        if missing {
+            fs::rename(&linked.path, home.path("offline")).unwrap();
+        }
+        let inspection = inspect(&main, &linked).await;
+        let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                ActionOutcome::Succeeded {
+                    result: ActionResult::WorktreeRemoved {
+                        saved_commits: 1,
+                        ..
+                    }
+                }
+            ),
+            "{outcome:?}"
+        );
+        let status = crate::git::read_git_status(&main).await.unwrap();
+        let [saved] = status.deleted_branches.items.as_slice() else {
+            panic!()
+        };
+        crate::actions::git_actions::restore_branch(&main, &saved.r#ref, &context())
+            .await
+            .unwrap();
+        assert_eq!(
+            git(&main.path, &["show", &format!("{}:work", saved.name)]).await,
+            "only here"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_worktree_with_a_paused_rebase_is_kept_with_its_autostashed_edits() {
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
