@@ -15,6 +15,7 @@ import {
   moveToGroup,
   placeGroup,
 } from "./layoutChanges.ts";
+import { applyGroups } from "./repositoryGroups.ts";
 import {
   arrangeRepositories,
   sectionTitle,
@@ -422,6 +423,44 @@ describe("layout changes", () => {
     assert.deepEqual(edited.groups, [
       { id: work, name: "Day job", repositories: [shop.key, api.key, blog.key] },
     ]);
+  });
+
+  test("adding a group keeps the order another tab saved", () => {
+    const added = {
+      id: RepositoryGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),
+      name: "Client",
+      repositories: [],
+    };
+
+    const current = { ...defaultRepositoryLayout, groups: groups.toReversed() };
+    assert.deepEqual(applyGroups(current, { expected: groups, next: [...groups, added] }), {
+      ...current,
+      groups: [...current.groups, added],
+    });
+  });
+
+  test("applying group changes keeps concurrent edits, pins and unrelated collapsed sections", () => {
+    const expected = [
+      { id: work, name: "Work", repositories: [shop.key] },
+      { id: tools, name: "Tools", repositories: [] },
+    ];
+
+    const current = {
+      ...defaultRepositoryLayout,
+      collapsed: ["rest", "group:" + tools],
+      pinned: [shop.key],
+      groups: [
+        { id: work, name: "Work", repositories: [shop.key, api.key] },
+        { id: tools, name: "Tools", repositories: [] },
+      ],
+    };
+
+    const next = [{ id: work, name: "Team", repositories: [shop.key, blog.key] }];
+    assert.deepEqual(applyGroups(current, { expected, next }), {
+      ...current,
+      collapsed: ["rest"],
+      groups: [{ id: work, name: "Team", repositories: [shop.key, api.key, blog.key] }],
+    });
   });
 
   test("ignores a move into a group that no longer exists", () => {

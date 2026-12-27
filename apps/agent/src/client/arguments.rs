@@ -206,6 +206,9 @@ impl Command {
                     .ok_or("Missing command definition.")?;
                 input[key] = field.parse(arg)?;
             } else if matches!(self.name.as_str(), "settings-set" | "actions-run")
+                || (self.name == "actions-list"
+                    && input["area"] == "pull"
+                    && arg.starts_with("machine-id="))
                 || (self.name == "library-download" && paths.is_empty())
             {
                 paths.push(arg.clone());

@@ -1,18 +1,24 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
+import { ReadingPosition } from "../preview/readingPosition.ts";
 import { dropDraft, keepDraft } from "./drafts.ts";
 import { Base } from "./editText.ts";
+import { resumeReading } from "./selectText.ts";
 
 const pause = 400;
 
 export const keepTyped = Mount.makeStream(
   "KeepTyped",
-  { args: { base: Base } },
-  (element: HTMLElement, { base: { text: saved, form, sha256, draftKey } }) =>
+  { args: { base: Base, position: ReadingPosition } },
+  (element: HTMLElement, { position, base: { text: saved, form, sha256, draftKey } }) =>
     Stream.callback<{ readonly kept: boolean }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
+          if (element instanceof HTMLTextAreaElement) {
+            resumeReading(element, position);
+          }
+
           const listeners = new AbortController();
           const { signal } = listeners;
           let waiting: ReturnType<typeof setTimeout> | undefined;

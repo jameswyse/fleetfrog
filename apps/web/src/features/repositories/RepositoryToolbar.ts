@@ -168,7 +168,11 @@ export const RepositoryToolbar = Html.component({
                   archived,
                   ...(h.props.sessions !== undefined && { sessions: h.props.sessions }),
                 },
-                onEmit: { Previewed: Message.Previewed, Applied: Message.Applied },
+                onEmit: {
+                  Previewed: Message.Previewed,
+                  Applied: Message.Applied,
+                  Closed: () => undefined,
+                },
               }),
               archived > 0 &&
                 h.a

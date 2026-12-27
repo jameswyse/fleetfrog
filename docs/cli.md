@@ -36,7 +36,7 @@ fleetfrog library search 'bed drawing'
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
-Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held.
+Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there. When a machine name could be ambiguous, FleetFrog includes its ID.
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
 
@@ -119,7 +119,7 @@ fleetfrog actions run remove-machine --target studio
 
 If Git has lost track of a linked worktree, run `git worktree repair <path-to-worktree>` from the checkout that owns it, then retry the action.
 
-Use `fleetfrog actions run pull --target orchard machine-id=studio` to pull the clean working trees for one repo on one machine. The result lists any copies skipped at review and where to check the running batch.
+Use `fleetfrog actions run pull --target orchard machine-id=studio` to pull the clean working trees for one repo on one machine. Review the same selection with `fleetfrog actions list pull --target orchard machine-id=studio`. If you save its revision for a script, pass it to the run command with `--revision` and use the same repo and machine.
 
 Use `fleetfrog actions list fast-forward --target orchard` to find parked branches that are behind their recorded upstream. Pass the machine, path and branch to `fleetfrog actions run fast-forward --target orchard machine-id=studio path=/Users/sam/Projects/orchard branch=orchard-fix`. The same action is available through `actions-list` and `actions-run`.
 

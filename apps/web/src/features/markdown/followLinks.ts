@@ -94,7 +94,7 @@ export const followLinks = Mount.make(
 
         const target = targetOf(window.location.hash);
 
-        if (target !== null) {
+        if (target !== null && !scroller?.scrollTop) {
           reveal(target);
         }
       }

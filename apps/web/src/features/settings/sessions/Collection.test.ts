@@ -3,10 +3,18 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { controlledHub, fleet, live, machine, unconfirmed } from "../../fleet/testFleet.ts";
+import {
+  controlledHub,
+  fleet,
+  live,
+  machine,
+  offline,
+  unconfirmed,
+} from "../../fleet/testFleet.ts";
 import { testSessionHub } from "../../sessions/testSessions.ts";
 import { Collection } from "./Collection.ts";
 
@@ -108,6 +116,68 @@ test(
       assert.equal(checked(), false);
       yield* report(true);
       assert.equal(checked(), true);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "finding another machine by hostname keeps an in-flight collection change",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, state, write } = yield* controlledHub;
+      const sessions = yield* testSessionHub;
+      const tools = [{ tool: "codex", enabled: true }] as const;
+      yield* SubscriptionRef.set(
+        state,
+        live({
+          ...fleet,
+          machines: [
+            { ...machine, sessionCollection: tools },
+            {
+              ...offline,
+              customName: "Home",
+              info: { ...offline.info, hostname: "garage" },
+              sessionCollection: tools,
+            },
+          ],
+        }),
+      );
+
+      const play = yield* playWithToasts((h) => Collection(h, { props: { owner: "tester" } })).pipe(
+        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
+      );
+
+      const search = HtmlLocator.role("searchbox", { name: "Search machines" });
+
+      yield* play.change(box, { checked: false });
+      const request = yield* Queue.take(sent);
+      yield* play.type(search, "GARAGE");
+      yield* play.expect(HtmlLocator.role("heading", { name: "Home" })).toExist();
+      yield* play.expect(box).toBeAbsent();
+      yield* play.type(search, "shed");
+      yield* play.expect(Locator.text("No matching machines")).toExist();
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* TestHost.settle;
+      yield* play
+        .expect(noticeSaying(`Collect Codex sessions on studio. ${unconfirmed}`))
+        .toExist();
+      yield* play.click(HtmlLocator.role("button", { name: "Clear the search" }));
+      yield* play.expect(search).toBeFocused();
+      assert.equal(HtmlLocator.checked(play.root.get(box)), true);
+      yield* play
+        .expect(
+          Locator.text(unconfirmed).pipe(
+            Locator.inside(
+              HtmlLocator.role("list", { name: "Session collection by machine and agent" }),
+            ),
+          ),
+        )
+        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

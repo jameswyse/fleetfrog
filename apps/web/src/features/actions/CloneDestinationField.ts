@@ -52,7 +52,7 @@ export function CloneDestinationField<M>(
     h.legend.class("text-ink-muted").children(label),
     h.div
       .class(
-        `mt-1 flex min-h-9 items-center rounded-md border bg-canvas ps-1 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-accent @max-[20rem]/destination:flex-wrap @max-[20rem]/destination:p-1 ${errorId !== undefined ? "border-danger" : "border-line"}`,
+        `mt-1 flex min-h-9 items-center rounded-md border bg-canvas ps-1 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-accent @max-[20rem]/destination:flex-wrap @max-[20rem]/destination:p-1 ${errorId !== undefined ? "border-danger" : "field-border border-line"}`,
       )
       .children(
         roots.length > 1

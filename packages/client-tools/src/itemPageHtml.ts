@@ -36,15 +36,11 @@ const script = `
       let attempts = 0;
       let opened = false;
 
-      const open = async (shortest = 0) => {
+      const open = async () => {
         attempts += 1;
         const attempt = attempts;
-        const waited = wait(shortest);
         const arrived = import(viewer + "?attempt=" + attempt).then(() => (opened = true), () => {});
         await Promise.race([arrived, wait(8000)]);
-        if (opened) return;
-
-        await waited;
         if (opened || attempt !== attempts) return;
 
         loading.hidden = true;
@@ -58,7 +54,7 @@ const script = `
 
       button.addEventListener("click", () => {
         button.textContent = "Trying…";
-        open(600);
+        location.reload();
       });
       addEventListener("online", openAgain);
       document.addEventListener("visibilitychange", openAgain);

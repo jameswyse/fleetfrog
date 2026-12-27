@@ -66,6 +66,7 @@ import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { ChangeArchive } from "./archive/ChangeArchive.ts";
 import { EditItem } from "./folders/EditItem.ts";
+import { renamedFolders } from "./folders/renamedFolders.ts";
 import { groupBand } from "./groups/groupBand.ts";
 import { itemSections, waitingItems } from "./groups/itemSections.ts";
 import { LibraryGroup } from "./groups/LibraryGroup.ts";
@@ -514,7 +515,16 @@ export const LibraryOverview = Html.component({
                 project,
                 typed,
                 menu: { area, drag },
+                owner: h.props.owner,
                 folderOf: onlyProject(search, project),
+                ...(search.folders?.length && {
+                  renamed: (folder, name) =>
+                    Message.Filtered({
+                      patch: {
+                        folders: renamedFolders(search.folders, folder, name),
+                      },
+                    }),
+                }),
               },
             ));
 

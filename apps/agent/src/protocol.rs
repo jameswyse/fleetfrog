@@ -855,6 +855,8 @@ pub struct SystemInfo {
 pub struct Disk {
     pub name: String,
     pub holds_home: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thin_pool: Option<String>,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub purgeable_bytes: u64,
@@ -951,6 +953,8 @@ pub struct SystemUsage {
     #[serde(flatten)]
     pub live: LiveUsage,
     pub disks: Vec<Disk>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub running_coding_agents: Option<usize>,
     pub sampled_at: Utc,
 }
 
