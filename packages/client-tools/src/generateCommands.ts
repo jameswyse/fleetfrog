@@ -103,7 +103,12 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
       : schema.fields;
 
   const fields = Object.entries(visible)
-    .filter(([key]) => key !== "complete" && (name !== "actions-run" || key !== "action"))
+    .filter(
+      ([key]) =>
+        key !== "complete" &&
+        (name !== "actions-list" || key !== "cleanOnly") &&
+        (name !== "actions-run" || key !== "action"),
+    )
     .map(([key, field]) => flag(key, field, newIds));
 
   const command = {

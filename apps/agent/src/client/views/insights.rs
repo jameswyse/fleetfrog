@@ -1,6 +1,6 @@
 use super::super::page::{Cell, Page, cell, column, one_line};
 use super::super::terminal::Tone;
-use super::super::values::{count, counted, percent};
+use super::super::values::{count, counted, duration, percent};
 use super::usage::{group_name, heading, period};
 use super::{agent_name, more as more_pages, note_more, read, typed, when};
 use crate::time::Utc;
@@ -23,6 +23,7 @@ struct CallCounts {
     failed: u64,
     timed_out: u64,
     denied: u64,
+    unknown: u64,
     cancelled: u64,
     repeated: u64,
     failure_rate: Option<f64>,
@@ -115,6 +116,14 @@ fn nested(name: String, depth: usize) -> Cell {
     }
 }
 
+fn refusal_rate(counts: &CallCounts) -> Option<String> {
+    let known = counts.calls.saturating_sub(counts.unknown);
+    counts
+        .failure_rate
+        .filter(|_| known > 0)
+        .map(|_| percent(counts.denied as f64 / known as f64))
+}
+
 fn call_row(group: &CallGroup, by: &str, depth: usize) -> Vec<Cell> {
     let counts = &group.counts;
     vec![
@@ -132,7 +141,9 @@ fn call_row(group: &CallGroup, by: &str, depth: usize) -> Vec<Cell> {
                 .unwrap_or_default(),
         ),
         number(counts.timed_out),
-        number(counts.denied),
+        refusal_rate(counts)
+            .map(|rate| cell(format!("{} ({rate})", counts.denied)))
+            .unwrap_or_else(|| number(counts.denied)),
         number(counts.cancelled),
         number(counts.repeated),
     ]
@@ -235,6 +246,9 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         counted(total.calls, "tool call", "tool calls"),
         count(total.failed)
     ));
+    if let Some(rate) = refusal_rate(&total) {
+        page.note(format!("Refusal rate {rate}"));
+    }
     page.gap();
     let rows: Vec<Vec<Cell>> = groups
         .iter()
@@ -286,6 +300,7 @@ struct Failure {
     tool: Option<String>,
     input: String,
     outcome: String,
+    duration_ms: Option<f64>,
     output: Option<String>,
     error: Option<String>,
     reason: Option<String>,
@@ -348,10 +363,12 @@ pub fn failures_list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             },
             reason,
         );
+        let elapsed = failure.duration_ms.map(duration).unwrap_or_default();
         page.facts(
             2,
             &[
                 &why,
+                &elapsed,
                 &when(page, failure.at),
                 failure.project_name.as_deref().unwrap_or_default(),
                 agent_name(&failure.agent),

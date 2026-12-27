@@ -47,6 +47,8 @@ Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pag
 
 ## Fetch, pull and clone
 
+In a machine's working trees, use **Pull working trees** to review a pull for every copy of the repo on that machine. The review lists paths that would be skipped and why.
+
 Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.
 
 - **Pull** only fast-forwards. It skips a copy with uncommitted changes, commits to push or no upstream branch.

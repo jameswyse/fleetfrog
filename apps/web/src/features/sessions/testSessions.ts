@@ -514,6 +514,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
+      RankedProblems: () => Effect.succeed({ problems: [], more: 0 }),
       ReadProblems: () => Effect.succeed([...problems]),
       OpenProblems: () =>
         Effect.succeed([
