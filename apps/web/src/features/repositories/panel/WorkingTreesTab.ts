@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { canRun } from "#/rpc/viewerRole.ts";
+import { Button } from "#/ui/Button.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import {
@@ -14,6 +15,7 @@ import {
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { CheckoutActionProps } from "../../actions/ActionForm.ts";
+import { PullDialog } from "../../actions/PullDialog.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
 import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.ts";
@@ -35,6 +37,7 @@ const Group = Schema.Struct({
 });
 
 const Dialog = Schema.TaggedUnion({
+  PullAll: {},
   Remove: { mainPath: Schema.String, worktree: Schema.String },
   CleanUp: { worktrees: ReviewProps.fields.worktrees },
   Tidy: {
@@ -164,6 +167,11 @@ export const WorkingTreesTab = Html.component({
       const close = () => TreeMessage.ClosedDialog();
 
       return h.div.class("space-y-5").children(
+        treeCount > 1 &&
+          canRun(h.queries.session, "Pull") &&
+          Button(h, {
+            onPress: TreeMessage.OpenedDialog({ dialog: { _tag: "PullAll" } }),
+          }).children("Pull working trees"),
         SuggestedActions(h, {
           machine,
           clones,
@@ -233,6 +241,16 @@ export const WorkingTreesTab = Html.component({
         ),
         dialog !== null &&
           Dialog.match(dialog, {
+            PullAll: () =>
+              PullDialog(h, {
+                key: "pull-all",
+                props: {
+                  fleet: { machines: [machine], repositories: [repository] },
+                  scope: { _tag: "Repository", repositoryKey: repository.key },
+                  checkedOnly: true,
+                },
+                onEmit: { Closed: close, Started: close },
+              }),
             CleanUp: ({ worktrees }) =>
               CleanUpWorktreesDialog(h, {
                 key: "cleanup",

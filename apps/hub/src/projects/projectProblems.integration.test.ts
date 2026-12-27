@@ -187,6 +187,13 @@ test(
         { problemId: problem, reports: 1 },
       ]);
 
+      assert.match(yield* limited("RankedProblems", { limit: 1 }), {
+        problems: [{ problemId: problem, projectId: project, reports: 1 }],
+        more: 0,
+      });
+      assert.equal((yield* editor.client("RankedProblems", { limit: 1 })).more, 1);
+      assert.deepEqual(yield* stranger("RankedProblems", { limit: 1 }), { problems: [], more: 0 });
+
       for (const crossed of [
         editor.client("ReportProblem", again(project, elsewhere.recordId)),
         editor.client("CloseProblem", { ...close, problem: elsewhere.recordId, as: "fixed" }),

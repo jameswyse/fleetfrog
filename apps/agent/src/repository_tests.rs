@@ -2879,6 +2879,31 @@ async fn guarded_pull_skips_a_different_branch_or_commit_at_the_front_of_the_que
 }
 
 #[tokio::test]
+async fn a_clean_pull_guard_blocks_untracked_files_created_after_review() {
+    use crate::actions::git_actions::pull_checkout;
+    use crate::protocol::{ReviewedChanges, SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let mut review = reviewed_head(&main).await;
+    review.changes = Some(ReviewedChanges {
+        changed: vec![],
+        untracked: vec![],
+    });
+    fs::write(home.path("main/untracked"), "keep this").unwrap();
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+
+    assert_eq!(
+        pull_checkout(&main, &review.repository_key, &action)
+            .await
+            .unwrap(),
+        skipped(SkipReason::ChangedSinceInspection),
+    );
+}
+
+#[tokio::test]
 async fn guarded_pull_skips_a_retargeted_upstream() {
     use crate::actions::git_actions::pull_checkout;
     use crate::protocol::{SkipReason, skipped};

@@ -1,11 +1,12 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { mostNamesRead, NamedProblem } from "@fleetfrog/protocol/dashboard/foundNames";
 import {
   OpenProblems,
   ProjectProblem,
+  RankedProblems,
   RecordReceipt,
   type ProblemClosing,
   type ProblemReport,
@@ -17,6 +18,8 @@ import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { projectAccess, recordChange, write } from "./recordAccess.ts";
 import { recordSource } from "./recordSource.ts";
+
+import type { Statement } from "effect/sql";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -54,6 +57,16 @@ export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope
       and (closing.kind='dismissed' or closing.sequence>p.reported)
   )`;
 
+const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment) => sql`
+    p.problem as "problemId",p.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.reports,
+      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
+      (select source from (
+        select ${source} as source,r.sequence from entries r where r.series=p.series and r.project_id=p.project_id and r.kind='problem'
+      ) linked where source is not null order by sequence desc limit 1) as source,
+      (select json_build_object('recordId',c.record_id,'note',c.explanation,
+        'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
+        from entries c where c.record_id=p.closing) as closing`;
+
 export const readProblems = Effect.fn("Problems.read")(function* ({
   projectId,
 }: {
@@ -67,18 +80,52 @@ export const readProblems = Effect.fn("Problems.read")(function* ({
   const source = yield* recordSource(caller);
 
   return yield* sql`with ${problemsIn(sql, { owner, projectId })}
-    select p.problem as "problemId",p.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.reports,
-      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
-      (select source from (
-        select ${source} as source,r.sequence from entries r where r.series=p.series and r.kind='problem'
-      ) linked where source is not null order by sequence desc limit 1) as source,
-      (select json_build_object('recordId',c.record_id,'note',c.explanation,
-        'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
-        from entries c where c.record_id=p.closing) as closing
+    select ${problemFields(sql, source)}
     from problems p join entries latest on latest.sequence=p.reported
     order by p.reports desc,p.reported desc`.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ProjectProblem))),
   );
+}, transaction);
+
+const decodeRanked = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ ...RankedProblems.fields.problems.value.fields, total: Schema.Int }),
+  ),
+);
+
+export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
+  limit,
+}: {
+  limit: number;
+}) {
+  const store = yield* ProjectStore;
+  yield* store.requireReady;
+  const caller = yield* CurrentCaller;
+  const { owner } = caller;
+  const allowed = yield* caller.projects;
+
+  if (allowed !== "all" && allowed.length === 0) {
+    return { problems: [], more: 0 };
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const source = yield* recordSource(caller);
+  const selected = allowed === "all" ? sql`true` : sql.in("p.project_id", allowed);
+
+  const rows = yield* sql`with ${problemsIn(sql, { owner })}, ranked as (
+      select p.*,project.saved::jsonb->>'name' as "projectName",count(*) over()::int as total
+      from problems p join projects project on project.owner=${owner} and project.project_id=p.project_id
+      where p.status='open' and project.saved is not null and ${selected}
+      order by p.reports desc,p.reported desc limit ${limit}
+    )
+    select ${problemFields(sql, source)},p.project_id as "projectId",p."projectName",p.total
+    from ranked p join entries latest on latest.sequence=p.reported
+    order by p.reports desc,p.reported desc`.pipe(Effect.flatMap(decodeRanked));
+
+  return {
+    problems: rows.map(({ total: _, ...problem }) => problem),
+    more: (rows[0]?.total ?? 0) - rows.length,
+  };
 }, transaction);
 
 export const countOpenProblems = Effect.fn("Problems.countOpen")(function* () {

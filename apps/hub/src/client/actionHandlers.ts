@@ -605,7 +605,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     });
 
     return {
-      Actions: ({ area: requested, target }) =>
+      Actions: ({ area: requested, target, cleanOnly }) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
 
@@ -656,7 +656,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
           }
 
           if (operation) {
-            return { areas: available, ...(yield* operations.read(caller, operation, target)) };
+            return {
+              areas: available,
+              ...(yield* operations.read(caller, operation, target, cleanOnly)),
+            };
           }
 
           if (requested === undefined && target === undefined) {

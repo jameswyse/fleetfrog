@@ -488,7 +488,7 @@ test("empty results preserve the report links and have no API cost estimate", ()
   assert.equal(page.all(HtmlLocator.role("link", { name: "Tools" })).length, 2);
   assert(page.query(HtmlLocator.role("link", { name: "Skills No skill loads in this period." })));
   assert(page.query(Locator.text("No activity in this period. Try a longer date range.")));
-  assert(page.query(Locator.text("–")));
+  assert(page.all(Locator.text("–")).length > 0);
 });
 
 test("the Skills preview shows an empty message for the current successful period", () => {

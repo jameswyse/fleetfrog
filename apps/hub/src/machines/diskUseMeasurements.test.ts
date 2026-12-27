@@ -442,3 +442,28 @@ test(
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+test(
+  "the copies view follows saved measurements and leaves out other disk groups",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+
+      const copies = yield* measurements.watchCopies.pipe(
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+
+      assert.deepEqual(yield* Queue.take(copies), []);
+      yield* measurements.measure(machineId);
+      const cancelled = yield* nextMeasuring(commands);
+      yield* measurements.stop(machineId);
+      yield* Queue.take(commands);
+      yield* report(cancelled, 70);
+      yield* measurements.measure(machineId);
+      yield* report(yield* nextMeasuring(commands), 40);
+      const { measuredAt, checkouts } = diskUse(40);
+      assert.deepEqual(yield* Queue.take(copies), [{ machineId, measuredAt, checkouts }]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);

@@ -112,6 +112,7 @@ export const App = Html.component({
     const repositorySections: Partial<Record<AppRoute["_tag"], string>> = {
       PullRequests: "Pull requests",
       LocalWork: "Local work",
+      CleanUp: route._tag === "CleanUp" && route.search.repo ? "Folders" : "Clean up",
       RepositoryGrid: "Grid",
     };
 

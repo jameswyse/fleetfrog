@@ -10,7 +10,7 @@ The cost here is an estimate of what the same work would cost through each provi
 
 Group by **Type** to see what input, cache reads, cache writes and output cost. Output includes reasoning. **Speed** groups fast and ultrafast responses together. **Extra for fast** is how much less the same tokens would have cost at standard speed. It's already in the total. A session can appear in several rows.
 
-You can also group by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. Each session includes its subagents and earlier copies. **View** chooses which extra columns to show, and you can drag them into another order. To open the totals in a spreadsheet, choose **View › Download as CSV**.
+You can also group by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. Each session includes its subagents and earlier copies. **View** chooses which extra columns to show, and you can drag them into another order. Hiding a column keeps the same sort order. To open the totals in a spreadsheet, choose **View › Download as CSV**.
 
 After you open a breakdown from the totals table, use your browser's Back button to return to the previous grouping and dates. When you open a session from Usage, returning to Usage or deleting the session restores the same report and filters.
 

@@ -83,5 +83,11 @@ pub fn text(screen: &Screen, status: &Status) -> String {
         );
         page.hint("or", "fleetfrog agent deny <tier>");
     }
+    if cfg!(target_os = "macos") {
+        page.note(format!(
+            "If the log says \"No route to host\", check local network access. {}",
+            crate::pairing::LOCAL_NETWORK_HELP
+        ));
+    }
     page.finish()
 }

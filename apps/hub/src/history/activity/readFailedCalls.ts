@@ -70,7 +70,7 @@ export const readFailedCalls = Effect.fnUntraced(function* (
       ${failureDetails(sql, { opening: 80, ending: 120 })})`;
 
   const [page] = yield* sql`with failures as (
-      select c.owner,c.session,c.ordinal,c.at,c.model,c.tool,c.programs,c.outcome,c.reason
+      select c.owner,c.session,c.ordinal,c.at,c.model,c.tool,c.programs,c.outcome,c.reason,c.duration_ms
       from ${from} where ${areChosen}
     ), page as (
       select * from failures c where ${older} and ${mentioned}
@@ -78,12 +78,15 @@ export const readFailedCalls = Effect.fnUntraced(function* (
     ), described as (
       select c.session,s.title,s.tool as agent,s.project,s.machine,s.numbering,c.ordinal,
         ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.programs,${input} as input,
-        c.outcome,recorded."exitCode",recorded.error,result.output,c.reason
+        c.outcome,recorded."exitCode",recorded.error,result.output,c.reason,
+        case when c.outcome='timed-out' then c.duration_ms end as "durationMs"
       from page c join retained_history_sessions s using(owner,session)
         join history_events e using(owner,session,ordinal)
         ${failureDetails(sql, { opening: 200, ending: 400 })}
     )
-    select (select coalesce(json_agg(c order by ${newestFirst}),'[]') from described c) as calls,
+    select (select coalesce(json_agg((to_jsonb(c) - 'durationMs') ||
+        case when c."durationMs" is null then '{}'::jsonb
+          else jsonb_build_object('durationMs',c."durationMs") end order by ${newestFirst}),'[]') from described c) as calls,
       ${summarised ? reasons : sql`null`} as reasons,
       (select count(*)::int from retained_history_sessions s where ${uncounted}) as uncounted`.pipe(
     Effect.flatMap(decodePage),

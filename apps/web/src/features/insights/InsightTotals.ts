@@ -3,7 +3,7 @@ import { forwardLink } from "#/ui/forwardLink.ts";
 import { AmountFigure } from "../usage/AmountFigure.ts";
 import { amountText, compactNumber } from "../usage/usageLabels.ts";
 import { InsightTrend } from "./InsightTrend.ts";
-import { change, duration, missing } from "./measures.ts";
+import { change, duration, failureRate, missing } from "./measures.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -111,6 +111,14 @@ export function InsightTotals<M>(
   const sum = (period: InsightsReport["current"] | undefined) =>
     period?.tools.reduce((total, row) => total + row.count, 0);
 
+  const outcomes = calls?.current.tools.reduce<{ known: number; denied: number | null }>(
+    ({ known, denied }, row) => ({
+      known: known + row.known,
+      denied: row.denied === undefined || denied === null ? null : denied + row.denied,
+    }),
+    { known: 0, denied: 0 },
+  );
+
   return h.section
     .attr("aria-label", "Activity totals")
     .attr("aria-busy", report ? undefined : "true")
@@ -123,7 +131,7 @@ export function InsightTotals<M>(
         .children(headline("worked"), headline("cost")),
       h.dl
         .class(
-          "grid grid-cols-2 gap-4 border-t border-line p-4 sm:p-5 @max-[15rem]/page:grid-cols-1 @min-[36rem]/page:grid-cols-3",
+          "grid grid-cols-2 gap-4 border-t border-line p-4 sm:p-5 @max-[15rem]/page:grid-cols-1 @min-[36rem]/page:grid-cols-4",
         )
         .children(
           count("Sessions", now?.sessions, prior?.sessions, { href: sessions }),
@@ -132,6 +140,22 @@ export function InsightTotals<M>(
             sum(calls?.current) ?? (callsFailed ? null : undefined),
             sum(calls?.previous),
           ),
+          h.div
+            .class("min-w-0 space-y-1")
+            .children(
+              h.dt.class("inline-flex min-h-7 items-center").children("Refusal rate"),
+              h.dd
+                .class("text-xl font-semibold tracking-tight sm:text-2xl")
+                .children(
+                  !outcomes
+                    ? callsFailed
+                      ? missing
+                      : pending
+                    : outcomes.denied === null
+                      ? missing
+                      : failureRate({ known: outcomes.known, failed: outcomes.denied }),
+                ),
+            ),
           count("Tokens", now?.tokens, prior?.tokens, { format: compactNumber }),
         ),
     );

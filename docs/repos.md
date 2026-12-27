@@ -47,6 +47,8 @@ Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pag
 
 ## Fetch, pull and clone
 
+In a machine's working trees, use **Pull working trees** to review a pull for every copy of the repo on that machine. The review lists paths that would be skipped and why.
+
 Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.
 
 - **Pull** only fast-forwards. It skips a copy with uncommitted changes, commits to push or no upstream branch.
@@ -58,7 +60,11 @@ You can also switch branches and stash changes from a repo's panel.
 
 ## Clean up
 
-In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout to review what would be removed.
+In **Repos → Clean up**, choose a folder to compare copies of the same repo across machines. Sizes and change dates come from the last daily disk measurement. To refresh them, filter by machine and choose **Measure disk** or **Measure again**.
+
+**Finished** means no local edits and no file changes for seven days, or one day for a merged branch. Check for work you want to keep before removing anything. Private estimates exclude shared files. Snapshots can keep space in use after deletion.
+
+To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 

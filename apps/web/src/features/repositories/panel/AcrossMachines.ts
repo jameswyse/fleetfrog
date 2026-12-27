@@ -1,5 +1,6 @@
 import { Monitor } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { Icon, HostIcon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -47,6 +48,7 @@ export function AcrossMachines<M>(
     fleet,
     repository,
     onSelect,
+    admin,
     onClose,
     runs,
   }: {
@@ -54,6 +56,7 @@ export function AcrossMachines<M>(
     readonly repository: Repository;
     readonly onSelect: (selection: RepositorySelection) => M;
     readonly onClose: M;
+    readonly admin: boolean;
     readonly runs: RunsSnapshot;
   },
 ) {
@@ -63,7 +66,14 @@ export function AcrossMachines<M>(
     PanelHeader(h, {
       focusKey: repository.key,
       title: h.span.class("truncate").children(repository.label),
-      subtitle: RepositoryLink(h, { identity: repository.identity }),
+      subtitle: h.span.class("flex flex-wrap gap-x-3").children(
+        RepositoryLink(h, { identity: repository.identity }),
+        admin &&
+          h.a
+            .attr("href", AppRoute.CleanUp.href({ search: { repo: repository.key } }))
+            .class("text-accent-text hover:underline")
+            .children("Folder sizes"),
+      ),
       actions: RepositoryActions(h, { key: repository.key, props: { fleet, repository } }),
       onClose,
     }),

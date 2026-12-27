@@ -1,4 +1,5 @@
 mod actions;
+pub(super) use actions::detail as action_detail;
 mod agent_updates;
 mod cleanup;
 mod disk_use;

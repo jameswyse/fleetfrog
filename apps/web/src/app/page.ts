@@ -43,6 +43,10 @@ const PullRequestsPage = Component.lazy("PullRequestsPage", () =>
   ),
 );
 
+const CleanUpPage = Component.lazy("CleanUpPage", () =>
+  import("#/features/repositories/cleanup/CleanUpPage.ts").then((module) => module.CleanUpPage),
+);
+
 const LocalWorkPage = Component.lazy("LocalWorkPage", () =>
   import("#/features/repositories/local/LocalWorkPage.ts").then((module) => module.LocalWorkPage),
 );
@@ -191,6 +195,7 @@ export function page<M>(
       }),
     RepositoryGrid: (route) => RepositoriesPage(h, { fallback, key, props: { route } }),
     PullRequests: (route) => PullRequestsPage(h, { fallback, key, props: { route, owner } }),
+    CleanUp: (route) => CleanUpPage(h, { fallback, key, props: { route } }),
     LocalWork: (route) => LocalWorkPage(h, { fallback, key, props: { route, owner } }),
     Account: (route) => AccountPage(h, { fallback, key, props: { route } }),
     AuditLog: (route) =>

@@ -270,7 +270,7 @@ export const PullRequestsPage = Html.component({
         FilterBar(h, {
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "pull-requests"),
+          navigation: repositoryViews(h, "pull-requests", { admin: isAdmin(session) }),
           status: {
             text: page ? plural(count, "pull request") : null,
             hint: null,

@@ -12,6 +12,7 @@ import { ActionScope, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { cloneSource, expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { cleanPullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
 import { repositoryKey as keyOfRepository } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { ActionKind, ActionRequest, TargetedRequest } from "@fleetfrog/protocol/domain/action";
@@ -348,7 +349,7 @@ export const planBatch = Effect.fn("planBatch")(function* (
 
         return { kind: "Fetch", scope: resolved.scope, runs: runs.flat() } satisfies BatchPlan;
       }),
-    Pull: ({ scope, targets }) =>
+    Pull: ({ scope, targets, cleanOnly }) =>
       Effect.gen(function* () {
         const resolved = yield* resolveScope(scope, "Pull");
 
@@ -367,10 +368,56 @@ export const planBatch = Effect.fn("planBatch")(function* (
         );
 
         const runs = yield* Effect.forEach(confirmed, (target) =>
-          runFor(target, {
-            _tag: "Pull",
-            path: target.entry.checkout.path,
-            repositoryKey: target.repository.key,
+          Effect.gen(function* () {
+            const { checkout, machineId } = target.entry;
+            const repositoryKey = target.repository.key;
+
+            const run: PlannedRun = yield* runFor(target, {
+              _tag: "Pull",
+              path: checkout.path,
+              repositoryKey,
+            });
+
+            if (!cleanOnly || run.outcome) {
+              return run;
+            }
+
+            const machine = yield* findMachine(machineId);
+
+            if (
+              machine.connection._tag !== "Online" ||
+              !machine.connection.capabilities.checksGitState
+            ) {
+              return {
+                ...run,
+                outcome: {
+                  _tag: "Failed",
+                  message: "Update the FleetFrog agent before pulling clean working trees.",
+                },
+              } satisfies PlannedRun;
+            }
+
+            const git = checkout.status._tag === "Read" ? checkout.status.git : null;
+
+            const reason = git
+              ? cleanPullBlocker(git)
+              : ({ _tag: "ChangedSinceInspection" } as const);
+
+            if (reason !== null) {
+              return { ...run, outcome: { _tag: "Skipped", reason } } satisfies PlannedRun;
+            }
+
+            return {
+              ...run,
+              guard: {
+                repositoryKey,
+                branch: git?.head._tag === "Branch" ? git.head.name : null,
+                commit: git?.lastCommit?.sha ?? null,
+                ...(git?.head._tag === "Branch" &&
+                  git.head.upstream && { upstream: git.head.upstream.name }),
+                changes: { changed: [], untracked: [] },
+              },
+            } satisfies PlannedRun;
           }),
         );
 
