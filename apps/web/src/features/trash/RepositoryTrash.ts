@@ -17,13 +17,14 @@ import { ActionRun, type RunsSnapshot } from "@fleetfrog/protocol/domain/activit
 import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
 import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { sameTarget, trashEntries, type TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { PurgeDialog, PurgeSelection, purgeSelection } from "./PurgeDialog.ts";
-import { sameTarget, trashEntries, type TrashEntry } from "./trashEntries.ts";
 import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
 
 function activeRunOn(active: ReadonlyArray<ActionRun>, entry: TrashEntry) {
@@ -138,6 +139,7 @@ const TrashRow = Html.component({
     entry: Schema.Struct({
       key: Schema.String,
       machine: Machine,
+      repositoryKey: RepositoryKey,
       repositoryLabel: Schema.String,
       target: TrashTarget,
       deletedAt: Schema.DateTimeUtc,

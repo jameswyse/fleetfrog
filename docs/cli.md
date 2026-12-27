@@ -76,12 +76,18 @@ fleetfrog actions run inspect --target orchard machine-id=studio path=/Users/sam
 fleetfrog actions run disk-use --target studio change=Start
 fleetfrog actions run update-agent --target all
 fleetfrog actions run folders --target studio change=Add 'path=~/Work'
+fleetfrog actions run archive --target orchard 'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'
+fleetfrog actions run trash --target "$inspection"
+fleetfrog actions list restore --target studio
 ```
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
 - `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. The result lists the copies FleetFrog stops tracking until you add the folder again.
+- `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. Take each `machineId` and `path` from the list. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
+- `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes.
+- `forget` takes an unavailable copy off the list. No files are deleted, and it comes back if a scan finds it again.
 
 ## Scripts
 

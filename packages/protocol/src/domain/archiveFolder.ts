@@ -25,6 +25,24 @@ export function checkArchiveFolder(options: {
   return root === undefined ? folder : { _tag: "ContainsRepositoryFolder", root };
 }
 
+export function archiveFolderProblem(
+  options: Parameters<typeof checkArchiveFolder>[0],
+): string | null {
+  const check = checkArchiveFolder(options);
+
+  if (check._tag === "NotAbsolute") {
+    return "Enter a full path, or one starting with ~.";
+  }
+
+  if (check._tag === "Hidden") {
+    return "Choose a folder that isn't hidden, so it stays easy to find.";
+  }
+
+  return check._tag === "ContainsRepositoryFolder"
+    ? `It holds ${check.root}, one of this machine's repository folders. Choose a folder inside it or elsewhere.`
+    : null;
+}
+
 export function archiveDestination(options: {
   readonly path: string;
   readonly archive: string;

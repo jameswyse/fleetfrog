@@ -368,6 +368,19 @@ test(
       assert.match(yield* actions("run", "update-agent", "--target", "all", "--yes"), {
         result: { restarting: [{ machineId, name: "pond" }] },
       });
+      yield* hub.machines.setArchiveFolder({ machineId, folder: "/archive" });
+      yield* hub.feed.invalidate;
+      const copies = JSON.stringify([{ machineId, path: "/private-path/backend" }]);
+      assert.match(
+        yield* actions("run", "archive", "--target", "pond", `copies=${copies}`, "--yes"),
+        { applied: "Archive", batchId: Schema.is(Schema.String) },
+      );
+      assert.match(yield* actions("list", "archive", "--target", "orchard"), {
+        current: [{ machineId, movesTo: "/archive/backend" }],
+      });
+      assert.match(yield* actions("list", "forget", "--target", "pond"), {
+        current: { machineId, copies: [] },
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

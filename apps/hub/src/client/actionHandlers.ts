@@ -9,11 +9,13 @@ import {
   InvalidAction,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { listRequests } from "../approvals/approvalRequests.ts";
 import {
   askToDelete,
@@ -130,6 +132,7 @@ const requireSettings = Effect.gen(function* () {
 
 function machineSettings(machine: MachineRecord) {
   const { id, customName, customIcon, purpose, links, diskFigure, groupId } = machine;
+  const { archiveFolder, features } = machine;
 
   return {
     machineId: id,
@@ -140,6 +143,8 @@ function machineSettings(machine: MachineRecord) {
     links,
     diskFigure,
     groupId,
+    archiveFolder,
+    repos: features.repositories,
   };
 }
 
@@ -156,6 +161,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const audit = yield* AuditLog;
     const notices = yield* ChangeNotices;
     const feed = yield* FleetFeed;
+    const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const groups = yield* MachineGroupStore;
     const layouts = yield* RepositoryLayoutStore;
@@ -475,6 +481,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "SetMachineDiskFigure":
         case "SaveMachineGroup":
         case "SetMachineGroup":
+        case "SetArchiveFolder":
+        case "SetMachineRepos":
         case "ArrangeMachineGroups":
         case "DeleteMachineGroup":
           return yield* Effect.gen(function* () {
@@ -490,6 +498,23 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 return yield* invalid(
                   "Choose a group ID from the machine-groups area or use null to ungroup the machine.",
                 );
+              }
+
+              if (action._tag === "SetArchiveFolder" && action.input.archiveFolder !== null) {
+                const folder = action.input.archiveFolder.trim();
+
+                const problem =
+                  folder.includes("\0") || !folder.isWellFormed()
+                    ? "Choose a valid folder name."
+                    : archiveFolderProblem({
+                        folder,
+                        home: machine.info.homeDirectory,
+                        roots: machine.discoveryRoots,
+                      });
+
+                if (problem) {
+                  return yield* invalid(problem);
+                }
               }
             } else {
               yield* sql`lock table machine_groups in share row exclusive mode`;
@@ -535,6 +560,21 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 yield* edit.SetMachineDiskFigure(action.input);
 
                 return yield* note("disk");
+
+              case "SetArchiveFolder": {
+                const { machineId, archiveFolder: folder } = action.input;
+
+                return yield* edit
+                  .SetArchiveFolder({ machineId, folder })
+                  .pipe(Effect.catchTag("InvalidArchiveFolder", Effect.die));
+              }
+
+              case "SetMachineRepos":
+                return yield* edit.SetMachineFeature({
+                  machineId: action.input.machineId,
+                  feature: "repositories",
+                  enabled: action.input.repos,
+                });
               case "SaveMachineGroup":
                 yield* edit.SaveMachineGroup(action.input);
                 break;
@@ -550,7 +590,16 @@ export const ActionHandlers = ActionRpcs.toLayer(
             }
 
             return yield* note("groups");
-          }).pipe(sql.withTransaction, Effect.andThen(feed.invalidate), Effect.uninterruptible);
+          }).pipe(
+            sql.withTransaction,
+            Effect.andThen(feed.invalidate),
+            Effect.andThen(
+              action._tag === "SetArchiveFolder" || action._tag === "SetMachineRepos"
+                ? sessions.reconfigure(action.input.machineId)
+                : Effect.void,
+            ),
+            Effect.uninterruptible,
+          );
 
         default: {
           const exhaustive: never = action;

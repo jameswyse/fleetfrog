@@ -1,16 +1,15 @@
 import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
-import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
-import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-
+import { defaultAutomationSettings } from "./automation.ts";
+import { defaultCleanupSettings } from "./cleanup.ts";
+import { MachineId } from "./machine.ts";
+import { defaultPollingSettings } from "./polling.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 import { trashEntries } from "./trashEntries.ts";
 
-import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
-import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { GitStatus } from "./checkout.ts";
+import type { Fleet, Machine } from "./fleet.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const none = { items: [], total: 0 };

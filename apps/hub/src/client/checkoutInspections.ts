@@ -32,7 +32,7 @@ export const Inspect = Schema.Struct({
   path: Schema.NonEmptyString,
 });
 
-interface HeldInspection {
+export interface HeldInspection {
   readonly id: string;
   readonly copy: { readonly machineId: MachineId; readonly name: string; readonly path: string };
   readonly startedAt: number;
@@ -107,7 +107,7 @@ function countNames(inspection: Inspection | WorktreeInspection) {
   };
 }
 
-function summarise(result: InspectionResult) {
+export function summariseInspection(result: InspectionResult) {
   return InspectionResult.match(result, {
     Failed: ({ message }) => ({ state: "Failed" as const, message }),
     Inspected: ({ inspection }) => ({
@@ -125,7 +125,7 @@ function summarise(result: InspectionResult) {
   });
 }
 
-function listNames(result: InspectionResult) {
+export function namesInspected(result: InspectionResult) {
   if (result._tag === "Failed") {
     return { state: "Failed" as const, message: result.message };
   }
@@ -198,11 +198,7 @@ export const checkoutInspections = Effect.gen(function* () {
     };
   });
 
-  const readInspection = Effect.fnUntraced(function* (
-    caller: Grant,
-    target: string | undefined,
-    detail: "counts" | "names",
-  ) {
+  const find = Effect.fnUntraced(function* (caller: Grant, target: string | undefined) {
     yield* forgetOld;
     const found = held.get(heldBy(caller))?.find(({ id }) => id === target);
 
@@ -210,7 +206,15 @@ export const checkoutInspections = Effect.gen(function* () {
       return yield* invalid("This inspection isn't available. Inspect the copy again.");
     }
 
-    const { copy, answer } = found;
+    return found;
+  });
+
+  const readInspection = Effect.fnUntraced(function* (
+    caller: Grant,
+    target: string | undefined,
+    detail: "counts" | "names",
+  ) {
+    const { copy, answer } = yield* find(caller, target);
     const result = yield* Deferred.await(answer).pipe(Effect.timeoutOption(longestWait));
 
     if (Option.isNone(result)) {
@@ -222,12 +226,12 @@ export const checkoutInspections = Effect.gen(function* () {
 
     return detail === "names"
       ? {
-          current: { ...copy, ...listNames(result.value) },
+          current: { ...copy, ...namesInspected(result.value) },
           help: "Tools rebuild caches. Anything under ignored is only on this machine.",
         }
       : {
-          current: { ...copy, ...summarise(result.value) },
-          help: "These are counts. List inspection-files with the same ID for names and sizes. Files can change after an inspection.",
+          current: { ...copy, ...summariseInspection(result.value) },
+          help: "These are counts. List inspection-files with the same ID for names and sizes. To move the copy to the Trash, list the trash area with the same ID. Files can change after an inspection.",
         };
   });
 
@@ -295,5 +299,5 @@ export const checkoutInspections = Effect.gen(function* () {
     };
   });
 
-  return { readCopies, readInspection, run };
+  return { find, readCopies, readInspection, run };
 });

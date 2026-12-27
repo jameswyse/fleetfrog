@@ -1,6 +1,11 @@
 import { Effect, Equal } from "effect";
 
-import { InvalidImage, type machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  InvalidArchiveFolder,
+  InvalidImage,
+  type machineInputs,
+} from "@fleetfrog/protocol/dashboard/rpcs";
+import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { changeRoots, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { isSupportedImage } from "../images/isSupportedImage.ts";
@@ -9,6 +14,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 
 import type { DiscoveryRootChange } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
 import type { RecordChange } from "./changeSettings.ts";
 
@@ -76,6 +82,52 @@ export const changeMachineSettings = Effect.gen(function* () {
           machineId,
           machineName: machineLabel(machine),
           roots,
+        });
+      }
+    }),
+    SetArchiveFolder: Effect.fnUntraced(function* ({
+      machineId,
+      folder,
+    }: {
+      readonly machineId: MachineId;
+      readonly folder: string | null;
+    }) {
+      const machine = yield* machines.findForChange(machineId);
+      const trimmed = folder?.trim() ?? null;
+
+      if (
+        trimmed !== null &&
+        checkArchiveFolder({
+          folder: trimmed,
+          home: machine.info.homeDirectory,
+          roots: machine.discoveryRoots,
+        })._tag !== "Valid"
+      ) {
+        return yield* new InvalidArchiveFolder();
+      }
+
+      yield* machines.setArchiveFolder({ machineId, folder: trimmed });
+
+      return yield* recordChange({
+        _tag: "ArchiveFolderChanged",
+        machineId,
+        machineName: machineLabel(machine),
+        folder: trimmed,
+      });
+    }),
+    SetMachineFeature: Effect.fnUntraced(function* (update: {
+      readonly machineId: MachineId;
+      readonly feature: MachineFeature;
+      readonly enabled: boolean;
+    }) {
+      const machine = yield* machines.findForChange(update.machineId);
+
+      if (machine.features[update.feature] !== update.enabled) {
+        yield* machines.setFeature(update);
+        yield* recordChange({
+          _tag: "MachineFeatureChanged",
+          machineName: machineLabel(machine),
+          ...update,
         });
       }
     }),
