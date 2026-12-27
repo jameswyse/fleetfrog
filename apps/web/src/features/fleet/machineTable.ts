@@ -78,7 +78,11 @@ function attentionNote<M>(h: Html.H<M>, item: FleetMachine) {
         "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
         tone === "changes" ? "text-changes" : "text-danger",
       )
-      .children(Icon(h, TriangleAlert, "size-3.5 shrink-0"), label);
+      .children(
+        Icon(h, TriangleAlert, "size-3.5 shrink-0"),
+        label,
+        h.span.class("sr-only").children(` on ${item.name}`),
+      );
 
   return h.div.class("flex flex-wrap gap-x-4").children(
     nearlyFullDisks.map((disk) =>

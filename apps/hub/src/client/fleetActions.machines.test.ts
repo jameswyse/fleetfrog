@@ -287,6 +287,39 @@ test(
   ),
 );
 
+test(
+  "disk-use distinguishes an offline retry from an active measurement and accepts Stop",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, list, review, next } = yield* adminClient({
+        measuresDiskUse: true,
+      });
+
+      yield* act(
+        "MeasureDiskUse",
+        { machineId, change: "Start" },
+        yield* review("disk-use", machineId),
+      );
+      yield* next("MeasureDiskUse");
+      yield* hub.agents.disconnect(machineId);
+      yield* hub.feed.invalidate;
+      assert.match((yield* list("disk-use", machineId)).current, {
+        measurement: { state: "WaitingForReconnect" },
+        blocked: "Measurement will restart when the machine reconnects. Use change=Stop to cancel.",
+      });
+
+      yield* act(
+        "MeasureDiskUse",
+        { machineId, change: "Stop" },
+        yield* review("disk-use", machineId),
+      );
+      assert.match((yield* list("disk-use", machineId)).current, {
+        measurement: { state: "Idle" },
+      });
+    }),
+  ),
+);
+
 const updatable = { updatesItself: true, allowedTiers: ["git", "update"] } as const;
 
 test(
