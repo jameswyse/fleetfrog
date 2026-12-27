@@ -307,6 +307,41 @@ potting-shed
 }
 
 #[test]
+fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
+    let answer = json!({"machines": [{
+        "label": "potting-shed", "connection": {"_tag": "Online"},
+        "system": {"memoryBytes": 16_000_000_000.0},
+        "usage": {"memoryUsedBytes": 8_000_000_000.0, "memoryUsedPercent": 50, "disks": [
+            {"name": "/", "holdsHome": true, "totalBytes": 100_000_000_000.0,
+                "freeBytes": 1_000_000_000.0, "usedPercent": 99}
+        ]}
+    }]});
+    for command in ["machines-list", "machines-show"] {
+        let shown = at(80, command, &answer, json!({}));
+        assert!(shown.contains("50%"), "{shown}");
+        assert!(shown.contains("99% used"), "{shown}");
+        assert!(shown.contains("nearly full"), "{shown}");
+    }
+}
+
+#[test]
+fn a_file_search_opens_the_matched_version_and_path() {
+    let answer = json!({"items": [{
+        "item": "i", "title": "Notes", "version": 3, "kind": "document", "size": 9,
+        "match": {"version": 1, "path": "-pear recipes.md", "line": null}
+    }], "before": null});
+    let shown = at(80, "library-search", &answer, json!({"sha256": "checksum"}));
+
+    assert!(shown.contains("version 1 · -pear recipes.md"), "{shown}");
+    assert!(
+        shown.contains("library show i --version 1 --path='-pear recipes.md'"),
+        "{shown}"
+    );
+    let text_search = at(80, "library-search", &answer, json!({"text": "pear"}));
+    assert!(text_search.contains("Open one with fleetfrog library show Notes"));
+}
+
+#[test]
 fn reading_on_in_an_older_file_stays_in_that_file_and_version() {
     let answer = json!({"item": "i", "version": 1, "latestVersion": 3, "link": "https://hub.example/i",
         "file": {"path": "notes/pears.md", "size": 9}, "content": {"text": "Pears", "next": 5}});

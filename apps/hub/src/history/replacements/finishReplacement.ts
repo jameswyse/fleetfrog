@@ -126,7 +126,7 @@ export const finishReplacement = Effect.fnUntraced(function* (
   const bytes = yield* saveEvents(owner, session);
 
   const activity = keepsActivity
-    ? sql`activity_events=least(h.activity_events,${moves[0]?.from ?? null}::integer)`
+    ? sql`activity_events=least(greatest(h.activity_events,h.previous_activity_events),${moves[0]?.from ?? null}::integer)`
     : sql`activity_reader=0,activity_events=0,activity_rows=0`;
 
   yield* sql`update history_sessions h set pieces=r.pieces,chain=r.chain,events=r.events,
@@ -135,7 +135,7 @@ export const finishReplacement = Effect.fnUntraced(function* (
       repository=case when r.folder is not distinct from h.folder
         then coalesce(h.repository,r.repository) else r.repository end,
       read_events=0,compared_events=0,
-      ${activity},activity_chain='',
+      ${activity},previous_activity_events=0,activity_chain='',
       unshared=array(select o.ordinal+shift.by from unnest(h.unshared) o(ordinal)
         join ${movedRanges(sql, moves)}
           on o.ordinal>=shift."from" and o.ordinal<shift.until order by 1),

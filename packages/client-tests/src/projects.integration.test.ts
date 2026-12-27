@@ -184,15 +184,22 @@ test(
 );
 
 test(
-  "an MCP client compares the free space on each machine's disks, including one that is offline",
+  "an MCP client reads disk and memory usage percentages, including for an offline machine",
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn, machines, feed, machineId, now } = yield* installationWithMachine;
       const { env } = yield* grant(yield* signIn("owner"), "read");
+      const { info } = yield* machines.find(machineId);
+      assert(info.system);
 
       const disks = [
-        { name: "/", holdsHome: true, totalBytes: 500, freeBytes: 120, purgeableBytes: 0 },
+        { name: "/", holdsHome: true, totalBytes: 500, freeBytes: 120, purgeableBytes: 30 },
         { name: "crates", holdsHome: false, totalBytes: 9000, freeBytes: 40, purgeableBytes: 0 },
+      ];
+
+      const diskReadings = [
+        { ...disks[0], usedPercent: 70 },
+        { ...disks[1], usedPercent: 100 },
       ];
 
       yield* machines.recordUsage({
@@ -200,7 +207,7 @@ test(
         usage: {
           cpuUsedShare: 0.5,
           disks,
-          memoryUsedBytes: 8,
+          memoryUsedBytes: info.system.memoryBytes / 2,
           loadAverage: [1, 1, 1],
           sampledAt: now,
         },
@@ -218,7 +225,9 @@ test(
 
       assert.deepEqual(yield* read({ machine: crypto.randomUUID() }), { machines: [] });
       assert.match(yield* read({ machine: machineId }), {
-        machines: [{ machineId, hostname: /./, usage: { disks, loadAverage: [1, 1, 1] } }],
+        machines: [
+          { machineId, hostname: /./, usage: { disks: diskReadings, memoryUsedPercent: 50 } },
+        ],
       });
 
       const compared = yield* read({});
@@ -227,12 +236,19 @@ test(
           {
             machineId,
             connection: { _tag: "Offline", lastSeenAt: null },
-            usage: { disks, sampledAt: DateTime.formatIso(now) },
+            usage: {
+              disks: diskReadings,
+              memoryUsedPercent: 50,
+              sampledAt: DateTime.formatIso(now),
+            },
           },
         ],
       });
-      const { info } = yield* machines.find(machineId);
-      assert.match(compared, { machines: [{ hostname: info.hostname }] });
+      assert.notContains(JSON.stringify(compared), "hostname");
+
+      yield* machines.rename({ machineId, customName: "Workshop" });
+      yield* feed.invalidate;
+      assert.match(yield* read({}), { machines: [{ label: "Workshop", hostname: info.hostname }] });
 
       yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
       yield* feed.invalidate;

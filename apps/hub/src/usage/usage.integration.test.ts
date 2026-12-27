@@ -832,6 +832,27 @@ test(
       assert.deepEqual(yield* outputs({ branch: gates }), { [gates]: 6 });
       assert.deepEqual(yield* outputs({ branch: null }), { null: 8 });
 
+      const reread = { ...hub.claude, transcript: saved.position };
+
+      const partial = yield* history.activity(machineId, {
+        ...reread,
+        rows: [settings("2026-06-03T10:00:00.000Z", "main")],
+        events: 1,
+        chain: "b".repeat(32),
+      });
+
+      assert(partial._tag === "Position");
+      assert.deepEqual(yield* outputs(), { [`${orchard}:main`]: 1, [gates]: 6, null: 8 });
+
+      yield* history.activity(machineId, {
+        ...reread,
+        from: partial.position,
+        rows: [{ kind: "turn", key: "one", event: 1 }],
+        chain: "c".repeat(32),
+      });
+
+      assert.deepEqual(yield* outputs(), { [`${orchard}:main`]: 15 });
+
       const again = yield* history.append(machineId, {
         ...hub.claude,
         position,
