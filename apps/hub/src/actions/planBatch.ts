@@ -43,6 +43,7 @@ export interface BatchPlan {
 type Target = { readonly repository: Repository; readonly entry: MachineCheckout };
 
 const targetPlacements = {
+  FastForward: "Active",
   Switch: "Active",
   Stash: "Active",
   Discard: "Active",
@@ -489,6 +490,14 @@ export const planBatch = Effect.fn("planBatch")(function* (
               (targeted._tag === "Switch" && targeted.discardChanges));
 
           let outcome = actionBlocker(machine, kind, requestTier(targeted));
+
+          if (
+            targeted._tag === "FastForward" &&
+            !outcome &&
+            found.repository.key !== targeted.repositoryKey
+          ) {
+            outcome = { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } };
+          }
 
           if (discard && !outcome && machine.connection._tag === "Online") {
             const { checksGitState, checksDiscard } = machine.connection.capabilities;

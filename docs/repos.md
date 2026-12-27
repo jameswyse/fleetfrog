@@ -56,7 +56,7 @@ Use the menu on a repo, a group or the whole page to fetch or pull several at on
 
 Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off, so a pull or clone never runs scripts from a repo.
 
-You can also switch branches and stash changes from a repo's panel.
+You can also switch branches and stash changes from a repo's panel. In **Other branches**, choose **Fast-forward** to update a parked branch from its locally recorded upstream. Fetch first to refresh the upstream.
 
 ## Clean up
 

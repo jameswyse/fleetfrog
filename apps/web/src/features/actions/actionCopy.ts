@@ -21,6 +21,7 @@ import type { Operation } from "@fleetfrog/protocol/domain/checkout";
 const batchPhrases = {
   Fetch: { one: "Fetch", several: "Fetch" },
   Pull: { one: "Pull", several: "Pull" },
+  FastForward: { one: "Fast-forward a branch in", several: "Fast-forward branches" },
   Clone: { one: "Clone", several: "Clone" },
   Switch: { one: "Switch branch in", several: "Switch branches" },
   Stash: { one: "Stash changes in", several: "Stash changes" },
@@ -281,6 +282,7 @@ export function describeBatchResult({
 const activeVerbs = {
   Fetch: "Fetching",
   Pull: "Pulling",
+  FastForward: "Fast-forwarding a branch",
   Clone: "Cloning",
   Switch: "Switching branch",
   Stash: "Stashing",
@@ -299,6 +301,7 @@ const activeVerbs = {
 const waitingVerbs = {
   Fetch: "fetch",
   Pull: "pull",
+  FastForward: "fast-forward a branch",
   Clone: "clone",
   Switch: "switch branch",
   Stash: "stash",

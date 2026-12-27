@@ -79,6 +79,7 @@ fn read_capabilities() -> AgentCapabilities {
         measures_disk_use: true,
         checks_git_state: true,
         checks_discard: true,
+        fast_forwards_branches: true,
     }
 }
 

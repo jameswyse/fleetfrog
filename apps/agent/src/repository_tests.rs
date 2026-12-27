@@ -2904,6 +2904,51 @@ async fn a_clean_pull_guard_blocks_untracked_files_created_after_review() {
 }
 
 #[tokio::test]
+async fn fast_forward_updates_only_the_reviewed_parked_branch() {
+    use crate::actions::git_actions::fast_forward_branch;
+    use crate::protocol::{ActionResult, BranchAtCommit, SkipReason, skipped, succeeded};
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let head = git(&main.path, &["rev-parse", "HEAD"]).await;
+    git(&main.path, &["branch", "parked", "topic"]).await;
+    git(
+        &main.path,
+        &["branch", "--set-upstream-to", "topic", "parked"],
+    )
+    .await;
+    let expected = BranchAtCommit {
+        name: "parked".into(),
+        sha: git(&main.path, &["rev-parse", "parked"]).await,
+    };
+    let run = async || {
+        fast_forward_branch(&main, &main.identity.key(), &expected, "topic", &context())
+            .await
+            .unwrap()
+    };
+
+    git(&linked.path, &["commit", "--allow-empty", "-m", "next"]).await;
+    let next = git(&linked.path, &["rev-parse", "HEAD"]).await;
+    let other = home.path("other");
+    git(&main.path, &["worktree", "add", &other, "parked"]).await;
+    assert_eq!(
+        run().await,
+        skipped(SkipReason::BranchCheckedOut {
+            branch: "parked".into()
+        })
+    );
+    git(&main.path, &["worktree", "remove", &other]).await;
+
+    assert_eq!(
+        run().await,
+        succeeded(ActionResult::FastForwarded { commits: 1 })
+    );
+    assert_eq!(git(&main.path, &["rev-parse", "parked"]).await, next);
+    assert_eq!(git(&main.path, &["rev-parse", "HEAD"]).await, head);
+    assert_eq!(git(&linked.path, &["rev-parse", "HEAD"]).await, next);
+    assert_eq!(run().await, skipped(SkipReason::ChangedSinceInspection));
+}
+
+#[tokio::test]
 async fn guarded_pull_skips_a_retargeted_upstream() {
     use crate::actions::git_actions::pull_checkout;
     use crate::protocol::{SkipReason, skipped};

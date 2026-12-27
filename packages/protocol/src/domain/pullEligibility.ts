@@ -43,3 +43,21 @@ export function cleanPullBlocker(git: GitStatus): SkipReason | null {
 
   return pullBlocker(git);
 }
+
+export function parkedFastForwards(git: GitStatus, inOtherWorktrees: ReadonlyMap<string, string>) {
+  if (git.operation !== null) {
+    return [];
+  }
+
+  return git.branches.items.flatMap(({ name, tip, upstream }) =>
+    tip &&
+    upstream &&
+    !upstream.gone &&
+    upstream.ahead === 0 &&
+    upstream.behind > 0 &&
+    name !== (git.head._tag === "Detached" ? null : git.head.name) &&
+    !inOtherWorktrees.has(name)
+      ? [{ name, commit: tip.sha, upstream: upstream.name }]
+      : [],
+  );
+}

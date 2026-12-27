@@ -56,6 +56,7 @@ const capabilities: AgentCapabilities = {
   measuresDiskUse: true,
   checksGitState: true,
   checksDiscard: true,
+  fastForwardsBranches: true,
 };
 
 const usageInterval = Duration.minutes(1);

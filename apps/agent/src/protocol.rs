@@ -92,6 +92,12 @@ pub enum ActionRequest {
         path: String,
         repository_key: String,
     },
+    FastForward {
+        path: String,
+        repository_key: String,
+        branch: BranchAtCommit,
+        upstream: String,
+    },
     Clone {
         url: String,
         destination: String,
@@ -153,6 +159,7 @@ impl ActionRequest {
         match self {
             ActionRequest::Fetch { .. }
             | ActionRequest::Pull { .. }
+            | ActionRequest::FastForward { .. }
             | ActionRequest::Clone { .. }
             | ActionRequest::Switch {
                 discard_changes: false,
@@ -349,6 +356,8 @@ pub struct AgentCapabilities {
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
     pub checks_discard: bool,
+    #[serde(default)]
+    pub fast_forwards_branches: bool,
 }
 
 // Checkouts.

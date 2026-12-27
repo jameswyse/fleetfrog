@@ -78,6 +78,12 @@ const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
+    tag("FastForward", {
+      path,
+      repositoryKey: "remote:git.example.invalid/fixture/repo",
+      branch: { name: branch, sha },
+      upstream: "origin/parked",
+    }),
     tag("Clone", { url, destination: path }),
     tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
     tag("Switch", { path, branch, stashChanges: true, discardChanges: false }),
@@ -128,6 +134,7 @@ const capabilities = {
   measuresDiskUse: true,
   checksGitState: true,
   checksDiscard: true,
+  fastForwardsBranches: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
