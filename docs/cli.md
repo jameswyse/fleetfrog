@@ -49,7 +49,7 @@ fleetfrog settings set scanning github-seconds=1800
 
 Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf`.
 
-When you change settings, check the proposed values before confirming. In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
+When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
 
 If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
 
@@ -70,7 +70,7 @@ For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls eve
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
-`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy` and `empty-trash`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
+`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
 Admins can also look after machines:
 
@@ -87,6 +87,7 @@ fleetfrog actions list delete-branches --target orchard
 fleetfrog actions list drop-stashes --target orchard
 fleetfrog actions list restore --target studio
 fleetfrog actions run empty-trash --target studio
+fleetfrog actions run remove-machine --target studio
 ```
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
@@ -100,6 +101,7 @@ fleetfrog actions run empty-trash --target studio
 - `remove-worktree` deletes the folder of the linked worktree you inspected, caches included. Its branch stays in the repo. The machine's agent must be at least as new as the hub. If it has changes, ignored files other than caches, or a lock, you approve it first. Its changes go to a new stash, or to the Trash with `changes=Discard`. It refuses while a rebase, merge or other Git operation is in progress.
 - `delete-branches` and `drop-stashes` move local branches and stashes to the Trash. The list shows which branches hold commits that are only on that machine. Pass the ones you want from the list, such as `'branches=[{"machineId":"…","path":"/Users/sam/Projects/orchard","name":"old-gate","sha":"…"}]'`. A stash takes only `machineId`, `path` and `sha`.
 - `forget` takes an unavailable copy off the list. No files are deleted, and it comes back if a scan finds it again.
+- `remove-machine` asks to remove a machine from FleetFrog. Its files and sessions stay.
 
 ## Scripts
 

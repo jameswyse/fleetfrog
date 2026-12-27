@@ -23,6 +23,7 @@ import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { removeMachine } from "../machines/removeMachine.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
@@ -50,6 +51,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
     const liveUsage = yield* LiveUsage;
+    const remove = yield* removeMachine;
 
     const viewerId = CurrentViewer.useSync((viewer) =>
       viewer._tag === "Anyone" ? null : viewer.userId,
@@ -235,17 +237,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         checkouts.forget(selection).pipe(Effect.andThen(feed.invalidate), rpcStorage),
       InspectCheckout: (selection) =>
         machines.find(selection.machineId).pipe(Effect.andThen(inspect(selection)), rpcStorage),
-      RemoveMachine: ({ machineId }) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.find(machineId);
-
-          yield* machines.remove(machineId);
-          yield* recordChange({
-            _tag: "MachineRemoved",
-            machineId,
-            machineName: machineLabel(machine),
-          });
-        }).pipe(commitMachineChange(sessions.disconnect(machineId)), rpcStorage),
+      RemoveMachine: ({ machineId }) => remove(machineId, recordChange).pipe(rpcStorage),
       UpdateAgent: ({ machineId }) =>
         Effect.gen(function* () {
           const started = yield* updates.start({ machineId, automatic: false });

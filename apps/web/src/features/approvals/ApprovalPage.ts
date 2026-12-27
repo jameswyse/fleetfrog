@@ -234,6 +234,8 @@ const approveLabels = {
   DeleteCopy: "Approve and delete",
   RemoveWorktree: "Approve and remove",
   EmptyTrash: "Approve and delete",
+  EmptyTrashAutomatically: "Approve and save",
+  RemoveMachine: "Approve and remove",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -302,11 +304,21 @@ const activeWords = {
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
   EmptyTrash: "Deleting",
+  EmptyTrashAutomatically: "Saving",
+  RemoveMachine: "Removing",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function doneWords({ action, findings }: WaitingApproval) {
   if (action === "Discard") {
     return { text: "The changes are in the Trash", trash: true };
+  }
+
+  if (action === "EmptyTrashAutomatically") {
+    return { text: "The setting is saved", trash: false };
+  }
+
+  if (action === "RemoveMachine") {
+    return { text: "Removed from FleetFrog", trash: false };
   }
 
   if (findings?._tag !== "RemoveWorktree") {

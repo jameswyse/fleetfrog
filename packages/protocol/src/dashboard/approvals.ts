@@ -3,10 +3,12 @@ import { Rpc, RpcGroup } from "effect/rpc";
 
 import { ActionOutcome } from "../domain/action.ts";
 import { BatchId } from "../domain/activity.ts";
+import { trashDays } from "../domain/automation.ts";
 import { Operation } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
+import { MachinePurpose } from "../domain/machineFeature.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RemoteCheck } from "../domain/trash.ts";
 import { LibraryKindName } from "../library/libraryItem.ts";
@@ -68,6 +70,20 @@ const inspectedFolder = {
   changedSinceAsked: Schema.Boolean,
 };
 
+export const TrashedItem = Schema.Struct({
+  kind: Schema.Literals(["Checkout", "Branch", "Stash"]),
+  name: Schema.String,
+  machine: Schema.String,
+  repository: Schema.String,
+  branch: Schema.NullOr(Schema.String),
+  folder: Schema.NullOr(Schema.String),
+  commit: Schema.NullOr(Schema.String),
+  sizeBytes: Schema.NullOr(Count),
+  trashedAt: Schema.DateTimeUtc,
+  worktrees: Schema.Array(Schema.String),
+});
+export type TrashedItem = typeof TrashedItem.Type;
+
 export const ApprovalFindings = Schema.TaggedUnion({
   DeleteCopy: {
     ...inspectedFolder,
@@ -88,21 +104,29 @@ export const ApprovalFindings = Schema.TaggedUnion({
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
   EmptyTrash: {
-    items: Schema.Array(
-      Schema.Struct({
-        kind: Schema.Literals(["Checkout", "Branch", "Stash"]),
-        name: Schema.String,
-        machine: Schema.String,
-        repository: Schema.String,
-        branch: Schema.NullOr(Schema.String),
-        folder: Schema.NullOr(Schema.String),
-        commit: Schema.NullOr(Schema.String),
-        sizeBytes: Schema.NullOr(Count),
-        trashedAt: Schema.DateTimeUtc,
-        worktrees: Schema.Array(Schema.String),
-      }),
-    ),
+    items: Schema.Array(TrashedItem),
     alreadyGone: Count,
+  },
+  EmptyTrashAutomatically: {
+    days: Schema.Literals(trashDays),
+    was: Schema.NullOr(Schema.Literals(trashDays)),
+    now: Schema.Array(TrashedItem),
+    soon: Schema.Array(Schema.Struct({ ...TrashedItem.fields, goesAt: Schema.DateTimeUtc })),
+    later: Count,
+    offline: Schema.Array(Schema.String),
+  },
+  RemoveMachine: {
+    machine: Schema.String,
+    hostname: Schema.String,
+    online: Schema.Boolean,
+    lastSeenAt: Schema.NullOr(Schema.DateTimeUtc),
+    purpose: Schema.NullOr(MachinePurpose),
+    group: Schema.NullOr(Schema.String),
+    links: Schema.Array(Schema.String),
+    repoFolders: Schema.Array(Schema.String),
+    archiveFolder: Schema.NullOr(Schema.String),
+    copies: Count,
+    repositories: Count,
   },
   Discard: {
     ...folder,

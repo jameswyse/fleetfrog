@@ -10,7 +10,7 @@ import { itemKey, machineProblem } from "../client/cleanupPage.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { showUnseen } from "./untrustedText.ts";
 
-import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
+import type { ApprovalFindings, TrashedItem } from "@fleetfrog/protocol/dashboard/approvals";
 import type { TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
@@ -19,8 +19,6 @@ const TrashItem = Schema.Struct({ machineId: MachineId, item: TrashTarget });
 
 export const TrashDeletion = Schema.Struct({ items: Schema.NonEmptyArray(TrashItem) });
 type TrashDeletion = typeof TrashDeletion.Type;
-
-type TrashedItem = Extract<ApprovalFindings, { _tag: "EmptyTrash" }>["items"][number];
 
 const titles = {
   Checkout: (name) => name,
@@ -31,7 +29,7 @@ const titles = {
 const commitLabel = ({ sha, subject }: { readonly sha: string; readonly subject: string }) =>
   showUnseen(`${sha.slice(0, 7)} ${subject}`.trimEnd());
 
-function describeItem({
+export function describeItem({
   machine,
   repositoryLabel,
   target,

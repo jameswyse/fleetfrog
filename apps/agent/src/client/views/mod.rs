@@ -7,6 +7,7 @@ mod insights;
 mod inspections;
 mod library;
 mod limits;
+mod machine_removal;
 mod machines;
 mod problems;
 mod projects;

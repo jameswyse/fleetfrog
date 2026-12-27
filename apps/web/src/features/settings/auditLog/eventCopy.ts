@@ -91,6 +91,8 @@ const askedToDo = {
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
+  EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
+  RemoveMachine: (name) => `remove ${name} from FleetFrog`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
 
 const revocations = {

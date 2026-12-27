@@ -237,7 +237,9 @@ export const findRequest = Effect.fnUntraced(function* (
   const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=now() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,g.label,u.role,g.project_ids is null and case r.action
-        when 'DeleteLibraryItem' then g.access='edit' else g.fleet_actions end as permitted
+        when 'DeleteLibraryItem' then g.access='edit'
+        when 'EmptyTrashAutomatically' then g.settings_write
+        else g.fleet_actions end as permitted
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner
     where r.id=${id} and r.owner=${owner} ${lock ? sql`for update of r for share of g,u` : sql``}`.pipe(

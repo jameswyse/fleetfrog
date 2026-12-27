@@ -613,3 +613,114 @@ test("what to do before deciding on the Trash goes once it's approved", () => {
 
   assert(!seen(scene, "decline this and restore it first"));
 });
+
+test("emptying the Trash automatically lists what goes first and says it keeps going", () => {
+  const item = {
+    kind: "Checkout",
+    machine: "workshop",
+    repository: "orchard",
+    branch: null,
+    folder: null,
+    commit: null,
+    sizeBytes: 8_000_000,
+    trashedAt: at,
+    worktrees: [],
+  } as const;
+
+  const findings = {
+    _tag: "EmptyTrashAutomatically",
+    days: 30,
+    was: null,
+    now: [{ ...item, name: "~/code/orchard-old" }],
+    soon: [{ ...item, name: "~/code/pond", goesAt: DateTime.add(at, { days: 3 }) }],
+    later: 2,
+    offline: ["workshop"],
+  } satisfies ApprovalFindings;
+
+  const about = {
+    action: "EmptyTrashAutomatically",
+    name: "after 30 days",
+    machine: null,
+  } as const;
+
+  const scene = open(waiting({ ...about, findings }));
+  assert(scene.query(title("Empty the Trash automatically after 30 days?")));
+
+  for (const text of [
+    "1 copy (8 MB) will be deleted for good straight away",
+    "From then on, FleetFrog deletes every copy 30 days after it goes to the Trash, without asking again.",
+    "goes 7 May 2026",
+    "2 more copies in the Trash go later, 30 days after being trashed.",
+    "workshop is offline. Copies there go once it reconnects.",
+    "Branches and stashes in the Trash stay.",
+    "Copies stay until someone empties the Trash",
+    "decline this and restore it first",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  const saved = Approval.cases.Finished.make({
+    ...approved,
+    ...about,
+    batchId: null,
+    outcome: null,
+    done: 1,
+    kept: 0,
+  });
+
+  scene
+    .click(button("Approve and save"))
+    .resolve(Decide, ApprovalMessage.Answered({ approval: saved }))
+    .resolve(focusOutcome, { found: true });
+
+  assert(seen(scene, "The setting is saved"));
+  assert(seen(scene, "1 copy (8 MB) is being deleted for good"));
+  assert(open(saved).query(title("The Trash now empties automatically after 30 days")));
+
+  const quiet = { ...findings, was: 90, now: [], soon: [], later: 0, offline: [] } as const;
+  const nothing = open(waiting({ ...about, findings: quiet }));
+  assert(seen(nothing, "Nothing is old enough to delete yet"));
+  assert(seen(nothing, "Copies go after 90 days"));
+  assert(!seen(nothing, "restore it first"));
+});
+
+test("removing a machine says what FleetFrog forgets, what stays and how to get it back", () => {
+  const about = { action: "RemoveMachine", name: "workshop", machine: null } as const;
+
+  const findings: ApprovalFindings = {
+    _tag: "RemoveMachine",
+    machine: "workshop",
+    hostname: "workshop.lan",
+    online: false,
+    lastSeenAt: null,
+    purpose: "server",
+    group: "Shed",
+    links: ["Weather (https://weather.example)"],
+    repoFolders: ["~/code"],
+    archiveFolder: null,
+    copies: 3,
+    repositories: 1,
+  };
+
+  const scene = open(waiting({ ...about, findings }));
+  assert(scene.query(title("Remove workshop from FleetFrog?")));
+
+  for (const text of [
+    "Its settings and performance history will be deleted for good",
+    "To use workshop with FleetFrog again, you have to pair it again.",
+    "Shed",
+    "Weather (https://weather.example)",
+    "~/code",
+    "Repos stops listing its 3 copies of 1 repo.",
+    "Every file on the machine stays, and so do sessions already collected.",
+    "workshop.lan",
+    "Never",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  assert(scene.query(button("Approve and remove")));
+
+  const declined = open(Approval.cases.Declined.make({ ...decided, ...about }));
+  assert(seen(declined, "workshop is still in FleetFrog"));
+});

@@ -66,6 +66,7 @@ import {
   readGit,
   unavailable,
 } from "./gitActions.ts";
+import { machineRemovalActions, RemoveMachine } from "./machineRemovalActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
 import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
@@ -92,6 +93,7 @@ const adminAreas = [
   "restore",
   "empty-trash",
   "forget",
+  "remove-machine",
 ] as const satisfies ReadonlyArray<FleetArea>;
 
 const isAdminArea = Schema.is(Schema.Literals(adminAreas));
@@ -104,6 +106,7 @@ const adminActions: ReadonlySet<string> = new Set([
   "UpdateAgent",
   "ChangeFolder",
   "ForgetCopy",
+  "RemoveMachine",
   ...Object.keys(cleanupInputs),
 ]);
 
@@ -130,6 +133,7 @@ export const FleetAction = Schema.TaggedUnion({
   UpdateAgent: { input: UpdateAgent },
   ChangeFolder: { input: ChangeFolder },
   ForgetCopy: { input: ForgetCopy },
+  RemoveMachine: { input: RemoveMachine },
 });
 type FleetAction = typeof FleetAction.Type;
 
@@ -161,6 +165,8 @@ const descriptions = {
   EmptyTrash:
     "Ask your person to approve deleting items in the Trash for good. Nothing changes until your person approves.",
   ForgetCopy: "Stop listing a copy FleetFrog can't reach. No files are deleted.",
+  RemoveMachine:
+    "Ask your person to approve removing a machine from FleetFrog. Nothing changes until your person approves.",
 };
 
 function inputsFor(action: FleetAction["_tag"]) {
@@ -379,6 +385,7 @@ export const fleetActions = Effect.gen(function* () {
   const agentUpdate = yield* agentUpdateActions;
   const folders = yield* folderActions;
   const forgetting = yield* forgetCopyActions;
+  const machineRemoval = yield* machineRemovalActions;
   const cleanup = cleanupActions(inspections);
 
   const reviews = yield* Cache.make<string, Identities, ActionChanged>({
@@ -575,6 +582,10 @@ export const fleetActions = Effect.gen(function* () {
         return { ...forgetting.read(fleet, machine), inputs: inputsFor("ForgetCopy") };
       }
 
+      if (area === "remove-machine") {
+        return { ...machineRemoval.read(fleet, machineId), inputs: inputsFor("RemoveMachine") };
+      }
+
       if (area === "disk-use") {
         return {
           ...(yield* diskUse.read(fleet, machine)),
@@ -763,6 +774,10 @@ export const fleetActions = Effect.gen(function* () {
 
     if (action._tag === "ForgetCopy") {
       return { applied: action._tag, ...(yield* forgetting.run(caller, action.input, revision)) };
+    }
+
+    if (action._tag === "RemoveMachine") {
+      return yield* machineRemoval.ask(caller, action.input, revision);
     }
 
     if (action._tag === "Cancel") {

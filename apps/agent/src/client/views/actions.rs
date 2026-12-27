@@ -3,8 +3,8 @@ use super::super::terminal::Tone;
 use super::super::values::{bytes, counted, duration, memory, percent};
 use super::machines::{NetworkSpeed, speed};
 use super::{
-    agent_updates, cleanup, disk_use, folders, inspections, place_name, read, repo_name, tidy,
-    typed, when,
+    agent_updates, cleanup, disk_use, folders, inspections, machine_removal, place_name, read,
+    repo_name, tidy, typed, when,
 };
 use crate::time::Utc;
 use serde::Deserialize;
@@ -38,6 +38,7 @@ fn about(area: &str) -> &'static str {
         "restore" => "Put something back from the Trash",
         "empty-trash" => "Ask to delete things in the Trash for good",
         "forget" => "Take a copy that can't be read off the list",
+        "remove-machine" => "Ask to remove a machine from FleetFrog",
         "live" => "A machine's CPU, memory and network now",
         "hour" => "Its readings from the last hour",
         "day" => "Its readings from the last day",
@@ -95,6 +96,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "restore" => cleanup::trashed(page, current, input),
             "empty-trash" => cleanup::deletable(page, current, input),
             "forget" => cleanup::forgettable(page, current),
+            "remove-machine" => machine_removal::show(page, current),
             "live" => live(page, answer),
             "hour" | "day" | "week" => readings(page, current),
             "disks" => disks(page, current),
@@ -558,6 +560,8 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             "DeleteCopy" => "Delete for good",
             "RemoveWorktree" => "Remove the worktree",
             "EmptyTrash" => "Delete for good from the Trash:",
+            "EmptyTrashAutomatically" => "Empty the Trash automatically",
+            "RemoveMachine" => "Remove from FleetFrog:",
             other => other,
         };
         let on = request
@@ -1050,6 +1054,22 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
     Some(())
 }
 
+pub fn asked(page: &mut Page, answer: &Value) -> Option<()> {
+    let request = &answer["result"];
+    page.title("Nothing has changed yet. Review and approve it here:");
+    page.link(0, request["link"].as_str()?);
+    let expires = request["expiresAt"].as_str().and_then(Utc::parse);
+    page.note(format!("The link expires {}.", when(page, expires)));
+    page.hint(
+        "Check what happened with",
+        format!(
+            "fleetfrog actions requests --target {}",
+            request["requestId"].as_str()?
+        ),
+    );
+    Some(())
+}
+
 pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if answer["inspectionId"].is_string() {
         return inspections::counts(page, answer, input);
@@ -1068,19 +1088,7 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         _ => {}
     }
     if applied == "ApprovalRequested" {
-        let request = &answer["result"];
-        page.title("Nothing has changed yet. Review and approve it here:");
-        page.link(0, request["link"].as_str()?);
-        let expires = request["expiresAt"].as_str().and_then(Utc::parse);
-        page.note(format!("The link expires {}.", when(page, expires)));
-        page.hint(
-            "Check what happened with",
-            format!(
-                "fleetfrog actions requests --target {}",
-                request["requestId"].as_str()?
-            ),
-        );
-        return Some(());
+        return asked(page, answer);
     }
     if applied == "Rescan" {
         let target = typed(input, "target");

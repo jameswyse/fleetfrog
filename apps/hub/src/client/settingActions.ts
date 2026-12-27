@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { Schema, Struct } from "effect";
 
+import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
@@ -51,12 +52,24 @@ export function layoutProblem({ groups, pinned, collapsed }: RepositoryLayout) {
   return undefined;
 }
 
+const AutomationChange = Schema.Struct({
+  ...AutomationPatch.fields,
+  reason: Schema.optionalKey(AskingReason),
+}).check(
+  Schema.makeFilter(
+    ({ updateAgents, emptyTrashDays }) =>
+      updateAgents !== undefined ||
+      emptyTrashDays !== undefined ||
+      "must set updateAgents or emptyTrashDays",
+  ),
+);
+
 export const SettingAction = Schema.TaggedUnion({
   UpdatePolling: { input: PollingPatch },
   UpdatePrice: { input: PriceChange },
   UpdateRunnerPrice: { input: RunnerPriceChange },
   UpdateCleanup: { input: CleanupChange },
-  UpdateAutomation: { input: AutomationPatch },
+  UpdateAutomation: { input: AutomationChange },
   SetLibrarySettings: { input: LibrarySettings },
   SetRepositoryLayout: { input: RepositoryLayout },
   ChangeIgnoredGithubOwners: { input: IgnoredGithubOwnerChange },
@@ -112,7 +125,7 @@ const help: Record<Area, string> = {
     "Model prices are in USD per million tokens and apply to past sessions too. Give a model as target to read and edit just that model. Omit target for all overrides and runners. You can edit existing overrides but cannot add one for a listed model. GitHub Actions runner prices are in USD per minute. Use BuiltIn for a runner type or Label for a custom label. Set price to null to reset an override or remove a custom label.",
   cleanup: "Ignore a branch when looking for branches to clean up, or stop ignoring it.",
   automation:
-    "Set only fields to change. Set emptyTrashDays to null to stop emptying trash, or increase it. Use Settings > Automation to start or shorten it.",
+    "Set only fields to change. emptyTrashDays is how long a copy stays in the Trash before FleetFrog deletes it for good, or null to keep it until someone empties the Trash. Setting it to null or a longer time applies now. Starting it or choosing a shorter time asks your person to approve it on a page that lists the copies that would go first. Ask for that on its own, with a short reason for them to read, without secrets.",
   library: "Set the maximum upload size in bytes.",
   repos:
     "Send the whole layout with your changes. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",

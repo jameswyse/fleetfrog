@@ -15,7 +15,8 @@ import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
-import { listRequests } from "../approvals/approvalRequests.ts";
+import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
+import { emptiesSooner } from "../approvals/reviewAutomaticEmptying.ts";
 import {
   askToDelete,
   LibraryDeletion,
@@ -58,7 +59,6 @@ import {
   type Area,
 } from "./settingActions.ts";
 
-import type { AutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import type { OwnerEvent, SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -174,6 +174,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
     const runnerPrices = yield* RunnerPriceStore;
     const modelPrices = yield* PriceStore;
+    const automation = yield* AutomationStore;
 
     const availableOwners = Effect.fnUntraced(function* (saved: GithubSettings) {
       const { owners } = githubStatus(
@@ -187,7 +188,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const values = {
       scanning: SubscriptionRef.get((yield* PollingStore).settings),
       cleanup: SubscriptionRef.get((yield* CleanupStore).settings),
-      automation: SubscriptionRef.get((yield* AutomationStore).settings),
+      automation: SubscriptionRef.get(automation.settings),
       library: SubscriptionRef.get(library.settings),
     };
 
@@ -332,25 +333,6 @@ export const ActionHandlers = ActionRpcs.toLayer(
           detail: {},
         });
 
-      const checkAutomation = Effect.fnUntraced(function* (current: AutomationSettings) {
-        yield* check(current);
-        const days = action._tag === "UpdateAutomation" ? action.input.emptyTrashDays : undefined;
-
-        if (
-          days !== null &&
-          days !== undefined &&
-          (current.emptyTrashDays === null || days < current.emptyTrashDays)
-        ) {
-          return yield* invalid(
-            current.emptyTrashDays === null
-              ? "Ask your person to open Settings > Automation to start emptying trash automatically."
-              : "Ask your person to open Settings > Automation to shorten the time before trash is emptied.",
-          );
-        }
-
-        return undefined;
-      });
-
       const update = settings(record);
       const edit = machineChanges(record);
 
@@ -385,8 +367,43 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return yield* update.UpdatePolling(action.input, check);
         case "UpdateCleanup":
           return yield* update.UpdateCleanup(action.input, check);
-        case "UpdateAutomation":
-          return yield* update.UpdateAutomation(action.input, checkAutomation);
+
+        case "UpdateAutomation": {
+          const { reason: _, ...patch } = action.input;
+          const { emptyTrashDays, updateAgents } = patch;
+
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* lockRequests(owner);
+              const current = yield* automation.readForUpdate;
+              yield* check(current);
+
+              if (
+                emptyTrashDays === undefined ||
+                emptyTrashDays === null ||
+                !emptiesSooner(current, { emptyTrashDays })
+              ) {
+                return yield* update.UpdateAutomation(patch);
+              }
+
+              if (updateAgents !== undefined) {
+                return yield* invalid(
+                  "Set emptyTrashDays on its own, because your person has to approve it.",
+                );
+              }
+
+              return yield* askForApproval(caller, {
+                action: "EmptyTrashAutomatically",
+                target: "automation",
+                name: `after ${emptyTrashDays} days`,
+                input: action.input,
+                revision,
+                seen: [],
+              });
+            }),
+          );
+        }
+
         case "SetLibrarySettings":
           return yield* saveLibrarySettings(library, action.input, record, check).pipe(
             Effect.andThen(notices.publish("everyone", ["librarySettings"])),
@@ -700,7 +717,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                       ),
                     ),
                 }),
-                Effect.as({ applied: action }),
+                Effect.map((receipt) => receipt ?? { applied: action }),
                 rpcStorage,
               ),
     };

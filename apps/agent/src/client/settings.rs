@@ -117,6 +117,7 @@ impl Account {
                     | "folders"
                     | "update-agent"
                     | "forget"
+                    | "remove-machine"
             )
         ) && let Some(target) = query["target"].as_str()
             && (query["area"] != "update-agent" || target != "all")
@@ -266,7 +267,9 @@ impl Account {
         }
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
-                Some("machines" | "rescan" | "disk-use" | "folders" | "forget") => "machine-id",
+                Some(
+                    "machines" | "rescan" | "disk-use" | "folders" | "forget" | "remove-machine",
+                ) => "machine-id",
                 Some("trash" | "delete-copy" | "remove-worktree") => "inspection-id",
                 Some("update-agent") => "target",
                 _ if repo_action => "target",

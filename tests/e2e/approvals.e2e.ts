@@ -35,6 +35,7 @@ async function connectClient({ url }: { url: string }, browser: Browser, screen:
   const client = await startSignInClient(`${url}/mcp`, "Orchard notebook");
   await browser.goto(await client.requestSignIn());
   await screen.getByRole("checkbox", { name: "Allow repo and machine actions" }).check();
+  await screen.getByRole("checkbox", { name: "Allow changing settings" }).check();
   await button(screen, "Allow access").click();
   await expect(screen.getByText("The client got its answer.")).toBeVisible();
   await client.finishSignIn();
@@ -282,6 +283,73 @@ testDeletions(
       expect(
         JSON.stringify(await client.call("actions-list", { area: "empty-trash" })),
       ).not.toContain("clone-project");
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+const Automation = Schema.Struct({
+  revision: Schema.String,
+  current: Schema.Struct({ emptyTrashDays: Schema.NullOr(Schema.Int) }),
+});
+
+const Machines = Schema.Struct({
+  current: Schema.Array(Schema.Struct({ machineId: Schema.String, name: Schema.String })),
+});
+
+testOwner(
+  "[deterministic] a client can't change automatic emptying or remove a machine until its owner approves",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    const automation = async () =>
+      Schema.decodeUnknownSync(Automation)(
+        await client.call("actions-list", { area: "automation" }),
+      );
+
+    const machines = async () =>
+      Schema.decodeUnknownSync(Machines)(
+        await client.call("actions-list", { area: "remove-machine" }),
+      ).current;
+
+    const ask = async (action: string, revision: string, input: Record<string, string | number>) =>
+      Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", { action, revision, input }),
+      ).result.link;
+
+    try {
+      const { revision } = await automation();
+      await browser.goto(await ask("UpdateAutomation", revision, { emptyTrashDays: 7 }));
+      await expect(screen.getByText("Nothing is old enough to delete yet")).toBeVisible();
+      expect((await automation()).current.emptyTrashDays).toBe(null);
+      await button(screen, "Approve and save").click();
+      await expect(screen.getByText("The setting is saved")).toBeVisible();
+      expect((await automation()).current.emptyTrashDays).toBe(7);
+
+      const before = await machines();
+      const [machine] = before;
+
+      if (!machine) {
+        throw new Error("The hub lists no machines.");
+      }
+
+      const { machineId, name } = machine;
+
+      const page = Schema.decodeUnknownSync(Page)(
+        await client.call("actions-list", { area: "remove-machine", target: machineId }),
+      );
+
+      await browser.goto(await ask("RemoveMachine", page.revision, { machineId }));
+
+      await expect(
+        screen.getByRole("heading", { name: `Remove ${name} from FleetFrog?` }),
+      ).toBeVisible();
+
+      expect(await machines()).toEqual(before);
+      await button(screen, "Approve and remove").click();
+      await expect(screen.getByText("Removed from FleetFrog", { exact: true })).toBeVisible();
+      expect((await machines()).map((entry) => entry.machineId)).not.toContain(machineId);
     } finally {
       await client.close();
     }
