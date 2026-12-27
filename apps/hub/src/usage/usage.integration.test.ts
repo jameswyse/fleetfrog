@@ -1899,11 +1899,13 @@ test(
 
 for (const scenario of [
   "repeat",
+  "model on repeat",
   "partial",
   "gap",
   "missing row",
   "changed turn",
   "unnamed request",
+  "two gaps",
 ] as const) {
   test(
     `a Codex copy charges each request once (${scenario})`,
@@ -1911,6 +1913,8 @@ for (const scenario of [
       Effect.gen(function* () {
         const hub = yield* setup;
         const { history, reader, machineId, key, position } = hub;
+
+        const repeated = scenario === "repeat" || scenario === "model on repeat";
 
         const upload = Effect.fnUntraced(function* (day: number) {
           const at = `2026-06-0${day}T10:00:00Z`;
@@ -1928,10 +1932,10 @@ for (const scenario of [
               at,
               kind: "usage",
               turn:
-                (scenario === "repeat" || scenario === "changed turn") && day === 2
+                (repeated || scenario === "changed turn" || scenario === "two gaps") && day === 2
                   ? "new"
                   : "turn",
-              model: "gpt-5",
+              model: scenario === "model on repeat" && day === 1 && identified ? null : "gpt-5",
               request: null,
               ...(identified && { responseId: name }),
               last: counts(last),
@@ -1951,14 +1955,17 @@ for (const scenario of [
 
           const earlierReports = {
             repeat: [report("a", 10, 10, false), a],
+            "model on repeat": [a, report("a", 10, 10, false)],
             partial: [c],
             gap: [a, c],
             "missing row": [a, c],
             "changed turn": [a, c],
             "unnamed request": [a, c],
+            "two gaps": [a, c],
           };
 
-          const copiedReports = scenario === "repeat" ? [a] : [a, b, c];
+          const copiedReports = repeated ? [a] : scenario === "two gaps" ? [a, c] : [a, b, c];
+
           const events = day === 1 ? earlierReports[scenario] : copiedReports;
 
           const session = NativeSessionId.make(randomUUID());
@@ -1985,16 +1992,23 @@ for (const scenario of [
         const earlier = yield* upload(1);
         yield* readTokens(hub, reader.client);
         const copy = yield* upload(2);
-        assert.match(yield* readTokens(hub, reader.client), [
-          { input: scenario === "repeat" ? 10 : 60 },
-        ]);
+        const charged = yield* readTokens(hub, reader.client);
+        assert.equal(
+          charged.reduce((sum, row) => sum + row.input, 0),
+          repeated ? 10 : 60,
+        );
+
+        if (scenario !== "two gaps") {
+          assert.equal(charged.length, 1);
+        }
 
         const promptCost = (session: typeof SessionId.Type) =>
           reader
             .client("PromptTotals", { session })
             .pipe(Effect.map((rows) => rows.at(-1)?.cost?.known));
 
-        if (scenario === "repeat") {
+        if (repeated) {
+          assert(charged[0]?.cost);
           assert(yield* promptCost(earlier));
           assert.equal(yield* promptCost(copy), undefined);
         }
@@ -2008,6 +2022,93 @@ for (const scenario of [
             60,
           );
         }
+      }),
+    ),
+  );
+}
+
+for (const scenario of ["mutual replays", "purged source"] as const) {
+  test(
+    `Codex replays stop recounting when the available IDs settle (${scenario})`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, reader, machineId, key, position } = hub;
+        const at = "2026-06-03T10:00:00Z";
+        const counts = (input: number) => ({ input, output: input / 10, cached: 0, reasoning: 0 });
+
+        const report = (
+          responseId: string | undefined,
+          turn: string,
+          last: number,
+          total: number,
+        ) =>
+          line({
+            ...common,
+            at,
+            kind: "usage",
+            model: "gpt-5",
+            request: null,
+            turn,
+            ...(responseId && { responseId }),
+            last: counts(last),
+            total: counts(total),
+          });
+
+        const upload = Effect.fnUntraced(function* (reports: string[]) {
+          const session = NativeSessionId.make(randomUUID());
+
+          const pieces = [
+            header,
+            line({ ...common, kind: "user", at, body: "Inspect pipes" }),
+            ...reports,
+          ];
+
+          const saved = yield* history.append(machineId, {
+            ...key,
+            session,
+            position,
+            pieces,
+            target: pieces.length,
+          });
+
+          assert.equal(saved._tag, "Position");
+
+          return SessionId.make(session);
+        });
+
+        if (scenario === "mutual replays") {
+          yield* upload([
+            report("x", "a", 10, 10),
+            report("d", "b", 10, 20),
+            report(undefined, "Kx", 10, 10),
+            report("z", "Kz", 10, 20),
+          ]);
+          yield* readTokens(hub, reader.client);
+          yield* upload([
+            report("z", "c", 10, 20),
+            report("f", "e", 10, 30),
+            report(undefined, "Kz", 10, 20),
+            report("x", "r", 10, 30),
+            report("x", "Kx", 10, 10),
+          ]);
+          const totals = yield* readTokens(hub, reader.client).pipe(Effect.timeout("5 seconds"));
+          assert.match(totals, [{ input: 40, output: 4 }]);
+
+          return;
+        }
+
+        const source = yield* upload([report("x", "start", 10, 10), report("c", "shared", 30, 60)]);
+        yield* readTokens(hub, reader.client);
+        yield* upload([
+          report("c", "own", 30, 60),
+          report("d", "next", 10, 70),
+          report(undefined, "shared", 30, 60),
+        ]);
+        yield* readTokens(hub, reader.client);
+        const purge = yield* hub.rpc(hub.owner, { _tag: "Purge", session: source, otherCopies: 0 });
+        assert.equal(purge.outcome, "Success");
+        assert.match(yield* readTokens(hub, reader.client), [{ input: 70, output: 7 }]);
       }),
     ),
   );

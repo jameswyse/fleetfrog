@@ -135,7 +135,7 @@ export function codexTurnKey({ turn, total }: Usage) {
   return turn === null || total === null ? null : JSON.stringify([turn, total.input, total.output]);
 }
 
-function codexId({ responseId, last }: Usage) {
+export function codexId({ responseId, last }: Usage) {
   return responseId && last ? JSON.stringify(["codex", responseId, last.input, last.output]) : null;
 }
 
@@ -164,15 +164,28 @@ function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
   for (const report of reports) {
     const id = codexId(report);
 
-    if (id && report.model) {
-      models.set(id, report.model);
-    }
-
     const key = codexTurnKey(report);
 
     if (id && key && report.last) {
       const same = JSON.stringify([key, report.last.input, report.last.output]);
       byTurn.set(same, byTurn.has(same) && byTurn.get(same) !== id ? null : id);
+    }
+  }
+
+  function identity(report: Usage, key: string | null) {
+    const { last } = report;
+
+    return (
+      codexId(report) ??
+      (key && last ? (byTurn.get(JSON.stringify([key, last.input, last.output])) ?? null) : null)
+    );
+  }
+
+  for (const report of reports) {
+    const id = identity(report, codexTurnKey(report));
+
+    if (id && report.model && !models.has(id)) {
+      models.set(id, report.model);
     }
   }
 
@@ -226,9 +239,7 @@ function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
     const { last, total } = report;
     const key = codexTurnKey(report);
 
-    let id =
-      codexId(report) ??
-      (key && last ? (byTurn.get(JSON.stringify([key, last.input, last.output])) ?? null) : null);
+    let id = identity(report, key);
 
     if (!total) {
       if (!id || !last) {
@@ -260,9 +271,7 @@ function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
 
     if (
       !id &&
-      (prior
-        ? total.input >= prior.input && total.output >= prior.output
-        : last && sameUsage(total, last)) &&
+      (!prior || (total.input >= prior.input && total.output >= prior.output)) &&
       last &&
       pending.size &&
       explainsRise(charge, last, [])
@@ -280,6 +289,7 @@ function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
       }
     }
 
+    const start = prior;
     prior = total;
 
     if (last && sameUsage(last, charge)) {
@@ -288,7 +298,24 @@ function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
       continue;
     }
 
-    if (pending.size && last && id && explainsRise(charge, last, [...pending.values()])) {
+    if (start && pending.size && last && id && explainsRise(charge, last, [...pending.values()])) {
+      let { input, output } = start;
+
+      for (const [name, item] of pending) {
+        input += item.last.input;
+        output += item.last.output;
+        const turn = item.report.turn;
+
+        if (turn) {
+          const intermediate = JSON.stringify([turn, input, output]);
+          const same = JSON.stringify([intermediate, item.last.input, item.last.output]);
+
+          if (!byTurn.has(same)) {
+            byTurn.set(same, name);
+          }
+        }
+      }
+
       flush();
       record(index, report, last, key, id);
       continue;
@@ -304,7 +331,21 @@ function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
       if (id && last && explained?.(id, total, charge)) {
         record(index, report, last, key, id);
       } else {
-        record(index, report, charge, key, null, id ?? undefined);
+        const range = id
+          ? JSON.stringify([
+              "rise",
+              id,
+              total.input,
+              total.output,
+              charge.input,
+              charge.output,
+              charge.cached,
+              charge.cacheWrite ?? 0,
+              charge.reasoning,
+            ])
+          : null;
+
+        record(index, report, charge, key, range, id ?? undefined);
       }
     }
   }

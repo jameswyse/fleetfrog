@@ -267,6 +267,13 @@ test("an ID on a repeated total names the original Codex charge", () => {
   assert.equal(responses.length, 1);
   assert.match(responses, [{ model: "heron", at: original.at, input: 10, output: 1 }]);
   assert(responses[0]?.copyKey);
+
+  const reversed = modelResponses([
+    { ...original, responseId: "resp-a" },
+    { ...original, model: repeat.model, at: repeat.at },
+  ]);
+
+  assert.match(reversed.responses, [{ model: "heron", at: original.at, input: 10, output: 1 }]);
 });
 test("a late replay does not undo an already explained Codex rise", () => {
   const named = (responseId: string, n: number, total: number | null) => ({
@@ -285,6 +292,12 @@ test("a late replay does not undo an already explained Codex rise", () => {
   ];
 
   assert.match(sessionTokens(events), { input: 100, output: 10, unresolved: 0 });
+
+  const unnamed = events.map((event, i) =>
+    i === 3 ? { ...common, last: event.last, total: event.total } : event,
+  );
+
+  assert.match(sessionTokens(unnamed), { input: 100, output: 10, unresolved: 0 });
 });
 
 test("a running total can confirm an identified report after the agent has consumed its ID", () => {
@@ -297,6 +310,16 @@ test("a running total can confirm an identified report after the agent has consu
   assert.match(sessionTokens([pending, { ...repeat, total: pending.last }]), {
     input: 20,
     output: 2,
+    unresolved: 0,
+  });
+});
+
+test("an inherited running total confirms a named report at the start of a resumed session", () => {
+  const last = counts(10, 1);
+  const pending = { ...common, last, responseId: "resp-a" };
+  assert.match(sessionTokens([pending, { ...common, last, total: counts(110, 11) }]), {
+    input: 10,
+    output: 1,
     unresolved: 0,
   });
 });

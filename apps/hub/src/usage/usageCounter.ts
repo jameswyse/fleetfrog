@@ -10,6 +10,7 @@ import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import {
+  codexId,
   codexTurnKey,
   modelResponses,
   peerBreakdown,
@@ -107,7 +108,7 @@ export const recordedResponses = Effect.fnUntraced(function* (
 
   const copies = yield* sql`with peers as (
     select distinct r.session from jsonb_to_recordset(${JSON.stringify(missing)}::jsonb) m(session uuid,key text)
-    join history_responses r on r.owner=${owner} and r.key=m.key and r.session<>m.session
+    join history_responses r on r.owner=${owner} and r.key in (m.key,'reported/'||m.key) and r.session<>m.session
   )
   select e.session,e.details from peers p join history_events e using(session)
   join history_sessions s on s.owner=e.owner and s.session=e.session
@@ -218,18 +219,43 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   const { held, unusable } = heldResponses(session, counted.get(session) ?? modelResponses([]));
 
-  const holdings = JSON.stringify(
-    held.flatMap((response) =>
-      [...responseKeys(response), ...(response.gapEnd ? [`gap/${response.gapEnd}`] : [])].map(
-        (key) => ({
-          key,
-          at: response.at,
-          output: response.output,
-          alias: key === response.copyKey ? response.key : null,
-        }),
-      ),
-    ),
+  const reported = new Set<string>();
+
+  for (const event of events) {
+    const turn = codexTurnKey(event);
+    const id = codexId(event);
+
+    if (turn && event.last) {
+      reported.add(turn);
+    }
+
+    if (id) {
+      reported.add(id);
+    }
+  }
+
+  const keys = held.flatMap((response) =>
+    responseKeys(response).map((key) => {
+      reported.delete(key);
+
+      return {
+        key,
+        at: response.at,
+        output: response.output,
+        alias: key === response.copyKey ? response.key : null,
+      };
+    }),
   );
+
+  const first = held[0];
+
+  if (first) {
+    for (const key of reported) {
+      keys.push({ key: `reported/${key}`, at: first.at, output: 0, alias: null });
+    }
+  }
+
+  const holdings = JSON.stringify(keys);
 
   yield* sql`with holdings as (
       select * from jsonb_to_recordset(${holdings}::jsonb) as r(key text,at timestamptz,output bigint,alias text)
@@ -242,7 +268,8 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
     ), affected as (
       select key from changed
       union select alias from holdings join changed using(key) where alias is not null
-      union select 'gap/' || key from changed where key like '["codex",%'
+      union select 'reported/' || key from changed where key like '[%'
+      union select substr(key,length('reported/')+1) from changed where key like 'reported/%'
     ), recounted as (
       update history_sessions s set counted_chain=null
       where s.owner=${owner} and s.session<>${session} and s.session=any(array(
