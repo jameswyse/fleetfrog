@@ -47,10 +47,12 @@ struct State {
     stashes: u64,
     uncommitted: u64,
     #[serde(default, deserialize_with = "sent")]
-    unpushed_branches: Option<Option<Vec<String>>>,
+    unpushed_branches: Option<Option<u64>>,
+    #[serde(default)]
+    unpushed_branch_names: Vec<String>,
 }
 
-fn sent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<Vec<String>>>, D::Error> {
+fn sent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<u64>>, D::Error> {
     Option::deserialize(value).map(Some)
 }
 
@@ -76,16 +78,21 @@ fn work_summary<'a>(copies: impl IntoIterator<Item = &'a Copy>, show_names: bool
         if let Some(operation) = &state.operation {
             parts.push(format!("{} in progress", operation.to_lowercase()));
         }
-        let unpushed = state.unpushed_branches.as_ref().and_then(Option::as_deref);
-        let branches = match unpushed {
-            Some(branches) if show_names => {
-                names.extend(branches.iter().map(String::as_str).filter(|name| {
-                    state.ahead.unwrap_or(0) == 0 || copy.branch.as_deref() != Some(*name)
-                }));
-                0
-            }
-            Some(branches) if state.ahead.unwrap_or(0) == 0 => branches.len() as u64,
-            _ => 0,
+        let branches = if show_names && !state.unpushed_branch_names.is_empty() {
+            names.extend(
+                state
+                    .unpushed_branch_names
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|name| {
+                        state.ahead.unwrap_or(0) == 0 || copy.branch.as_deref() != Some(*name)
+                    }),
+            );
+            0
+        } else if state.ahead.unwrap_or(0) == 0 {
+            state.unpushed_branches.flatten().unwrap_or(0)
+        } else {
+            0
         };
         uncounted |= state.ahead.is_none() || matches!(state.unpushed_branches, Some(None));
         for (total, value) in totals.iter_mut().zip([

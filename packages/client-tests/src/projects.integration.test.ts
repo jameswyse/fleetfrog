@@ -442,7 +442,7 @@ test(
               ahead: 0,
               behind: 3,
               stashes: 1,
-              unpushedBranches: [],
+              unpushedBranches: 0,
             },
           },
           { path: "/work/old-orchard", archived: true, state: null },
@@ -456,7 +456,14 @@ test(
           {
             key: "remote:example.test/cellar",
             copies: [
-              { state: { ...cleanTree, stashes: 0, unpushedBranches: ["racking"] } },
+              {
+                state: {
+                  ...cleanTree,
+                  stashes: 0,
+                  unpushedBranches: 1,
+                  unpushedBranchNames: ["racking"],
+                },
+              },
               { path: "/work/cellar-tree", state: { ...cleanTree, ahead: 1 } },
             ],
           },

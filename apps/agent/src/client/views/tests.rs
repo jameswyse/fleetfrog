@@ -290,7 +290,8 @@ fn work_that_could_not_be_counted_is_not_none() {
 fn repo_details_and_local_work_name_unpushed_branches() {
     let mut answer = local();
     answer["repositories"][0]["copies"][0]["branch"] = json!("main");
-    answer["repositories"][0]["copies"][0]["state"]["unpushedBranches"] =
+    answer["repositories"][0]["copies"][0]["state"]["unpushedBranches"] = json!(2);
+    answer["repositories"][0]["copies"][0]["state"]["unpushedBranchNames"] =
         json!(["main", "grafting"]);
     for command in ["repos-show", "repos-local"] {
         let shown = at(80, command, &answer, json!({}));
