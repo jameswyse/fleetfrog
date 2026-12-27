@@ -9,13 +9,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
-
 jobs:
   build:
     name: Build
+    concurrency:
+      group: ci-build-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: &supersede ${{ github.event_name == 'pull_request' }}
     runs-on: &linux >-
       ${{
         vars.USE_BOAT == 'true' &&
@@ -53,22 +52,13 @@ jobs:
           key: agent-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/agent/Cargo.toml', 'apps/agent/Cargo.lock', 'apps/agent/rust-toolchain.toml') }}
       - run: pnpm build --continue=always
 
-  checks:
-    name: ${{ matrix.suite }}
+  static:
+    name: Static checks
+    concurrency:
+      group: ci-static-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
     runs-on: *linux
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - suite: Static checks
-            command: pnpm check --concurrency=2
-          - suite: Linux agent tests
-            command: pnpm test:unit --filter=@fleetfrog/agent
-          - suite: Hub tests
-            command: pnpm test:unit --filter=@fleetfrog/hub
-          - suite: Other unit tests
-            command: pnpm test:unit --filter='!@fleetfrog/agent' --filter='!@fleetfrog/hub' --concurrency=1 --continue=always
     steps:
       - *checkout
       - *install
@@ -76,21 +66,74 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .turbo/cache
-          key: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
-          restore-keys: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
-      - run: ${{ matrix.command }}
+          key: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
+          restore-keys: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+      - run: pnpm check --concurrency=2
+
+  linux-agent:
+    name: Linux agent tests
+    concurrency:
+      group: ci-linux-agent-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
+    runs-on: *linux
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *install
+      - *task-cache
+      - run: pnpm test:unit --filter=@fleetfrog/agent
+
+  hub-tests:
+    name: Hub tests
+    concurrency:
+      group: ci-hub-tests-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
+    runs-on: *linux
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *install
+      - *task-cache
+      - run: pnpm test:unit --filter=@fleetfrog/hub
+
+  other-unit-tests:
+    name: Other unit tests
+    concurrency:
+      group: ci-other-unit-tests-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
+    needs: build
+    if: &after-build ${{ !cancelled() && needs.build.result != 'cancelled' }}
+    runs-on: *linux
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *install
+      - *task-cache
+      - &restore-builds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: *build-cache
+      - run: pnpm test:unit --filter='!@fleetfrog/agent' --filter='!@fleetfrog/hub' --concurrency=1 --continue=always
 
   verify:
     name: Verify
-    needs: [build, checks]
+    needs: [build, static, linux-agent, hub-tests, other-unit-tests, invariants]
     if: always()
     runs-on: *linux
     timeout-minutes: 2
     steps:
-      - run: test "${{ needs.build.result }}" = success && test "${{ needs.checks.result }}" = success
+      - run: |
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.static.result }}" = success
+          test "${{ needs.linux-agent.result }}" = success
+          test "${{ needs.hub-tests.result }}" = success
+          test "${{ needs.other-unit-tests.result }}" = success
+          test "${{ needs.invariants.result }}" = success
 
   invariants:
     name: Project invariants
+    concurrency:
+      group: ci-invariants-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
     runs-on: *linux
     timeout-minutes: 30
     steps:
@@ -101,6 +144,9 @@ jobs:
 
   macos-cache:
     name: Check the macOS agent cache
+    concurrency:
+      group: ci-macos-cache-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
     if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -132,8 +178,11 @@ jobs:
 
   agents-macos:
     name: Agents on macOS
+    concurrency:
+      group: ci-agents-macos-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
     needs: macos-cache
-    if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.outputs.status != 'HIT' }}
+    if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.result != 'cancelled' && needs.macos-cache.outputs.status != 'HIT' }}
     runs-on: macos-15
     steps:
       - *checkout
@@ -144,8 +193,11 @@ jobs:
 
   e2e:
     name: Deterministic e2e (${{ matrix.width }}, ${{ matrix.shard }}/3)
+    concurrency:
+      group: ci-e2e-${{ matrix.width }}-${{ matrix.shard }}-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
     needs: build
-    if: ${{ !cancelled() }}
+    if: *after-build
     timeout-minutes: 20
     runs-on: *linux
     strategy:
@@ -156,15 +208,19 @@ jobs:
     steps:
       - *checkout
       - *install
-      - &restore-builds
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with: *build-cache
+      - *restore-builds
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --only-shell chromium
-      - run: pnpm test:e2e:deterministic --shard ${{ matrix.shard }}/3
+      - run: |
+          if [[ ${{ matrix.shard }} == 3 ]]; then
+            pnpm test:e2e:deterministic tests/e2e/sessions.e2e.ts
+          else
+            mapfile -d '' -t files < <(git ls-files -z 'tests/e2e/*.e2e.ts' ':!tests/e2e/sessions.e2e.ts')
+            pnpm test:e2e:deterministic --shard ${{ matrix.shard }}/2 "${files[@]}"
+          fi
         env:
           FLEETFROG_E2E_NARROW: ${{ matrix.width == 'phone' && '1' || '0' }}
       - name: Save browser failure diagnostics
@@ -181,8 +237,11 @@ jobs:
 
   hub-image:
     name: Hub image
+    concurrency:
+      group: ci-hub-image-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: *supersede
     needs: build
-    if: ${{ !cancelled() }}
+    if: *after-build
     runs-on: *linux
     timeout-minutes: 20
     steps:
