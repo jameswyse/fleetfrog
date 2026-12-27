@@ -48,7 +48,12 @@ export const SystemInfo = Schema.Struct({
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
   memoryBytes: Amount,
   bootedAt: Schema.DateTimeUtc,
-  versions: Schema.Struct({ git: Schema.NullOr(ReportedText) }),
+  versions: Schema.Struct({
+    git: Schema.NullOr(ReportedText),
+    node: Schema.optionalKey(ReportedText),
+    pnpm: Schema.optionalKey(ReportedText),
+    docker: Schema.optionalKey(ReportedText),
+  }),
 });
 export type SystemInfo = typeof SystemInfo.Type;
 

@@ -25,7 +25,6 @@ import { AppRoute, titles } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { compareVersionsTitle } from "../fleet/agentVersions.ts";
 import { kinds } from "../library/libraryTypes.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
 import { sessionTitle } from "../sessions/sessionsView.ts";
@@ -97,9 +96,9 @@ const mainPages = [
 );
 
 const compareVersions = pageAt(AppRoute.Fleet({ search: { compare: true } }), {
-  name: compareVersionsTitle,
+  name: "Compare coding agent and developer tool versions",
   within: "Fleet",
-  words: "installed outdated behind",
+  words: "installed outdated behind node node.js pnpm git docker",
   mark: icon(GitCompareArrows),
 });
 
