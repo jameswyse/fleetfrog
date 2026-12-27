@@ -1,5 +1,5 @@
 import { DateTime, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, Statement } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -86,6 +86,15 @@ const watchedStates = DiskUseMeasurements.use(({ watch }) =>
   ),
 );
 
+const report = Effect.fnUntraced(function* (requestId: string, bytes: number) {
+  const measurements = yield* DiskUseMeasurements;
+  yield* measurements.receive({
+    machineId,
+    requestId,
+    result: { _tag: "Measured", use: diskUse(bytes) },
+  });
+});
+
 const layer = DiskUseMeasurements.layer.pipe(Layer.provideMerge(TestAgentSessions));
 
 test(
@@ -95,13 +104,6 @@ test(
       const measurements = yield* DiskUseMeasurements;
       const commands = yield* connectPump;
       const states = yield* watchedStates;
-
-      const report = (requestId: string, bytes: number) =>
-        measurements.receive({
-          machineId,
-          requestId,
-          result: { _tag: "Measured", use: diskUse(bytes) },
-        });
 
       assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
 
@@ -139,13 +141,6 @@ test(
       const states = yield* watchedStates;
       const locked = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
-
-      const report = (requestId: string, bytes: number) =>
-        measurements.receive({
-          machineId,
-          requestId,
-          result: { _tag: "Measured", use: diskUse(bytes) },
-        });
 
       assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
       yield* measurements.measure(machineId);
@@ -251,6 +246,74 @@ test(
       assert.deepEqual(yield* Queue.take(states), ["Failed", null]);
       yield* AgentSessions.use((sessions) => sessions.refresh([machineId]));
       assert.equal((yield* Queue.take(older))._tag, "Refresh");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "a measurement stops after two restarts and a new request has its own retry limit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const states = yield* watchedStates;
+      const commands = yield* connectPump;
+      assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
+      yield* measurements.measure(machineId);
+      yield* nextMeasuring(commands);
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+
+      for (let retry = 0; retry < 2; retry++) {
+        yield* sessions.disconnect(machineId);
+        yield* nextMeasuring(yield* connect());
+        assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+      }
+
+      yield* sessions.disconnect(machineId);
+      assert.deepEqual(yield* Queue.take(states), ["Failed", null]);
+      const back = yield* connect();
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(back))._tag, "Refresh");
+
+      yield* measurements.measure(machineId);
+      yield* nextMeasuring(back);
+      yield* nextMeasuring(yield* connect());
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "a delayed write from the previous connection cannot overwrite the completed retry",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      yield* measurements.measure(machineId);
+
+      const old = yield* report(yield* nextMeasuring(commands), 40).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(statement),
+          ),
+        ),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(entered);
+      const retry = yield* nextMeasuring(yield* connect());
+      yield* report(retry, 70);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(old);
+
+      const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(state?.measurement._tag, "Idle");
+      assert.equal(state?.latest?.groups[0]?.bytes, 70);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
