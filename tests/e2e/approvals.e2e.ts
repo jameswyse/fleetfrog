@@ -1,12 +1,15 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect } from "e2e";
 import { Schema } from "effect";
 
-import { fixturePaths, workingTreeChanges } from "../../tools/e2e/repositories.ts";
+import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
-import { button, testOwner } from "./testOwner.ts";
+import { button, createOwnerTest, testOwner } from "./testOwner.ts";
+
+import type { Browser } from "@e2e-dev/web";
+import type { Screen } from "e2e";
 
 const Copies = Schema.Struct({
   revision: Schema.String,
@@ -28,18 +31,23 @@ const State = Schema.Struct({
   current: Schema.Array(Schema.Struct({ state: Schema.String })),
 });
 
+async function connectClient({ url }: { url: string }, browser: Browser, screen: Screen) {
+  const client = await startSignInClient(`${url}/mcp`, "Orchard notebook");
+  await browser.goto(await client.requestSignIn());
+  await screen.getByRole("checkbox", { name: "Allow repo and machine actions" }).check();
+  await button(screen, "Allow access").click();
+  await expect(screen.getByText("The client got its answer.")).toBeVisible();
+  await client.finishSignIn();
+
+  return client;
+}
+
 testOwner(
   "[deterministic] a client's discard runs only once its owner has reviewed and approved it",
   async ({ fleet, browser, screen }) => {
-    const client = await startSignInClient(`${fleet.url}/mcp`, "Orchard notebook");
+    const client = await connectClient(fleet, browser, screen);
 
     try {
-      await browser.goto(await client.requestSignIn());
-      await screen.getByRole("checkbox", { name: "Allow repo and machine actions" }).check();
-      await button(screen, "Allow access").click();
-      await expect(screen.getByText("The client got its answer.")).toBeVisible();
-      await client.finishSignIn();
-
       const { dirty } = fixturePaths(fleet.directory);
       const before = workingTreeChanges(dirty);
 
@@ -102,6 +110,178 @@ testOwner(
       await expect(screen.getByText("The changes are in the Trash")).toBeVisible();
       expect(workingTreeChanges(dirty)).toBe("");
       expect(await stateOf(requestId)).toBe("Done");
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+const Inspectable = Schema.Struct({
+  revision: Schema.String,
+  current: Schema.Array(Schema.Struct({ machineId: Schema.String, path: Schema.String })),
+});
+
+const Started = Schema.Struct({ result: Schema.Struct({ inspectionId: Schema.String }) });
+const Inspected = Schema.Struct({ current: Schema.Struct({ state: Schema.String }) });
+const Page = Schema.Struct({ revision: Schema.String });
+
+const Trashed = Schema.Struct({
+  revision: Schema.String,
+  current: Schema.Array(
+    Schema.Struct({
+      machineId: Schema.String,
+      name: Schema.String,
+      item: Schema.TaggedStruct("Checkout", { id: Schema.String }),
+    }),
+  ),
+});
+
+function copyAt<Copy extends { path: string }>(
+  { current }: { current: ReadonlyArray<Copy> },
+  folder: string,
+) {
+  const copy = current.find((item) => item.path === folder);
+
+  if (!copy) {
+    throw new Error(`The hub doesn't list ${folder}.`);
+  }
+
+  return copy;
+}
+
+const testDeletions = createOwnerTest((directory) => {
+  const { clean, dirty, removableWorktree } = fixturePaths(directory);
+  writeFileSync(path.join(clean, "ignored.txt"), "Only on this machine\n");
+  git(dirty, "worktree", "add", removableWorktree, "feature/e2e");
+  writeFileSync(path.join(removableWorktree, "README.md"), "Worktree changes\n");
+  writeFileSync(path.join(removableWorktree, "ignored.txt"), "Ignored in the worktree\n");
+});
+
+testDeletions(
+  "[deterministic] a client's permanent deletions run only once its owner has reviewed and approved them",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+    const { clean, clone, dirty, removableWorktree } = fixturePaths(fleet.directory);
+
+    const inspect = async (checkout: string, folder: string) => {
+      const all = Schema.decodeUnknownSync(Copies)(
+        await client.call("actions-list", { area: "fetch", target: "all" }),
+      );
+
+      const target = copyAt(all, checkout).repositoryKey;
+
+      const copies = Schema.decodeUnknownSync(Inspectable)(
+        await client.call("actions-list", { area: "inspect", target }),
+      );
+
+      const { machineId } = copyAt(copies, folder);
+
+      const { result } = Schema.decodeUnknownSync(Started)(
+        await client.call("actions-run", {
+          action: "Inspect",
+          revision: copies.revision,
+          input: { target, machineId, path: folder },
+        }),
+      );
+
+      await expect
+        .poll(
+          async () =>
+            Schema.decodeUnknownSync(Inspected)(
+              await client.call("actions-list", {
+                area: "inspection",
+                target: result.inspectionId,
+              }),
+            ).current.state,
+        )
+        .toBe("Checked");
+
+      return result.inspectionId;
+    };
+
+    const act = async (area: string, action: string, inspectionId: string) => {
+      const { revision } = Schema.decodeUnknownSync(Page)(
+        await client.call("actions-list", { area, target: inspectionId }),
+      );
+
+      return client.call("actions-run", { action, revision, input: { inspectionId } });
+    };
+
+    const linkIn = (receipt: unknown) => Schema.decodeUnknownSync(Receipt)(receipt).result.link;
+
+    try {
+      const worktree = await inspect(dirty, removableWorktree);
+      const removal = linkIn(await act("remove-worktree", "RemoveWorktree", worktree));
+      await browser.goto(removal);
+      const lost = screen.getByRole("region", { name: "What would be lost" });
+      const saved = screen.getByRole("region", { name: "Changes you can get back" });
+      await expect(lost.getByText("ignored.txt")).toBeVisible({ timeout: 30_000 });
+      await expect(saved.getByText("README.md")).toBeVisible();
+      writeFileSync(path.join(removableWorktree, "notes.txt"), "Written after the page opened\n");
+      await button(screen, "Show what changed").click({ timeout: 30_000 });
+      await expect(saved.getByText("notes.txt")).toBeVisible();
+      expect(existsSync(removableWorktree)).toBe(true);
+      await button(screen, "Approve and remove").click();
+      await expect(screen.getByText("Removed, and its changes are in a new stash")).toBeVisible();
+      expect(existsSync(removableWorktree)).toBe(false);
+
+      expect(
+        git(dirty, "stash", "show", "--include-untracked", "--name-only", "stash@{0}").split("\n"),
+      ).toEqual(["README.md", "notes.txt"]);
+
+      expect(git(dirty, "branch", "--list", "feature/e2e")).toContain("feature/e2e");
+
+      const copy = await inspect(clean, clean);
+      const deletion = linkIn(await act("delete-copy", "DeleteCopy", copy));
+      await browser.goto(deletion);
+      await expect(lost.getByText("ignored.txt")).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText(/It has no remote/)).toBeVisible();
+      expect(existsSync(clean)).toBe(true);
+      await button(screen, "Approve and delete").click();
+      await expect(screen.getByText("Permanently deleted")).toBeVisible();
+      expect(existsSync(clean)).toBe(false);
+
+      await act("trash", "Trash", await inspect(clone, clone));
+
+      const listTrash = async () =>
+        Schema.decodeUnknownSync(Trashed)(
+          await client.call("actions-list", { area: "empty-trash", target: "all" }),
+        );
+
+      await expect
+        .poll(async () => {
+          const repos = await client.call("actions-list", { area: "empty-trash" });
+
+          return JSON.stringify(repos);
+        })
+        .toContain("clone-project");
+
+      const { revision, current } = await listTrash();
+      expect(current.map(({ name }) => name)).toEqual([clone]);
+
+      const emptying = linkIn(
+        await client.call("actions-run", {
+          action: "EmptyTrash",
+          revision,
+          input: {
+            target: "all",
+            items: current.map(({ machineId, item }) => ({ machineId, item })),
+          },
+        }),
+      );
+
+      await browser.goto(emptying);
+
+      await expect(
+        screen.getByRole("region", { name: "Items to delete" }).getByText(/clone-project/),
+      ).toBeVisible();
+
+      await button(screen, "Approve and delete").click();
+      await expect(screen.getByText("Permanently deleted")).toBeVisible();
+
+      expect(
+        JSON.stringify(await client.call("actions-list", { area: "empty-trash" })),
+      ).not.toContain("clone-project");
     } finally {
       await client.close();
     }

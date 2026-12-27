@@ -51,16 +51,21 @@ Every client you allow can read all your projects, everything in your Library an
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs the dashboard. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
-A client can also ask to discard changes in a repo or permanently delete a Library item, and nothing happens until [you approve it](#approve-a-request). No client can empty the Trash or delete projects, sessions or records. Only you can confirm a result or mark a problem as not worth fixing.
+A client can also ask to discard changes in a repo, delete a copy for good, delete items in the Trash, remove a worktree that holds work, or permanently delete a Library item. Nothing happens until [you approve it](#approve-a-request). No client can delete projects, sessions or records. Only you can confirm a result or mark a problem as not worth fixing.
 
 In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Its access doesn't expire.
 
 ## Approve a request
 
-When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If a file is added, removed or changes state after you open the page, you review it again. Editing a listed file again doesn't count.
+When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If that changes after you open the page, you review it again.
 
-- **Discarding changes** in a repo needs **Allow repo and machine actions**, and only an admin can approve it. The changes go to the Trash. A new folder is one entry in the list, and everything in it goes. Update the agent on the machine first.
+- **Discarding changes** in a repo puts them in the Trash. A new folder is one entry in the list, and everything in it goes. Editing a listed file again doesn't need another review.
+- **Deleting a copy for good** skips the Trash. FleetFrog checks the folder when you open the page and names what you'd lose, such as unpushed branches, stashes, and changed and ignored files.
+- **Removing a worktree** needs your approval when it holds changes, ignored files or a lock. Its changes go to a new stash or the Trash, and its branch stays. Its ignored files are deleted for good.
+- **Deleting items in the Trash** deletes only the ones listed. FleetFrog can't look inside a copy that's already in the Trash, so restore it first if you aren't sure.
 - **Permanently deleting a Library item** needs **Allow editing projects and saving to the Library**. It erases every version at once, skips the Trash and can't be undone.
+
+All but the last need **Allow repo and machine actions**, and only an admin can approve them. Update the agent on the machine first.
 
 Approve only what you asked for. A request lasts 24 hours, and only you can open it. The agent can see whether you approved it and how it went.
 

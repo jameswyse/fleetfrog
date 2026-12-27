@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const SCANNED: &str = "This is from the last scan, which leaves some out if there are many.";
+const ASKS: &str = "Nothing changes until you approve it.";
 const OTHERS: &str = "Add --json to see what to give for the others.";
 
 #[derive(Deserialize)]
@@ -75,7 +76,7 @@ impl Item {
             _ => self.only_here(),
         };
         let work = if self.is_default {
-            format!("{work}, default branch")
+            format!("default branch, {work}")
         } else {
             work
         };
@@ -242,7 +243,7 @@ pub fn question(page: &mut Page, current: &Value, area: &str, change: &Value) ->
     })
 }
 
-fn worktree_contents(page: &mut Page, current: &Value) -> Option<()> {
+fn worktree_contents(page: &mut Page, current: &Value, discards: bool) -> Option<()> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Worktree {
@@ -251,6 +252,13 @@ fn worktree_contents(page: &mut Page, current: &Value) -> Option<()> {
         sha: Option<String>,
         unreachable_commits: u64,
         blocked: Option<String>,
+        changed_files: u64,
+        untracked_files: u64,
+        ignored: Ignored,
+    }
+    #[derive(Deserialize)]
+    struct Ignored {
+        total: u64,
     }
     let tree: Worktree = read(current)?;
     inspections::place(page, current)?;
@@ -283,6 +291,22 @@ fn worktree_contents(page: &mut Page, current: &Value) -> Option<()> {
         ),
     };
     page.prose(0, Tone::Plain, &one_line(&format!("{goes} {kept}")), None);
+    if tree.changed_files + tree.untracked_files > 0 {
+        let changes = if discards {
+            "Its changes go to the Trash."
+        } else {
+            "Its changes go to a new stash in the repo."
+        };
+        page.prose(0, Tone::Plain, changes, None);
+    }
+    if tree.ignored.total > 0 {
+        page.prose(
+            0,
+            Tone::Warning,
+            "Its ignored files are deleted for good.",
+            None,
+        );
+    }
     page.prose(
         0,
         Tone::Quiet,
@@ -293,27 +317,40 @@ fn worktree_contents(page: &mut Page, current: &Value) -> Option<()> {
 }
 
 pub fn worktree(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
-    worktree_contents(page, current)?;
+    worktree_contents(page, current, false)?;
     if current["blocked"].is_null() {
+        let asks = current["needsApproval"] == true;
         page.hint(
-            "Remove it with",
+            if asks {
+                "Ask to remove it with"
+            } else {
+                "Remove it with"
+            },
             format!(
                 "fleetfrog actions run remove-worktree --target {}",
                 shell_word(typed(input, "target"))
             ),
         );
+        if asks {
+            page.note(ASKS);
+        }
     }
     Some(())
 }
 
-pub fn worktree_question(page: &mut Page, current: &Value) -> Option<String> {
-    worktree_contents(page, current)?;
+pub fn worktree_question(page: &mut Page, current: &Value, change: &Value) -> Option<String> {
+    worktree_contents(page, current, change["changes"] == "Discard")?;
     page.gap();
-    Some(format!(
-        "Remove the worktree {} on {}?",
+    let tree = format!(
+        "the worktree {} on {}",
         one_line(current["path"].as_str()?),
         one_line(current["name"].as_str()?)
-    ))
+    );
+    Some(if current["needsApproval"] == true {
+        format!("Ask to remove {tree}? {ASKS}")
+    } else {
+        format!("Remove {tree}?")
+    })
 }
 
 pub fn started(page: &mut Page, applied: &str, answer: &Value, input: &Value) -> Option<()> {

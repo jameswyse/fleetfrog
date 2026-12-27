@@ -21,6 +21,7 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   DiskReadings,
@@ -84,14 +85,18 @@ const adminAreas = [
   "archive",
   "unarchive",
   "trash",
+  "delete-copy",
   "delete-branches",
   "drop-stashes",
   "remove-worktree",
   "restore",
+  "empty-trash",
   "forget",
 ] as const satisfies ReadonlyArray<FleetArea>;
 
 const isAdminArea = Schema.is(Schema.Literals(adminAreas));
+
+const isApprovalAction = Schema.is(ApprovalAction);
 
 const adminActions: ReadonlySet<string> = new Set([
   "Inspect",
@@ -146,11 +151,15 @@ const descriptions = {
   Archive: "Move one or more copies to the Archive folder on their machine.",
   Unarchive: "Move one or more archived copies back.",
   Trash: "Move an inspected copy to the Trash on its machine. It can be restored.",
+  DeleteCopy:
+    "Ask your person to approve deleting an inspected copy for good, skipping the Trash. Nothing changes until your person approves.",
   DeleteBranches: "Move one or more local branches to the Trash on their machine.",
   DropStashes: "Move one or more stashes to the Trash on their machine.",
   RemoveWorktree:
-    "Remove an inspected linked worktree and its caches. Its branch stays in the repo.",
+    "Remove an inspected linked worktree and its caches. Its branch stays in the repo. If it holds changes, ignored files or a lock, your person approves it first.",
   Restore: "Put back copies, branches or stashes from the Trash.",
+  EmptyTrash:
+    "Ask your person to approve deleting items in the Trash for good. Nothing changes until your person approves.",
   ForgetCopy: "Stop listing a copy FleetFrog can't reach. No files are deleted.",
 };
 
@@ -297,7 +306,7 @@ function settledHelp({ batch, runs }: BatchDetail) {
   }
 
   const staleInspection =
-    (batch.kind === "Trash" || batch.kind === "RemoveWorktree") &&
+    (batch.kind === "Trash" || batch.kind === "RemoveWorktree" || batch.kind === "Delete") &&
     runs.some(
       ({ run: { state } }) =>
         state._tag === "Finished" &&
@@ -335,7 +344,7 @@ function batchPage({ batch, runs }: BatchDetail) {
         machineName,
         repositoryKey,
         path,
-        ...(request._tag === "Restore" && { item: request.target }),
+        ...((request._tag === "Restore" || request._tag === "Purge") && { item: request.target }),
         state: status,
         canCancel: canCancel(run),
       };
@@ -863,7 +872,7 @@ export const fleetActions = Effect.gen(function* () {
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        if (action._tag === "Discard") {
+        if (isApprovalAction(action._tag)) {
           yield* lockRequests(caller.owner);
         }
 
@@ -887,6 +896,16 @@ export const fleetActions = Effect.gen(function* () {
 
         if (!mayRun(caller.role, batchTier(request))) {
           return yield* new Denied();
+        }
+
+        if ("ask" in plan && plan.ask) {
+          const { input, ...ask } = plan.ask;
+          const reason = "reason" in action.input ? action.input.reason : undefined;
+
+          return yield* askForApproval(caller, {
+            ...ask,
+            input: { ...input, ...(reason !== undefined && { reason }) },
+          });
         }
 
         if (action._tag === "Discard") {

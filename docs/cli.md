@@ -70,7 +70,7 @@ For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls eve
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
-`actions run discard` and `actions run library-item` change nothing by themselves. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
+`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy` and `empty-trash`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
 Admins can also look after machines:
 
@@ -81,10 +81,12 @@ fleetfrog actions run update-agent --target all
 fleetfrog actions run folders --target studio change=Add 'path=~/Work'
 fleetfrog actions run archive --target orchard 'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'
 fleetfrog actions run trash --target "$inspection"
+fleetfrog actions run delete-copy --target "$inspection"
 fleetfrog actions run remove-worktree --target "$inspection"
 fleetfrog actions list delete-branches --target orchard
 fleetfrog actions list drop-stashes --target orchard
 fleetfrog actions list restore --target studio
+fleetfrog actions run empty-trash --target studio
 ```
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
@@ -93,7 +95,9 @@ fleetfrog actions list restore --target studio
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. The result lists the copies FleetFrog stops tracking until you add the folder again.
 - `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. Take each `machineId` and `path` from the list. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
 - `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes.
-- `remove-worktree` deletes the folder of the linked worktree you inspected, caches included. Its branch stays in the repo. The machine's agent must be at least as new as the hub. It refuses if the worktree has uncommitted changes, ignored files other than caches, or a rebase, merge or other Git operation in progress.
+- `delete-copy` asks to delete the copy you inspected for good, skipping the Trash. Remove its linked worktrees first.
+- `empty-trash` asks to delete everything in the Trash for a repo, a machine or `all`. To choose items, pass them from the list, such as `'items=[{"machineId":"…","item":{"_tag":"Checkout","id":"…"}}]'`.
+- `remove-worktree` deletes the folder of the linked worktree you inspected, caches included. Its branch stays in the repo. The machine's agent must be at least as new as the hub. If it has changes, ignored files other than caches, or a lock, you approve it first. Its changes go to a new stash, or to the Trash with `changes=Discard`. It refuses while a rebase, merge or other Git operation is in progress.
 - `delete-branches` and `drop-stashes` move local branches and stashes to the Trash. The list shows which branches hold commits that are only on that machine. Pass the ones you want from the list, such as `'branches=[{"machineId":"…","path":"/Users/sam/Projects/orchard","name":"old-gate","sha":"…"}]'`. A stash takes only `machineId`, `path` and `sha`.
 - `forget` takes an unavailable copy off the list. No files are deleted, and it comes back if a scan finds it again.
 

@@ -138,6 +138,7 @@ function fingerprintOf(repository: SimRepository) {
       trees: treesOf(repository).map((tree) => [tree.path, tree.head, changeCount(tree)]),
       branches: repository.branches.map((branch) => [branch.name, branch.ahead, branch.upstream]),
       stashes: repository.stashes.length,
+      trashed: [repository.deletedBranches.length, repository.droppedStashes.length],
       unpushed: repository.unpushed.length,
       local: repository.local,
     }),
@@ -180,6 +181,13 @@ function ignoredOf(repository: SimRepository) {
   return repository.remote.spec.root === "work" ? [{ path: ".env.local", sizeBytes: 412 }] : [];
 }
 
+const namesOf = (items: ReadonlyArray<string>) => ({ items, total: items.length });
+
+const changesOf = ({ changed, untracked }: SimTree) => ({
+  changed: namesOf(changed.map(({ path }) => path)),
+  untracked: namesOf(untracked),
+});
+
 export function inspect(
   machine: SimMachine,
   request: { readonly path: string; readonly worktree: string | null },
@@ -217,6 +225,7 @@ export function inspect(
         nestedRepository: null,
         ignored: { items: ignored, total: ignored.length },
         caches: cachesOf(repository),
+        names: changesOf(tree),
       },
     });
   }
@@ -246,6 +255,15 @@ export function inspect(
       linkedWorktrees: repository.linked.length,
       brokenWorktrees: 0,
       deletionProblem: null,
+      names: {
+        commits: unpushed.reduce((sum, { commits }) => sum + commits, 0),
+        ...changesOf(main),
+        stashes: namesOf(repository.stashes.map(({ message }) => message)),
+        unpushedTags: namesOf([]),
+        commitsOnNoBranch: namesOf([]),
+        deletedBranches: namesOf(repository.deletedBranches.map(({ record }) => record.name)),
+        droppedStashes: namesOf(repository.droppedStashes.map(({ record }) => record.message)),
+      },
     },
   });
 }
@@ -698,15 +716,11 @@ export function planAction(options: {
 
       const files = changeCount(tree);
 
-      if (files > 0 && !discardChanges) {
-        return skip(SkipReason.cases.UncommittedChanges.make({ files }));
-      }
-
       return succeed(
         ActionResult.cases.WorktreeRemoved.make({
           branchDeleted: deleteBranch !== null,
-          stashedFiles: 0,
-          discardedFiles: files,
+          stashedFiles: discardChanges ? 0 : files,
+          discardedFiles: discardChanges ? files : 0,
           savedCommits: 0,
           deletedIgnored: 1,
         }),
@@ -714,6 +728,13 @@ export function planAction(options: {
           millis: 900,
           apply: () => {
             removeItem(repository.linked, tree);
+
+            if (files > 0 && !discardChanges) {
+              repository.stashes.unshift({
+                message: `On ${tree.head}: Removed worktree`,
+                sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
+              });
+            }
 
             if (deleteBranch !== null && branch !== undefined) {
               trashBranch(repository, branch);

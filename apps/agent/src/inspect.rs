@@ -13,8 +13,8 @@ use crate::process::{
     Cancel, CommandFailed, GitAction, GitError, disk_usage, run_git, run_git_action, run_tool_bytes,
 };
 use crate::protocol::{
-    Capped, Count, Head, Inspection, MissingWorktree, RemoteCheck, SizedPath, UnpushedBranch,
-    WorktreeInspection, WorktreeState,
+    Capped, CheckoutNames, Count, GitStatus, Head, Inspection, MissingWorktree, RemoteCheck,
+    SizedPath, UnpushedBranch, WorktreeInspection, WorktreeNames, WorktreeState,
 };
 use crate::sha256_hex;
 use crate::silent_drives::{ask, ask_in_steps};
@@ -561,10 +561,10 @@ async fn list_commits_on_no_remote(
     remote_refs: &RemoteRefLines,
     stop: &Cancel,
 ) -> Result<String, GitError> {
-    let excluded: &[&str] = if *remote == RemoteCheck::Fetched {
-        &["--stdin"]
-    } else {
-        &["--not", "--remotes"]
+    let excluded: &[&str] = match remote {
+        RemoteCheck::Fetched => &["--stdin"],
+        RemoteCheck::NoRemote => &[],
+        RemoteCheck::Unreachable { .. } => &["--not", "--remotes"],
     };
     let args = [&["rev-list", "--ignore-missing"], options, excluded].concat();
     let on_remotes: HashSet<&str> = remote_refs
@@ -603,6 +603,44 @@ async fn read_unpushed_tags(
         .collect())
 }
 
+async fn read_commits_under_stashes(path: &str) -> Result<Vec<String>, CommandFailed> {
+    let (kept, trashed) = tokio::try_join!(
+        run_git(path, &["stash", "list", "--format=%H^1"]),
+        run_git(
+            path,
+            &[
+                "for-each-ref",
+                "--format=%(objectname)^1",
+                "refs/fleetfrog/stashes",
+            ],
+        )
+    )?;
+
+    Ok(kept
+        .lines()
+        .chain(trashed.lines())
+        .map(String::from)
+        .collect())
+}
+
+async fn read_branch_commits(path: &str) -> Result<Vec<(String, String)>, CommandFailed> {
+    let branches = run_git(
+        path,
+        &[
+            "for-each-ref",
+            "--format=%(objectname)%09%(refname:lstrip=2)",
+            "refs/heads",
+        ],
+    )
+    .await?;
+
+    Ok(branches
+        .lines()
+        .filter_map(|branch| branch.split_once('\t'))
+        .map(|(sha, name)| (sha.to_string(), name.to_string()))
+        .collect())
+}
+
 /// Submodules whose Git directories are inside the checkout, holding work of their own.
 async fn count_submodules(location: &CheckoutLocation) -> Result<Count, CommandFailed> {
     let modules = paths::join(&location.common_directory, "modules");
@@ -636,7 +674,7 @@ pub fn sized(paths: &[String], sizes: &[u64]) -> Vec<SizedPath> {
     sized
 }
 
-fn capped(mut items: Vec<SizedPath>) -> Capped<SizedPath> {
+fn capped_ignored(mut items: Vec<SizedPath>) -> Capped<SizedPath> {
     let total = items.len() as Count;
 
     items.truncate(IGNORED_LIST_LIMIT);
@@ -785,6 +823,30 @@ pub async fn checkout_contents(
     })
 }
 
+fn checkout_names(
+    status: &GitStatus,
+    unpushed_tags: &[String],
+    commits: Count,
+    commits_on_no_branch: Vec<String>,
+) -> CheckoutNames {
+    CheckoutNames {
+        commits,
+        changed: status.changed.map(|file| file.path.clone()),
+        untracked: status.untracked.clone(),
+        stashes: status.stashes.map(|stash| stash.message.clone()),
+        unpushed_tags: git::capped(
+            unpushed_tags
+                .iter()
+                .filter_map(|tag| tag.split_once("\trefs/tags/"))
+                .map(|(_, name)| name.to_string())
+                .collect(),
+        ),
+        commits_on_no_branch: git::capped(commits_on_no_branch),
+        deleted_branches: status.deleted_branches.map(|branch| branch.name.clone()),
+        dropped_stashes: status.dropped_stashes.map(|stash| stash.message.clone()),
+    }
+}
+
 /// Finds what deleting the checkout would lose. It fetches every remote first, when allowed, so
 /// commits count as safe only if a remote has them now.
 ///
@@ -815,27 +877,45 @@ pub async fn inspect_checkout(
     }
 
     let unpushed_commits = count_unpushed(&tips).await?;
+    let under_stashes = read_commits_under_stashes(&location.path).await?;
+    let mut outside_trash = vec!["--exclude=refs/fleetfrog/*"];
+
+    outside_trash.extend(&tips);
+    outside_trash.extend(under_stashes.iter().map(String::as_str));
+
+    let named_commits = count_unpushed(&outside_trash).await?;
     let mut unpushed_branches = Vec::new();
+    let mut commits_on_no_branch = Vec::new();
 
-    if unpushed_commits > 0 {
-        for branch in &status.branches.items {
-            if let Some(tip) = &branch.tip {
-                let commits = count_unpushed(&[&tip.sha]).await?;
+    if named_commits > 0 {
+        for (sha, name) in read_branch_commits(&location.path).await? {
+            let commits = count_unpushed(&[&sha]).await?;
 
-                if commits > 0 {
-                    unpushed_branches.push(UnpushedBranch {
-                        name: branch.name.clone(),
-                        commits,
-                    });
-                }
+            if commits > 0 {
+                unpushed_branches.push(UnpushedBranch { name, commits });
             }
         }
+
+        let on_no_branch = [
+            &["--format=%x09%h %s"],
+            outside_trash.as_slice(),
+            &["--not", "--branches", "--not"],
+        ]
+        .concat();
+
+        commits_on_no_branch = list_unpushed(&on_no_branch)
+            .await?
+            .lines()
+            .filter_map(|line| line.strip_prefix('\t'))
+            .map(String::from)
+            .collect();
     }
 
-    let unpushed_tags = if remote == RemoteCheck::Fetched {
-        read_unpushed_tags(location, &remote_refs).await?
-    } else {
-        Vec::new()
+    let unpushed_tags = match remote {
+        RemoteCheck::Unreachable { .. } => Vec::new(),
+        RemoteCheck::Fetched | RemoteCheck::NoRemote => {
+            read_unpushed_tags(location, &remote_refs).await?
+        }
     };
     let CheckoutContents {
         fingerprint,
@@ -843,11 +923,15 @@ pub async fn inspect_checkout(
         deletion_problem,
     } = checkout_contents(location, &status.worktrees).await?;
     let unsaved = unsaved_files_digest(&location.path).await?;
+    let names = checkout_names(&status, &unpushed_tags, named_commits, commits_on_no_branch);
+    let submodules = count_submodules(location).await?;
     let on_no_remote = digest(&[
         &(remote == RemoteCheck::Fetched).to_string(),
         &unpushed_commits.to_string(),
         &list_unpushed(&tips).await?,
         &unpushed_tags.join("\n"),
+        &serde_json::to_string(&(&names, &unpushed_branches, &status.operation, submodules))
+            .expect("findings encode as JSON"),
     ]);
     let parent = paths::dirname(&location.path);
     let name = [paths::basename(&location.path)];
@@ -866,45 +950,42 @@ pub async fn inspect_checkout(
         unpushed_commits,
         unpushed_tags: unpushed_tags.len() as Count,
         operation: status.operation,
-        submodules: count_submodules(location).await?,
+        submodules,
         stashes: status.stashes.total,
         changed_files: status.changed.total,
         untracked_files: status.untracked.total,
-        ignored: capped(other),
+        ignored: capped_ignored(other),
         caches: sized(&ignored.caches, &cache_sizes),
         linked_worktrees: git::count_linked_worktrees(&status.worktrees, WorktreeState::Present),
         broken_worktrees: git::count_linked_worktrees(&status.worktrees, WorktreeState::Broken),
         deletion_problem,
+        names,
     })
 }
 
-/// Changed and untracked paths from `git status --porcelain -z`, each counted once.
-fn count_status(listing: &str) -> (Count, Count) {
-    let entries: Vec<&str> = listing.split('\0').collect();
-    let (mut changed, mut untracked) = (0, 0);
-    let mut index = 0;
+/// Changed and untracked paths from `git status --porcelain -z`, each listed once.
+fn status_names(listing: &str) -> WorktreeNames {
+    let mut entries = listing.split('\0').filter(|entry| !entry.is_empty());
+    let (mut changed, mut untracked) = (Vec::new(), Vec::new());
 
-    while index < entries.len() {
-        let entry = entries[index];
-
-        if entry.starts_with("?? ") {
-            untracked += 1;
-        } else if !entry.is_empty() {
-            changed += 1;
-
-            // A rename or copy is followed by its old path, which isn't a change of its own.
-            let mut codes = entry.chars();
-            let (first, second) = (codes.next(), codes.next());
-
-            if matches!(first, Some('R' | 'C')) || matches!(second, Some('R' | 'C')) {
-                index += 1;
-            }
+    while let Some((states, path)) = entries.next().and_then(|entry| entry.split_at_checked(3)) {
+        if states == "?? " {
+            untracked.push(path.to_string());
+            continue;
         }
 
-        index += 1;
+        changed.push(path.to_string());
+
+        // A rename or copy is followed by its old path, which isn't a change of its own.
+        if states.contains(['R', 'C']) {
+            entries.next();
+        }
     }
 
-    (changed, untracked)
+    WorktreeNames {
+        changed: git::capped(changed),
+        untracked: git::capped(untracked),
+    }
 }
 
 pub async fn inspect_worktree(
@@ -964,6 +1045,7 @@ pub async fn inspect_worktree(
                 total: 0,
             },
             caches: Vec::new(),
+            names: status_names(""),
         }));
     }
 
@@ -1021,7 +1103,7 @@ pub async fn inspect_worktree(
     parts.push("");
     parts.extend(ignored.caches.iter().map(String::as_str));
 
-    let (changed_files, untracked_files) = count_status(&status);
+    let names = status_names(&status);
     let branch = head.trim().strip_prefix("refs/heads/").map(String::from);
     let unreachable_commits = if branch.is_none() {
         count_detached_commits(worktree, commit.trim()).await?
@@ -1036,8 +1118,8 @@ pub async fn inspect_worktree(
         branch,
         sha: (!commit.trim().is_empty()).then(|| commit.trim().to_string()),
         locked,
-        changed_files,
-        untracked_files,
+        changed_files: names.changed.total,
+        untracked_files: names.untracked.total,
         unreachable_commits,
         nested_repository: match trees.iter().find(|tree| {
             tree.state == WorktreeState::Broken
@@ -1049,8 +1131,9 @@ pub async fn inspect_worktree(
                 .await?
                 .map(|path| path.display().to_string()),
         },
-        ignored: capped(other),
+        ignored: capped_ignored(other),
         caches: sized(&ignored.caches, &cache_sizes),
+        names,
     }))
 }
 
@@ -1068,7 +1151,11 @@ mod tests {
     }
 
     #[test]
-    fn counts_status_entries_once() {
-        assert_eq!(count_status(" M a\0R  new\0old\0?? u\0?? v\0"), (2, 2));
+    fn names_status_entries_once() {
+        let names = status_names(" M a\0R  new\0old\0?? u\0?? v\0");
+
+        assert_eq!(names.changed.items, ["a", "new"]);
+        assert_eq!(names.untracked.items, ["u", "v"]);
+        assert_eq!((names.changed.total, names.untracked.total), (2, 2));
     }
 }

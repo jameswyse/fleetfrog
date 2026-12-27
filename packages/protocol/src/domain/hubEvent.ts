@@ -54,7 +54,13 @@ const accountRole = {
 
 const credentialReplaced = { replaced: Schema.optionalKey(Schema.Literal(true)) };
 
-export const ApprovalAction = Schema.Literals(["Discard", "DeleteLibraryItem"]);
+export const ApprovalAction = Schema.Literals([
+  "Discard",
+  "DeleteLibraryItem",
+  "DeleteCopy",
+  "RemoveWorktree",
+  "EmptyTrash",
+]);
 export type ApprovalAction = typeof ApprovalAction.Type;
 
 export const HubEvent = Schema.TaggedUnion({

@@ -231,6 +231,9 @@ function lineAbove(
 const approveLabels = {
   Discard: "Approve and discard",
   DeleteLibraryItem: "Approve and delete",
+  DeleteCopy: "Approve and delete",
+  RemoveWorktree: "Approve and remove",
+  EmptyTrash: "Approve and delete",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -279,22 +282,51 @@ function decision(
         focusableWhenDisabled: true,
         onPress: ApprovalMessage.Declined(),
       }).children("Decline"),
-      Button(h, {
-        tone: "danger",
-        className: "min-h-11 flex-auto",
-        disabled: answering || current.problem !== null || current.revision !== shown.revision,
-        focusableWhenDisabled: true,
-        onPress: ApprovalMessage.Approved(),
-      })
-        .attr("aria-describedby", statusId)
-        .children(approveLabels[current.action]),
+      !(shown.checking && shown.findings === null) &&
+        Button(h, {
+          tone: "danger",
+          className: "min-h-11 flex-auto",
+          disabled: answering || current.problem !== null || current.revision !== shown.revision,
+          focusableWhenDisabled: true,
+          onPress: ApprovalMessage.Approved(),
+        })
+          .attr("aria-describedby", statusId)
+          .children(approveLabels[current.action]),
     ),
   ];
 }
 
-function ending(h: H, latest: Exclude<Approval, { _tag: "Missing" | "Waiting" }>) {
-  const discards = latest.action === "Discard";
+const activeWords = {
+  Discard: "Discarding",
+  DeleteLibraryItem: "Deleting",
+  DeleteCopy: "Deleting",
+  RemoveWorktree: "Removing",
+  EmptyTrash: "Deleting",
+} satisfies Record<WaitingApproval["action"], string>;
 
+function doneWords({ action, findings }: WaitingApproval) {
+  if (action === "Discard") {
+    return { text: "The changes are in the Trash", trash: true };
+  }
+
+  if (findings?._tag !== "RemoveWorktree") {
+    return { text: "Permanently deleted", trash: false };
+  }
+
+  if (findings.changes.length === 0) {
+    return { text: "The worktree is gone", trash: false };
+  }
+
+  return findings.changesGoTo === "Trash"
+    ? { text: "Removed, and its changes are in the Trash", trash: true }
+    : { text: "Removed, and its changes are in a new stash", trash: false };
+}
+
+function ending(
+  h: H,
+  latest: Exclude<Approval, { _tag: "Missing" | "Waiting" }>,
+  reviewed: WaitingApproval,
+) {
   const outcomeRow = h.div
     .ref(outcome)
     .attr("tabindex", "-1")
@@ -308,19 +340,16 @@ function ending(h: H, latest: Exclude<Approval, { _tag: "Missing" | "Waiting" }>
       outcomeRow.children(
         h.span
           .class("flex items-center gap-2")
-          .children(Spinner(h), `${discards ? "Discarding" : "Deleting"}${where}…`),
+          .children(Spinner(h), `${activeWords[latest.action]}${where}…`),
       ),
     ];
   }
 
+  const { text, trash } = doneWords(reviewed);
+
   return [
     statusRow(h, `${startingSentence(clientName(latest))} can see that this is done.`),
-    outcomeRow.children(
-      h.span
-        .class("text-clean")
-        .children(discards ? "The changes are in the Trash" : "Permanently deleted"),
-      discards && trashLink(h),
-    ),
+    outcomeRow.children(h.span.class("text-clean").children(text), trash && trashLink(h)),
   ];
 }
 
@@ -340,6 +369,14 @@ function review(
     phaseTitle(shown, phase, findings),
     [
       ...(findings === null ? [] : whatIsLost(h, findings, shown.revision, phase)),
+      shown.checking &&
+        findings === null &&
+        h.p
+          .class("flex items-start gap-2")
+          .children(
+            Spinner(h),
+            "Checking what this folder holds now. This can take a few minutes.",
+          ),
       facts(h, [
         ...(findings === null ? [] : whereItIs(h, findings, shown.name, phase)),
         [
@@ -523,7 +560,7 @@ export const ApprovalPage = Html.component({
       const phase = phaseOf(latest);
 
       if (phase !== null && isReviewedHere(latest, reviewed)) {
-        return review(h, reviewed, phase, ending(h, latest), user.email, null);
+        return review(h, reviewed, phase, ending(h, latest, reviewed), user.email, null);
       }
 
       const { title, lead, text, trash } = shortPage(latest, now);

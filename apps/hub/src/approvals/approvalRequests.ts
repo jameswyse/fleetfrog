@@ -196,10 +196,14 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when run.status in ('Queued','Running') then 'Running'
-        when run.status='Succeeded' or r.batch_id is null then 'Done'
+        when runs.unfinished then 'Running'
+        when runs.succeeded or r.batch_id is null then 'Done'
         else 'Failed' end as state
-    from approval_requests r left join action_runs run on run.batch_id=r.batch_id
+    from approval_requests r left join lateral (
+      select bool_or(status in ('Queued','Running')) as unfinished,
+        bool_and(status='Succeeded') as succeeded
+      from action_runs where batch_id=r.batch_id
+    ) runs on true
     where r.owner=${owner} and r.client=${client} ${target === undefined ? sql`` : sql`and r.id=${target}`}
     order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
 

@@ -112,6 +112,7 @@ import { problemReportNames } from "./0112_problemReportNames.ts";
 import { clientFleetActions } from "./0113_clientFleetActions.ts";
 import { wrappedRequests } from "./0114_wrappedRequests.ts";
 import { approvalRequests } from "./0115_approvalRequests.ts";
+import { permanentApprovals } from "./0116_permanentApprovals.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -228,4 +229,5 @@ export const migrations = {
   "0113_clientFleetActions": clientFleetActions,
   "0114_wrappedRequests": wrappedRequests,
   "0115_approvalRequests": approvalRequests,
+  "0116_permanentApprovals": permanentApprovals,
 };

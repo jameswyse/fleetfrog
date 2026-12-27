@@ -1,4 +1,4 @@
-import { Duration, Effect, Schedule, Schema, Stream } from "effect";
+import { Array as Arr, Duration, Effect, Equal, Schedule, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
@@ -15,23 +15,52 @@ import { revisionOf } from "../client/settingActions.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { approvalInspections } from "./approvalInspections.ts";
 import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
 import { findDiscard } from "./reviewDiscard.ts";
+import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
 import { findLibraryItem, LibraryDeletion } from "./reviewLibraryDeletion.ts";
+import { findTrash, TrashDeletion } from "./reviewTrash.ts";
 import { showUnseen, shownClient } from "./untrustedText.ts";
 
 import type { WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
-import type { BatchId } from "@fleetfrog/protocol/domain/activity";
+import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/action";
+import type { ActionRun, BatchId, TargetedRun } from "@fleetfrog/protocol/domain/activity";
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { RequestRow } from "./approvalRequests.ts";
 
 const decodeDiscard = Schema.decodeUnknownEffect(gitInputs.Discard.input);
 const decodeDeletion = Schema.decodeUnknownEffect(LibraryDeletion);
+const decodeRemoval = Schema.decodeUnknownEffect(FolderRemoval);
+const decodeTrash = Schema.decodeUnknownEffect(TrashDeletion);
 const sameApproval = Schema.toEquivalence(Approval);
 const missing = Approval.cases.Missing.make({});
 const expiryCheck = Duration.seconds(15);
 const cleanupInterval = Duration.hours(1);
+
+const stillChecking = "You can approve this once FleetFrog has finished checking.";
+
+const changedNothing: ReadonlyArray<ActionOutcome["_tag"]> = ["Skipped", "MachineOffline"];
+
+function outcomeOf(runs: ReadonlyArray<{ readonly run: ActionRun }>) {
+  const outcomes = runs.flatMap(({ run: { state } }) =>
+    state._tag === "Finished" ? [state.outcome] : [],
+  );
+
+  if (outcomes.length < runs.length) {
+    return null;
+  }
+
+  const kept = outcomes.filter(({ _tag }) => _tag !== "Succeeded");
+
+  const outcome: ActionOutcome | null =
+    kept.find(({ _tag }) => !changedNothing.includes(_tag)) ?? kept[0] ?? outcomes[0] ?? null;
+
+  return { outcome, done: outcomes.length - kept.length, kept: kept.length };
+}
 
 export const approvals = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -41,6 +70,7 @@ export const approvals = Effect.gen(function* () {
   const dispatcher = yield* ActionDispatcher;
   const audit = yield* AuditLog;
   const upkeep = yield* LibraryUpkeep;
+  const inspections = yield* approvalInspections;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
     Effect.repeat(Schedule.spaced(cleanupInterval)),
@@ -51,6 +81,40 @@ export const approvals = Effect.gen(function* () {
     yield* sql`select id from machines order by id for share`;
 
     return yield* feed.git(role, true);
+  });
+
+  const findRuns = Effect.fnUntraced(function* (
+    fleet: Fleet,
+    { id, action, input_json: input }: RequestRow,
+  ) {
+    return action === "DeleteCopy" || action === "RemoveWorktree"
+      ? findFolderRemoval(fleet, action, yield* decodeRemoval(input), (scan) =>
+          inspections.latest(id, scan),
+        )
+      : findTrash(fleet, yield* decodeTrash(input));
+  });
+
+  const checkFolder = Effect.fnUntraced(function* (
+    request: RequestRow | undefined,
+    opened: boolean,
+  ) {
+    if (
+      !request ||
+      request.decided_at !== null ||
+      request.expired ||
+      !request.permitted ||
+      request.role !== "admin" ||
+      (request.action !== "DeleteCopy" && request.action !== "RemoveWorktree")
+    ) {
+      return;
+    }
+
+    const fleet = yield* feed.git(request.role);
+    const check = removalCheck(fleet, yield* decodeRemoval(request.input_json));
+
+    if (check) {
+      yield* inspections.start(request.id, check, opened);
+    }
   });
 
   const review = Effect.fnUntraced(function* (
@@ -69,6 +133,15 @@ export const approvals = Effect.gen(function* () {
     }
 
     const fleet = yield* lock ? lockedFleet(request.role) : feed.git(request.role);
+
+    if (request.action !== "Discard") {
+      const found = yield* findRuns(fleet, request);
+
+      return request.role === "admin"
+        ? found
+        : { ...found, checking: false, problem: "Only an admin can approve this." };
+    }
+
     const found = findDiscard(fleet, yield* decodeDiscard(request.input_json));
 
     return mayRun(request.role, "cleanup")
@@ -79,7 +152,7 @@ export const approvals = Effect.gen(function* () {
   const describe = Effect.fnUntraced(function* (
     owner: UserId,
     request: RequestRow | undefined,
-    lock?: "forDecision",
+    reviewed?: Effect.Success<ReturnType<typeof review>>,
   ) {
     if (!request) {
       return missing;
@@ -101,7 +174,8 @@ export const approvals = Effect.gen(function* () {
         return Approval.cases.Expired.make({ ...asked, expiresAt: request.expires_at });
       }
 
-      const found = yield* review(owner, request, lock);
+      const found = reviewed ?? (yield* review(owner, request));
+      const checking = "checking" in found && found.checking;
 
       return Approval.cases.Waiting.make({
         ...asked,
@@ -117,8 +191,11 @@ export const approvals = Effect.gen(function* () {
           found.facts,
         ]),
         findings: found.describe(new Set(request.seen_json)),
+        checking: checking && request.permitted,
         problem: request.permitted
-          ? found.problem
+          ? checking
+            ? stillChecking
+            : found.problem
           : `${client ?? "This client"} no longer has access to do this.`,
       });
     }
@@ -130,23 +207,32 @@ export const approvals = Effect.gen(function* () {
     const approved = { ...asked, decidedAt, revision: request.approved_revision };
 
     if (batchId === null) {
-      return Approval.cases.Finished.make({ ...approved, batchId, outcome: null });
+      return Approval.cases.Finished.make({
+        ...approved,
+        batchId,
+        outcome: null,
+        done: 1,
+        kept: 0,
+      });
     }
 
     const { runs } = yield* activity
       .batch(batchId, { role: "admin", userId: owner }, false)
       .pipe(Effect.catchTag("BatchNotFound", Effect.die));
 
-    const state = runs[0]?.run.state;
+    const finished = outcomeOf(runs);
 
-    return state?._tag === "Finished"
-      ? Approval.cases.Finished.make({ ...approved, batchId, outcome: state.outcome })
+    return finished
+      ? Approval.cases.Finished.make({ ...approved, batchId, ...finished })
       : Approval.cases.Running.make({ ...approved, batchId });
   });
 
-  const read = Effect.fnUntraced(function* (owner: UserId, id: string, lock?: "forDecision") {
-    return yield* describe(owner, yield* findRequest(owner, id, lock), lock);
-  });
+  const stillGranted = (owner: UserId, request: RequestRow) =>
+    sql`select 1 from project_grants g join users u on u.id=g.owner
+      where g.owner=${owner} and g.id=${request.client} and g.fleet_actions
+        and g.project_ids is null and u.role=${request.role} for share of g,u`.pipe(
+      Effect.map((clients) => clients.length > 0),
+    );
 
   const startDiscard = Effect.fnUntraced(function* (owner: UserId, request: RequestRow) {
     const input = yield* decodeDiscard(request.input_json);
@@ -161,11 +247,46 @@ export const approvals = Effect.gen(function* () {
       fleet,
       label: request.label,
       checkRuns: Effect.gen(function* () {
-        const [client] = yield* sql`select 1 from project_grants g join users u on u.id=g.owner
-          where g.owner=${owner} and g.id=${request.client} and g.fleet_actions
-            and g.project_ids is null and u.role=${request.role} for share of g,u`;
+        return (yield* stillGranted(owner, request))
+          ? plan.check(yield* lockedFleet(request.role))
+          : () => changed;
+      }),
+    });
+  });
 
-        return client ? plan.check(yield* lockedFleet(request.role)) : () => changed;
+  const startRuns = Effect.fnUntraced(function* (
+    owner: UserId,
+    request: RequestRow,
+    runs: ReadonlyArray<TargetedRun>,
+  ) {
+    if (!Arr.isReadonlyArrayNonEmpty(runs)) {
+      return yield* Effect.die("An approved request had nothing to run.");
+    }
+
+    const by = yield* audit.person(owner);
+    const fleet = yield* lockedFleet(request.role);
+
+    return yield* dispatcher.start({ _tag: "Targeted", runs }, by && { ...by, viaClient: true }, {
+      fleet,
+      label: request.label,
+      checkRuns: Effect.gen(function* () {
+        if (!(yield* stillGranted(owner, request))) {
+          return () => changed;
+        }
+
+        const latest = yield* findRuns(yield* lockedFleet(request.role), request);
+
+        return (
+          machineId: MachineId,
+          _path: string,
+          _repositoryKey: string | null,
+          action: ActionRequest,
+        ) =>
+          latest.runs.some(
+            (run) => run.machineId === machineId && Equal.equals(run.request, action),
+          )
+            ? null
+            : changed;
       }),
     });
   });
@@ -182,16 +303,26 @@ export const approvals = Effect.gen(function* () {
   const decide = <E, R>(
     id: string,
     revision: string | null,
-    act: (owner: UserId, request: RequestRow) => Effect.Effect<BatchId | null, E, R>,
+    act: (
+      owner: UserId,
+      request: RequestRow,
+      reviewed: Effect.Success<ReturnType<typeof review>>,
+    ) => Effect.Effect<BatchId | null, E, R>,
   ) =>
     Effect.gen(function* () {
       const { owner, write } = yield* requireOwner;
       yield* write;
       yield* lockRequests(owner);
       const request = yield* findRequest(owner, id, "forDecision");
-      const current = yield* describe(owner, request, "forDecision");
 
-      if (!request || current._tag !== "Waiting") {
+      if (!request || request.decided_at !== null || request.expired) {
+        return yield* describe(owner, request);
+      }
+
+      const found = yield* review(owner, request, "forDecision");
+      const current = yield* describe(owner, request, found);
+
+      if (current._tag !== "Waiting") {
         return current;
       }
 
@@ -201,13 +332,13 @@ export const approvals = Effect.gen(function* () {
       if (revision === null) {
         yield* saveDecision(owner, reviewed, "Declined", null);
       } else if (problem === null && current.revision === revision) {
-        const batchId = yield* act(owner, request);
+        const batchId = yield* act(owner, request, found);
         yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
       } else {
         return current;
       }
 
-      return yield* read(owner, id);
+      return yield* describe(owner, yield* findRequest(owner, id));
     }).pipe(sql.withTransaction, Effect.uninterruptible);
 
   return {
@@ -216,10 +347,14 @@ export const approvals = Effect.gen(function* () {
         decide(
           id,
           revision,
-          Effect.fnUntraced(function* (owner, request) {
+          Effect.fnUntraced(function* (owner, request, found) {
+            if (request.action === "DeleteLibraryItem") {
+              return yield* eraseItem(request);
+            }
+
             return yield* request.action === "Discard"
               ? startDiscard(owner, request)
-              : eraseItem(request);
+              : startRuns(owner, request, "runs" in found ? found.runs : []);
           }),
         ).pipe(
           Effect.catchTags({
@@ -241,16 +376,27 @@ export const approvals = Effect.gen(function* () {
     watch: Effect.fnUntraced(function* (id: string) {
       const { owner, role, projects } = yield* requireOwner;
 
+      yield* checkFolder(yield* findRequest(owner, id), true);
+
       return Stream.mergeAll(
         [
           feed.watch(role).pipe(Stream.as(undefined)),
           activityFeed.changes,
+          inspections.finished,
           Stream.tick(expiryCheck),
         ],
         { concurrency: "unbounded" },
       ).pipe(
         Stream.throttle({ cost: () => 1, units: 1, duration: "300 millis", strategy: "shape" }),
-        Stream.mapEffect(() => projects.pipe(Effect.andThen(read(owner, id)))),
+        Stream.mapEffect(
+          Effect.fnUntraced(function* () {
+            yield* projects;
+            const request = yield* findRequest(owner, id);
+            yield* checkFolder(request, false);
+
+            return yield* describe(owner, request);
+          }),
+        ),
         Stream.changesWith(sameApproval),
       );
     }),

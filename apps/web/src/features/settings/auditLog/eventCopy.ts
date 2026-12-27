@@ -88,6 +88,9 @@ const projectChanges = {
 const askedToDo = {
   Discard: (name) => `discard changes in ${name}`,
   DeleteLibraryItem: (name) => `permanently delete “${name}”`,
+  DeleteCopy: (name) => `permanently delete ${name}`,
+  RemoveWorktree: (name) => `remove the worktree ${name}`,
+  EmptyTrash: (name) => `permanently delete ${name}`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
 
 const revocations = {

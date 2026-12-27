@@ -459,6 +459,8 @@ const basics = {
   caches: [{ path, sizeBytes: 30 }],
 };
 
+const worktreeNames = { changed: capped(), untracked: capped(path) };
+
 const inspection = {
   ...basics,
   sizeBytes: 200,
@@ -470,6 +472,15 @@ const inspection = {
   linkedWorktrees: 1,
   brokenWorktrees: 0,
   deletionProblem: null,
+  names: {
+    ...worktreeNames,
+    stashes: capped(),
+    unpushedTags: capped(),
+    commits: 1,
+    commitsOnNoBranch: capped("aaaaaaa fixture"),
+    deletedBranches: capped(branch),
+    droppedStashes: capped("On topic: fixture"),
+  },
 };
 
 const inspectionCases = [
@@ -524,6 +535,7 @@ const worktreeInspection = {
   missing: null,
   unreachableCommits: 1,
   nestedRepository: null,
+  names: worktreeNames,
 };
 
 const start = { pieces: 0, chain: "" };
@@ -659,6 +671,7 @@ export const wireMessages = {
           nestedRepository: path,
           ignored: capped(),
           caches: [],
+          names: { changed: capped(), untracked: capped() },
         },
       }),
     },

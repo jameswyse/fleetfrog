@@ -30,7 +30,7 @@ pub async fn stash_including_untracked(
     .await
 }
 
-pub async fn check_stash_saves_every_edit(path: &str) -> Result<(), GitError> {
+pub async fn check_stash_overwrites_nothing(path: &str) -> Result<(), GitError> {
     let overwritten = crate::inspect::untracked_files_a_stash_overwrites(path).await?;
 
     if !overwritten.is_empty() {
@@ -39,6 +39,12 @@ pub async fn check_stash_saves_every_edit(path: &str) -> Result<(), GitError> {
             overwritten.join(", ")
         )));
     }
+
+    Ok(())
+}
+
+pub async fn check_stash_saves_every_edit(path: &str) -> Result<(), GitError> {
+    check_stash_overwrites_nothing(path).await?;
 
     let lost = crate::inspect::tracked_files_a_stash_loses(path).await?;
 

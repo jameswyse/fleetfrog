@@ -406,6 +406,8 @@ Also here
 
 See the names and sizes with fleetfrog actions inspection-files --target i
 Move this copy to the Trash with fleetfrog actions trash --target i
+Or see what deleting it for good loses with
+  fleetfrog actions delete-copy --target i
 "
     );
 }
@@ -507,7 +509,7 @@ fn an_inspection_only_vouches_for_what_it_checked() {
     };
     assert_eq!(
         shown(json!({})),
-        "/orchard on barn\n1.0 KB\n\nEverything here is also on the remote.\n\nMove this copy to the Trash with fleetfrog actions trash --target i\n"
+        "/orchard on barn\n1.0 KB\n\nEverything here is also on the remote.\n\nMove this copy to the Trash with fleetfrog actions trash --target i\nOr see what deleting it for good loses with\n  fleetfrog actions delete-copy --target i\n"
     );
     let linked = shown(json!({"linkedWorktrees": 2}));
     assert!(!linked.contains("Everything"), "{linked}");
@@ -757,6 +759,137 @@ fn trashing_names_everything_only_that_copy_holds() {
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
+}
+
+fn inspected_to_delete() -> Value {
+    let mut inspection = with_names(inspected());
+    inspection["stashes"] = json!(1);
+    inspection["linkedWorktrees"] = json!(0);
+    inspection
+}
+
+fn with_names(mut inspection: Value) -> Value {
+    inspection["names"] = json!({
+        "commitsOnNoBranch": {"items": ["a1b2c3d Try a sensor"], "total": 1},
+        "changed": {"items": ["src/gate.ts"], "total": 1},
+        "untracked": {"items": ["notes.md"], "total": 3},
+        "stashes": {"items": ["On main: cuttings"], "total": 1},
+        "droppedStashes": {"items": ["On main: old fence"], "total": 1},
+    });
+    inspection
+}
+
+#[test]
+fn asking_to_delete_a_copy_for_good_names_what_it_would_lose() {
+    let answer = json!({"current": inspected_to_delete()});
+    let input = json!({"area": "delete-copy", "target": "i-1"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "Unpushed commits on no branch\n  a1b2c3d Try a sensor",
+        "Changed files\n  src/gate.ts",
+        "Untracked files\n  notes.md\n  and 2 the machine didn't name",
+        "\nStashes\n  On main: cuttings",
+        "Stashes in the Trash\n  On main: old fence",
+        ".env  120 B",
+        "This skips the Trash, so nothing here can be put back.",
+        "Ask to delete it for good with fleetfrog actions run delete-copy --target i-1",
+        "Nothing is deleted until you approve it.",
+        "fleetfrog actions trash --target i-1",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    let shown = settings::review(
+        &plain(200),
+        "delete-copy",
+        &answer,
+        &json!({"inspectionId": "i-1"}),
+        &Value::Null,
+    );
+    assert!(
+        shown.ends_with("Ask to delete /home/kit/src/orchard on potting-shed for good? Nothing is deleted until you approve it.\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_copy_that_cannot_be_deleted_says_why_and_offers_no_command() {
+    let mut refused = inspected_to_delete();
+    refused["blocked"] = json!("Remove its linked worktrees first.");
+    let input = json!({"area": "delete-copy", "target": "i-1"});
+    let shown = at(80, "actions-list", &json!({"current": refused}), input);
+    assert!(
+        shown.ends_with("Remove its linked worktrees first.\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn emptying_the_trash_asks_about_each_item_by_name() {
+    let mut offline = trashed("Checkout", "/home/kit/src/barn");
+    offline["blocked"] = json!("The machine is offline.");
+    let pond = trashed("Checkout", "/home/kit/src/pond");
+    let quince = trashed("Branch", "feat/quince");
+    let answer = json!({"current": [offline, pond, quince]});
+    let input = json!({"area": "empty-trash", "target": "all"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "Ask to delete all 2 for good with",
+        "fleetfrog actions run empty-trash --target all\n",
+        "Ask for only /home/kit/src/pond with",
+        "Nothing is deleted until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    assert!(!shown.contains("GOES BACK"), "{shown}");
+    let chosen = |item: &Value| json!({"machineId": "m-1", "item": item["item"]});
+    for (items, question) in [
+        (
+            json!([chosen(&quince)]),
+            "Ask to delete the branch feat/quince (33d6257) in /home/kit/src/orchard on potting-shed for good? Nothing is deleted until you approve it.\n",
+        ),
+        (
+            json!([chosen(&pond), chosen(&quince)]),
+            "\n\nAsk to delete these 2 for good? Nothing is deleted until you approve it.\n",
+        ),
+    ] {
+        let change = json!({"target": "all", "items": items});
+        let shown = settings::review(&plain(200), "empty-trash", &answer, &change, &Value::Null);
+        assert!(shown.ends_with(question), "{shown}");
+    }
+}
+
+#[test]
+fn a_worktree_that_needs_approval_says_what_happens_to_its_files() {
+    let mut tree = with_names(inspected_worktree());
+    tree["needsApproval"] = json!(true);
+    tree["changedFiles"] = json!(1);
+    tree["ignored"] = json!({"items": [{"path": ".env", "sizeBytes": 120}], "total": 1});
+    let answer = json!({"current": tree});
+    let input = json!({"area": "remove-worktree", "target": "i-1"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "src/gate.ts",
+        ".env  120 B",
+        "Its changes go to a new stash in the repo.",
+        "Its ignored files are deleted for good.",
+        "Ask to remove it with",
+        "Nothing changes until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    let change = json!({"inspectionId": "i-1", "changes": "Discard"});
+    let shown = settings::review(
+        &plain(200),
+        "remove-worktree",
+        &answer,
+        &change,
+        &Value::Null,
+    );
+    assert!(shown.contains("Its changes go to the Trash."), "{shown}");
+    assert!(
+        shown.ends_with("Ask to remove the worktree /home/kit/src/pears on potting-shed? Nothing changes until you approve it.\n"),
+        "{shown}"
+    );
 }
 
 #[test]

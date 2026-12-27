@@ -345,7 +345,7 @@ fn trash_contents(page: &mut Page, current: &Value) -> Option<()> {
     counts["unpushedBranches"] = json!(current["unpushedBranches"].as_array()?.len());
     inspections::place(page, current)?;
     inspections::contents(page, read(&counts)?);
-    if !trash.stashes.messages.is_empty() {
+    if current["names"].is_null() && !trash.stashes.messages.is_empty() {
         page.heading("Stashes, as of the last scan");
         for message in &trash.stashes.messages {
             page.line(2, &[cell(message)]);
@@ -426,6 +426,56 @@ pub fn trash_question(page: &mut Page, current: &Value) -> Option<String> {
     ))
 }
 
+const ASKS: &str = "Nothing is deleted until you approve it.";
+
+fn deletion_contents(page: &mut Page, current: &Value) -> Option<()> {
+    let mut counts = inspections::with_counts(current)?;
+    counts["unpushedBranches"] = json!(current["unpushedBranches"].as_array()?.len());
+    counts["deletionProblem"] = Value::Null;
+    inspections::place(page, current)?;
+    inspections::contents(page, read(&counts)?);
+    inspections::name_all(page, current)?;
+    page.gap();
+    if let Some(reason) = current["blocked"].as_str() {
+        page.prose(0, Tone::Warning, &one_line(reason), None);
+        return Some(());
+    }
+    page.prose(
+        0,
+        Tone::Warning,
+        "This skips the Trash, so nothing here can be put back.",
+        None,
+    );
+    Some(())
+}
+
+pub fn delete_copy(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    deletion_contents(page, current)?;
+    if current["blocked"].is_null() {
+        let id = shell_word(typed(input, "target"));
+        page.hint(
+            "Ask to delete it for good with",
+            format!("fleetfrog actions run delete-copy --target {id}"),
+        );
+        page.note(ASKS);
+        page.hint(
+            "Move it to the Trash instead with",
+            format!("fleetfrog actions trash --target {id}"),
+        );
+    }
+    Some(())
+}
+
+pub fn delete_copy_question(page: &mut Page, current: &Value) -> Option<String> {
+    deletion_contents(page, current)?;
+    page.gap();
+    Some(format!(
+        "Ask to delete {} on {} for good? {ASKS}",
+        one_line(current["path"].as_str()?),
+        one_line(current["name"].as_str()?)
+    ))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Trashed {
@@ -476,7 +526,7 @@ impl Trashed {
     }
 }
 
-fn trashed_tables(page: &mut Page, items: &[Trashed]) {
+fn trashed_tables(page: &mut Page, items: &[Trashed], folder: &'static str) {
     let (folders, rest): (Vec<&Trashed>, Vec<&Trashed>) =
         items.iter().partition(|item| item.is_folder());
     if !folders.is_empty() {
@@ -499,7 +549,7 @@ fn trashed_tables(page: &mut Page, items: &[Trashed]) {
         page.table(
             0,
             &[
-                column("GOES BACK TO").shrinks_to(14).keeps_end(),
+                column(folder).shrinks_to(14).keeps_end(),
                 column("MACHINE").shrinks_to(10),
                 column("SIZE").right().optional(),
                 column("TRASHED").optional(),
@@ -572,7 +622,7 @@ fn trashed_tables(page: &mut Page, items: &[Trashed]) {
 
 pub fn trashed(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     let items: Vec<Trashed> = read(current)?;
-    trashed_tables(page, &items);
+    trashed_tables(page, &items, "GOES BACK TO");
     let Some(item) = items.iter().find(|item| item.blocked.is_none()) else {
         return Some(());
     };
@@ -596,7 +646,39 @@ pub fn trashed(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     Some(())
 }
 
-pub fn restore_question(page: &mut Page, current: &Value, change: &Value) -> Option<String> {
+pub fn deletable(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    let items: Vec<Trashed> = read(current)?;
+    trashed_tables(page, &items, "FOLDER");
+    let ready: Vec<&Trashed> = items.iter().filter(|item| item.blocked.is_none()).collect();
+    let Some(item) = ready.first() else {
+        return Some(());
+    };
+    let command = format!(
+        "fleetfrog actions run empty-trash --target {}",
+        shell_word(typed(input, "target"))
+    );
+    if let [item] = ready[..] {
+        page.hint(
+            &format!("Ask to delete {} for good with", one_line(&item.name)),
+            command,
+        );
+    } else {
+        let chosen = json!([{"machineId": item.machine_id, "item": item.item}]);
+        page.hint(
+            &format!("Ask to delete all {} for good with", ready.len()),
+            &command,
+        );
+        page.hint(
+            &format!("Ask for only {} with", one_line(&item.name)),
+            format!("{command} {}", shell_word(&format!("items={chosen}"))),
+        );
+        page.note(OTHERS);
+    }
+    page.note(ASKS);
+    Some(())
+}
+
+fn chosen_items(current: &Value, change: &Value) -> Option<Vec<Trashed>> {
     let chosen = change["items"].as_array()?;
     let mut items: Vec<Trashed> = read(current)?;
     items.retain(|item| {
@@ -604,6 +686,23 @@ pub fn restore_question(page: &mut Page, current: &Value, change: &Value) -> Opt
             .iter()
             .any(|one| one["machineId"] == item.machine_id && one["item"] == item.item)
     });
+    (items.len() == chosen.len()).then_some(items)
+}
+
+pub fn deletion_question(page: &mut Page, current: &Value, change: &Value) -> Option<String> {
+    let items = chosen_items(current, change)?;
+    if let [item] = &items[..] {
+        return Some(format!("Ask to delete {} for good? {ASKS}", item.in_full()));
+    }
+    for item in &items {
+        page.prose(0, Tone::Plain, &item.in_full(), None);
+    }
+    page.gap();
+    (!items.is_empty()).then(|| format!("Ask to delete these {} for good? {ASKS}", items.len()))
+}
+
+pub fn restore_question(page: &mut Page, current: &Value, change: &Value) -> Option<String> {
+    let items = chosen_items(current, change)?;
     if let [item] = &items[..] {
         return Some(format!("Put {} back?", item.in_full()));
     }

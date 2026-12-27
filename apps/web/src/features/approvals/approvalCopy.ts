@@ -3,13 +3,14 @@ import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
 import { dayAndTime } from "./approvalTime.ts";
+import { joined, lossesOf, trashedItems } from "./removalCopy.ts";
 
 import type {
   Approval,
   ApprovalFindings,
   WaitingApproval,
 } from "@fleetfrog/protocol/dashboard/approvals";
-import type { SkipReason } from "@fleetfrog/protocol/domain/action";
+import type { ActionResult, SkipReason } from "@fleetfrog/protocol/domain/action";
 
 type Decided = Exclude<Approval, { _tag: "Missing" | "Waiting" }>;
 type Finished = Extract<Approval, { _tag: "Finished" }>;
@@ -23,8 +24,6 @@ export interface ShortPage {
   readonly trash: boolean;
 }
 
-const list = new Intl.ListFormat("en-AU", { type: "conjunction" });
-
 export const clientName = ({ client }: Pick<Asked, "client">) => client ?? "the client";
 
 export const startingSentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -32,21 +31,38 @@ export const startingSentence = (text: string) => text.charAt(0).toUpperCase() +
 const onMachine = ({ machine }: Asked) => (machine === null ? "" : ` on ${machine}`);
 
 const titles = {
-  Waiting: { deletes: "Permanently delete", discards: "Discard", switches: "switch", end: "?" },
+  Waiting: {
+    deletes: "Permanently delete",
+    discards: "Discard",
+    removes: "Remove",
+    switches: "switch",
+    end: "?",
+  },
   Running: {
     deletes: "Permanently deleting",
     discards: "Discarding",
+    removes: "Removing",
     switches: "switching",
     end: "",
   },
-  Done: { deletes: "Permanently deleted", discards: "Discarded", switches: "switched", end: "" },
-} satisfies Record<Phase, Record<"deletes" | "discards" | "switches" | "end", string>>;
+  Done: {
+    deletes: "Permanently deleted",
+    discards: "Discarded",
+    removes: "Removed",
+    switches: "switched",
+    end: "",
+  },
+} satisfies Record<Phase, Record<"deletes" | "discards" | "removes" | "switches" | "end", string>>;
 
 export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
-  const { deletes, discards, switches, end } = titles[phase];
+  const { deletes, discards, removes, switches, end } = titles[phase];
 
-  if (asked.action === "DeleteLibraryItem") {
-    return `${deletes} ${asked.name}${end}`;
+  if (asked.action === "RemoveWorktree") {
+    return `${removes} the worktree ${asked.name}${onMachine(asked)}${end}`;
+  }
+
+  if (asked.action !== "Discard") {
+    return `${deletes} ${asked.name}${onMachine(asked)}${end}`;
   }
 
   const branch = findings?._tag === "Discard" ? findings.switchTo : null;
@@ -65,7 +81,7 @@ function filesAndFolders(files: Extract<ApprovalFindings, { _tag: "Discard" }>["
   const folders = files.filter(({ kind }) => kind === "UntrackedFolder").length;
   const single = files.length - folders;
 
-  return list.format([
+  return joined([
     ...(single > 0 ? [plural(single, "file")] : []),
     ...(folders > 0 ? [plural(folders, "folder")] : []),
   ]);
@@ -76,7 +92,32 @@ const trashedCommits = (findings: ApprovalFindings) =>
     ? findings.unpushedCommits
     : 0;
 
+function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
+  const [first] = losses;
+  const single = losses.length === 1 && first?.startsWith("1 ") === true;
+
+  return `${joined(losses)} ${verbs[phase][single ? "one" : "several"]} lost for good`;
+}
+
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "EmptyTrash") {
+    const { items } = findings;
+
+    return `${trashedItems(findings)} ${verbs[phase][items.length === 1 ? "one" : "several"]} deleted for good`;
+  }
+
+  if (findings._tag === "DeleteCopy" || findings._tag === "RemoveWorktree") {
+    const losses = lossesOf(findings);
+
+    if (losses.length > 0) {
+      return lostForGood(losses, phase);
+    }
+
+    return findings._tag === "DeleteCopy"
+      ? "FleetFrog found nothing that's only in this copy"
+      : "Nothing is lost for good";
+  }
+
   const [count, what, done] =
     findings._tag === "Discard"
       ? ([findings.files.length, filesAndFolders(findings.files), "discarded"] as const)
@@ -94,7 +135,15 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 }
 
 export function howItIsLost(findings: ApprovalFindings) {
-  if (findings._tag === "DeleteLibraryItem") {
+  if (findings._tag === "RemoveWorktree") {
+    return findings.lost.length > 0 ? "You can't undo this." : null;
+  }
+
+  if (findings._tag === "EmptyTrash") {
+    return "You can't undo this.";
+  }
+
+  if (findings._tag !== "Discard") {
     return "You can't undo this. Nothing goes to the Trash.";
   }
 
@@ -142,6 +191,25 @@ export function whatStays({
 }
 
 export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
+  const client = clientName(asked);
+
+  if (findings._tag === "EmptyTrash") {
+    return findings.alreadyGone === 0
+      ? null
+      : `FleetFrog can't find ${plural(findings.alreadyGone, "item")} ${client} asked about, so ${findings.alreadyGone === 1 ? "it isn't" : "they aren't"} included.`;
+  }
+
+  if (findings._tag === "DeleteCopy" || findings._tag === "RemoveWorktree") {
+    const groups =
+      findings._tag === "DeleteCopy" ? findings.lost : [...findings.lost, ...findings.changes];
+
+    const marked = groups.some(({ items }) => items.some(({ isNew }) => isNew));
+
+    return findings.changedSinceAsked
+      ? `This folder has changed since ${client} asked, so what it told you may be out of date.${marked ? " New items are marked." : ""}`
+      : null;
+  }
+
   const found = findings._tag === "Discard" ? findings.files : findings.versions;
   const count = found.filter(({ isNew }) => isNew).length;
 
@@ -150,9 +218,7 @@ export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
       ? filesAndFolders(findings.files.filter(({ isNew }) => isNew))
       : plural(count, "version");
 
-  return count === 0
-    ? null
-    : `${news} ${count === 1 ? "is" : "are"} new since ${clientName(asked)} asked.`;
+  return count === 0 ? null : `${news} ${count === 1 ? "is" : "are"} new since ${client} asked.`;
 }
 
 const unchangedSince: ReadonlyArray<SkipReason["_tag"]> = [
@@ -163,8 +229,46 @@ const unchangedSince: ReadonlyArray<SkipReason["_tag"]> = [
 export const succeeded = ({ outcome }: Finished) =>
   outcome === null || outcome._tag === "Succeeded";
 
+const nothingTitles = {
+  Discard: "Nothing was discarded",
+  DeleteLibraryItem: "Nothing was deleted",
+  DeleteCopy: "Nothing was deleted",
+  RemoveWorktree: "Nothing was removed",
+  EmptyTrash: "Nothing was deleted",
+} satisfies Record<Asked["action"], string>;
+
+const mayBePartDone = {
+  Discard: "Some changes may already be in the Trash.",
+  DeleteLibraryItem: "Some versions may already be gone.",
+  DeleteCopy: "Some files may already be gone.",
+  RemoveWorktree: "It may be partly removed.",
+  EmptyTrash: "Some files may already be gone.",
+} satisfies Record<Asked["action"], string>;
+
+function describeDone(result: ActionResult, { action, machine }: Finished) {
+  if (result._tag === "Switched") {
+    return `The changes are in the Trash, and the repo is on ${result.branch}.`;
+  }
+
+  if (action === "Discard") {
+    return "The changes are in the Trash.";
+  }
+
+  if (result._tag === "WorktreeRemoved" && result.stashedFiles > 0) {
+    return "Its changes are in a new stash in the repo.";
+  }
+
+  if (result._tag === "WorktreeRemoved" && result.discardedFiles > 0) {
+    return "Its changes are in the Trash.";
+  }
+
+  return action === "EmptyTrash"
+    ? "Nothing on the page is in the Trash any more."
+    : `The folder is gone from ${machine ?? "the machine"}.`;
+}
+
 function finishedPage(finished: Finished, approved: string): ShortPage {
-  const { outcome, name, machine } = finished;
+  const { action, outcome, name, machine, done, kept } = finished;
   const client = clientName(finished);
   const askAgain = `Ask ${client} again if you still want this.`;
   const where = machine ?? "the machine";
@@ -178,29 +282,38 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     };
   }
 
+  if (done > 0 && kept > 0) {
+    const { summary, detail } = describeOutcome(outcome);
+
+    return {
+      title: `${done.toLocaleString()} of ${plural(done + kept, "item")} deleted`,
+      lead: approved,
+      text: `FleetFrog couldn't confirm that the other ${kept === 1 ? "one was" : `${kept.toLocaleString()} were`} deleted. ${detail ?? summary}. Check the Trash before you ask ${client} again.`,
+      trash: true,
+    };
+  }
+
   const nothing = (lead: string, text: string) => ({
-    title: "Nothing was discarded",
+    title: nothingTitles[action],
     lead,
     text: `${text} ${askAgain}`,
     trash: false,
   });
 
   const unclear = (lead: string) => ({
-    title: `Check ${name} on ${where}`,
+    title: `Check ${name}${onMachine(finished)}`,
     lead,
-    text: `Some changes may already be in the Trash. Check the folder before you ask ${client} again.`,
-    trash: true,
+    text: `${mayBePartDone[action]} Check ${action === "EmptyTrash" ? "the Trash" : "the folder"} before you ask ${client} again.`,
+    trash: action === "Discard" || action === "EmptyTrash",
   });
 
   return ActionOutcome.match(outcome, {
     Succeeded: ({ result }) => ({
       title: phaseTitle(finished, "Done"),
       lead: approved,
-      text:
-        result._tag === "Switched"
-          ? `The changes are in the Trash, and the repo is on ${result.branch}.`
-          : "The changes are in the Trash.",
-      trash: true,
+      text: describeDone(result, finished),
+      trash:
+        action === "Discard" || (result._tag === "WorktreeRemoved" && result.discardedFiles > 0),
     }),
     Skipped: ({ reason }) =>
       unchangedSince.includes(reason._tag)
@@ -216,13 +329,16 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   });
 }
 
+const untouched = {
+  Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,
+  DeleteLibraryItem: ({ name }) => `${name} is still in the Library`,
+  DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
+  RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,
+  EmptyTrash: () => "Nothing was deleted from the Trash",
+} satisfies Record<Asked["action"], (asked: Asked) => string>;
+
 export function shortPage(decided: Decided, now: number): ShortPage {
   const client = clientName(decided);
-
-  const untouched =
-    decided.action === "DeleteLibraryItem"
-      ? `${decided.name} is still in the Library`
-      : `Nothing changed in ${decided.name}${onMachine(decided)}`;
 
   switch (decided._tag) {
     case "Running":
@@ -237,14 +353,14 @@ export function shortPage(decided: Decided, now: number): ShortPage {
     case "Declined":
       return {
         title: "Request declined",
-        lead: untouched,
+        lead: untouched[decided.action](decided),
         text: `You declined this ${dayAndTime(decided.decidedAt, now)}. ${startingSentence(client)} can see that.`,
         trash: false,
       };
     case "Expired":
       return {
         title: "This request expired",
-        lead: untouched,
+        lead: untouched[decided.action](decided),
         text: `Requests last 24 hours. Ask ${client} again if you still want this.`,
         trash: false,
       };

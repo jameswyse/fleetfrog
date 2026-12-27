@@ -4,7 +4,11 @@ import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { admin } from "#/rpc/testDashboard.ts";
-import { Approval, type ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
+import {
+  Approval,
+  type ApprovalFindings,
+  type FoundItems,
+} from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -59,6 +63,7 @@ const waiting = (change: Partial<typeof Approval.cases.Waiting.Type> = {}) =>
     expiresAt: DateTime.add(at, { hours: 24 }),
     revision: "first",
     findings: discard(),
+    checking: false,
     problem: null,
     ...change,
   });
@@ -69,7 +74,13 @@ const approved = { ...decided, revision: "first" };
 const running = Approval.cases.Running.make({ ...approved, batchId });
 
 const finished = (outcome: ActionOutcome) =>
-  Approval.cases.Finished.make({ ...approved, batchId, outcome });
+  Approval.cases.Finished.make({
+    ...approved,
+    batchId,
+    outcome,
+    done: outcome._tag === "Succeeded" ? 1 : 0,
+    kept: outcome._tag === "Succeeded" ? 0 : 1,
+  });
 
 const discarded = finished(
   ActionOutcome.cases.Succeeded.make({ result: { _tag: "Discarded", files: 3 } }),
@@ -340,6 +351,8 @@ test("deleting a Library item lists every version and says it can't be undone", 
           machine: null,
           batchId: null,
           outcome: null,
+          done: 1,
+          kept: 0,
         }),
       }),
     )
@@ -347,4 +360,256 @@ test("deleting a Library item lists every version and says it can't be undone", 
 
   assert(scene.query(title("Permanently deleted Pump wiring")));
   assert.equal(scene.query(HtmlLocator.role("link", { name: "Pump wiring" })), undefined);
+});
+
+const folder = {
+  machineId: MachineId.make("2b1b0f64-6c36-4f7c-8c39-6d9f3f1ad001"),
+  machine: "workshop",
+  repositoryKey: RepositoryKey.make("github.com/meadow/orchard"),
+  path: "~/code/orchard",
+  changedSinceAsked: false,
+};
+
+const found = (
+  kind: FoundItems["kind"],
+  items: ReadonlyArray<Partial<FoundItems["items"][number]> & { readonly name: string }>,
+  total = items.length,
+): FoundItems => ({ kind, total, items: items.map((item) => ({ isNew: false, ...item })) });
+
+const copy = (
+  change: Partial<Extract<ApprovalFindings, { _tag: "DeleteCopy" }>> = {},
+): ApprovalFindings => ({
+  _tag: "DeleteCopy",
+  ...folder,
+  sizeBytes: 48_000_000,
+  remote: { _tag: "Fetched" },
+  unpushedCommits: 3,
+  submodules: 0,
+  brokenWorktrees: 0,
+  operation: null,
+  lost: [
+    found("UnpushedBranch", [{ name: "feat/irrigation", commits: 3 }]),
+    found("CommitOnNoBranch", [{ name: "a1b2c3d Try a rain sensor" }]),
+    found("NewFile", [{ name: "notes.md" }]),
+    found("IgnoredFile", [{ name: ".env", sizeBytes: 1200 }], 4),
+    found("Stash", [{ name: "On main: half a trellis" }]),
+  ],
+  caches: found("Cache", [{ name: "node_modules/", sizeBytes: 40_000_000 }]),
+  ...change,
+});
+
+test("deleting a copy leads with everything only it has, by name", () => {
+  const scene = open(waiting({ action: "DeleteCopy", findings: copy() }));
+  assert(scene.query(title("Permanently delete orchard on workshop?")));
+
+  for (const text of [
+    "3 unpushed commits, 5 files and folders and 1 stash will be lost for good",
+    "You can't undo this. Nothing goes to the Trash.",
+    "feat/irrigation",
+    "Unpushed commits on no branch",
+    "a1b2c3d Try a rain sensor",
+    "notes.md",
+    ".env",
+    "and 3 more",
+    "On main: half a trellis",
+    "Caches go too, and tools rebuild them: node_modules/ (40 MB).",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  scene.click(button("Approve and delete")).expectExact(approval());
+
+  const caches = found("Cache", [{ name: "node_modules/", sizeBytes: 40_000_000 }], 150);
+  const many = open(waiting({ action: "DeleteCopy", findings: copy({ caches }) }));
+  assert(seen(many, "node_modules/ and 149 more (at least 40 MB)."));
+});
+
+test("a copy with nothing of its own says what FleetFrog found, and what it couldn't check", () => {
+  const empty = { lost: [], unpushedCommits: 0 };
+  const lead = "FleetFrog found nothing that's only in this copy";
+  assert(seen(open(waiting({ action: "DeleteCopy", findings: copy(empty) })), lead));
+
+  for (const [unchecked, note] of [
+    [
+      { remote: { _tag: "Unreachable", message: "No route to host" } },
+      "didn't check whether tags are pushed",
+    ],
+    [{ submodules: 1 }, "FleetFrog didn't check its branches and changes."],
+    [{ operation: "rebase" }, "in progress here."],
+  ] as const) {
+    const scene = open(
+      waiting({ action: "DeleteCopy", findings: copy({ ...empty, ...unchecked }) }),
+    );
+
+    assert(seen(scene, lead));
+    assert(seen(scene, note), note);
+  }
+
+  const alone = open(
+    waiting({
+      action: "DeleteCopy",
+      findings: copy({ remote: { _tag: "NoRemote" }, unpushedCommits: 9 }),
+    }),
+  );
+
+  assert(seen(alone, "It has no remote, so every commit and tag is only here."));
+});
+
+test("a folder is checked before it can be approved, and the page says when it changed", () => {
+  const unchecked = waiting({
+    action: "DeleteCopy",
+    findings: null,
+    checking: true,
+    problem: "You can approve this once FleetFrog has finished checking.",
+  });
+
+  const scene = open(unchecked);
+  assert(seen(scene, "Checking what this folder holds now."));
+  assert.equal(scene.query(button("Approve and delete")), undefined);
+
+  show(
+    scene,
+    waiting({
+      action: "DeleteCopy",
+      revision: "second",
+      findings: copy({
+        changedSinceAsked: true,
+        lost: [found("NewFile", [{ name: "harvest.csv", isNew: true }])],
+      }),
+    }),
+  );
+
+  assert(!seen(scene, "Checking what this folder holds now."));
+  assert(seen(scene, "harvest.csv"));
+  assert(
+    seen(
+      scene,
+      "This folder has changed since Notebook asked, so what it told you may be out of date. New items are marked.",
+    ),
+  );
+  scene.click(button("Approve and delete")).expectExact(approval("second"));
+});
+
+test("removing a worktree keeps what goes for good apart from what can be put back", () => {
+  const findings: ApprovalFindings = {
+    _tag: "RemoveWorktree",
+    ...folder,
+    branch: "pruning",
+    changes: [found("ChangedFile", [{ name: "src/shears.ts" }])],
+    changesGoTo: "Stash",
+    lost: [found("IgnoredFile", [{ name: ".env", sizeBytes: 1200 }])],
+    caches: null,
+    detachedCommits: 0,
+    locked: "on a USB drive",
+    missing: null,
+  };
+
+  const scene = open(waiting({ action: "RemoveWorktree", name: "orchard-pruning", findings }));
+  assert(scene.query(title("Remove the worktree orchard-pruning on workshop?")));
+
+  for (const text of [
+    "1 file or folder will be lost for good",
+    "These changes go to a new stash in the repo, so you can get them back:",
+    "src/shears.ts",
+    "Its branch, pruning, stays in the repo.",
+    "It's locked against removal (“on a USB drive”). This removes it anyway.",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  scene.click(button("Approve and remove")).expectExact(approval());
+});
+
+test("emptying the Trash lists each item, and says how many went if some stayed", () => {
+  const item = {
+    machine: "workshop",
+    repository: "orchard",
+    branch: null,
+    folder: null,
+    commit: null,
+    sizeBytes: null,
+    trashedAt: at,
+    worktrees: [],
+  };
+
+  const findings: ApprovalFindings = {
+    _tag: "EmptyTrash",
+    alreadyGone: 1,
+    items: [
+      {
+        ...item,
+        kind: "Checkout",
+        name: "~/code/orchard-old",
+        branch: "main",
+        commit: "f00dcaf Fix the gate",
+        sizeBytes: 8_000_000,
+        worktrees: ["~/code/orchard-fix"],
+      },
+      {
+        ...item,
+        kind: "Stash",
+        name: "On main: old fence",
+        folder: "~/code/orchard",
+        commit: "beefbee",
+      },
+    ],
+  };
+
+  const name = "2 items in the Trash";
+  const scene = open(waiting({ action: "EmptyTrash", name, findings }));
+  assert(scene.query(title("Permanently delete 2 items in the Trash on workshop?")));
+
+  for (const text of [
+    "1 copy and 1 stash will be deleted for good",
+    "Copy, on main, at f00dcaf Fix the gate, 8 MB, with worktree ~/code/orchard-fix, trashed 4 May 2026, ",
+    "Stash from orchard, in ~/code/orchard, at beefbee, trashed",
+    "FleetFrog can't list what's inside a copy in the Trash.",
+    "FleetFrog can't find 1 item Notebook asked about, so it isn't included.",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  const partly = open(
+    Approval.cases.Finished.make({
+      ...finished(ActionOutcome.cases.MachineOffline.make({})),
+      action: "EmptyTrash",
+      name,
+      done: 1,
+    }),
+  );
+
+  assert(partly.query(title("1 of 2 items deleted")));
+  assert(seen(partly, "FleetFrog couldn't confirm that the other one was deleted."));
+});
+
+test("what to do before deciding on the Trash goes once it's approved", () => {
+  const findings: ApprovalFindings = {
+    _tag: "EmptyTrash",
+    alreadyGone: 0,
+    items: [
+      {
+        kind: "Checkout",
+        name: "~/code/orchard-old",
+        machine: "workshop",
+        repository: "orchard",
+        branch: "main",
+        folder: null,
+        commit: null,
+        sizeBytes: 8_000_000,
+        trashedAt: at,
+        worktrees: [],
+      },
+    ],
+  };
+
+  const about = { action: "EmptyTrash", name: "orchard-old" } as const;
+  const scene = open(waiting({ ...about, findings }));
+  assert(seen(scene, "decline this and restore it first"));
+
+  scene
+    .click(button("Approve and delete"))
+    .resolve(Decide, ApprovalMessage.Answered({ approval: { ...running, ...about } }))
+    .resolve(focusOutcome, { found: true });
+
+  assert(!seen(scene, "decline this and restore it first"));
 });

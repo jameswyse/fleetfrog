@@ -3,8 +3,9 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { revisionOf } from "./settingActions.ts";
 
-import type { ActionKind } from "@fleetfrog/protocol/domain/action";
+import type { ActionKind, TrashTarget } from "@fleetfrog/protocol/domain/action";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 interface Entry<Current> {
   readonly key: string;
@@ -12,15 +13,23 @@ interface Entry<Current> {
   readonly identity: unknown;
 }
 
-export function machineProblem(machine: Machine) {
+export function itemKey(machineId: MachineId, item: TrashTarget) {
+  return JSON.stringify(
+    item._tag === "Checkout"
+      ? [machineId, item._tag, item.id]
+      : [machineId, item._tag, item.path, item.ref],
+  );
+}
+
+export function machineProblem(machine: Machine, action: ActionKind = "Trash") {
   const label = machineLabel(machine);
-  const blocker = actionBlocker(machine, "Trash");
+  const blocker = actionBlocker(machine, action);
 
   if (blocker === null) {
     return null;
   }
 
-  if (!machine.features.repositories) {
+  if (blocker._tag === "Skipped" && blocker.reason._tag === "RepositoriesOff") {
     return `Turn on Repositories for ${label} first.`;
   }
 

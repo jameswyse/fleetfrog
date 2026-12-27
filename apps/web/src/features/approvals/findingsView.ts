@@ -5,6 +5,8 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
+import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
+import { code, listRow, scrollingList } from "./scrollingList.ts";
 
 import type { View } from "effect/ui";
 
@@ -17,8 +19,6 @@ export const lossHeading = Html.ref("What goes", "h2");
 
 export const linkClass =
   "font-medium text-accent-text underline-offset-4 hover:underline pointer-coarse:py-2";
-
-const code = "font-mono text-[0.8125rem]";
 
 const fileKinds = {
   Added: "Added",
@@ -44,63 +44,29 @@ export function facts<M, R>(h: Html.H<M>, rows: ReadonlyArray<readonly [string, 
     );
 }
 
-function row<M>(h: Html.H<M>, name: Child<M>, note: string, isNew: boolean) {
-  return h.li
-    .class("flex flex-wrap items-baseline gap-x-2 py-1")
-    .children(
-      name,
-      isNew &&
-        h.span
-          .class("shrink-0 rounded bg-changes-soft px-1.5 text-xs font-medium text-changes")
-          .children("New"),
-      h.span.class("text-xs text-ink-muted").children(note),
-    );
-}
-
-function scrollingList<M>(
-  h: Html.H<M>,
-  label: string,
-  revision: string,
-  rows: ReadonlyArray<Child<M>>,
-) {
-  return h.div
-    .key(revision)
-    .class("rounded-md border border-line")
-    .children(
-      h.div
-        .attrs({ role: "region", "aria-label": label, tabindex: "0" })
-        .class(
-          "fades-above-and-below max-h-58 overflow-auto overscroll-contain rounded-md px-3 py-1.5",
-        )
-        .children(h.ul.children(rows)),
-    );
-}
-
 const fileRows = <M>(h: Html.H<M>, { files }: Findings<"Discard">) =>
   files.map(({ path, kind, isNew }) =>
-    row(
-      h,
-      h.span
+    listRow(h, {
+      name: h.span
         .attr("translate", "no")
         .class(`min-w-0 grow basis-28 break-all ${code}`)
         .children(path),
-      fileKinds[kind],
+      note: fileKinds[kind],
       isNew,
-    ),
+    }),
   );
 
 const versionRows = <M>(h: Html.H<M>, { versions }: Findings<"DeleteLibraryItem">) =>
   versions.map(({ version, file, files, size, trashed, isNew }) =>
-    row(
-      h,
-      h.span
+    listRow(h, {
+      name: h.span
         .class("min-w-0 grow basis-28")
         .children(
           `Version ${version}, ${file}${files > 1 ? ` and ${plural(files - 1, "more file")}` : ""}`,
         ),
-      `${formatBytes(size)}${trashed ? ", in the Trash" : ""}`,
+      note: `${formatBytes(size)}${trashed ? ", in the Trash" : ""}`,
       isNew,
-    ),
+    }),
   );
 
 function records<M>(h: Html.H<M>, { records: pointing }: Findings<"DeleteLibraryItem">) {
@@ -124,6 +90,39 @@ function records<M>(h: Html.H<M>, { records: pointing }: Findings<"DeleteLibrary
   );
 }
 
+function details<M>(
+  h: Html.H<M>,
+  findings: ApprovalFindings,
+  revision: string,
+  phase: Phase,
+): ReadonlyArray<Child<M>> {
+  switch (findings._tag) {
+    case "Discard":
+      return [
+        findings.files.length > 0 &&
+          scrollingList(h, "Files to discard", revision, [h.ul.children(fileRows(h, findings))]),
+        h.p.children(whatStays(findings)),
+      ];
+    case "DeleteLibraryItem":
+      return [
+        scrollingList(h, "Versions to erase", revision, [h.ul.children(versionRows(h, findings))]),
+        records(h, findings),
+      ];
+    case "DeleteCopy":
+      return copyLoss(h, findings, revision);
+    case "RemoveWorktree":
+      return worktreeLoss(h, findings, revision);
+    case "EmptyTrash":
+      return trashLoss(h, findings, revision, phase);
+
+    default: {
+      const _exhaustive: never = findings;
+
+      return _exhaustive;
+    }
+  }
+}
+
 export function whatIsLost<M>(
   h: Html.H<M>,
   findings: ApprovalFindings,
@@ -142,11 +141,7 @@ export function whatIsLost<M>(
       how !== null &&
         h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
     ),
-    findings._tag === "Discard"
-      ? findings.files.length > 0 &&
-        scrollingList(h, "Files to discard", revision, fileRows(h, findings))
-      : scrollingList(h, "Versions to erase", revision, versionRows(h, findings)),
-    findings._tag === "Discard" ? h.p.children(whatStays(findings)) : records(h, findings),
+    ...details(h, findings, revision, phase),
   ];
 }
 
@@ -173,11 +168,35 @@ export function whereItIs<M>(
     ];
   }
 
-  const { machine, path, branch, switchTo } = findings;
+  if (findings._tag === "EmptyTrash") {
+    const machines = [...new Set(findings.items.map(({ machine }) => machine))];
+    const size = findings.items.reduce((total, { sizeBytes }) => total + (sizeBytes ?? 0), 0);
 
-  return [
+    return [
+      [machines.length === 1 ? "Machine" : "Machines", machines.join(", ")],
+      ...(size > 0 ? [["Size", formatBytes(size)] as const] : []),
+    ];
+  }
+
+  const { machine, path } = findings;
+
+  const folder: ReadonlyArray<readonly [string, Child<M>]> = [
     ["Machine", machine],
     ["Folder", h.span.attr("translate", "no").class(code).children(path)],
+  ];
+
+  if (findings._tag === "DeleteCopy") {
+    return [...folder, ["Size", formatBytes(findings.sizeBytes)]];
+  }
+
+  if (findings._tag === "RemoveWorktree") {
+    return folder;
+  }
+
+  const { branch, switchTo } = findings;
+
+  return [
+    ...folder,
     [
       switchTo === null ? "Branch" : "Branch now",
       branch === null

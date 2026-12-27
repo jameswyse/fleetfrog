@@ -31,10 +31,12 @@ fn about(area: &str) -> &'static str {
         "archive" => "Move a copy to its machine's Archive folder",
         "unarchive" => "Move an archived copy back",
         "trash" => "Move a copy you inspected to the Trash",
+        "delete-copy" => "Ask to delete a copy you inspected for good",
         "delete-branches" => "Move local branches to the Trash",
         "drop-stashes" => "Move stashes to the Trash",
         "remove-worktree" => "Delete a linked worktree you inspected",
         "restore" => "Put something back from the Trash",
+        "empty-trash" => "Ask to delete things in the Trash for good",
         "forget" => "Take a copy that can't be read off the list",
         "live" => "A machine's CPU, memory and network now",
         "hour" => "Its readings from the last hour",
@@ -87,9 +89,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "folders" => folders::list(page, current),
             "archive" | "unarchive" => cleanup::places(page, current, area, input),
             "trash" => cleanup::trash(page, current, input),
+            "delete-copy" => cleanup::delete_copy(page, current, input),
             "delete-branches" | "drop-stashes" => tidy::list(page, current, area, input),
             "remove-worktree" => tidy::worktree(page, current, input),
             "restore" => cleanup::trashed(page, current, input),
+            "empty-trash" => cleanup::deletable(page, current, input),
             "forget" => cleanup::forgettable(page, current),
             "live" => live(page, answer),
             "hour" | "day" | "week" => readings(page, current),
@@ -102,7 +106,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         "activity" => activity(page, current),
         "requests" => requests(page, current),
         "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" | "archive"
-        | "unarchive" | "delete-branches" | "drop-stashes" | "restore" => {
+        | "unarchive" | "delete-branches" | "drop-stashes" | "restore" | "empty-trash" => {
             #[derive(Deserialize)]
             struct Repo {
                 label: String,
@@ -111,14 +115,14 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             let Some(first) = repos.first() else {
                 page.title(match area {
                     "unarchive" => "Nothing is archived.",
-                    "restore" => "The Trash is empty.",
+                    "restore" | "empty-trash" => "The Trash is empty.",
                     _ => "No repos found.",
                 });
                 return Some(());
             };
             page.title(match area {
                 "fetch" | "pull" | "archive" | "unarchive" | "delete-branches" | "drop-stashes"
-                | "restore" => "Choose a repo, a machine or all.",
+                | "restore" | "empty-trash" => "Choose a repo, a machine or all.",
                 "clone" => "Choose a repo or all.",
                 _ => "Choose a repo.",
             });
@@ -127,7 +131,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             }
             page.hint(
                 match area {
-                    "restore" => "See what's in the Trash from one with",
+                    "restore" | "empty-trash" => "See what's in the Trash from one with",
                     "delete-branches" => "Look at its branches with",
                     "drop-stashes" => "Look at its stashes with",
                     _ => "Look at its copies with",
@@ -551,6 +555,9 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
         let action = match request.action.as_str() {
             "Discard" => "Discard changes in",
             "DeleteLibraryItem" => "Permanently delete",
+            "DeleteCopy" => "Delete for good",
+            "RemoveWorktree" => "Remove the worktree",
+            "EmptyTrash" => "Delete for good from the Trash:",
             other => other,
         };
         let on = request

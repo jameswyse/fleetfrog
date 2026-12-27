@@ -104,6 +104,152 @@ async fn edits_hidden_from_git_status_are_listed_before_deletion() {
 }
 
 #[tokio::test]
+async fn an_inspection_names_everything_a_checkout_would_lose() {
+    use crate::actions::{git_actions::delete_branches, stashes::drop_stashes};
+    use crate::protocol::{BranchAtCommit, StashAtCommit};
+
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, "tracked", "committed").await;
+
+    let checkout = clone(&home, &source).await;
+
+    fs::write(home.path("clone/tracked"), "in the Trash").unwrap();
+    git(&checkout.path, &["stash", "push", "-m", "old idea"]).await;
+    let sha = git(&checkout.path, &["rev-parse", "stash"]).await;
+    drop_stashes(&checkout, &[StashAtCommit { index: 0, sha }], &context())
+        .await
+        .unwrap();
+    git(&checkout.path, &["branch", "abandoned"]).await;
+    let sha = git(&checkout.path, &["rev-parse", "abandoned"]).await;
+    delete_branches(
+        &checkout,
+        &[BranchAtCommit {
+            name: "abandoned".into(),
+            sha,
+        }],
+        &context(),
+    )
+    .await
+    .unwrap();
+    git(&checkout.path, &["tag", "v1"]).await;
+    fs::write(home.path("clone/tracked"), "kept for later").unwrap();
+    git(&checkout.path, &["stash", "push", "-m", "new idea"]).await;
+    fs::write(home.path("clone/tracked"), "changed").unwrap();
+    fs::write(home.path("clone/notes"), "new").unwrap();
+
+    let names = inspect_clone(&checkout).await.names;
+
+    assert_eq!(names.changed.items, ["tracked"]);
+    assert_eq!(names.untracked.items, ["notes"]);
+    assert_eq!(names.stashes.items, ["On main: new idea"]);
+    assert_eq!(names.unpushed_tags.items, ["v1"]);
+    assert_eq!(names.deleted_branches.items, ["abandoned"]);
+    assert_eq!(names.dropped_stashes.items, ["On main: old idea"]);
+    assert!(names.commits_on_no_branch.items.is_empty());
+}
+
+#[tokio::test]
+async fn a_repository_without_a_remote_names_its_tags_and_commits_on_no_branch() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+
+    git(&main.path, &["tag", "-a", "refs/tags/v1", "-m", "notes"]).await;
+    git(&main.path, &["switch", "-q", "--detach"]).await;
+    commit_file(&main.path, "sketch", "untracked idea").await;
+    git(
+        &main.path,
+        &["update-ref", "refs/remotes/origin/left", "HEAD"],
+    )
+    .await;
+    git(&main.path, &["config", "core.fsyncObjectFiles", "true"]).await;
+
+    let subject = git(&main.path, &["show", "-s", "--format=%h %s"]).await;
+    let names = inspect_clone(&main).await.names;
+
+    assert_eq!(names.unpushed_tags.items, ["refs/tags/v1"]);
+    assert_eq!(names.commits_on_no_branch.items, [subject]);
+}
+
+#[tokio::test]
+async fn an_inspection_names_a_commit_that_only_a_stash_holds() {
+    use crate::actions::stashes::drop_stashes;
+    use crate::protocol::StashAtCommit;
+
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, "tracked", "committed").await;
+
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["switch", "-q", "--detach"]).await;
+    commit_file(&checkout.path, "sketch", "a loose idea").await;
+
+    let subject = git(&checkout.path, &["show", "-s", "--format=%h %s"]).await;
+
+    fs::write(home.path("clone/tracked"), "more").unwrap();
+    git(&checkout.path, &["stash", "push"]).await;
+    git(&checkout.path, &["switch", "-q", "main"]).await;
+
+    let sha = git(&checkout.path, &["rev-parse", "stash"]).await;
+    let more_than_a_scan_lists = 51;
+
+    for index in 0..more_than_a_scan_lists {
+        fs::write(home.path("clone/tracked"), index.to_string()).unwrap();
+        git(&checkout.path, &["stash", "push"]).await;
+    }
+
+    let stashed = inspect_clone(&checkout).await.names;
+
+    assert_eq!(stashed.commits, 1);
+    assert_eq!(stashed.commits_on_no_branch.items, [subject.as_str()]);
+
+    drop_stashes(
+        &checkout,
+        &[StashAtCommit {
+            index: more_than_a_scan_lists,
+            sha,
+        }],
+        &context(),
+    )
+    .await
+    .unwrap();
+
+    let dropped = inspect_clone(&checkout).await.names;
+
+    assert_eq!(dropped.commits, 1);
+    assert_eq!(dropped.commits_on_no_branch.items, [subject]);
+}
+
+#[tokio::test]
+async fn an_inspection_names_every_unpushed_branch() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    commit_file(&checkout.path, "work", "unpushed").await;
+
+    let sha = git(&checkout.path, &["rev-parse", "HEAD"]).await;
+    let more_than_a_scan_lists = 201;
+
+    for index in 0..more_than_a_scan_lists {
+        let name = format!("refs/heads/idea-{index}");
+
+        git(&checkout.path, &["update-ref", &name, &sha]).await;
+    }
+
+    let inspection = inspect_clone(&checkout).await;
+
+    assert_eq!(
+        inspection.unpushed_branches.len(),
+        more_than_a_scan_lists + 1
+    );
+    assert_eq!(inspection.unpushed_commits, 1);
+}
+
+#[tokio::test]
 async fn ignored_files_in_a_new_folder_are_listed_before_a_worktree_is_removed() {
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
@@ -1147,6 +1293,31 @@ async fn an_edit_a_stash_would_lose_stops_it() {
             "local value"
         );
     }
+}
+
+#[tokio::test]
+async fn a_file_where_git_puts_a_tracked_file_back_stops_a_worktree_removal() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", "*.env\n").await;
+    commit_file(&linked.path, "plan", "committed").await;
+    fs::remove_file(home.path("linked/plan")).unwrap();
+    fs::create_dir(home.path("linked/plan")).unwrap();
+    fs::write(home.path("linked/plan/local.env"), "only copy").unwrap();
+
+    let inspection = inspect(&main, &linked).await;
+    let outcome = remove(&home, &main, &linked, &inspection).await;
+
+    assert!(
+        matches!(&outcome, Err(GitError::Failed(message)) if message.contains("plan/local.env")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("linked/plan/local.env")).unwrap(),
+        "only copy"
+    );
+    assert_eq!(git(&main.path, &["stash", "list"]).await, "");
 }
 
 #[cfg(target_os = "linux")]

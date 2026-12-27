@@ -13,7 +13,8 @@ use crate::time::{Utc, stash_date};
 use super::Context;
 use super::detached::keep_detached_commits;
 use super::stashes::{
-    say_where_changes_went, stash_including_untracked, stash_tip, trash_new_stash,
+    check_stash_overwrites_nothing, say_where_changes_went, stash_including_untracked, stash_tip,
+    trash_new_stash,
 };
 
 /// Git needs forcing twice to remove a locked worktree, and once to forget a missing one.
@@ -103,6 +104,8 @@ pub async fn remove_worktree(
                 "{verb} from FleetFrog before removing the worktree at {worktree} on {}",
                 stash_date(Utc::now())
             );
+
+            check_stash_overwrites_nothing(worktree).await?;
 
             let before = stash_tip(worktree).await?;
 
