@@ -24,6 +24,8 @@ Open an item to view it. Next to it you can see its project, its versions and th
 
 A Markdown document shows pictures saved with it. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
 
+For maths, put TeX between single dollar signs for an inline expression such as `$x^2$`, or double dollar signs for a separate line. Use a fenced code block labelled `math` for formulas with vertical bars, backticks or several lines. If a formula can't be drawn, you can still read the source.
+
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
 ## Folders and pins
