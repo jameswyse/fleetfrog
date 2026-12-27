@@ -62,6 +62,8 @@ In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 
+Finish or abort a paused Git operation before removing a worktree. If only that worktree holds a commit, you can restore it from Trash as a branch named `detached-` followed by the short commit ID.
+
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after it went to the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
 To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
