@@ -119,7 +119,7 @@ fleetfrog actions run remove-machine --target studio
 
 If Git has lost track of a linked worktree, run `git worktree repair <path-to-worktree>` from the checkout that owns it, then retry the action.
 
-Use `fleetfrog actions run pull --target orchard machine-id=studio` to pull the clean working trees for one repo on one machine. The result lists any copies skipped at review and where to check the running batch.
+Use `fleetfrog actions run pull --target orchard machine-id=studio` to pull the clean working trees for one repo on one machine. Review the same selection with `fleetfrog actions list pull --target orchard machine-id=studio`. If you save its revision for a script, pass it to the run command with `--revision` and use the same repo and machine.
 
 ## Scripts
 
