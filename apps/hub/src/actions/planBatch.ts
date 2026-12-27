@@ -86,7 +86,11 @@ function unavailable(request: TargetedRequest): NewRun["outcome"] {
   return { _tag: "Failed", message: "The checkout is no longer available for this action." };
 }
 
-export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest, fleet: Fleet) {
+export const planBatch = Effect.fn("planBatch")(function* (
+  request: BatchRequest,
+  fleet: Fleet,
+  source: "dashboard" | "client" = "dashboard",
+) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   const findMachine = Effect.fnUntraced(function* (machineId: MachineId) {
@@ -110,7 +114,9 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
   });
 
   const selectable = ({ checkout }: MachineCheckout) =>
-    request._tag === "Fetch" || !checkout.unavailable;
+    request._tag === "Fetch" ||
+    (source === "client" && request._tag === "Pull") ||
+    !checkout.unavailable;
 
   const allTargets = fleet.repositories.flatMap((repository) =>
     repository.checkouts.filter(selectable).map((entry) => ({ repository, entry })),
@@ -349,12 +355,15 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
         const key = (machineId: MachineId, repositoryKey: Repository["key"], path: string) =>
           JSON.stringify([machineId, repositoryKey, path]);
 
-        const requested = new Set(
-          targets.map(({ machineId, repositoryKey, path }) => key(machineId, repositoryKey, path)),
+        const remaining = new Map(
+          targets.map((target) => [
+            key(target.machineId, target.repositoryKey, target.path),
+            target,
+          ]),
         );
 
         const confirmed = resolved.targets.filter(({ repository, entry }) =>
-          requested.has(key(entry.machineId, repository.key, entry.checkout.path)),
+          remaining.delete(key(entry.machineId, repository.key, entry.checkout.path)),
         );
 
         const runs = yield* Effect.forEach(confirmed, (target) =>
@@ -365,7 +374,28 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
           }),
         );
 
-        return { kind: "Pull", scope: resolved.scope, runs } satisfies BatchPlan;
+        const skipped: PlannedRun[] = [];
+
+        if (source === "client") {
+          for (const { machineId, repositoryKey, path } of remaining.values()) {
+            const machine = machines.get(machineId);
+            skipped.push({
+              machineId,
+              machineName: machine ? machineLabel(machine) : "Removed machine",
+              repositoryKey,
+              repositoryName: "Missing checkout",
+              path,
+              request: { _tag: "Pull", repositoryKey, path },
+              outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } },
+            });
+          }
+        }
+
+        return {
+          kind: "Pull",
+          scope: resolved.scope,
+          runs: [...skipped, ...runs],
+        } satisfies BatchPlan;
       }),
     Clone: ({ repositoryKey, targets }) =>
       Effect.gen(function* () {

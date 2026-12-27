@@ -71,10 +71,10 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             query["target"] = filter["machine"].take();
         }
-        if query["area"] == "fetch"
-            && let Some(name) = query["target"].as_str()
-        {
-            query["target"] = json!(self.fetch_target(name).await?);
+        let area = args["area"].as_str().unwrap_or_default();
+        let repo_action = matches!(area, "fetch" | "pull" | "clone" | "switch" | "stash");
+        if repo_action && let Some(name) = query["target"].as_str() {
+            query["target"] = json!(self.action_target(area, name).await?);
         }
         let mut page = self.call("actions-list", query.clone()).await?;
         if let Some(areas) = page["areas"].as_array_mut() {
@@ -90,7 +90,7 @@ impl Account {
                     }
                 }
                 if query["target"].is_string() {
-                    if query["area"] != "fetch" {
+                    if !repo_action {
                         fields.remove("machine-id");
                     }
                     fields.remove("model");
@@ -119,9 +119,7 @@ impl Account {
                 return Err(invalid("Give each setting once."));
             }
         }
-        if query["area"] == "fetch"
-            && let Some(machine) = given.get("machine-id").and_then(Value::as_str)
-        {
+        if repo_action && let Some(machine) = given.get("machine-id").and_then(Value::as_str) {
             let mut filter = json!({"machine":machine});
             self.resolve("machines-show", &mut filter).await?;
             given.insert("machine-id".to_owned(), filter["machine"].take());
@@ -132,7 +130,7 @@ impl Account {
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
                 Some("machines" | "rescan") => "machine-id",
-                Some("fetch") => "target",
+                _ if repo_action => "target",
                 Some("batch") => "batch-id",
                 Some("prices") => "model",
                 _ => return Err(invalid("Only machines and prices take --target.")),

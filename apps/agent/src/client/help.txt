@@ -15,7 +15,7 @@ Explore
   limits      Plan limits
   insights    Tool calls, failures and compactions
   library     Saved files and versions
-  actions     Fetch repos, rescan machines and check activity
+  actions     Run Git actions, rescan machines and check activity
   settings    Dashboard settings
 
 On this machine

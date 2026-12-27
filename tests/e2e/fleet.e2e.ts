@@ -151,6 +151,9 @@ test("[deterministic] a group heading and a machine dragged in Fleet stay where 
     await expect
       .poll(async () => (await fleetSnapshot()).groups.map(({ name }) => name))
       .toEqual(["Homelab", "Cloud"]);
+    await expect(main.getByRole("heading", { name: /^(Cloud|Homelab)/ }).first()).toContainText(
+      "Homelab",
+    );
 
     await main
       .getByRole("link", { name: "E2E clone machine", exact: true })

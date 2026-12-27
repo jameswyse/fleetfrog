@@ -176,6 +176,7 @@ export const ReportedCheckout = Schema.Struct({
 
 export const Checkout = Schema.Struct({
   ...ReportedCheckout.fields,
+  githubTransferred: Schema.optionalKey(Schema.Literal(true)),
   unavailable: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Checkout = typeof Checkout.Type;

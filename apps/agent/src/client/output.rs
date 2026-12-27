@@ -49,7 +49,8 @@ fn table(out: &mut String, items: &[Value], indent: &str, name: &str) -> bool {
     ) {
         return false;
     }
-    if (name == "repositories" && items.iter().any(|r| r.get("copies").is_some()))
+    if items.iter().any(|item| item.get("blocked").is_some())
+        || (name == "repositories" && items.iter().any(|r| r.get("copies").is_some()))
         || (name == "matches" && items.iter().any(|r| r.get("records").is_some()))
     {
         return false;
@@ -184,6 +185,30 @@ pub fn text(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn clone_choices_show_the_keys_roots_and_blockers_for_every_target() {
+        let output = text(&json!({"current":{
+            "repositories":[
+                {"name":"Orchard","repositoryKey":"remote:example.test/orchard","blocked":null},
+                {"name":"Pond","repositoryKey":"remote:example.test/pond","blocked":"Missing source"}
+            ],
+            "machines":[
+                {"name":"One","machineId":"1","roots":["/work/one"],"blocked":null},
+                {"name":"Two","machineId":"2","roots":["/work/two"],"blocked":"Offline"}
+            ]
+        }}));
+        for detail in [
+            "remote:example.test/orchard",
+            "remote:example.test/pond",
+            "Missing source",
+            "/work/one",
+            "/work/two",
+            "Offline",
+        ] {
+            assert!(output.contains(detail), "{output}");
+        }
+    }
 
     #[test]
     fn a_file_match_shows_the_matching_version_even_when_several_items_contain_it() {

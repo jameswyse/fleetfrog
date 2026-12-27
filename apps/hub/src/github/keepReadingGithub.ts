@@ -10,10 +10,8 @@ import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./git
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 
-import type {
-  RepositoryIdentity,
-  RepositoryKey,
-} from "@fleetfrog/protocol/domain/repositoryIdentity";
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { RepositoryReading } from "./githubReadings.ts";
@@ -28,15 +26,10 @@ interface KnownRepository {
   readonly path: string;
   readonly owner: GithubOwner;
   readonly name: string;
+  readonly agentTransferred: boolean;
 }
 
-function onGithub({
-  key,
-  identity,
-}: {
-  readonly key: RepositoryKey;
-  readonly identity: RepositoryIdentity;
-}): ReadonlyArray<KnownRepository> {
+function onGithub({ key, identity, checkouts }: Repository): ReadonlyArray<KnownRepository> {
   if (identity._tag !== "Remote" || identity.host !== "github.com") {
     return [];
   }
@@ -45,7 +38,15 @@ function onGithub({
   const [owner, name, ...rest] = path.split("/");
 
   return owner && name && rest.length === 0
-    ? [{ key, path, owner: GithubOwner.make(owner), name }]
+    ? [
+        {
+          key,
+          path,
+          owner: GithubOwner.make(owner),
+          name,
+          agentTransferred: checkouts.some(({ checkout }) => checkout.githubTransferred),
+        },
+      ]
     : [];
 }
 
@@ -233,22 +234,62 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     nearLimit ||= result.nearLimit;
 
-    for (const { repository, answer, readAt } of result.answers) {
+    for (const { repository, answer, readAt, transferred, nameWithOwner } of result.answers) {
       const { key, owner, path } = repository;
       const previous = repositories.get(key);
       checkedAt = readAt;
 
-      if (
-        answer === null ||
-        (answer.details.incomplete && previous?.details && !previous.details.incomplete)
-      ) {
+      if (transferred || repository.agentTransferred) {
+        readElsewhere.add(key);
+        repositories.set(key, {
+          owner,
+          path,
+          token,
+          readable: false,
+          transferred: true,
+          pullRequests: null,
+        });
+        continue;
+      }
+
+      if (!nameWithOwner) {
         repositories.set(key, {
           ...previous,
           owner,
           path,
           token: previous?.token ?? token,
           readable: false,
+          retained: false,
           pullRequests: previous?.pullRequests ?? null,
+        });
+        continue;
+      }
+
+      const renamed =
+        nameWithOwner.toLowerCase() !== path.toLowerCase() ? { renamedTo: nameWithOwner } : {};
+
+      if (
+        !answer ||
+        (answer.details.incomplete && previous?.details && !previous.details.incomplete)
+      ) {
+        const cached = previous?.pullRequests;
+        repositories.set(key, {
+          owner,
+          path,
+          token: previous?.token ?? token,
+          readable: false,
+          retained: Boolean(answer && cached),
+          ...(!cached && renamed),
+          ...(previous?.details && { details: previous.details }),
+          pullRequests: cached
+            ? {
+                key,
+                onlyOwn: cached.onlyOwn,
+                readAt: cached.readAt,
+                pullRequests: cached.pullRequests,
+                ...renamed,
+              }
+            : null,
         });
         continue;
       }
@@ -261,7 +302,13 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         token,
         readable: true,
         details: answer.details,
-        pullRequests: { key, onlyOwn: answer.onlyOwn, pullRequests: answer.pullRequests, readAt },
+        pullRequests: {
+          key,
+          onlyOwn: answer.onlyOwn,
+          pullRequests: answer.pullRequests,
+          readAt,
+          ...renamed,
+        },
       });
     }
 

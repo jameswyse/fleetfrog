@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { Predicate, Schema, SchemaAST, String } from "effect";
 
-import { fleetAreas } from "@fleetfrog/protocol/dashboard/clientActions";
+import { fleetAreas, fleetCommands } from "@fleetfrog/protocol/dashboard/clientActions";
 
 import { fileOperations } from "./libraryOperations.ts";
 import { operations, repoPulls } from "./operations.ts";
@@ -118,7 +118,7 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
           field.key === "area"
             ? {
                 ...field,
-                options: name === "actions-run" ? ["fetch", "rescan", "cancel"] : [...fleetAreas],
+                options: name === "actions-run" ? [...fleetCommands, "cancel"] : [...fleetAreas],
               }
             : field,
         ),

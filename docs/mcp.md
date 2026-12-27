@@ -48,7 +48,7 @@ Every client you allow can read all your projects, everything in your Library an
 
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
-- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan, fetch updates and cancel runs. It applies to all projects. The machine still decides which actions it allows.
+- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. Update the agent on each machine before using pull, switch or stash. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs the dashboard. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
 No client can delete projects, sessions, records or Library items. Only you can confirm a result or mark a problem as not worth fixing.

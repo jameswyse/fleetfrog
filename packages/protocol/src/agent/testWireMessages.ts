@@ -126,6 +126,7 @@ const capabilities = {
   reportsLiveUsage: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
+  checksGitState: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -155,6 +156,39 @@ const stream = [
   tag("Refresh"),
   tag("RefreshLimits"),
   ...actions.map(run),
+  tag("RunAction", {
+    runId,
+    request: tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
+    guard: {
+      repositoryKey: "remote:git.example.invalid/fixture/repo",
+      branch,
+      commit: sha,
+      upstream: "origin/main",
+    },
+  }),
+  tag("RunAction", {
+    runId,
+    request: tag("Stash", { path }),
+    guard: {
+      repositoryKey: "remote:git.example.invalid/fixture/repo",
+      branch,
+      commit: sha,
+      changes: {
+        changed: fileStates.map((state, i) => ({
+          path: "tracked",
+          originalPath: i === 0 ? null : "old",
+          staged: state,
+          unstaged: state,
+        })),
+        untracked: ["new"],
+      },
+    },
+  }),
+  tag("RunAction", {
+    runId,
+    request: tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
+    guard: { repositoryKey: "remote:git.example.invalid/fixture/repo", branch: null, commit: null },
+  }),
   tag("CancelAction", { runId }),
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),

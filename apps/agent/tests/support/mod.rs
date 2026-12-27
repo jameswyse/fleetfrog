@@ -330,7 +330,7 @@ impl State {
 enum Sending {
     Configuration,
     ConfigurationAfterTurningCollectionOff,
-    Command(Value),
+    Commands(Vec<Value>),
 }
 
 pub struct World {
@@ -428,7 +428,11 @@ impl World {
     }
 
     pub fn send(&self, command: Value) {
-        self.sending.send_replace(Sending::Command(command));
+        self.send_commands(vec![command]);
+    }
+
+    pub fn send_commands(&self, commands: Vec<Value>) {
+        self.sending.send_replace(Sending::Commands(commands));
     }
 
     pub fn refresh_limits(&self) {
@@ -603,7 +607,7 @@ async fn serve(
                         off["collectSessions"] = json!([]);
                         vec![off, configuration]
                     }
-                    Sending::Command(ref command) => vec![command.clone()],
+                    Sending::Commands(ref commands) => commands.clone(),
                 };
                 let chunk = json!({"_tag":"Chunk","requestId":commands,"values":values});
                 if socket.send(Message::text(chunk.to_string())).await.is_err() {

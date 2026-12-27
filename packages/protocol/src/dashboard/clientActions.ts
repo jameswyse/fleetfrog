@@ -1,8 +1,9 @@
 import { Schema } from "effect";
 
+export const fleetCommands = ["fetch", "pull", "clone", "switch", "stash", "rescan"] as const;
+
 export const fleetAreas = [
-  "fetch",
-  "rescan",
+  ...fleetCommands,
   "live",
   "hour",
   "day",

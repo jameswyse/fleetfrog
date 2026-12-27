@@ -59,6 +59,12 @@ fleetfrog actions list batch --target "$batch"
 
 Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
+For `pull` and `clone`, use a repo name, key or `all`, then choose the copies to pull or the destinations to clone into. Pull also accepts a machine name or ID and only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
+
+For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
+
+## Projects
+
 If a save or edit loses its reply, check the hub before retrying. Reuse the IDs and revision printed on standard error so the hub can recognise the request.
 
 ## Scripts

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { HubCommand, type GitGuard } from "@fleetfrog/protocol/agent/rpcs";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { ActionOutcome, ActionUpdate, requestTier } from "@fleetfrog/protocol/domain/action";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
@@ -41,7 +41,11 @@ export class ActionDispatcher extends Context.Service<
         readonly fleet: Fleet;
         readonly label: string | null;
         readonly checkRuns: Effect.Effect<
-          (machineId: MachineId, path: string) => ActionOutcome | null,
+          (
+            machineId: MachineId,
+            path: string,
+            repositoryKey: string | null,
+          ) => ActionOutcome | { readonly guard: GitGuard } | null,
           StorageError
         >;
       },
@@ -138,7 +142,12 @@ export class ActionDispatcher extends Context.Service<
 
       return {
         start: Effect.fn("ActionDispatcher.start")(function* (request, requestedBy, client) {
-          const plan = yield* planBatch(request, client?.fleet ?? (yield* fleet.current("admin")));
+          const plan = yield* planBatch(
+            request,
+            client?.fleet ?? (yield* fleet.current("admin")),
+            client ? "client" : "dashboard",
+          );
+
           const batchId = BatchId.make(randomUUID());
           const runs = Arr.map(plan.runs, (run) => ({ ...run, id: RunId.make(randomUUID()) }));
 
@@ -164,21 +173,21 @@ export class ActionDispatcher extends Context.Service<
               const queued = new Set(pending.map(({ runId }) => runId));
               const blocker = client ? yield* client.checkRuns : undefined;
 
-              for (const { id: runId, machineId, path, request: action } of runs) {
+              for (const { id: runId, machineId, path, repositoryKey, request: action } of runs) {
                 if (!queued.has(runId)) {
                   continue;
                 }
 
-                const outcome = blocker?.(machineId, path);
+                const check = blocker?.(machineId, path, repositoryKey);
 
-                if (outcome) {
-                  yield* settle({ runId, machineId }, outcome);
+                if (check && "_tag" in check) {
+                  yield* settle({ runId, machineId }, check);
                   continue;
                 }
 
                 const sessionId = yield* sessions.send(
                   machineId,
-                  HubCommand.cases.RunAction.make({ runId, request: action }),
+                  HubCommand.cases.RunAction.make({ runId, request: action, ...check }),
                   expected.get(machineId),
                 );
 

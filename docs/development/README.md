@@ -22,6 +22,8 @@ Install:
 
 Then run `pnpm install` at the repository root. It downloads the Node and Rust versions the repository pins. Use `pnpm exec node` to run scripts. If that shows an older version after an upgrade, run `pnpm install --force` once.
 
+If dependencies change after you switch branches or pull, run `pnpm install` again. Commands such as `pnpm exec` stop when dependencies are out of date.
+
 ## Run it with sample data
 
 ```sh

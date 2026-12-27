@@ -8,11 +8,12 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 
-import { githubSummary } from "../../repositories/githubSummary.ts";
+import { fleetPullRequests } from "../../repositories/githubSummary.ts";
 import { ShortList } from "../../repositories/panel/ShortList.ts";
 import { FailureNotice } from "../connections/FailureNotice.ts";
+import { GithubMoves } from "./GithubMoves.ts";
 
-import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type {
   GithubOwner,
   GithubOwnerStatus,
@@ -137,13 +138,9 @@ function ignoredOwners<M>(
 }
 
 function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repository>) {
-  const counts = repositories.flatMap((repository) => {
-    const { length } = githubSummary(repository).pullRequests;
-
-    return length === 0 ? [] : [length];
-  });
-
-  const total = counts.reduce((sum, count) => sum + count, 0);
+  const pulls = fleetPullRequests(repositories);
+  const total = pulls.length;
+  const count = new Set(pulls.map(({ repository }) => repository.key)).size;
 
   return h.p.class("px-5 py-4 max-xs:px-3 text-sm").children(
     total === 0
@@ -151,22 +148,22 @@ function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repositor
       : h.a
           .attr("href", AppRoute.Repositories.href({ search: { summary: true } }))
           .class("text-accent-text underline-offset-2 hover:underline")
-          .children(`${plural(total, "open pull request")} in ${countRepositories(counts.length)}`),
+          .children(`${plural(total, "open pull request")} in ${countRepositories(count)}`),
   );
 }
 
 export function GithubOwners<M>(
   h: Html.H<M>,
   {
-    status: { owners, checkedAt, failure, ignored },
-    repositories,
+    status: { owners, checkedAt, failure, ignored, moves },
+    fleet,
     saving,
     onToken,
     onDisconnect,
     onChangeIgnored,
   }: {
     readonly status: GithubStatus;
-    readonly repositories: ReadonlyArray<Repository> | null;
+    readonly fleet: Fleet | null;
     readonly onToken: (owner: GithubOwner) => M;
     readonly saving: boolean;
     readonly onDisconnect: (owner: GithubOwner) => M;
@@ -195,7 +192,8 @@ export function GithubOwners<M>(
           }),
         ),
       ),
-      checkedAt !== null && repositories !== null && openPullRequests(h, repositories),
+      moves.length > 0 && GithubMoves(h, moves, fleet),
+      checkedAt !== null && fleet !== null && openPullRequests(h, fleet.repositories),
       ignored.length > 0 &&
         ignoredOwners(h, ignored, saving, (owner) => onChangeIgnored({ owner, ignored: false })),
     ],

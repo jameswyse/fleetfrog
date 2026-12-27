@@ -12,7 +12,10 @@ import {
 
 import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
+import { githubPullPath } from "@fleetfrog/protocol/domain/github";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 
@@ -34,14 +37,56 @@ import { fleetForUsers } from "./fleetForUsers.ts";
 import { fleetMachine } from "./fleetMachine.ts";
 
 import type { FleetParts } from "@fleetfrog/protocol/domain/buildFleet";
-import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
+import type { Checkout, PullRequest } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { FleetChange } from "@fleetfrog/protocol/domain/fleetChange";
+import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
+import type { Readings } from "../github/githubReadings.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const noCheckouts: ReadonlyMap<string, Checkout> = new Map();
+
+function showsTransfer({ identity, github }: Checkout) {
+  if (!github || identity._tag !== "Remote" || identity.host !== "github.com") {
+    return false;
+  }
+
+  const owner = identity.path.split("/")[0]?.toLowerCase();
+
+  const differentOwner = (pull: Pick<PullRequest, "number" | "url">) => {
+    const destination = githubPullPath(pull)?.split("/")[0];
+
+    return destination !== undefined && destination !== owner;
+  };
+
+  return github.pullRequests.some(differentOwner) || github.mergedPullRequests.some(differentOwner);
+}
+
+function visibleCheckouts(
+  checkouts: ReadonlyMap<string, Checkout>,
+  agentTransfers: ReadonlySet<RepositoryKey>,
+  readings: Readings,
+) {
+  if (!agentTransfers.size && !readings.repositories.size) {
+    return checkouts;
+  }
+
+  let filtered: Map<string, Checkout> | undefined;
+
+  for (const [path, checkout] of checkouts) {
+    const key = repositoryKey(checkout.identity);
+    const moved = agentTransfers.has(key);
+
+    if (moved || readings.repositories.get(key)?.transferred) {
+      filtered ??= new Map(checkouts);
+      filtered.set(path, { ...checkout, github: null, ...(moved && { githubTransferred: true }) });
+    }
+  }
+
+  return filtered ?? checkouts;
+}
 
 function fleetOverview(parts: FleetParts): FleetParts {
   return {
@@ -59,11 +104,53 @@ function fleetOverview(parts: FleetParts): FleetParts {
   };
 }
 
+export type GitFleet = Fleet & {
+  readonly hasOriginConflict: (machineId: string, checkout: Checkout) => boolean;
+};
+
+function gitFleet(fleet: Fleet, parts: FleetParts): GitFleet {
+  const origins = new Map<string, string | null>();
+
+  const archives = new Map<string, string>();
+
+  for (const [id, { machine, checkouts }] of parts.machines) {
+    if (machine.archiveFolder !== null) {
+      archives.set(id, expandHome(machine.archiveFolder, machine.info.homeDirectory));
+    }
+
+    for (const checkout of checkouts.values()) {
+      if (checkout.unavailable) {
+        continue;
+      }
+
+      const clone = JSON.stringify([id, clonePath(checkout)]);
+      const origin = JSON.stringify([repositoryKey(checkout.identity), checkout.originUrl]);
+      origins.set(clone, origins.has(clone) && origins.get(clone) !== origin ? null : origin);
+    }
+  }
+
+  return {
+    ...fleet,
+    repositories: fleet.repositories.flatMap((repository) => {
+      const checkouts = repository.checkouts.filter(({ machineId, checkout }) => {
+        const archive = archives.get(machineId);
+
+        return archive === undefined || !isWithin(checkout.path, archive);
+      });
+
+      return checkouts.length ? [{ ...repository, checkouts }] : [];
+    }),
+    hasOriginConflict: (id, checkout) =>
+      origins.get(JSON.stringify([id, clonePath(checkout)])) === null,
+  };
+}
+
 export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
     readonly current: (role: Role, fresh?: boolean) => Effect.Effect<Fleet, StorageError>;
+    readonly git: (role: Role, fresh?: boolean) => Effect.Effect<GitFleet, StorageError>;
     readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
     readonly changesFor: (
       role: Role,
@@ -126,13 +213,22 @@ export class FleetFeed extends Context.Service<
           { concurrency: 4 },
         );
 
-        const shown = new Set(
-          known.flatMap(([, { checkouts: found }]) =>
-            [...found.values()].flatMap(({ identity, placement }) =>
-              placement._tag === "Repositories" ? [repositoryKey(identity)] : [],
-            ),
-          ),
-        );
+        const shown = new Set<RepositoryKey>();
+        const agentTransfers = new Set<RepositoryKey>();
+
+        for (const [, { checkouts: found }] of known) {
+          for (const checkout of found.values()) {
+            const key = repositoryKey(checkout.identity);
+
+            if (checkout.placement._tag === "Repositories") {
+              shown.add(key);
+            }
+
+            if (showsTransfer(checkout)) {
+              agentTransfers.add(key);
+            }
+          }
+        }
 
         const parts: FleetParts = {
           ...settings,
@@ -140,10 +236,17 @@ export class FleetFeed extends Context.Service<
           hubCommit,
           newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
           failedBackup: backup.failed,
-          machines: new Map(known),
+          machines: new Map(
+            known.map(([id, { machine, checkouts: found }]) => [
+              id,
+              { machine, checkouts: visibleCheckouts(found, agentTransfers, fromGithub) },
+            ]),
+          ),
           pullRequests: new Map(
             [...fromGithub.repositories].flatMap(([key, { pullRequests }]) =>
-              pullRequests !== null && shown.has(key) ? [[key, pullRequests] as const] : [],
+              pullRequests !== null && shown.has(key) && !agentTransfers.has(key)
+                ? [[key, pullRequests] as const]
+                : [],
             ),
           ),
           rejectedGithubOwners: fromGithub.rejected.map(({ owner }) => owner),
@@ -223,6 +326,11 @@ export class FleetFeed extends Context.Service<
         current: Effect.fn("FleetFeed.current")((role, fresh) =>
           Effect.flatMap(fresh ? read(true) : latest, ({ fleet }) => fleet[role]),
         ),
+        git: Effect.fn("FleetFeed.git")(function* (role, fresh) {
+          const snapshot = yield* fresh ? read(true) : latest;
+
+          return gitFleet(yield* snapshot.fleet[role], yield* snapshot.full.admin);
+        }),
         watch: (role) => Stream.mapEffect(states, ({ fleet }) => fleet[role]),
         changesFor: (role, view) =>
           states.pipe(

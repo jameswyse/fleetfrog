@@ -292,6 +292,7 @@ mod tests {
         git(&PathBuf::from(linked), &["stash", "push", "-u"]);
         let before = git(&root, &["stash", "list", "--format=%H"]);
         let context = Context {
+            guard: None,
             cancel: &Cancel::new(),
             output: &ActionOutput::new(),
         };
@@ -327,6 +328,7 @@ mod tests {
         let output = ActionOutput::new();
         let cancel = Cancel::new();
         let context = Context {
+            guard: None,
             output: &output,
             cancel: &cancel,
         };

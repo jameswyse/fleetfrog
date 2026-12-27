@@ -64,24 +64,33 @@ async fn enclosing_checkout(directory: &str) -> Option<git::CheckoutLocation> {
 }
 
 impl Account {
-    pub async fn fetch_target(&self, name: &str) -> Result<String, String> {
-        if name == "all"
-            || config::is_uuid(name)
+    pub async fn action_target(&self, area: &str, name: &str) -> Result<String, String> {
+        let accepts_machine = matches!(area, "fetch" | "pull");
+        if (name == "all" && (accepts_machine || area == "clone"))
+            || (accepts_machine && config::is_uuid(name))
             || name.starts_with("remote:")
             || name.starts_with("root:")
         {
             return Ok(name.to_owned());
         }
-        let repos = self.call("actions-list", json!({"area":"fetch"})).await?;
-        let machines = self.call("actions-list", json!({"area":"rescan"})).await?;
+        let repos = self.call("actions-list", json!({"area":area})).await?;
         let mut candidates = Vec::new();
-        for (page, label, id) in [(&repos, "label", "key"), (&machines, "name", "machineId")] {
-            for entry in rows(page, "current")? {
-                if entry[label] == name
-                    && let Some(key) = entry[id].as_str()
-                {
-                    candidates.push((name, key));
-                }
+        for repo in rows(&repos, "current")? {
+            if (repo["label"] == name || repo["name"] == name)
+                && let Some(key) = repo["key"].as_str()
+            {
+                candidates.push((repo["label"].as_str().unwrap_or(name), key));
+            }
+        }
+        if !accepts_machine {
+            return choose_pair(&candidates, "repo");
+        }
+        let machines = self.call("actions-list", json!({"area":"rescan"})).await?;
+        for machine in rows(&machines, "current")? {
+            if machine["name"] == name
+                && let Some(id) = machine["machineId"].as_str()
+            {
+                candidates.push((name, id));
             }
         }
         choose_pair(&candidates, "repo or machine")
@@ -186,6 +195,7 @@ impl Account {
                     rows(&all, "repositories")?
                         .iter()
                         .filter(|r| r["label"] == name
+                            || r["name"] == name
                             || r["key"]
                                 .as_str()
                                 .is_some_and(|s| s.strip_prefix("remote:") == Some(name))),

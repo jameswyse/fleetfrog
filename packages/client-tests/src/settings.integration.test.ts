@@ -4,6 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath, connect } from "./testCli.ts";
@@ -72,7 +73,7 @@ test(
 );
 
 test(
-  "a permitted CLI rescan reaches the machine through the general actions pair",
+  "CLI rescans and Git actions reach the selected machine through the general actions pair",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* installationWithMachine;
@@ -115,6 +116,7 @@ test(
           policyReadable: true,
           updatesItself: false,
           reportsLiveUsage: true,
+          checksGitState: true,
         },
       });
 
@@ -131,6 +133,38 @@ test(
       });
       yield* hub.scan("orchard");
 
+      const [copy] = (yield* hub.checkouts.onMachine(machineId)).values();
+      assert(copy);
+      const none = { items: [], total: 0 };
+
+      const git = {
+        head: {
+          _tag: "Branch",
+          name: "main",
+          upstream: { name: "origin/main", ahead: 0, behind: 1, gone: false },
+        },
+        operation: null,
+        lastCommit: null,
+        changed: none,
+        untracked: none,
+        stashes: none,
+        branches: { items: [{ name: "feature", tip: null, upstream: null }], total: 1 },
+        defaultBranch: "main",
+        deletedBranches: none,
+        droppedStashes: none,
+        worktrees: [],
+        lastFetchedAt: null,
+      } as const;
+
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [
+          { ...copy, status: { _tag: "Read", git }, originUrl: "https://example.test/orchard.git" },
+        ],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+
       const machine = yield* actions("list", "rescan").pipe(
         Effect.flatMap(
           Schema.decodeEffect(
@@ -145,7 +179,60 @@ test(
       );
 
       assert.contains(yield* actions("list", "fetch", "--target", machine), machineId);
+      const key = repositoryKey(copy.identity);
+
+      for (const area of ["clone", "switch", "stash", "pull"]) {
+        assert.contains(yield* actions("list", area, "--target", "orchard"), "revision");
+      }
+
+      const targets = [{ repositoryKey: key, machineId, path: copy.path }];
+      assert.contains(
+        yield* actions(
+          "run",
+          "pull",
+          "--target",
+          machine,
+          `targets=${JSON.stringify(targets)}`,
+          "--yes",
+        ),
+        "batchId",
+      );
+
+      const pull = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "RunAction"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(pull.request, { _tag: "Pull", repositoryKey: key, path: copy.path });
       assert.contains(yield* actions("run", "fetch", "--target", machine, "--yes"), "batchId");
+
+      yield* hub.machines.rename({ machineId, customName: "pond" });
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: ["north", "south"].map((group) => ({
+          ...copy,
+          path: `/work/${group}/pond`,
+          identity: { _tag: "Remote", host: "example.test", path: `${group}/pond` },
+        })),
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+
+      for (const args of [
+        ["actions", "list", "pull", "--target", "pond"],
+        ["repos", "show", "pond"],
+      ]) {
+        const ambiguous = yield* ChildProcess.make(cliPath, args, { env });
+        const errors = yield* ambiguous.stderr.pipe(Stream.decodeText(), Stream.mkString);
+        assert.equal<number>(yield* ambiguous.exitCode, 1);
+        assert.contains(errors, "remote:example.test/north/pond");
+        assert.contains(errors, "remote:example.test/south/pond");
+
+        if (args[0] === "actions") {
+          assert.contains(errors, machineId);
+        }
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

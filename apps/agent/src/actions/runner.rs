@@ -23,7 +23,8 @@ use crate::paths::{self, DestinationCheck};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{
     ActionOutcome, ActionRequest, ActionResult, ActionUpdate, AgentRequest, BranchAtCommit,
-    InspectionResult, Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed, skipped,
+    GitGuard, InspectionResult, Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed,
+    skipped,
 };
 use crate::scanner::Scanner;
 use crate::silent_drives::{NOT_ANSWERING, is_silent};
@@ -107,13 +108,15 @@ enum Plan {
 }
 
 struct Run {
+    guard: Option<Box<GitGuard>>,
     cancel: Cancel,
     by_owner: AtomicBool,
 }
 
 impl Run {
-    fn new(ending: &Cancel) -> Self {
+    fn new(ending: &Cancel, guard: Option<Box<GitGuard>>) -> Self {
         Self {
+            guard,
             cancel: ending.child(),
             by_owner: AtomicBool::new(false),
         }
@@ -491,6 +494,13 @@ impl ActionRunner {
     ) -> Result<ActionOutcome, Interrupted> {
         let shared = &self.0;
         let folders = || shared.folders.lock().unwrap().clone();
+        if context.guard.is_some()
+            && let Work::Pull(location, _) | Work::Switch { location, .. } | Work::Stash(location) =
+                work
+            && folders().is_archived(&location.path).await
+        {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
         let result: Result<ActionOutcome, GitError> = match work {
             Work::Fetch(location) => fetch_repository(location, context).await,
             Work::Pull(location, key) => pull_checkout(location, key, context).await,
@@ -791,6 +801,7 @@ impl ActionRunner {
         let atomic = !matches!(work, Work::Fetch(_) | Work::Pull(..) | Work::Clone { .. });
         let never = Cancel::new();
         let context = Context {
+            guard: run.guard.as_deref(),
             output: &output,
             cancel: if atomic { &never } else { cancel },
         };
@@ -821,8 +832,8 @@ impl ActionRunner {
     }
 
     /// Starts an action, unless one with this run id is already running.
-    pub fn run(&self, run_id: String, request: ActionRequest) {
-        let run = Arc::new(Run::new(&self.0.ending));
+    pub fn run(&self, run_id: String, request: ActionRequest, guard: Option<Box<GitGuard>>) {
+        let run = Arc::new(Run::new(&self.0.ending, guard));
 
         {
             let mut runs = self.0.runs.lock().unwrap();

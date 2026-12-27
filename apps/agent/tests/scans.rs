@@ -1569,3 +1569,102 @@ async fn archive_preserves_a_linked_checkout_omitted_by_git() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_queued_pull_rechecks_the_branch_after_the_previous_fetch_finishes() {
+    let mut world = World::new().await;
+    let folder = "Projects/orchard";
+    world.repository(folder, None);
+    let path = world.text_path(folder);
+    world.program(
+        "git",
+        r#"#!/bin/sh
+case " $* " in
+  *" fetch --all "*) while [ ! -e "$HOME/unblock-fetch" ]; do sleep 0.05; done ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+    );
+    world.start();
+    world
+        .until("first scan", |s| latest_status(s, &path).is_some())
+        .await;
+    let commit = latest_status(&world.state(), &path).unwrap()["lastCommit"]["sha"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let key = format!("root:{commit}");
+    world.send(json!({"_tag":"RunAction","runId":"first","request":{"_tag":"Fetch","path":path}}));
+    world
+        .until("fetch started", |s| {
+            s.requests.iter().any(|tag| tag == "ReportAction")
+        })
+        .await;
+    let reports = world.state().reports.len();
+    world.send_commands(vec![
+        json!({
+            "_tag":"RunAction","runId":"second",
+            "request":{"_tag":"Pull","path":path,"repositoryKey":key},
+            "guard":{"repositoryKey":key,"branch":"main","commit":commit}
+        }),
+        json!({"_tag":"Refresh"}),
+    ]);
+    world
+        .until("refresh received behind the queued pull", |s| {
+            s.reports.len() > reports
+        })
+        .await;
+    assert!(world.state().outcomes.is_empty());
+    world.git(folder, &["switch", "-c", "other"]);
+    world.write("unblock-fetch", "go", 0);
+    world
+        .until("fetch and pull finish", |s| s.outcomes.len() == 2)
+        .await;
+    let outcomes = world.state().outcomes.clone();
+    assert!(
+        outcomes
+            .iter()
+            .any(|outcome| outcome["reason"]["_tag"] == "ChangedSinceInspection"),
+        "{outcomes:?}"
+    );
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn guarded_stash_respects_the_archive_folder_even_with_a_matching_head() {
+    let mut world = World::new().await;
+    let folder = "Projects/Archive/orchard";
+    world.repository(folder, None);
+    world.write("Projects/Archive/orchard/notes", "keep", 0);
+    world.state().configuration["archiveFolder"] = json!(world.path("Projects/Archive"));
+    let path = world.text_path(folder);
+    world.start();
+    world
+        .until("archived checkout scanned", |s| {
+            latest_status(s, &path)
+                .is_some_and(|status| status["untracked"]["items"] == json!(["notes"]))
+        })
+        .await;
+    let commit = latest_status(&world.state(), &path).unwrap()["lastCommit"]["sha"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    world.send(json!({
+        "_tag":"RunAction","runId":"guarded-stash",
+        "request":{"_tag":"Stash","path":path},
+        "guard":{"repositoryKey":format!("root:{commit}"),"branch":"main","commit":commit,
+            "changes":{"changed":[],"untracked":["notes"]}}
+    }));
+    world
+        .until("stash skipped", |s| !s.outcomes.is_empty())
+        .await;
+    assert_eq!(
+        world.state().outcomes[0]["reason"]["_tag"],
+        "ChangedSinceInspection"
+    );
+    assert_eq!(
+        std::fs::read_to_string(world.path("Projects/Archive/orchard/notes")).unwrap(),
+        "keep"
+    );
+    world.stop().await;
+}

@@ -665,6 +665,7 @@ async fn pull_stopped_once_written(
     let cancel = Cancel::new();
     let output = ActionOutput::new();
     let context = Context {
+        guard: None,
         cancel: &cancel,
         output: &output,
     };
