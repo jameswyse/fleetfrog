@@ -61,6 +61,22 @@ test("the first GitHub copy can go to several machines without an existing check
   );
 });
 
+test("a dot-prefixed GitHub repo gets a visible folder without changing the source", () => {
+  const scene = HtmlScene.start(CloneDialog, { fleet, repository: "github" });
+
+  scene
+    .type(HtmlLocator.role("textbox", { name: "GitHub repository" }), "acme/.github")
+    .click(HtmlLocator.role("checkbox", { name: "studio" }));
+  assert.equal(HtmlLocator.value(scene.get(name)), "repo.github");
+  scene.click(clone).expectExact(
+    startBatch({
+      _tag: "CloneGithub",
+      path: "acme/.github",
+      targets: [{ machineId: machine.id, destination: "/work/repo.github" }],
+    }),
+  );
+});
+
 test("an explicit GitHub source still excludes existing copies", () => {
   const scene = HtmlScene.start(CloneDialog, {
     fleet: { ...fleet, machines: [machine, other] },

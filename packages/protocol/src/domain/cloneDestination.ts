@@ -166,11 +166,12 @@ export function suggestCloneDestination(options: {
   }
 
   const [defaultRoot] = roots;
+  const folderName = repository.name.startsWith(".") ? `repo${repository.name}` : repository.name;
 
   return defaultRoot === undefined
     ? null
     : {
-        destination: `${stripTrailingSlashesExceptRoot(defaultRoot.path)}/${repository.name}`,
+        destination: `${stripTrailingSlashesExceptRoot(defaultRoot.path)}/${folderName}`,
         root: defaultRoot,
       };
 }
