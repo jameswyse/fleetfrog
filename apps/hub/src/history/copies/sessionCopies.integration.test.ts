@@ -1582,3 +1582,46 @@ test(
     }),
   ),
 );
+
+const copiesInSeparateProjects = Effect.gen(function* () {
+  const hub = yield* recordings;
+  const { editor, machineId, record, otherProject } = hub;
+
+  const link = (projectId: string, path: string) =>
+    execute(editor.client, {
+      _tag: "AddReference",
+      projectId,
+      commandId: randomUUID(),
+      linkId: randomUUID(),
+      target: { _tag: "Folder", machineId, path },
+      label: "Folder",
+      purpose: "Work",
+    });
+
+  yield* link(otherProject, "/orchard");
+  const tool = "codex";
+  const original = yield* record(turns(1), { tool, startedIn: "/orchard/trees" });
+
+  const copy = yield* record(
+    turns(1).map((row) => row.replace("T10:", "T11:")),
+    { tool, from: original },
+  );
+
+  return { ...hub, link, original, copy };
+});
+
+test(
+  "linking the original's folder to its fork's project groups full Codex copies",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, link, original, copy, copyFinder } = yield* copiesInSeparateProjects;
+      assert.deepEqual(
+        yield* listed(reader.client),
+        bySession([alone(original.id), alone(copy.id)]),
+      );
+      yield* link(project, "/orchard/trees");
+      yield* copyFinder.findCopies;
+      assert.match(yield* listed(reader.client), [{ session: copy.id }]);
+    }),
+  ),
+);

@@ -193,5 +193,8 @@ export const separateCodexCopies = Effect.fnUntraced(function* (
       and (fork_of is not null or exists(
         select 1 from history_sessions front where front.owner=${owner}
           and front.session=history_sessions.copy_of and front.fork_of is not null
+      ) or exists(
+        select 1 from history_sessions fork where fork.owner=${owner}
+          and fork.fork_of=history_sessions.session
       ))`;
 });
