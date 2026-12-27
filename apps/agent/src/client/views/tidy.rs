@@ -75,7 +75,7 @@ impl Item {
             _ => self.only_here(),
         };
         let work = if self.is_default {
-            format!("{work}, default branch")
+            format!("default branch, {work}")
         } else {
             work
         };

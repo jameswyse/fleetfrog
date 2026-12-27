@@ -386,6 +386,15 @@ pub struct Capped<T> {
     pub total: Count,
 }
 
+impl<T> Capped<T> {
+    pub fn map<U>(&self, change: impl Fn(&T) -> U) -> Capped<U> {
+        Capped {
+            items: self.items.iter().map(change).collect(),
+            total: self.total,
+        }
+    }
+}
+
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Upstream {
@@ -681,6 +690,19 @@ pub struct Inspection {
     pub linked_worktrees: Count,
     pub broken_worktrees: Count,
     pub deletion_problem: Option<String>,
+    pub names: CheckoutNames,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckoutNames {
+    pub changed: Capped<String>,
+    pub untracked: Capped<String>,
+    pub stashes: Capped<String>,
+    pub unpushed_tags: Capped<String>,
+    pub deleted_branches: Capped<String>,
+    pub dropped_stashes: Capped<String>,
 }
 
 impl Inspection {
@@ -721,6 +743,14 @@ pub struct WorktreeInspection {
     pub nested_repository: Option<String>,
     pub ignored: Capped<SizedPath>,
     pub caches: Vec<SizedPath>,
+    pub names: WorktreeNames,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct WorktreeNames {
+    pub changed: Capped<String>,
+    pub untracked: Capped<String>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

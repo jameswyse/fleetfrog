@@ -36,6 +36,21 @@ export const RemoteCheck = Schema.TaggedUnion({
 });
 export type RemoteCheck = typeof RemoteCheck.Type;
 
+const CappedNames = Schema.Struct({ items: ReportedList(ReportedText), total: Count });
+
+export const CheckoutNames = Schema.Struct({
+  changed: CappedNames,
+  untracked: CappedNames,
+  stashes: CappedNames,
+  unpushedTags: CappedNames,
+  deletedBranches: CappedNames,
+  droppedStashes: CappedNames,
+});
+export type CheckoutNames = typeof CheckoutNames.Type;
+
+export const WorktreeNames = Schema.Struct({ changed: CappedNames, untracked: CappedNames });
+export type WorktreeNames = typeof WorktreeNames.Type;
+
 export const Inspection = Schema.Struct({
   fingerprint: ReportedText,
   sizeBytes: Count,
@@ -53,6 +68,7 @@ export const Inspection = Schema.Struct({
   linkedWorktrees: Count,
   brokenWorktrees: Count,
   deletionProblem: Schema.NullOr(ReportedText),
+  names: Schema.optionalKey(CheckoutNames),
 });
 export type Inspection = typeof Inspection.Type;
 
@@ -69,6 +85,7 @@ export const WorktreeInspection = Schema.Struct({
   nestedRepository: Schema.NullOr(ReportedText),
   ignored: Schema.Struct({ items: ReportedList(SizedPath), total: Count }),
   caches: ReportedList(SizedPath),
+  names: Schema.optionalKey(WorktreeNames),
 });
 export type WorktreeInspection = typeof WorktreeInspection.Type;
 

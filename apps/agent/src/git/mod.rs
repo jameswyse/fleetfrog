@@ -765,7 +765,7 @@ pub fn count_linked_worktrees(worktrees: &[LinkedWorktree], state: WorktreeState
     worktrees.iter().filter(|tree| tree.state == state).count() as Count
 }
 
-fn capped<T>(mut items: Vec<T>) -> Capped<T> {
+pub fn capped<T>(mut items: Vec<T>) -> Capped<T> {
     let total = items.len() as Count;
 
     items.truncate(LIST_LIMIT);

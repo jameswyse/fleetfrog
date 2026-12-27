@@ -104,6 +104,52 @@ async fn edits_hidden_from_git_status_are_listed_before_deletion() {
 }
 
 #[tokio::test]
+async fn an_inspection_names_everything_a_checkout_would_lose() {
+    use crate::actions::{git_actions::delete_branches, stashes::drop_stashes};
+    use crate::protocol::{BranchAtCommit, StashAtCommit};
+
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, "tracked", "committed").await;
+
+    let checkout = clone(&home, &source).await;
+
+    fs::write(home.path("clone/tracked"), "in the Trash").unwrap();
+    git(&checkout.path, &["stash", "push", "-m", "old idea"]).await;
+    let sha = git(&checkout.path, &["rev-parse", "stash"]).await;
+    drop_stashes(&checkout, &[StashAtCommit { index: 0, sha }], &context())
+        .await
+        .unwrap();
+    git(&checkout.path, &["branch", "abandoned"]).await;
+    let sha = git(&checkout.path, &["rev-parse", "abandoned"]).await;
+    delete_branches(
+        &checkout,
+        &[BranchAtCommit {
+            name: "abandoned".into(),
+            sha,
+        }],
+        &context(),
+    )
+    .await
+    .unwrap();
+    git(&checkout.path, &["tag", "v1"]).await;
+    fs::write(home.path("clone/tracked"), "kept for later").unwrap();
+    git(&checkout.path, &["stash", "push", "-m", "new idea"]).await;
+    fs::write(home.path("clone/tracked"), "changed").unwrap();
+    fs::write(home.path("clone/notes"), "new").unwrap();
+
+    let names = inspect_clone(&checkout).await.names;
+
+    assert_eq!(names.changed.items, ["tracked"]);
+    assert_eq!(names.untracked.items, ["notes"]);
+    assert_eq!(names.stashes.items, ["On main: new idea"]);
+    assert_eq!(names.unpushed_tags.items, ["v1"]);
+    assert_eq!(names.deleted_branches.items, ["abandoned"]);
+    assert_eq!(names.dropped_stashes.items, ["On main: old idea"]);
+}
+
+#[tokio::test]
 async fn ignored_files_in_a_new_folder_are_listed_before_a_worktree_is_removed() {
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
