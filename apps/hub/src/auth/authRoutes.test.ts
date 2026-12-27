@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import path from "node:path";
 import { text } from "node:stream/consumers";
@@ -1575,20 +1575,33 @@ test(
   ),
 );
 
-test(
-  "provider sign-in returns to a long MCP approval link",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { handler } = yield* providerSignIn({ email_verified: true });
-      const page = "/oauth/authorize?client_id=" + "a".repeat(4096) + "&state=orchard";
-      const started = yield* handler.pipe(startProviderSignInTo(page));
-      const cookies = HttpServerResponse.toWeb(started).headers.getSetCookie();
-      assert.equal(cookies.length, 1);
-      assert(cookies.join("").length < 4096);
+for (const { fits, bytes } of [
+  { fits: true, bytes: 900 },
+  { fits: false, bytes: 2048 },
+]) {
+  test(
+    fits
+      ? "provider sign-in returns to a long MCP approval link"
+      : "provider sign-in returns to the approval page without a request too long for a cookie, even after a failed attempt",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { handler } = yield* providerSignIn({ email_verified: true });
+        const page = "/oauth/authorize?state=" + randomBytes(bytes).toString("hex");
+        const expected = fits ? page : "/oauth/authorize";
+        const started = yield* handler.pipe(startProviderSignInTo(page));
+        const cookies = HttpServerResponse.toWeb(started).headers.getSetCookie();
+        assert.equal(cookies.length, 1);
+        assert(cookies.join("").length < 4096);
 
-      const returned = yield* returnFromProvider(started);
-      const response = yield* handler.pipe(returned());
-      assert.equal(response.headers.location, page);
-    }).pipe(Effect.provide(services)),
-  ),
-);
+        const returned = yield* returnFromProvider(started);
+        const response = yield* handler.pipe(returned());
+        assert.equal(response.headers.location, expected);
+
+        const refused = yield* handler.pipe(returned());
+        const login = new URL(refused.headers.location ?? "", "http://hub");
+        assert.equal(login.pathname, "/login");
+        assert.equal(login.searchParams.get("redirect"), expected);
+      }).pipe(Effect.provide(services)),
+    ),
+  );
+}

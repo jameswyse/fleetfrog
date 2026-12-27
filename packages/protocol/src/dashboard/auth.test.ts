@@ -15,6 +15,8 @@ describe("localPath", () => {
     "/..//evil.example",
     "/a/..//evil.example",
     "/%2e%2e//evil.example",
+    "/.//dashboard.invalid//evil.example",
+    "/.//?tab=1",
     "https://evil.example/",
     "javascript:alert(1)",
   ]) {

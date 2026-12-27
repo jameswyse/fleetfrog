@@ -32,7 +32,7 @@ Once it works, let only the proxy reach port 7420. If the proxy runs directly on
 
 If other devices can still reach port 7420, tell the hub which proxies can report a visitor's address. Before you set `FLEETFROG_TRUSTED_PROXIES`, sign in with a password through the proxy and run `docker compose logs hub`. Check the address in the warning against your proxy or its Docker gateway. Docker can change the address the hub sees.
 
-Add the address to the hub's `environment` in `compose.yaml`. Separate several addresses or ranges with commas. Run `docker compose up -d --wait` to apply the change.
+Some Docker setups, such as rootless Docker, show the hub the same address for direct visits and visits through the proxy. If yours does, let only the proxy reach port 7420. Otherwise, add the proxy's address to the hub's `environment` in `compose.yaml`. Separate several addresses or ranges with commas. Run `docker compose up -d --wait` to apply the change.
 
 ```yaml
 FLEETFROG_TRUSTED_PROXIES: 192.0.2.10

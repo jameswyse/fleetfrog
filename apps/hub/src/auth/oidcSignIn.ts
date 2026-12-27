@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Cache, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
@@ -38,6 +38,7 @@ export class OidcFailure extends Schema.TaggedError<
 }) {}
 
 const pendingLifetime = Duration.minutes(10);
+const longestPendingCookie = 3200;
 const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
@@ -56,7 +57,7 @@ export type OidcStart = { readonly redirect: string } & (
 );
 
 const pendingFields = {
-  redirect: Schema.NullOr(Schema.String),
+  redirect: Schema.String,
   state: Schema.String,
   origin: Schema.String,
   provider: Schema.String,
@@ -166,12 +167,6 @@ export class OidcSignIn extends Context.Service<
       const audit = yield* AuditLog;
       const { seal, open } = sealedText();
 
-      const longRedirects = yield* Cache.make<string, string, OidcFailure>({
-        capacity: 1000,
-        timeToLive: pendingLifetime,
-        lookup: () => Effect.fail(failure("Expired", "The return address has expired. Try again.")),
-      });
-
       let discovered: { readonly key: string; readonly config: oidc.Configuration } | null = null;
 
       const discover = (settings: OidcSettings) =>
@@ -231,11 +226,21 @@ export class OidcSignIn extends Context.Service<
               oidc.calculatePKCECodeChallenge(verifier),
             );
 
-            const redirect = Buffer.byteLength(request.redirect) <= 2000 ? request.redirect : null;
+            const sealReturningTo = (redirect: string) =>
+              seal(
+                encodePending({
+                  ...request,
+                  redirect,
+                  state,
+                  origin,
+                  provider: fingerprintOf(settings),
+                  verifier,
+                  nonce,
+                  startedAt: now,
+                }),
+              );
 
-            if (redirect === null) {
-              yield* Cache.set(longRedirects, state, request.redirect);
-            }
+            const pending = sealReturningTo(request.redirect);
 
             return {
               url: oidc.buildAuthorizationUrl(config, {
@@ -249,35 +254,24 @@ export class OidcSignIn extends Context.Service<
                   max_age: "0",
                 }),
               }),
-              pending: seal(
-                encodePending({
-                  ...request,
-                  redirect,
-                  state,
-                  origin,
-                  provider: fingerprintOf(settings),
-                  verifier,
-                  nonce,
-                  startedAt: now,
-                }),
-              ),
+              pending:
+                pending.length <= longestPendingCookie
+                  ? pending
+                  : sealReturningTo(new URL(request.redirect, origin).pathname),
             };
           },
           (effect, request) => effect.pipe(during(request)),
         ),
         finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, pending, viewer }) {
-          const saved = open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
+          const started = open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
 
-          if (saved === null) {
+          if (started === null) {
             return yield* failure("Expired", "That sign-in was started before the hub restarted.");
           }
 
-          if (saved.state !== state) {
+          if (started.state !== state) {
             return yield* failure("OtherBrowser", "This browser started a different sign-in.");
           }
-
-          const redirect = saved.redirect ?? (yield* Cache.get(longRedirects, state));
-          const started = { ...saved, redirect };
 
           return yield* Effect.gen(function* () {
             const settings = yield* configured;
