@@ -25,6 +25,7 @@ import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const colorSchemeKey = "fleetfrog.colorScheme";
 const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
+const fahrenheitKey = "fleetfrog.fahrenheit";
 const blurPersonalKey = "fleetfrog.blurPersonal";
 const libraryScriptsKey = "fleetfrog.libraryScripts";
 
@@ -79,6 +80,7 @@ export function loadCopy(): Preferences {
 
   return {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
+    fahrenheit: readItem(fahrenheitKey) === "on",
     blurPersonal: readItem(blurPersonalKey) === "on",
     fleet: fleetCopy.load(),
     repositoryView: repositoryCopy.load(),
@@ -99,6 +101,7 @@ export function saveCopy(preferences: Preferences) {
     preferences;
 
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
+  writeItem(fahrenheitKey, preferences.fahrenheit ? "on" : null);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
   fleetCopy.save(fleet);
   repositoryCopy.save(preferences.repositoryView);
@@ -131,6 +134,7 @@ export function preferenceKey(key: string | null) {
     [
       colorSchemeKey,
       blurPersonalKey,
+      fahrenheitKey,
       fleetCopy.key,
       repositoryCopy.key,
       gridCopy.key,

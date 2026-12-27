@@ -68,6 +68,7 @@ export const SystemUsage = Schema.Struct({
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   networkSpeed: Schema.optionalKey(NetworkSpeed),
   cpuCelsius: Schema.optionalKey(Schema.Finite),
+  gpuUsedShare: Schema.optionalKey(Share),
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;

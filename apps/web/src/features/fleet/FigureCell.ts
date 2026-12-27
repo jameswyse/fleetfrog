@@ -6,7 +6,8 @@ import { overviewCell } from "../overview/OverviewTable.ts";
 import { currentValues } from "./fleetView.ts";
 import { missingReading, notUpdating, unreadNote } from "./ReadingCell.ts";
 import { networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
-import { describeValues, formatReading } from "./readingScale.ts";
+import { readingFormat } from "./readingScale.ts";
+import { formatSpeed } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -25,7 +26,7 @@ function networkFigures<M>(h: Html.H<M>, speeds: ReadonlyArray<number>, compact:
           .class("flex items-center gap-1 font-medium whitespace-nowrap")
           .children(
             Icon(h, arrow, "size-3.25 shrink-0 text-ink-muted"),
-            formatReading.network(speeds[line] ?? 0),
+            formatSpeed(speeds[line] ?? 0),
           ),
       ),
     );
@@ -35,6 +36,7 @@ export function FigureCell<M>(
   h: Html.H<M>,
   options: {
     readonly stored: Machine;
+    readonly fahrenheit: boolean;
     readonly machine: Machine;
     readonly reading: "network" | "temperature";
     readonly compact: boolean;
@@ -42,6 +44,7 @@ export function FigureCell<M>(
   },
 ) {
   const { stored, machine, reading, compact, stopped } = options;
+  const format = readingFormat(reading, options);
   const values = currentValues(machine, reading);
   const [value] = values;
   const storedValues = currentValues(stored, reading);
@@ -68,9 +71,7 @@ export function FigureCell<M>(
               h.span
                 .class("sr-only")
                 .children(
-                  (storedValues.length === 0
-                    ? "no reading"
-                    : describeValues(reading, storedValues)) +
+                  (storedValues.length === 0 ? "no reading" : format.describe(storedValues)) +
                     (stopped ? `, ${notUpdating.toLowerCase()}` : ""),
                 ),
               stopped && Icon(h, Pause, "size-3.5 shrink-0"),
@@ -82,7 +83,7 @@ export function FigureCell<M>(
                     ? networkFigures(h, values, compact)
                     : h.span
                         .class("font-semibold @machines:text-[0.9375rem]")
-                        .children(formatReading.temperature(value)),
+                        .children(format.value(value)),
                 ),
             ),
     );

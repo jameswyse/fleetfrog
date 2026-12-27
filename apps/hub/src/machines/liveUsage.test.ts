@@ -163,7 +163,7 @@ test(
 );
 
 test(
-  "a reading too fast to be real still reaches a page as a number",
+  "live readings keep fractional degrees for Fahrenheit and finite network speeds",
   testEffect(() =>
     Effect.gen(function* () {
       const live = yield* LiveUsage;
@@ -180,6 +180,8 @@ test(
         machineId: orchard,
         usage: {
           ...usage(0.5),
+          cpuCelsius: 51.6,
+          gpuUsedShare: 0,
           networkSpeed: { receivedBytesPerSecond: Number.MAX_VALUE, sentBytesPerSecond: 1234 },
         },
       });
@@ -188,6 +190,8 @@ test(
       const readings = Option.getOrThrow(yield* Fiber.join(page));
       const speed = readings.changed[0]?.usage.networkSpeed;
 
+      assert.equal(readings.changed[0]?.usage.cpuCelsius, 51.6);
+      assert.equal(readings.changed[0]?.usage.gpuUsedShare, 0);
       assert(speed && Number.isFinite(speed.receivedBytesPerSecond));
       assert.equal(speed.sentBytesPerSecond, 1230);
     }).pipe(Effect.provide(LiveUsage.layer)),

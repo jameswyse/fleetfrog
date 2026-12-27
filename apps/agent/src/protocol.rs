@@ -939,6 +939,8 @@ pub struct LiveUsage {
     pub network_speed: Option<NetworkSpeed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cpu_celsius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_used_share: Option<f64>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

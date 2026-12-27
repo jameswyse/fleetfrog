@@ -10,9 +10,9 @@ test("a patch carries only the preferences that changed, without filling in defa
   assert(!Schema.is(PreferencesPatch)({}));
 });
 
-test("previously saved views use regular Library tiles and show every machine in fleet order", () => {
+test("older preferences keep Celsius, regular Library tiles and every machine in fleet order", () => {
   const previous = {
-    ...Struct.omit(defaultPreferences, ["gridColumns"]),
+    ...Struct.omit(defaultPreferences, ["gridColumns", "fahrenheit"]),
     library: Struct.omit(defaultPreferences.library, ["smallTiles"]),
   };
 

@@ -720,6 +720,7 @@ export function sampleUsage(
       sentBytesPerSecond: Math.round(latestLoad * (0.4 + 0.3 * wobble(13)) * 1e6),
     },
     ...(spec.hypervisor === null && {
+      ...(spec.key === "macbook" && { gpuUsedShare: 0.4 + 0.25 * wobble(5) }),
       cpuCelsius: 38 + 60 * (latestLoad / spec.cpu.cores) + 1.5 * wobble(9),
     }),
     sampledAt: now,
