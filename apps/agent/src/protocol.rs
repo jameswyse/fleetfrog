@@ -576,6 +576,8 @@ pub struct GithubState {
     pub remote_sha: String,
     pub tracking_sha: Option<String>,
     pub pull_requests: Vec<PullRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unmatched_pull_requests: Option<Vec<PullRequest>>,
     pub merged_pull_requests: Vec<MergedPullRequest>,
     pub checked_at: Utc,
 }

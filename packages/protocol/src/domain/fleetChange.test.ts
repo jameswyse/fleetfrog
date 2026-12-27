@@ -230,3 +230,36 @@ test(
     }),
   ),
 );
+
+test(
+  "fleet snapshots leave branchless agent pulls in the dedicated pull request view",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const [, { pullRequests }] = reading("orchard/pump", 9);
+      const [pull] = pullRequests;
+      assert(pull);
+
+      const checkout = {
+        ...github("orchard/pump"),
+        github: {
+          defaultBranch: "main",
+          remoteSha: "a",
+          trackingSha: null,
+          pullRequests,
+          unmatchedPullRequests: [{ ...pull, number: 10 }],
+          mergedPullRequests: [],
+          checkedAt: DateTime.makeUnsafe(0),
+        },
+      };
+
+      const messages = yield* Stream.make(testFleet([testMachine(laptop), [checkout]])).pipe(
+        fleetChanges,
+        Stream.mapEffect((change) => encode(change)),
+        Stream.runCollect,
+      );
+
+      assert.contains(messages.join(""), '"pullRequests":[{"number":9');
+      assert.notContains(messages.join(""), "unmatchedPullRequests");
+    }),
+  ),
+);
