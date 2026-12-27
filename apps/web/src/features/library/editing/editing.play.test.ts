@@ -230,6 +230,27 @@ test(
 );
 
 test(
+  "a new version can change both the edited file and its companions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, change, hub } = yield* openReport("First report.");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My revision.");
+      yield* change([
+        withVersion(report, [
+          savedFile("report.md", 120, "3"),
+          savedFile("charts/flow.png", 2400, "3"),
+        ]),
+      ]);
+      yield* play.expect(Locator.text("Other files also changed")).toExist();
+      yield* play.expect(editor).toHaveValue("My revision.");
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "text saved over a newer version says so first, and the newer version is kept",
   testEffect(() =>
     Effect.gen(function* () {

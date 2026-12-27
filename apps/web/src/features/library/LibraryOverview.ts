@@ -66,6 +66,7 @@ import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { ChangeArchive } from "./archive/ChangeArchive.ts";
 import { EditItem } from "./folders/EditItem.ts";
+import { renamedFolders } from "./folders/renamedFolders.ts";
 import { groupBand } from "./groups/groupBand.ts";
 import { itemSections, waitingItems } from "./groups/itemSections.ts";
 import { LibraryGroup } from "./groups/LibraryGroup.ts";
@@ -520,9 +521,7 @@ export const LibraryOverview = Html.component({
                   renamed: (folder, name) =>
                     Message.Filtered({
                       patch: {
-                        folders: search.folders?.map((value) =>
-                          value?.toLowerCase() === folder.toLowerCase() ? name : value,
-                        ),
+                        folders: renamedFolders(search.folders, folder, name),
                       },
                     }),
                 }),

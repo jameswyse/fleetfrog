@@ -15,13 +15,13 @@ import { matchesOf } from "../../sessions/highlighted.ts";
 import { refreshItem } from "../libraryQueries.ts";
 import { MarkdownDocument } from "../preview/markdown/MarkdownDocument.ts";
 import { PreviewFile } from "../preview/previewFile.ts";
-import { ReadingPosition } from "../preview/readingPosition.ts";
+import { ReadingPosition, restoreReading } from "../preview/readingPosition.ts";
 import { DraftPreview } from "./DraftPreview.ts";
 import { dropDraft } from "./drafts.ts";
 import { Base, Opening, OpenText, SaveOutcome, SaveTyped } from "./editText.ts";
 import { keepTyped } from "./keepTyped.ts";
 import { TextPlace } from "./SaveText.ts";
-import { editorId, SelectMatch } from "./selectText.ts";
+import { showMatch } from "./selectText.ts";
 
 import type { View } from "effect/ui";
 
@@ -180,17 +180,19 @@ export const TextEditor = Html.component({
         const { text, phrase, match } = $.model;
         const matches = matchesOf(text, phrase ?? "");
 
+        if (!matches.length) {
+          return $.model;
+        }
+
         const next = backwards
           ? match <= 0
             ? matches.length - 1
             : match - 1
           : (match + 1) % matches.length;
 
-        const range = matches[next];
-
-        return range
-          ? $.evolve({ match: next, pane: "write" }).run(SelectMatch.make(range))
-          : $.model;
+        return $.evolve({ match: next, pane: "write" }).run(
+          HtmlCommand.focus(search, () => Component.noop),
+        );
       },
       ClosedFind: ($) =>
         $.evolve({ phrase: null, match: -1 }).run(HtmlCommand.focus(writing, () => Component.noop)),
@@ -253,7 +255,8 @@ export const TextEditor = Html.component({
     view: (h, { base, files, text, problem, pane, opening, saving, asking, phrase, match }) => {
       const { place, latest, drawn, locked } = h.props;
       const busy = opening || saving;
-      const count = phrase ? matchesOf(text, phrase).length : 0;
+      const matches = phrase ? matchesOf(text, phrase) : [];
+      const count = matches.length;
 
       const amount = count === 0 ? "No matches" : `${count} ${count === 1 ? "match" : "matches"}`;
 
@@ -279,6 +282,10 @@ export const TextEditor = Html.component({
       const { item, path } = place;
       const changed = base !== null && base.text !== text;
       const overtaken = base !== null && latest !== null && latest.sha256 !== base.sha256;
+
+      const otherChanges =
+        !busy && latest !== null && companionsChanged(files, h.props.files, path);
+
       const preview = loadedValue(h.queries.preview);
       const both = drawn ? "max-md:data-hidden:hidden " : "";
 
@@ -299,7 +306,7 @@ export const TextEditor = Html.component({
         .on(
           "keydown",
           ({ key, ctrl, meta, shift, composing }) => {
-            if (composing) {
+            if (composing || asking !== null) {
               return undefined;
             }
 
@@ -406,10 +413,8 @@ export const TextEditor = Html.component({
               "gone",
               "The newest version doesn’t have this file any more. Copy your text to keep it.",
             ),
-          !busy &&
+          otherChanges &&
             !overtaken &&
-            latest !== null &&
-            companionsChanged(files, h.props.files, path) &&
             notice(
               "companions",
               `Other files changed in version ${latest.version}. Saving keeps those changes.`,
@@ -418,9 +423,9 @@ export const TextEditor = Html.component({
             !busy &&
             notice(
               "overtaken",
-              changed
-                ? `Version ${latest.version} was saved while you were editing. Saving adds yours as the newest version.`
-                : `Version ${latest.version} was saved while you were editing.`,
+              `Version ${latest.version} was saved while you were editing.` +
+                (changed ? " Saving adds yours as the newest version." : "") +
+                (otherChanges ? " Other files also changed." : ""),
               changed
                 ? h.a
                     .attrs({
@@ -454,6 +459,7 @@ export const TextEditor = Html.component({
               ),
           h.div
             .key("text")
+            .onMount(showMatch({ match: pane === "write" ? (matches[match] ?? null) : null }))
             .class("flex min-h-0 flex-1")
             .children(
               base === null
@@ -463,7 +469,6 @@ export const TextEditor = Html.component({
                       .key(base.draftKey)
                       .ref(writing)
                       .attrs({
-                        id: editorId,
                         "aria-label": `Text of ${path}`,
                         autocomplete: "off",
                         dir: "auto",
@@ -485,6 +490,7 @@ export const TextEditor = Html.component({
                     drawn &&
                       h.div
                         .key("preview")
+                        .onMount(restoreReading({ progress: h.props.position.progress }))
                         .attrs({
                           tabindex: "0",
                           role: "region",

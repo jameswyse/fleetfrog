@@ -696,6 +696,15 @@ testOwner(
 
     await browser.setViewport({ width: 1280, height: 800 });
     await button(screen, "Edit").click();
+    await button(screen, "Find").click();
+    const find = screen.getByRole("textbox", { name: "Find in file" });
+    await find.fill("or");
+    await browser.keyboard.press("Enter");
+    await browser.keyboard.press("Enter");
+    await expect(find).toBeFocused();
+    await expect(screen.getByText("2 of 2", { exact: true })).toBeVisible();
+    await browser.keyboard.press("Escape");
+    await expect(editor).toBeFocused();
     await editor.fill("# Chores\n\nAll done on Friday.\n");
     await expect(screen.getByRole("region", { name: "Preview" })).toContainText(
       "All done on Friday.",

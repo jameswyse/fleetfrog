@@ -97,6 +97,8 @@ const iconButton =
 const latestOf = ({ params: { item }, search }: ItemRoute) =>
   AppRoute.LibraryItem({ params: { item }, search: openedFrom(search.project) });
 
+const atStart = { progress: 0, excerpt: "" };
+
 const heading = Html.ref("Library item title", "h1");
 
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
@@ -210,10 +212,10 @@ export const LibraryItemPage = Html.component({
     problem: Schema.NullOr(Schema.String),
     adding: Schema.NullOr(Saving.cases.Version),
     unfolded: Schema.Array(Schema.Int),
+    position: ReadingPosition,
     editing: Schema.NullOr(
       Schema.Struct({
         path: Schema.String,
-        position: ReadingPosition,
         saved: Schema.NullOr(Schema.Int),
       }),
     ),
@@ -258,6 +260,7 @@ export const LibraryItemPage = Html.component({
       problem: null,
       adding: null,
       unfolded: [],
+      position: atStart,
       editing: null,
     }),
     onPropsChange: ({ route }, previous) =>
@@ -273,19 +276,21 @@ export const LibraryItemPage = Html.component({
         });
       },
       ChoseFile: ($, { path }) =>
-        $.run(
-          Router.replace(AppRoute, {
-            ...$.props.route,
-            search: { ...$.props.route.search, file: path },
-          }).pipe(Command.asNoop),
-        ),
+        $.evolve({ position: atStart })
+          .run(
+            Router.replace(AppRoute, {
+              ...$.props.route,
+              search: { ...$.props.route.search, file: path },
+            }).pipe(Command.asNoop),
+          )
+          .run(focusHeading),
       Pictured: ($, { item }) =>
         $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
       Edited: ($, { path }) =>
         $.run(
           Command.map(readPosition.make({}), (position) => Message.Located({ path, position })),
         ),
-      Located: ($, { path, position }) => $.evolve({ editing: { path, position, saved: null } }),
+      Located: ($, { path, position }) => $.evolve({ position, editing: { path, saved: null } }),
       SavedText: ($, { version }) =>
         $.evolve({ editing: (editing) => editing && { ...editing, saved: version } }).run(
           refreshItem.make({}),
@@ -338,7 +343,7 @@ export const LibraryItemPage = Html.component({
         }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
-      LeftItem: ($) => $.evolve({ adding: null, unfolded: [], editing: null }),
+      LeftItem: ($) => $.evolve({ adding: null, unfolded: [], position: atStart, editing: null }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -353,7 +358,7 @@ export const LibraryItemPage = Html.component({
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h, { opened, deleted, problem, adding, unfolded, editing }) => {
+    view: (h, { opened, deleted, problem, adding, unfolded, editing, position: reading }) => {
       const { owner, route, overview } = h.props;
       const { project } = route.search;
       const search = openedFrom(project);
@@ -601,7 +606,7 @@ export const LibraryItemPage = Html.component({
                   key: "editor",
                   props: {
                     place: { owner, item: item.item, path: editedPath },
-                    position: editing.position,
+                    position: reading,
                     latest: editedFile && {
                       version: item.shown.version,
                       sha256: editedFile.sha256,
@@ -637,6 +642,7 @@ export const LibraryItemPage = Html.component({
                   key: AppRoute.printPath(route),
                   props: {
                     owner,
+                    progress: reading.progress,
                     editable: current && available && route._tag === "LibraryItem",
                     item: item.item,
                     title: item.title,

@@ -75,11 +75,11 @@ function linesFrom(text: HTMLElement, { lines, starts }: ShownText, edge: number
     .map((line) => ({ line, top: (lineBox(text, starts[line] ?? 0)?.top ?? edge) - edge }));
 }
 
-export function firstVisibleLine(text: HTMLElement, edge: number) {
+export function firstVisibleLine(text: HTMLElement, edge: number, height: number) {
   const shown = shownIn(text);
   const first = linesFrom(text, shown, edge)[0];
 
-  return first ? (shown.lines[first.line] ?? "") : "";
+  return first && first.top >= -height / 2 ? (shown.lines[first.line] ?? "") : "";
 }
 
 export const holdTextPlace = Mount.make("HoldTextPlace", {}, (text: HTMLElement) =>

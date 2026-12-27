@@ -7,6 +7,8 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { LibraryFolder, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
+import { OpenProjectList } from "../../projects/OpenProjectList.ts";
+import { OpenLibraryList } from "../OpenLibraryList.ts";
 import { EditItem, EditOutcome } from "./EditItem.ts";
 import { MoveItemDialog, ProjectChoices } from "./MoveItemDialog.ts";
 import { RenameFolder } from "./RenameFolder.ts";
@@ -15,6 +17,7 @@ const Message = UiSchema.TaggedEnum({
   Opened: {},
   Closed: {},
   TogglePinned: {},
+  Renamed: { name: Schema.String },
   Finished: { outcome: EditOutcome },
 });
 
@@ -39,6 +42,17 @@ export const PlaceItem = Html.component({
     update: {
       Opened: ($) => $.evolve({ moving: true, problem: null }),
       Closed: ($) => $.evolve({ moving: false }),
+      Renamed: ($, { name }) => {
+        const { project, folder } = $.props;
+
+        if (!project || !folder) {
+          return $.model;
+        }
+
+        const rename = { _tag: "Renamed", project, folder, name } as const;
+
+        return $.send(OpenLibraryList, rename).send(OpenProjectList, rename);
+      },
       TogglePinned: ($) => {
         const { owner, item, pinned } = $.props;
 
@@ -82,6 +96,7 @@ export const PlaceItem = Html.component({
                 folder: place.folder,
                 compact: false,
               },
+              onEmit: (event) => event,
             }),
         ),
         h.p.attr("role", "alert").class("text-sm text-danger empty:hidden").children(problem),

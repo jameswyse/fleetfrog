@@ -25,6 +25,7 @@ import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
+import { restoreReading } from "./readingPosition.ts";
 import { showChange } from "./showChange.ts";
 
 import type { DateTime } from "effect";
@@ -144,6 +145,7 @@ function updateLabel(
 
 const Props = Schema.Struct({
   owner: Schema.String,
+  progress: Schema.Finite,
   editable: Schema.Boolean,
   item: Schema.String,
   title: Schema.String,
@@ -309,6 +311,7 @@ export const FilePreview = Html.component({
 
       const frame = h.section
         .attrs({ "aria-label": "Preview", [previewFrame]: "" })
+        .onMount(restoreReading({ progress: h.props.progress }))
         .class(frameClass + (filled ? "" : insetClass))
         .children(
           h.div
