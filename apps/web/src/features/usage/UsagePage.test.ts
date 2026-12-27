@@ -345,19 +345,24 @@ test(
       );
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
-      const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
 
-      const opens = ({ session: id }: Pick<typeof pricey, "session">) =>
-        `/sessions/${id}?from=usage`;
+      const ranked = () =>
+        play.root.all(links).map(({ attrs }) => {
+          const route = Option.getOrThrow(AppRoute.parse(attrs?.href ?? ""));
+          assert(route._tag === "Session");
+          assert.equal(route.search.from, "usage");
 
-      const paths = [opens(pricey), opens(lengthy)];
+          return route.params.session;
+        });
+
+      const paths = [pricey.session, lengthy.session];
 
       const largestShare = Locator.text(percent.format(0.8));
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
       yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
-      assert.deepEqual(ranked(), [...paths, opens(partlyPriced)]);
+      assert.deepEqual(ranked(), [...paths, partlyPriced.session]);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
       yield* play
         .expect(Locator.text(`${money(12.4)} in all`).pipe(Locator.inside(byCost)))
@@ -1089,53 +1094,60 @@ test(
   ),
 );
 
-test(
-  "Back to project from a top session restores the filtered usage report",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const source = AppRoute.Project({
-        params: { projectId },
-        search: {
-          tab: "usage",
-          range: "week",
-          by: "machine",
-          agent: "codex",
-          measure: "tokens",
-          sort: "input",
-          order: "ascending",
-        },
-      });
+const filteredReport = {
+  range: "week",
+  by: "machine",
+  agent: "codex",
+  measure: "tokens",
+  sort: "input",
+  order: "ascending",
+} as const;
 
-      const { play } = yield* openRoute(
-        source,
-        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
-          Effect.succeed({
-            ...report(by),
-            scope,
-            topSessions: {
-              cost: [],
-              tokens: [
-                {
-                  session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
-                  title: "Test the pump",
-                  project: projectId,
-                  machine: machine.id,
-                  agent: "codex",
-                  unpriced: 0,
-                  tokens: 20,
-                  cost: 10,
-                },
-              ],
-            },
-          }),
-        ),
-      );
+for (const source of [
+  AppRoute.Project({ params: { projectId }, search: { tab: "usage", ...filteredReport } }),
+  AppRoute.Usage({ search: { ...filteredReport, project: projectId } }),
+]) {
+  test(
+    `a top session restores the filtered report on ${source._tag}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play } = yield* openRoute(
+          source,
+          ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+            Effect.succeed({
+              ...report(by),
+              scope,
+              topSessions: {
+                cost: [],
+                tokens: [
+                  {
+                    session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
+                    title: "Test the pump",
+                    project: projectId,
+                    machine: machine.id,
+                    agent: "codex",
+                    unpriced: 0,
+                    tokens: 20,
+                    cost: 10,
+                  },
+                ],
+              },
+            }),
+          ),
+        );
 
-      const link = play.root.get(HtmlLocator.role("link", { name: /Test the pump/ }));
-      const route = Option.getOrThrow(AppRoute.parse(link.attrs?.href ?? ""));
-      assert(route._tag === "Session");
-      const back = backFrom({ route, overview: AppRoute.Sessions(), library: AppRoute.Library() });
-      assert.deepEqual(back.route, source);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        const link = play.root.get(HtmlLocator.role("link", { name: /Test the pump/ }));
+        const route = Option.getOrThrow(AppRoute.parse(link.attrs?.href ?? ""));
+        assert(route._tag === "Session");
+
+        const back = backFrom({
+          route,
+          overview: AppRoute.Sessions(),
+          library: AppRoute.Library(),
+        });
+
+        assert.deepEqual(back.route, source);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

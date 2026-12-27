@@ -503,7 +503,10 @@ export const UsageView = Html.component({
             period,
             measure,
             names,
-            origin: project === null ? {} : { project, usage: reportSearch },
+            origin:
+              route._tag === "Usage"
+                ? { usage: route.search }
+                : { project: route.params.projectId, usage: reportSearch },
           }),
       ),
     );
