@@ -64,7 +64,9 @@ struct Copy {
     repository_key: String,
     path: String,
     bytes: f64,
+    private_bytes: Option<f64>,
     rebuildable_bytes: f64,
+    private_rebuildable_bytes: Option<f64>,
     changed_at: Option<Utc>,
     #[serde(default)]
     incomplete: bool,
@@ -91,18 +93,36 @@ fn size(value: f64, incomplete: bool) -> String {
     }
 }
 
+fn rebuildable(copy: &Copy) -> String {
+    if copy.rebuildable_bytes == 0.0 {
+        return String::new();
+    }
+    let total = bytes(copy.rebuildable_bytes);
+    match copy.private_rebuildable_bytes {
+        Some(private) if private < copy.rebuildable_bytes => {
+            format!("{total} ({} private)", bytes(private))
+        }
+        _ => total,
+    }
+}
+
 fn largest(page: &mut Page, indent: usize, copies: &[Copy]) {
+    let show_private = copies
+        .iter()
+        .any(|copy| copy.private_bytes.is_some_and(|value| value < copy.bytes));
     let rows: Vec<Vec<Cell>> = copies
         .iter()
         .map(|copy| {
             vec![
                 cell(repo_name(&copy.repository_key)).strong(),
                 cell(size(copy.bytes, copy.incomplete)),
-                cell(if copy.rebuildable_bytes > 0.0 {
-                    bytes(copy.rebuildable_bytes)
-                } else {
-                    String::new()
-                }),
+                cell(
+                    copy.private_bytes
+                        .filter(|_| show_private)
+                        .map(bytes)
+                        .unwrap_or_default(),
+                ),
+                cell(rebuildable(copy)),
                 cell(when(page, copy.changed_at)).quiet(),
                 cell(&copy.path).quiet(),
             ]
@@ -113,6 +133,7 @@ fn largest(page: &mut Page, indent: usize, copies: &[Copy]) {
         &[
             column("REPO").shrinks_to(14),
             column("SIZE").right(),
+            column("PRIVATE").right().optional(),
             column("REBUILDABLE").right().optional(),
             column("CHANGED").optional(),
             column("FOLDER").shrinks_to(14).keeps_end().optional(),

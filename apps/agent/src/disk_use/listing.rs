@@ -7,6 +7,7 @@ use std::path::Path;
 
 pub struct FileSize {
     pub bytes: u64,
+    pub private_bytes: Option<u64>,
     pub shared_id: Option<u64>,
     pub modified_seconds: i64,
 }
@@ -56,11 +57,13 @@ mod system {
         }
 
         let metadata = entry.metadata()?;
+        let bytes = metadata.blocks() * 512;
 
         Ok(Entry::File {
             name: entry.file_name(),
             size: FileSize {
-                bytes: metadata.blocks() * 512,
+                bytes,
+                private_bytes: Some(if metadata.nlink() > 1 { 0 } else { bytes }),
                 shared_id: (metadata.nlink() > 1).then(|| metadata.ino()),
                 modified_seconds: metadata.mtime(),
             },
@@ -127,7 +130,8 @@ mod system {
 
         record.take::<16>();
 
-        let tells_clones = record.take_u32() & libc::ATTR_CMNEXT_CLONEID != 0;
+        let attributes = record.take_u32();
+        let tells_clones = attributes & libc::ATTR_CMNEXT_CLONEID != 0;
         let failure = record.take_u32();
         let name = record.take_name();
         let kind = record.take_u32();
@@ -157,6 +161,11 @@ mod system {
                     private_bytes
                 } else {
                     bytes
+                },
+                private_bytes: if links > 1 || bytes == 0 {
+                    Some(0)
+                } else {
+                    (attributes & libc::ATTR_CMNEXT_PRIVATESIZE != 0).then_some(private_bytes)
                 },
                 shared_id: (tells_clones && shares_every_block).then_some(clone_id),
                 modified_seconds,

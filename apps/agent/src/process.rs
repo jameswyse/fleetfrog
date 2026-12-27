@@ -616,28 +616,28 @@ pub async fn run_git_action(action: GitAction<'_>, cancel: &Cancel) -> Result<()
 /// Paths per `du` call, well inside every platform's argument limit.
 const DU_BATCH: usize = 200;
 
-const PATHS_PER_CHECK: usize = 200;
+pub fn ignored_by_git(repository: &Path, paths: &[&Path]) -> Option<HashSet<PathBuf>> {
+    let output = tool_command("git", &repository.to_string_lossy())
+        .into_std()
+        .args(["-c", "core.quotePath=false", "check-ignore", "--"])
+        .args(paths.iter().map(|path| Path::new(".").join(path)))
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
 
-pub fn ignored_by_git(repository: &Path, paths: &[&Path], stop: &Cancel) -> HashSet<PathBuf> {
-    paths
-        .chunks(PATHS_PER_CHECK)
-        .take_while(|_| !stop.is_cancelled())
-        .filter_map(|paths| {
-            tool_command("git", &repository.to_string_lossy())
-                .into_std()
-                .args(["-c", "core.quotePath=false", "check-ignore", "--"])
-                .args(paths.iter().map(|path| Path::new(".").join(path)))
-                .stderr(Stdio::null())
-                .output()
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        return None;
+    }
+
+    output
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .filter(|path| !path.is_empty())
+        .map(|path| {
+            Path::new(OsStr::from_bytes(path))
+                .strip_prefix(".")
                 .ok()
-        })
-        .flat_map(|output| {
-            output
-                .stdout
-                .split(|byte| *byte == b'\n')
-                .filter_map(|path| Path::new(OsStr::from_bytes(path)).strip_prefix(".").ok())
                 .map(Path::to_path_buf)
-                .collect::<Vec<_>>()
         })
         .collect()
 }

@@ -658,6 +658,34 @@ fn an_agent_whose_update_failed_is_tried_again_by_name() {
 }
 
 #[test]
+fn private_space_is_shown_only_when_the_measurement_identifies_shared_files() {
+    let mut answer = json!({"current":{"copies":[{
+        "repositoryKey":"remote:example.test/kit/plum","path":"/work/plum","bytes":8000000,
+        "rebuildableBytes":4000000,"changedAt":null
+    }]}});
+    let show = |value: &Value| {
+        at(
+            110,
+            "actions-list",
+            value,
+            json!({"area":"disk-use-copies","target":"barn"}),
+        )
+    };
+    assert!(!show(&answer).contains("PRIVATE"));
+    answer["current"]["copies"][0]["privateBytes"] = json!(8000000);
+    assert!(!show(&answer).contains("PRIVATE"));
+    answer["current"]["copies"][0]["privateBytes"] = json!(3000000);
+    answer["current"]["copies"][0]["privateRebuildableBytes"] = json!(0);
+    let shared = show(&answer);
+    assert!(
+        shared.contains("PRIVATE")
+            && shared.contains("3.0 MB")
+            && shared.contains("4.0 MB (0 B private)"),
+        "{shared}"
+    );
+}
+
+#[test]
 fn a_measurement_that_fails_at_once_does_not_say_it_started() {
     let answer = json!({"applied": "MeasureDiskUse",
         "result": {"state": "Failed", "message": "The machine disconnected."}});

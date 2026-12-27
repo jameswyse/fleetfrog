@@ -258,7 +258,7 @@ fn read_mounts() -> Vec<Mount> {
     parse_mounts(&String::from_utf8_lossy(&mountinfo))
 }
 
-const COPY_ON_WRITE: [&str; 3] = ["btrfs", "xfs", "bcachefs"];
+const COPY_ON_WRITE: [&str; 4] = ["btrfs", "xfs", "bcachefs", "zfs"];
 
 pub struct HomeDisk {
     pub home: PathBuf,
@@ -527,6 +527,17 @@ mod tests {
                 ("crates-boot".to_string(), 100, 90)
             ]
         );
+    }
+
+    #[test]
+    fn zfs_can_share_file_blocks() {
+        let disk = HomeDisk {
+            home: "/home/plum".into(),
+            mounts: parse_mounts(
+                "22 1 0:25 / / rw,relatime shared:1 - zfs rpool/ROOT/orchard rw,xattr\n",
+            ),
+        };
+        assert!(disk.shares_blocks());
     }
 
     #[test]

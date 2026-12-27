@@ -54,6 +54,10 @@ function describeCopy({ use, repository }: MeasuredCopy) {
     path: use.path,
     bytes: use.bytes,
     rebuildableBytes: use.rebuildableBytes,
+    ...(use.privateBytes !== undefined && { privateBytes: use.privateBytes }),
+    ...(use.privateRebuildableBytes !== undefined && {
+      privateRebuildableBytes: use.privateRebuildableBytes,
+    }),
     changedAt: use.changedAt?.toJSON() ?? null,
     ...(use.incomplete && { incomplete: true }),
   };
@@ -121,7 +125,7 @@ export const diskUseActions = Effect.gen(function* () {
         total: copies.length,
         copies: copies.map(describeCopy),
       },
-      help: "Largest first. rebuildableBytes is dependencies and build output. Measure in the disk-use area.",
+      help: "Largest first. rebuildableBytes counts dependencies and build output. When available, privateBytes and privateRebuildableBytes estimate the parts that no other file shares. Measure in the disk-use area.",
     };
   });
 
