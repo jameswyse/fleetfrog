@@ -4,6 +4,7 @@ import { Amount } from "./count.ts";
 import { FilesystemDisk } from "./disk.ts";
 import { MachineId } from "./machine.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 
 export const DiskUseKind = Schema.Literals([
   "repositories",
@@ -27,7 +28,15 @@ export const DiskUseGroup = Schema.Struct({
 });
 export type DiskUseGroup = typeof DiskUseGroup.Type;
 
+export const CleanupTarget = Schema.Struct({
+  repositoryKey: RepositoryKey,
+  folderId: ReportedText,
+  branch: Schema.NullOr(ReportedText),
+  commit: ReportedText,
+});
+
 export const CheckoutDiskUse = Schema.Struct({
+  cleanup: Schema.optionalKey(CleanupTarget),
   path: ReportedText,
   bytes: Amount,
   rebuildableBytes: Amount,

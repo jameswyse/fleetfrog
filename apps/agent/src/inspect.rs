@@ -178,7 +178,9 @@ pub async fn read_uncommitted_files(path: &str) -> Result<UncommittedFiles, Comm
     })
 }
 
-async fn tracked_files_hidden_from_status(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
+pub(crate) async fn tracked_files_hidden_from_status(
+    path: &str,
+) -> Result<Vec<PathBuf>, CommandFailed> {
     tracked_files_tagged(path, |tag| tag == "S" || is_assumed_unchanged(tag)).await
 }
 

@@ -349,6 +349,7 @@ pub struct AgentCapabilities {
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
     pub checks_discard: bool,
+    pub checks_cleanup: bool,
 }
 
 // Checkouts.
@@ -882,10 +883,22 @@ pub struct DiskUseGroup {
     pub parts: Vec<DiskUsePart>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupTarget {
+    pub repository_key: String,
+    pub folder_id: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub branch: Option<String>,
+    pub commit: String,
+}
+
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutDiskUse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleanup: Option<CleanupTarget>,
     pub path: String,
     pub bytes: u64,
     pub rebuildable_bytes: u64,
@@ -1080,6 +1093,11 @@ pub enum HubCommand {
         request: ActionRequest,
         #[cfg_attr(test, serde(skip_serializing_if = "Option::is_none"))]
         guard: Option<Box<GitGuard>>,
+    },
+    RunCleanup {
+        run_id: String,
+        request: ActionRequest,
+        target: Box<CleanupTarget>,
     },
     CancelAction {
         run_id: String,

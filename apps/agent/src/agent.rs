@@ -79,6 +79,7 @@ fn read_capabilities() -> AgentCapabilities {
         measures_disk_use: true,
         checks_git_state: true,
         checks_discard: true,
+        checks_cleanup: true,
     }
 }
 
@@ -390,7 +391,12 @@ impl Session {
                 run_id,
                 request,
                 guard,
-            } => self.runner.run(run_id, request, guard),
+            } => self.runner.run(run_id, request, guard, None),
+            HubCommand::RunCleanup {
+                run_id,
+                request,
+                target,
+            } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();

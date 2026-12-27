@@ -193,6 +193,16 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         reportLimits.pipe(Effect.delay(limitsReadTime), Effect.forkScoped, Effect.asVoid),
       RunAction: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
+      RunCleanup: ({ runId }) =>
+        update(
+          runId,
+          ActionUpdate.cases.Finished.make({
+            outcome: ActionOutcome.cases.Failed.make({
+              message: "Clean up is unavailable in the demo.",
+            }),
+            output: [],
+          }),
+        ),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),

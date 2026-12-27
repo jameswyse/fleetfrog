@@ -41,11 +41,13 @@ fn folders(home: &Sandbox, checkouts: Vec<CheckoutLocation>) -> MeasuredFolders 
     }
 }
 
-fn measure_now(folders: MeasuredFolders) -> Measured {
+async fn measure_now(folders: MeasuredFolders) -> Measured {
     let disk = HomeDisk::read(&folders.home);
     let (starts, claimed) = Starts::claim(folders, &disk);
 
-    measure_starts(starts, &mut Walk::new(Cancel::new(), claimed)).unwrap()
+    measure_starts(starts, &mut Walk::new(Cancel::new(), claimed))
+        .await
+        .unwrap()
 }
 
 impl Measured {
@@ -75,7 +77,7 @@ async fn counts_a_file_shared_with_a_package_cache_only_there() {
     )
     .unwrap();
 
-    let measured = measure_now(folders(&home, vec![checkout]));
+    let measured = measure_now(folders(&home, vec![checkout])).await;
     let caches = measured.group(DiskUseKind::PackageCaches);
     let rebuildable = measured.group(DiskUseKind::Rebuildable);
 
@@ -104,7 +106,9 @@ async fn a_hard_link_outside_the_scan_counts_towards_size_but_not_private_space(
     let disk = HomeDisk::read(&home.path(""));
     let (mut starts, claimed) = Starts::claim(folders(&home, vec![checkout.clone()]), &disk);
     starts.shares_blocks = false;
-    let measured = measure_starts(starts, &mut Walk::new(Cancel::new(), claimed)).unwrap();
+    let measured = measure_starts(starts, &mut Walk::new(Cancel::new(), claimed))
+        .await
+        .unwrap();
     let copy = measured.checkout(&plum);
     assert!(copy.rebuildable_bytes >= LARGE_BYTES + LARGE_BYTES / 2);
     assert!(
@@ -118,7 +122,9 @@ async fn a_hard_link_outside_the_scan_counts_towards_size_but_not_private_space(
 
     let (mut starts, claimed) = Starts::claim(folders(&home, vec![checkout]), &disk);
     starts.shares_blocks = true;
-    let measured = measure_starts(starts, &mut Walk::new(Cancel::new(), claimed)).unwrap();
+    let measured = measure_starts(starts, &mut Walk::new(Cancel::new(), claimed))
+        .await
+        .unwrap();
     assert_eq!(measured.checkout(&plum).private_bytes, None);
     assert_eq!(measured.checkout(&plum).private_rebuildable_bytes, None);
 }
@@ -130,9 +136,10 @@ async fn a_failed_ignore_check_leaves_the_estimate_unknown() {
     let checkout = repository(&plum, "node_modules\n").await;
     write(&format!("{plum}/node_modules/own"), LARGE);
     fs::write(format!("{plum}/.git/index"), "invalid").unwrap();
-    let measured = measure_now(folders(&home, vec![checkout]));
+    let measured = measure_now(folders(&home, vec![checkout])).await;
     let copy = measured.checkout(&plum);
     assert!(copy.incomplete);
+    assert!(copy.cleanup.is_none());
     assert!(copy.bytes >= LARGE_BYTES);
     assert_eq!(copy.private_rebuildable_bytes, None);
     let repositories = measured.group(DiskUseKind::Repositories);
@@ -153,7 +160,7 @@ async fn counts_a_build_folder_as_rebuildable_only_when_git_ignores_it() {
 
     write(&format!("{plum}/packages/jam é/dist/jar"), LARGE);
 
-    let measured = measure_now(folders(&home, vec![checkout]));
+    let measured = measure_now(folders(&home, vec![checkout])).await;
     let rebuildable = measured.group(DiskUseKind::Rebuildable);
     let names: Vec<&str> = rebuildable
         .parts
@@ -177,7 +184,7 @@ async fn counts_a_worktree_inside_its_repository_once() {
     write(&format!("{topic}/crate"), LARGE);
 
     let linked = locate_checkout(&topic).await.unwrap();
-    let measured = measure_now(folders(&home, vec![main, linked]));
+    let measured = measure_now(folders(&home, vec![main, linked])).await;
 
     assert!(measured.checkout(&plum).bytes < LARGE_BYTES);
     assert!(measured.checkout(&topic).bytes >= LARGE_BYTES);
@@ -197,7 +204,7 @@ async fn never_follows_a_link_out_of_a_folder() {
     symlink(home.path("private"), format!("{plum}/folder")).unwrap();
     symlink(home.path("private/letters"), format!("{plum}/file")).unwrap();
 
-    let measured = measure_now(folders(&home, vec![checkout]));
+    let measured = measure_now(folders(&home, vec![checkout])).await;
 
     assert!(measured.checkout(&plum).bytes < LARGE_BYTES);
 }
@@ -215,7 +222,8 @@ async fn measures_neither_a_linked_cache_nor_a_place_that_holds_the_whole_home_f
             path: home.path("").into(),
         }],
         ..folders(&home, Vec::new())
-    });
+    })
+    .await;
 
     assert_eq!(measured.group(DiskUseKind::PackageCaches).bytes, 0);
     assert_eq!(measured.group(DiskUseKind::Sessions).bytes, 0);
@@ -232,7 +240,7 @@ async fn says_when_a_folder_could_not_be_read() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
 
     let reads_everything = fs::read_dir(&locked).is_ok();
-    let measured = measure_now(folders(&home, vec![checkout]));
+    let measured = measure_now(folders(&home, vec![checkout])).await;
 
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -256,7 +264,7 @@ async fn says_when_a_place_could_not_be_reached() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
 
     let reads_everything = fs::read_dir(&locked).is_ok();
-    let measured = measure_now(folders(&home, Vec::new()));
+    let measured = measure_now(folders(&home, Vec::new())).await;
 
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -273,7 +281,7 @@ async fn leaves_out_a_repository_that_holds_the_whole_home_folder() {
     write(&home.path("letters"), LARGE);
 
     let settings = repository(home.path("").trim_end_matches('/'), "").await;
-    let measured = measure_now(folders(&home, vec![settings]));
+    let measured = measure_now(folders(&home, vec![settings])).await;
     let repositories = measured.group(DiskUseKind::Repositories);
 
     assert!(measured.checkouts.is_empty());
@@ -311,20 +319,23 @@ async fn dates_a_copy_by_its_newest_file_deletion_or_last_commit() {
     set_folder_modified(now - DAY * 45);
 
     assert_eq!(
-        days_ago(measure_now(folders(&home, vec![checkout.clone()]))),
+        days_ago(measure_now(folders(&home, vec![checkout.clone()])).await),
         40.0
     );
 
     set_modified(".git/logs/HEAD", now - DAY * 3);
 
     assert_eq!(
-        days_ago(measure_now(folders(&home, vec![checkout.clone()]))),
+        days_ago(measure_now(folders(&home, vec![checkout.clone()])).await),
         3.0
     );
 
     fs::remove_file(format!("{plum}/from-the-future")).unwrap();
 
-    assert_eq!(days_ago(measure_now(folders(&home, vec![checkout]))), 0.0);
+    assert_eq!(
+        days_ago(measure_now(folders(&home, vec![checkout])).await),
+        0.0
+    );
 }
 
 #[tokio::test]
@@ -338,7 +349,11 @@ async fn stops_when_asked() {
 
     stop.cancel();
 
-    assert!(measure_starts(starts, &mut Walk::new(stop, claimed)).is_err());
+    assert!(
+        measure_starts(starts, &mut Walk::new(stop, claimed))
+            .await
+            .is_err()
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -386,7 +401,7 @@ async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
     grown.write_all(&vec![7; LARGE / 2]).unwrap();
     grown.sync_all().unwrap();
 
-    let measured = measure_now(folders(&home, vec![checkout]));
+    let measured = measure_now(folders(&home, vec![checkout])).await;
     let copy = measured.checkout(&plum).bytes;
 
     assert!(measured.group(DiskUseKind::PackageCaches).bytes >= LARGE_BYTES);

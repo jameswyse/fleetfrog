@@ -1,0 +1,327 @@
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+
+use crate::checkout_disks::Mounts;
+use crate::git::{self, CheckoutLocation};
+use crate::inspect::{cache_folder_name, tracked_files_hidden_from_status};
+use crate::process::{GitError, run_git, run_tool_bytes};
+use crate::protocol::{CleanupTarget, Inspection, RemoteCheck};
+use crate::sha256_hex;
+
+fn refuse(message: &str) -> GitError {
+    GitError::Failed(message.into())
+}
+
+fn folder_id(location: &CheckoutLocation) -> Option<String> {
+    let mut key = String::new();
+    for path in [
+        &location.path,
+        &location.git_directory,
+        &location.common_directory,
+    ] {
+        let info = std::fs::symlink_metadata(path).ok()?;
+        if !info.is_dir() {
+            return None;
+        }
+        key.push_str(&format!(
+            "{path}\0{}:{}:{:?}\0",
+            info.dev(),
+            info.ino(),
+            info.created().ok()
+        ));
+    }
+    Some(sha256_hex(key.as_bytes()))
+}
+
+impl CleanupTarget {
+    async fn read(path: &str) -> Option<(Self, CheckoutLocation)> {
+        let (current, head, commit) = tokio::join!(
+            git::locate_checkout(path),
+            run_git(path, &["rev-parse", "--symbolic-full-name", "HEAD"]),
+            run_git(path, &["rev-parse", "--verify", "HEAD"]),
+        );
+        let current = current?;
+        if current.path != path {
+            return None;
+        }
+        let branch = match head.ok()?.trim_end() {
+            "HEAD" => None,
+            name => Some(name.strip_prefix("refs/heads/")?.to_string()),
+        };
+        Some((
+            Self {
+                repository_key: current.identity.key(),
+                folder_id: folder_id(&current)?,
+                branch,
+                commit: commit.ok()?.trim_end().to_string(),
+            },
+            current,
+        ))
+    }
+
+    pub async fn measure(location: &CheckoutLocation) -> Option<Self> {
+        let (target, current) = Self::read(&location.path).await?;
+        (current.identity == location.identity
+            && current.git_directory == location.git_directory
+            && current.common_directory == location.common_directory)
+            .then_some(target)
+    }
+
+    pub async fn verify(&self, path: &str, common: &str) -> Result<CheckoutLocation, GitError> {
+        let changed = || {
+            refuse("The folder or repository has changed since the disk scan. Measure it again.")
+        };
+        let (current, location) = Self::read(path).await.ok_or_else(changed)?;
+        if location.common_directory != common
+            || current.repository_key != self.repository_key
+            || current.folder_id != self.folder_id
+        {
+            return Err(changed());
+        }
+        if current != *self {
+            return Err(refuse(
+                "The branch or commit has changed since the disk scan.",
+            ));
+        }
+        let mounts = Mounts::read().await.map_err(GitError::Failed)?;
+        if let Some(mount) = mounts.mounted_under(path) {
+            return Err(GitError::Failed(format!(
+                "A filesystem is mounted at {mount}. Unmount it before removing this folder."
+            )));
+        }
+        if location.common_directory == location.git_directory {
+            check_remote_locations(path, common).await?;
+        }
+        check_files(path).await?;
+        Ok(location)
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn in_use(path: &str) -> Option<bool> {
+    let root = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        for entry in std::fs::read_dir("/proc").ok()? {
+            let entry = entry.ok()?;
+            if entry
+                .file_name()
+                .as_encoded_bytes()
+                .iter()
+                .all(u8::is_ascii_digit)
+            {
+                match std::fs::read_link(entry.path().join("cwd")) {
+                    Ok(dir) if dir.starts_with(&root) => return Some(true),
+                    Ok(_) => {}
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+                        ) => {}
+                    Err(_) => return None,
+                }
+            }
+        }
+        Some(false)
+    })
+    .await
+    .ok()?
+}
+
+#[cfg(target_os = "macos")]
+async fn in_use(path: &str) -> Option<bool> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut escaped = String::new();
+    for byte in path.bytes() {
+        match byte {
+            b'\\' => escaped.push_str(r"\\"),
+            0x20..=0x7e => escaped.push(char::from(byte)),
+            0x80.. => escaped.push_str(&format!(r"\x{byte:02x}")),
+            _ => return None,
+        }
+    }
+    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-d", "cwd", "-F0n"])
+        .await
+        .ok()?;
+    let mut readable = false;
+    for dir in output.split(|b| *b == 0).filter_map(|field| {
+        field
+            .strip_prefix(b"n")
+            .filter(|name| name.starts_with(b"/"))
+    }) {
+        readable = true;
+        if Path::new(OsStr::from_bytes(dir)).starts_with(&escaped) {
+            return Some(true);
+        }
+    }
+    readable.then_some(false)
+}
+
+async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError> {
+    for remote in run_git(path, &["remote"]).await?.lines() {
+        let url = run_git(path, &["remote", "get-url", "--", remote]).await?;
+        let url = url.strip_suffix('\n').unwrap_or(&url);
+        let unknown = || refuse("The agent couldn't check the location of a local remote.");
+        let local = if url.starts_with("file://") {
+            url::Url::parse(url)
+                .ok()
+                .and_then(|url| url.to_file_path().ok())
+                .ok_or_else(unknown)?
+        } else if url.split('/').next().is_some_and(|part| part.contains(':')) {
+            continue;
+        } else {
+            Path::new(path).join(url)
+        };
+        let resolved = crate::silent_drives::ask(path, move || local.canonicalize().ok())
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(unknown)?;
+        let git_dir = run_git(
+            resolved.to_str().ok_or_else(unknown)?,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await
+        .map_err(|_| unknown())?;
+        let git_dir = Path::new(git_dir.trim_end_matches('\n'));
+        let remote = git_dir.metadata().map_err(|_| unknown())?;
+        let here = Path::new(common).metadata().map_err(|_| unknown())?;
+        if resolved.starts_with(path)
+            || git_dir.starts_with(path)
+            || (here.dev(), here.ino()) == (remote.dev(), remote.ino())
+        {
+            return Err(refuse(
+                "A remote points inside this checkout. Push the work to a separate repository first.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn check_files(path: &str) -> Result<(), GitError> {
+    let (status, hidden) = tokio::try_join!(
+        run_tool_bytes(
+            "git",
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "--ignored=matching",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+                "-z"
+            ]
+        ),
+        tracked_files_hidden_from_status(path),
+    )?;
+    if let Some(file) = hidden.first() {
+        return Err(GitError::Failed(format!(
+            "Git hides changes to {}. Check it before removing this folder.",
+            file.display()
+        )));
+    }
+    for entry in status.split(|b| *b == 0).filter(|entry| !entry.is_empty()) {
+        let Some(file) = entry.strip_prefix(b"!! ") else {
+            return Err(refuse(
+                "This folder has uncommitted changes or untracked files.",
+            ));
+        };
+        let name = String::from_utf8_lossy(file);
+        if !name.ends_with('/')
+            || Path::new(name.as_ref())
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(cache_folder_name)
+                .is_none()
+        {
+            return Err(GitError::Failed(format!(
+                "Git ignores {name}. Save it before removing this folder."
+            )));
+        }
+    }
+    Ok(())
+}
+
+impl CleanupTarget {
+    pub async fn before_removal(&self, path: &str, common: &str) -> Result<(), GitError> {
+        let location = self.verify(path, common).await?;
+        if super::worktree::operation_in_progress(path, &location.git_directory)
+            .await
+            .is_some()
+        {
+            return Err(refuse("A Git operation is in progress in this folder."));
+        }
+        match in_use(path).await {
+            Some(false) => Ok(()),
+            Some(true) => Err(refuse(
+                "A process is running in this folder. Stop it before trying again.",
+            )),
+            None => Err(refuse(
+                "The agent couldn't check for processes running in this folder.",
+            )),
+        }
+    }
+}
+
+pub(super) fn check_clone(inspection: &Inspection) -> Result<(), GitError> {
+    if let Some(message) = &inspection.deletion_problem {
+        return Err(GitError::Failed(message.clone()));
+    }
+    if inspection.linked_worktrees > 0 || inspection.broken_worktrees > 0 {
+        return Err(refuse("Remove the linked worktrees first."));
+    }
+    if inspection.operation.is_some() {
+        return Err(refuse("A Git operation is in progress in this folder."));
+    }
+    if inspection.stashes > 0 {
+        return Err(refuse("This repository has stashes."));
+    }
+    if let Some(ignored) = inspection.ignored.items.first() {
+        return Err(GitError::Failed(format!(
+            "Git ignores or hides {}. Save it before removing this folder.",
+            ignored.path
+        )));
+    }
+    if inspection.submodules > 0 {
+        return Err(refuse("This repository has submodules."));
+    }
+    if inspection.remote != RemoteCheck::Fetched {
+        return Err(refuse(
+            "The agent couldn't confirm that the work is on a remote.",
+        ));
+    }
+    if inspection.unpushed_commits > 0 || inspection.unpushed_tags > 0 {
+        return Err(refuse("This repository has unpushed commits or tags."));
+    }
+    if !inspection.nothing_unique() {
+        return Err(refuse(
+            "This folder has uncommitted changes or untracked files.",
+        ));
+    }
+    Ok(())
+}
+
+impl CleanupTarget {
+    pub async fn before_move(
+        &self,
+        path: &str,
+        cancel: &crate::process::Cancel,
+    ) -> Result<(), GitError> {
+        let common = crate::paths::join(path, ".git");
+        let location = self.verify(path, &common).await?;
+        let inspection =
+            crate::inspect::inspect_checkout(&location, super::runner::inspection_fetch(), cancel)
+                .await?;
+        check_clone(&inspection)?;
+        let linked = git::read_linked_worktrees(path, &common).await?;
+        let contents = crate::inspect::checkout_contents(&location, &linked).await?;
+        if let Some(problem) = contents.deletion_problem {
+            return Err(GitError::Failed(problem));
+        }
+        if !linked.is_empty() || !inspection.fingerprint.starts_with(&contents.fingerprint) {
+            return Err(refuse("This checkout changed during the check."));
+        }
+        self.before_removal(path, &common).await
+    }
+}

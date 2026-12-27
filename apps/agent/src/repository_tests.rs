@@ -1048,6 +1048,7 @@ async fn cleanup_needs_a_discoverable_survivor_even_when_the_main_checkout_is_ba
     let cancel = Cancel::new();
     let context = Context {
         guard: None,
+        cleanup: None,
         cancel: &cancel,
         output: &crate::output::ActionOutput::new(),
     };

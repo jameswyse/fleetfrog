@@ -44,7 +44,7 @@ fn worktree_directory(common: &str, inspection: &WorktreeInspection) -> Option<S
     })
 }
 
-async fn operation_in_progress(path: &str, directory: &str) -> Option<Operation> {
+pub(super) async fn operation_in_progress(path: &str, directory: &str) -> Option<Operation> {
     if let Some(operation) = read_operation(directory.as_ref()) {
         return Some(operation);
     }
@@ -129,6 +129,20 @@ pub async fn remove_worktree(
             return Ok(skipped(SkipReason::NoSuchWorktree));
         };
 
+        if context.cleanup.is_some() {
+            if inspection.locked.is_some() || inspection.missing.is_some() {
+                return Ok(failed("This worktree is locked or missing."));
+            }
+            if inspection.changed_files > 0 || inspection.untracked_files > 0 {
+                return Ok(failed("This worktree has uncommitted changes or untracked files."));
+            }
+            if let Some(file) = inspection.ignored.items.first() {
+                return Ok(failed(format!("Git ignores or hides {}. Save it before removing this worktree.", file.path)));
+            }
+            if inspection.unreachable_commits > 0 {
+                return Ok(failed("Only this worktree holds some commits. Create a branch for them first."));
+            }
+        }
         if inspection.fingerprint != fingerprint {
             return Ok(skipped(SkipReason::ChangedSinceInspection));
         }
@@ -179,13 +193,16 @@ pub async fn remove_worktree(
             }
         }
 
-        let mut saved_commits = match (&inspection.branch, &inspection.sha) {
-            (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
-            _ => 0,
-        };
         let tips = private_tips(path, &directory).await?;
-        for sha in tips.lines() {
-            saved_commits += keep_detached_commits(path, sha, context).await?;
+        let mut saved_commits = 0;
+        if context.cleanup.is_none() {
+            saved_commits = match (&inspection.branch, &inspection.sha) {
+                (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
+                _ => 0,
+            };
+            for sha in tips.lines() {
+                saved_commits += keep_detached_commits(path, sha, context).await?;
+            }
         }
         let unchanged = list_worktrees(path).await?.into_iter().any(|record| {
             record.path == worktree
@@ -237,6 +254,14 @@ pub async fn remove_worktree(
 
         args.extend(force_flags(&inspection));
         args.push(worktree);
+        if let Some(target) = context.cleanup {
+            for sha in tips.lines().chain(inspection.sha.as_deref()) {
+                if super::detached::count_detached_commits(path, sha).await? > 0 {
+                    return Ok(failed("Only this worktree holds some commits. Create a branch for them first."));
+                }
+            }
+            target.before_removal(worktree, &repository.common_directory).await?;
+        }
         run_git_action(GitAction::new(path, &args, context.output), context.cancel).await?;
 
         let branch_deleted = if let Some(target) = delete_branch {
