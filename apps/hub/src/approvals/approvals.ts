@@ -43,6 +43,8 @@ const cleanupInterval = Duration.hours(1);
 
 const stillChecking = "You can approve this once FleetFrog has finished checking.";
 
+const changedNothing: ReadonlyArray<ActionOutcome["_tag"]> = ["Skipped", "MachineOffline"];
+
 function outcomeOf(runs: ReadonlyArray<{ readonly run: ActionRun }>) {
   const outcomes = runs.flatMap(({ run: { state } }) =>
     state._tag === "Finished" ? [state.outcome] : [],
@@ -52,12 +54,12 @@ function outcomeOf(runs: ReadonlyArray<{ readonly run: ActionRun }>) {
     return null;
   }
 
-  const done = outcomes.filter(({ _tag }) => _tag === "Succeeded").length;
+  const kept = outcomes.filter(({ _tag }) => _tag !== "Succeeded");
 
   const outcome: ActionOutcome | null =
-    outcomes.find(({ _tag }) => _tag !== "Succeeded") ?? outcomes[0] ?? null;
+    kept.find(({ _tag }) => !changedNothing.includes(_tag)) ?? kept[0] ?? outcomes[0] ?? null;
 
-  return { outcome, done, kept: outcomes.length - done };
+  return { outcome, done: outcomes.length - kept.length, kept: kept.length };
 }
 
 export const approvals = Effect.gen(function* () {

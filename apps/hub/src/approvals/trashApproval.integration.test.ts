@@ -9,6 +9,9 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { cleanupClient } from "../client/testCleanupClient.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
+import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import type { RunId } from "@fleetfrog/protocol/domain/activity";
+
 const Listed = Schema.Array(Schema.Struct({ name: Schema.String, item: Schema.JsonObject }));
 
 const setup = Effect.gen(function* () {
@@ -46,14 +49,20 @@ const setup = Effect.gen(function* () {
     );
   });
 
-  return { ...client, trashed, report, ask, page: approvalPage(hub, owner) };
+  const finish = (runId: RunId, outcome: ActionOutcome) =>
+    hub.agent.ReportAction(
+      { runId, update: { _tag: "Finished", outcome, output: [] } },
+      hub.asMachine,
+    );
+
+  return { ...client, trashed, report, ask, finish, page: approvalPage(hub, owner) };
 });
 
 test(
   "only the items on the page go for good, and something trashed later stays",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, trashed, report, ask, page, commands, list } = yield* setup;
+      const { trashed, report, ask, page, commands, list, finish } = yield* setup;
       const shed = trashed("shed");
       yield* report(shed);
       const { requestId } = yield* ask;
@@ -99,27 +108,10 @@ test(
 
       const [first, second] = sent;
       assert(first && second);
-
-      const finish = (runId: typeof first.runId, message?: string) =>
-        hub.agent.ReportAction(
-          {
-            runId,
-            update: {
-              _tag: "Finished",
-              outcome:
-                message === undefined
-                  ? { _tag: "Succeeded", result: { _tag: "Purged" } }
-                  : { _tag: "Failed", message },
-              output: [],
-            },
-          },
-          hub.asMachine,
-        );
-
-      yield* finish(first.runId);
+      yield* finish(first.runId, { _tag: "Succeeded", result: { _tag: "Purged" } });
       assert.equal((yield* page.show(requestId))._tag, "Running");
       assert.match((yield* list("requests")).current, [{ requestId, state: "Running" }]);
-      yield* finish(second.runId, "It holds another repo.");
+      yield* finish(second.runId, { _tag: "Failed", message: "It holds another repo." });
       assert.match(yield* page.show(requestId), {
         _tag: "Finished",
         outcome: { _tag: "Failed" },
@@ -127,6 +119,35 @@ test(
         kept: 1,
       });
       assert.match((yield* list("requests")).current, [{ requestId, state: "Failed" }]);
+    }),
+  ),
+);
+
+test(
+  "a deletion that may have started is what the page reports, whatever was skipped first",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { trashed, report, ask, page, commands, finish } = yield* setup;
+      yield* report(trashed("shed"));
+      const skipped = { _tag: "Skipped", reason: { _tag: "NotInTrash" } } as const;
+      const failed = { _tag: "Failed", message: "The disk stopped answering." } as const;
+
+      for (const outcomes of [
+        [skipped, failed],
+        [failed, skipped],
+      ] as const) {
+        const { requestId } = yield* ask;
+        const { revision } = waiting(yield* page.show(requestId));
+        yield* page.approve(requestId, revision);
+
+        yield* commands.pipe(
+          Stream.filter((command) => command._tag === "RunAction"),
+          Stream.zip(Stream.fromIterable(outcomes)),
+          Stream.runForEach(([{ runId }, outcome]) => finish(runId, outcome)),
+        );
+
+        assert.match(yield* page.show(requestId), { _tag: "Finished", outcome: failed, done: 0 });
+      }
     }),
   ),
 );

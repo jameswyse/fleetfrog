@@ -88,7 +88,7 @@ function cacheNote({ caches }: Copy | Worktree) {
   const shown = caches.items.slice(0, 5).map(({ name }) => name);
   const more = caches.total - shown.length;
 
-  return `Caches go too, and tools rebuild them: ${joined([...shown, ...(more > 0 ? [`${more.toLocaleString()} more`] : [])])} (${formatBytes(size)}).`;
+  return `Caches go too, and tools rebuild them: ${joined([...shown, ...(more > 0 ? [`${more.toLocaleString()} more`] : [])])} (${caches.total > caches.items.length ? "at least " : ""}${formatBytes(size)}).`;
 }
 
 export const copyNotes = (copy: Copy) =>

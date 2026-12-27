@@ -418,6 +418,10 @@ test("deleting a copy leads with everything only it has, by name", () => {
   }
 
   scene.click(button("Approve and delete")).expectExact(approval());
+
+  const caches = found("Cache", [{ name: "node_modules/", sizeBytes: 40_000_000 }], 150);
+  const many = open(waiting({ action: "DeleteCopy", findings: copy({ caches }) }));
+  assert(seen(many, "node_modules/ and 149 more (at least 40 MB)."));
 });
 
 test("a copy with nothing of its own says what FleetFrog found, and what it couldn't check", () => {
