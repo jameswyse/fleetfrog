@@ -5,7 +5,7 @@ import { Command } from "effect/ui";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import { shownColumns } from "../overview/columnOrder.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { saveView } from "../preferences/SavePreference.ts";
 
 import type { SaveState } from "#/ui/SaveState.ts";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -24,7 +24,7 @@ export function saveColumns<M>(
 ) {
   return Equal.equals(columns, savedColumns(preferences))
     ? []
-    : [Command.map(SavePreference.make({ patch: { gridColumns: columns } }), saved)];
+    : [Command.map(saveView(preferences, "gridColumns", columns), saved)];
 }
 
 export function shownMachines<T extends Machine>(machines: readonly T[], columns: GridColumns) {

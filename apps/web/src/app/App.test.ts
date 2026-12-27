@@ -43,7 +43,7 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { changePreferences, defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { defaultAuthSettings, UserId, type Role } from "@fleetfrog/protocol/domain/user";
@@ -116,7 +116,7 @@ const dashboard = Effect.fnUntraced(function* (
       change: (patch) =>
         SubscriptionRef.update(preferences, (before) => ({
           ...before,
-          preferences: { ...before.preferences, ...patch },
+          preferences: changePreferences(before.preferences, patch),
         })),
     }),
     Layer.mock(RepositoryLayoutService, {}),

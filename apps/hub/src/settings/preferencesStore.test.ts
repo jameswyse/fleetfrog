@@ -83,6 +83,26 @@ describe("preferencesStore", () => {
   );
 
   test(
+    "two tabs changing row height and nesting in Sessions keep both edits",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const preferences = yield* PreferencesStore;
+
+        for (const viewer of [ada, null]) {
+          yield* overlapWrites(
+            preferences.update(viewer, { sessions: { compact: false } }),
+            preferences.update(viewer, { sessions: { nested: false } }),
+          );
+
+          const saved = yield* preferences.get(viewer);
+          assert.equal(saved.sessions.compact, false);
+          assert.equal(saved.sessions.nested, false);
+        }
+      }).pipe(Effect.provide(WithUser)),
+    ),
+  );
+
+  test(
     "preferences saved before 1.3 still read, and a Usage option saved elsewhere keeps the rest",
     testEffect(() =>
       Effect.gen(function* () {
