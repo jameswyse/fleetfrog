@@ -1576,7 +1576,7 @@ test(
 );
 
 for (const { fits, bytes } of [
-  { fits: true, bytes: 1100 },
+  { fits: true, bytes: 900 },
   { fits: false, bytes: 2048 },
 ]) {
   test(

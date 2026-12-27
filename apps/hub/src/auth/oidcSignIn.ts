@@ -38,7 +38,7 @@ export class OidcFailure extends Schema.TaggedError<
 }) {}
 
 const pendingLifetime = Duration.minutes(10);
-const longestPendingCookie = 3800;
+const longestPendingCookie = 3200;
 const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
