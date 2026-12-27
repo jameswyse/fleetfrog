@@ -272,6 +272,12 @@
     outline: none;
   }
 
+  input,
+  select,
+  textarea {
+    --line: color-mix(in srgb, var(--ink-muted) 78%, var(--surface));
+  }
+
   ::placeholder {
     color: var(--ink-muted);
   }
