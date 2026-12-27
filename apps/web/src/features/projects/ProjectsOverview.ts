@@ -35,10 +35,11 @@ import { memberWords } from "../groups/groupMembers.ts";
 import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { addButtonClass, overviewViewMenu } from "../overview/overviewMenus.ts";
+import { addButtonClass, overviewOptions } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
+import { preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -77,7 +78,7 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   Filtered: { patch: ProjectsPatch },
   ShowedAll: {},
-  ToggledView: { open: Schema.Boolean },
+  ToggledView: { draft: viewDraft(ProjectsView) },
   ChangedView: { view: ProjectsView },
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
@@ -116,7 +117,7 @@ export const ProjectsOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
-    viewing: Schema.Boolean,
+    viewing: viewDraft(ProjectsView),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -134,10 +135,10 @@ export const ProjectsOverview = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, shown }, queries }) =>
+      args: ({ props: { owner, shown }, queries, model }) =>
         shown &&
         !AsyncResult.isInitial(queries.preferences) &&
-        usesCosts(savedView(queries.preferences))
+        usesCosts(preview(model.viewing) ?? savedView(queries.preferences))
           ? recentUsage(owner, "project")
           : undefined,
     },
@@ -149,7 +150,7 @@ export const ProjectsOverview = Html.component({
 })
   .make({
     init: () => ({
-      viewing: false,
+      viewing: null,
       dialog: null,
       actions: null,
       drag: null,
@@ -174,11 +175,11 @@ export const ProjectsOverview = Html.component({
           narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
+      ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
-        return $.run(
+        return $.evolve({ viewing: null }).run(
           Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
@@ -279,7 +280,8 @@ export const ProjectsOverview = Html.component({
           );
       }
 
-      const view = savedView(h.queries.preferences);
+      const saved = savedView(h.queries.preferences);
+      const view = preview(viewing) ?? saved;
       const fleet = currentFleet(h.queries.fleet);
       const projects = describeProjects(snapshot, fleet, loadedValue(h.queries.openProblems));
       const several = projects.length > 1;
@@ -292,9 +294,10 @@ export const ProjectsOverview = Html.component({
         others: "Other projects",
       });
 
-      const chosenGroup = choices.find(
-        ({ selection }) => selection !== null && selection === route.search.group,
-      );
+      const chosenGroup =
+        saved.grouped && !view.grouped
+          ? undefined
+          : choices.find(({ selection }) => selection !== null && selection === route.search.group);
 
       const selection = chosenGroup?.selection ?? null;
       const groupId = groups.find(({ id }) => id === selection)?.id ?? null;
@@ -380,14 +383,14 @@ export const ProjectsOverview = Html.component({
                 })
               : null,
             actions: [
-              overviewViewMenu(h, {
+              overviewOptions(h, {
                 view,
                 hasGroups: groups.length > 0,
                 defaultView: defaultProjectsView,
                 columns: overviewColumns,
-                open: viewing,
-                onOpenChange: (open) => Message.ToggledView({ open }),
-                onChange: changeView,
+                draft: viewing,
+                onDraft: (draft) => Message.ToggledView({ draft }),
+                onApply: changeView,
               }),
               manageGroupsButton(h, { hasGroups: groups.length > 0, onPress: manageGroups }),
               h.button

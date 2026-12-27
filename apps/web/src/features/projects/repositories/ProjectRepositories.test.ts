@@ -343,6 +343,7 @@ test(
       assert.deepEqual(initial.root.all(rows).map(Locator.textOf), ["edited", "clean"]);
       yield* initial.click(button("View options"));
       yield* initial.click(HtmlLocator.role("radio", { name: /^Name/ }));
+      yield* initial.click(button("Apply"));
       yield* initial.type(search, " CLE ");
       assert.deepEqual(initial.root.all(rows).map(Locator.textOf), ["clean"]);
       yield* initial.expect(button("Fetch 1 repo")).toExist();

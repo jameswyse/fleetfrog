@@ -16,6 +16,7 @@ import type { expectedSections, ItemSection } from "./libraryGroups.ts";
 interface SectionFrame {
   readonly id: string;
   readonly heading: "h3" | "h4";
+  readonly smallTiles: boolean;
   readonly grid: boolean;
 }
 
@@ -26,7 +27,7 @@ interface FramedSection<M> {
   readonly items: View.Children<M, never>;
 }
 
-interface SectionOptions<M> extends Omit<SectionFrame, "grid"> {
+interface SectionOptions<M> extends Omit<SectionFrame, "grid" | "smallTiles"> {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
@@ -45,9 +46,13 @@ const label = "text-[0.8125rem] font-semibold text-ink-muted";
 function sectionsFrame<M>(
   h: Html.H<M>,
   sections: ReadonlyArray<FramedSection<M>>,
-  { id, heading, grid }: SectionFrame,
+  { id, heading, grid, smallTiles }: SectionFrame,
 ) {
   const besideEachOther = grid && sections.some(({ title }) => title !== null);
+
+  const tiles = smallTiles
+    ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-3"
+    : cardGrid;
 
   const listed = sections.map(({ key, title, items, dropAttributes = {} }, index) => {
     const titleId = `${id}-${index}`;
@@ -80,13 +85,22 @@ function sectionsFrame<M>(
           .key("items")
           .attrs(title === null ? { "aria-label": "Items" } : { "aria-labelledby": titleId })
           .class(
-            besideEachOther ? "col-span-full grid grid-cols-subgrid gap-y-4" : grid ? cardGrid : "",
+            besideEachOther ? "col-span-full grid grid-cols-subgrid gap-y-4" : grid ? tiles : "",
           )
           .children(items),
       );
   });
 
-  return besideEachOther ? h.div.key("sections").class(sectionGrid).children(listed) : listed;
+  return besideEachOther
+    ? h.div
+        .key("sections")
+        .class(
+          smallTiles
+            ? "grid gap-3 grid-cols-[repeat(var(--columns),minmax(0,1fr))] [--columns:1] @min-[23rem]:[--columns:2] @min-[34rem]:[--columns:3] @min-[45rem]:[--columns:4] @min-[56rem]:[--columns:5] @min-[67rem]:[--columns:6] @min-[78rem]:[--columns:7] @min-[89rem]:[--columns:8]"
+            : sectionGrid,
+        )
+        .children(listed)
+    : listed;
 }
 
 export function itemSections<M>(
@@ -122,7 +136,7 @@ export function itemSections<M>(
               grid ? libraryCard(h, item, options) : libraryRow(h, item, options),
             ),
     })),
-    { id, heading, grid },
+    { id, heading, grid, smallTiles: options.view.smallTiles },
   );
 }
 
@@ -134,9 +148,9 @@ export function waitingItems<M>(
   {
     id,
     heading,
-    view: { layout, compact },
+    view: { layout, compact, smallTiles },
   }: Pick<SectionFrame, "id" | "heading"> & {
-    readonly view: Pick<LibraryView, "layout" | "compact">;
+    readonly view: Pick<LibraryView, "layout" | "compact" | "smallTiles">;
   },
 ) {
   const grid = layout === "grid";
@@ -162,7 +176,7 @@ export function waitingItems<M>(
           title,
           items: Array.from({ length: count }, (_, index) => placeholder(index)),
         })),
-        { id, heading, grid },
+        { id, heading, grid, smallTiles },
       ),
     );
 }

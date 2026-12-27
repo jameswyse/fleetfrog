@@ -13,6 +13,8 @@ export function DialogFrame<M, R>(
     open: boolean;
     onClose: M | undefined;
     closesOnPressOutside: boolean;
+    modal?: boolean;
+    trigger?: (parts: Parts<M>) => View.Content<M, R>;
     returnFocus?: boolean | undefined;
     describedBy?: string | undefined;
     className: string;
@@ -46,6 +48,7 @@ export function DialogFrame<M, R>(
     key: options.key,
     props: {
       open: options.open,
+      modal: options.modal ?? true,
       disablePointerDismissal: !options.closesOnPressOutside,
       finalFocus: options.returnFocus,
     },
@@ -58,6 +61,7 @@ export function DialogFrame<M, R>(
       h.div
         .class("contents")
         .children(
+          options.trigger?.(p),
           p
             .portal(
               portal.class(
@@ -71,7 +75,12 @@ export function DialogFrame<M, R>(
                 ),
               ),
               p
-                .viewport(part.class("fixed inset-0 flex data-closed:pointer-events-none"))
+                .viewport(
+                  part.class(
+                    "fixed inset-0 flex data-closed:pointer-events-none",
+                    options.modal === false && "pointer-events-none",
+                  ),
+                )
                 .children(
                   p
                     .popup(

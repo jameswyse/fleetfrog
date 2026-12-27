@@ -60,8 +60,10 @@ function findDragged({ fleet, layout }: typeof GridOptions.Type, drag: GroupDrag
 
 export const GridEdit = Schema.TaggedUnion({
   Delete: { id: RepositoryGroupId },
-  Sort: { sort: RepositorySort },
-  GroupByOwner: { groupByOwner: Schema.Boolean },
+  Display: {
+    sort: Schema.optionalKey(RepositorySort),
+    groupByOwner: Schema.optionalKey(Schema.Boolean),
+  },
   Pin: { key: RepositoryKey, pinned: Schema.Boolean },
   Move: { key: RepositoryKey, groupId: Schema.NullOr(RepositoryGroupId) },
   Collapse: { id: Schema.String, collapsed: Schema.Boolean },
@@ -197,8 +199,11 @@ export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
           service.change((layout) =>
             GridEdit.match(edit, {
               Delete: ({ id }) => deleteGroup(layout, id),
-              Sort: ({ sort }) => ({ ...layout, sort }),
-              GroupByOwner: ({ groupByOwner }) => ({ ...layout, groupByOwner }),
+              Display: ({ sort = layout.sort, groupByOwner = layout.groupByOwner }) => ({
+                ...layout,
+                sort,
+                groupByOwner,
+              }),
               Pin: ({ key, pinned }) => setPinned(layout, key, pinned),
               Move: ({ key, groupId }) => moveToGroup(layout, key, groupId),
               Collapse: ({ id, collapsed }) => setCollapsed(layout, id, collapsed),

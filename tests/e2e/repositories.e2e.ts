@@ -37,6 +37,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   await expect(screen.getByRole("dialog", { name: "View options" })).toBeVisible();
   await browser.keyboard.press("Escape");
   await expect(screen.getByRole("dialog", { name: "View options" })).toBeHidden();
+  await expect(screen.getByRole("button", { name: "View options" })).toBeFocused();
   await expect(screen.getByRole("button", { name: "Filters", expanded: true })).toBeVisible();
   await hasChanges.press("Space");
   await expect(hasChanges).toHaveAttribute("aria-pressed", "true");

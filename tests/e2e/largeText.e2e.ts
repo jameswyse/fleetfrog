@@ -139,6 +139,19 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       );
       await expect(screen.getByRole("rowheader").last()).toBeInViewport();
       await expect(screen.getByRole("columnheader", { name: "Repository" })).toBeInViewport();
+      await screen.getByRole("button", { name: "View options" }).click();
+      await screen.getByRole("button", { name: "Preview", exact: true }).click();
+      const back = screen.getByRole("button", { name: "Back to options" });
+      await back.press("ArrowRight");
+      await expect
+        .poll(() =>
+          browser.evaluate<number>(
+            `document.querySelector("table").closest(".overflow-auto").scrollLeft`,
+          ),
+        )
+        .toBeGreaterThan(0);
+      await back.click();
+      await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     }
 
     await browser.setViewport({ width: 320, height: 844 });
@@ -237,10 +250,12 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     const view = screen.getByRole("button", { name: "View options" });
     await view.click();
     await screen.getByRole("radio", { name: "Sessions" }).check();
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
     const table = screen.getByRole("table");
     await expect(table).toContainText("Update the webhook guide");
     await view.click();
     await screen.getByRole("radio", { name: "Git", exact: true }).check();
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(table).toContainText("fix/webhook-retries");
   } finally {
     await hub.close();

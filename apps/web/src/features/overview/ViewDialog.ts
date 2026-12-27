@@ -1,0 +1,228 @@
+import { Effect, Equal, Predicate, Schema, Struct } from "effect";
+import { Component, Mount } from "effect/ui";
+import { Html, HtmlSubscription } from "effect/ui/html";
+import { ArrowLeft, Eye, Settings2, X } from "lucide";
+
+import { Button } from "#/ui/Button.ts";
+import { DialogFrame } from "#/ui/DialogFrame.ts";
+import { Icon } from "#/ui/Icon.ts";
+
+import type { View } from "effect/ui";
+
+const inspectPage = Mount.make("InspectView", {}, (bar: HTMLElement) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const listening = new AbortController();
+      const { signal } = listening;
+      const page = bar.ownerDocument;
+      signal.addEventListener("abort", HtmlSubscription.holdModal(bar));
+
+      const preventAction = (event: Event) => {
+        if (!event.composedPath().includes(bar)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      };
+
+      for (const event of ["pointerdown", "click", "auxclick", "contextmenu"]) {
+        page.addEventListener(event, preventAction, { capture: true, signal });
+      }
+
+      bar.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key === "Tab") {
+            event.preventDefault();
+          }
+
+          const grid = page.querySelector("[data-preview-grid]");
+
+          if (!grid) {
+            return;
+          }
+
+          const move = new Map<string, ScrollToOptions>([
+            ["ArrowLeft", { left: -160 }],
+            ["ArrowRight", { left: 160 }],
+            ["ArrowUp", { top: -48 }],
+            ["ArrowDown", { top: 48 }],
+            ["PageUp", { top: -grid.clientHeight }],
+            ["PageDown", { top: grid.clientHeight }],
+            ["Home", { top: -grid.scrollHeight }],
+            ["End", { top: grid.scrollHeight }],
+          ]).get(event.key);
+
+          if (move) {
+            event.preventDefault();
+            grid.scrollBy(move);
+          }
+        },
+        { signal },
+      );
+
+      return listening;
+    }),
+    () => Effect.never,
+    (listening) => Effect.sync(() => listening.abort()),
+  ).pipe(Effect.as(Component.noop)),
+);
+
+export const viewTrigger = Html.ref("View options", "button");
+
+export const viewDraft = <S extends Schema.Top>(view: S) =>
+  Schema.NullOr(Schema.Struct({ initial: view, view, preview: Schema.Boolean }));
+
+export type ViewDraft<V> = {
+  readonly initial: V;
+  readonly view: V;
+  readonly preview: boolean;
+} | null;
+
+export function editView<V>(draft: ViewDraft<V>, view: V) {
+  return { initial: draft?.initial ?? view, view, preview: false };
+}
+
+function appliedView<V extends object | string>(saved: V, draft: ViewDraft<V>) {
+  if (draft === null || Equal.equals(draft.initial, draft.view)) {
+    return saved;
+  }
+
+  const { initial, view } = draft;
+
+  if (Predicate.isString(view)) {
+    return view;
+  }
+
+  const merged = Object.assign({}, saved);
+
+  for (const key of Struct.keys(view)) {
+    if (!Equal.equals(view[key], initial[key])) {
+      merged[key] = view[key];
+    }
+  }
+
+  return merged;
+}
+
+export function preview<V>(draft: ViewDraft<V>) {
+  return draft?.preview ? draft.view : undefined;
+}
+
+export interface ViewOptions<M, V> {
+  readonly view: V;
+  readonly draft: ViewDraft<V>;
+  readonly onDraft: (draft: ViewDraft<V>) => M;
+  readonly onApply: (view: V) => M;
+}
+
+export function ViewDialog<M, V extends object | string, R = never>(
+  h: Html.H<M>,
+  options: ViewOptions<M, V> & {
+    readonly display: View.Children<M, R>;
+    readonly columnPanel?: View.Children<M, R>;
+    readonly reset?: M;
+    readonly resetLabel?: string;
+  },
+) {
+  const { view, draft, onDraft, onApply, display, columnPanel: columns, reset } = options;
+  const current = draft?.view ?? view;
+  const peeking = draft?.preview === true;
+  const cancel = onDraft(null);
+  const toggle = onDraft({ ...editView(draft, current), preview: !peeking });
+  const applied = appliedView(view, draft);
+  const wide = columns !== undefined;
+
+  return DialogFrame(h, {
+    key: "view-options",
+    trigger: (p) =>
+      p
+        .finalFocus(
+          h.button
+            .ref(viewTrigger)
+            .attrs({ type: "button", "aria-label": "View options", "aria-haspopup": "dialog" })
+            .class(
+              "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-2.5",
+            ),
+        )
+        .on("click", onDraft(editView(null, view)))
+        .children(Icon(h, Settings2), h.span.class("max-md:hidden").children("View")),
+    open: draft !== null,
+    onClose: peeking ? toggle : cancel,
+    closesOnPressOutside: false,
+    ...(peeking && { modal: false, backdropClass: "pointer-events-none bg-transparent" }),
+    className: peeking
+      ? "pointer-events-auto mx-auto mt-auto mb-4 max-w-[calc(100vw-1rem)] rounded-xl border p-1"
+      : "@container/view m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm max-xs:w-[calc(100vw-1rem)] " +
+        (wide ? "max-w-[50rem]" : "max-w-[26rem]"),
+    content: (p) => [
+      (peeking ? h.div.onMount(inspectPage()) : h.div)
+        .class(
+          peeking
+            ? "flex"
+            : "flex items-center gap-2 border-b border-line px-5 py-3 max-sm:px-3 @max-[16rem]/view:p-1",
+        )
+        .children(
+          p
+            .title(
+              h.h2.class(
+                peeking ? "sr-only" : "me-auto text-base font-semibold @max-[16rem]/view:sr-only",
+              ),
+            )
+            .children("View options"),
+          Button(h, {
+            tone: peeking ? "primary" : "quiet",
+            onPress: toggle,
+            className: "pointer-coarse:min-h-11 @max-[16rem]/view:me-auto @max-[16rem]/view:px-1",
+          }).children(Icon(h, peeking ? ArrowLeft : Eye), peeking ? "Back to options" : "Preview"),
+          !peeking &&
+            p
+              .close(
+                h.button
+                  .attr("aria-label", "Close")
+                  .class(
+                    "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill pointer-coarse:size-11",
+                  ),
+              )
+              .children(Icon(h, X)),
+        ),
+      h.div
+        .class(
+          peeking
+            ? "hidden"
+            : "min-h-0 overflow-y-auto overscroll-contain pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
+        )
+        .children(
+          h.div
+            .class(columns ? "grid gap-4 md:grid-cols-2 md:gap-6" : "")
+            .children(
+              h.div.class("min-w-0 space-y-2").children(display),
+              columns &&
+                h.div
+                  .class(
+                    "min-w-0 border-line max-md:border-t max-md:pt-3 md:border-s md:ps-6 max-md:has-[>[aria-hidden=true]]:hidden",
+                  )
+                  .children(columns),
+            ),
+        ),
+      !peeking &&
+        h.div
+          .class(
+            "flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3 max-sm:px-3 [&_button]:pointer-coarse:min-h-11 @max-[18rem]/view:gap-1 @max-[18rem]/view:p-1 @max-[18rem]/view:[&_button]:px-1",
+          )
+          .children(
+            Button(h, {
+              tone: "quiet",
+              className: "me-auto max-sm:px-1",
+              disabled: reset === undefined,
+              focusableWhenDisabled: true,
+              ...(reset !== undefined && { onPress: reset }),
+            }).children(options.resetLabel ?? "Reset view"),
+            Button(h, { tone: "quiet", onPress: cancel }).children("Cancel"),
+            Button(h, {
+              tone: "primary",
+              onPress: Equal.equals(applied, view) ? cancel : onApply(applied),
+            }).children("Apply"),
+          ),
+    ],
+  });
+}

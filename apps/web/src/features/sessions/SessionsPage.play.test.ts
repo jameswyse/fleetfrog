@@ -1293,7 +1293,7 @@ test(
       yield* told("sessions");
       yield* play.mounted(watchSessionReading, false);
       assert.match(titles(), /Which pump.*Print a lid/s);
-      yield* play.click(button("View options"));
+      yield* play.click(button("Cancel"));
       assert.match(titles(), /Print a lid.*Which pump/s);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1394,7 +1394,7 @@ test(
 
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
-      yield* play.click(button("View options"));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
 
       yield* play.mounted(watchSessionReading, true);
@@ -1434,6 +1434,7 @@ test(
 
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       yield* play.click(button("Show more sessions"));
       yield* TestHost.settle;
@@ -1489,6 +1490,7 @@ test(
 
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       assert.deepEqual(days(), [["Which pump", "Print a lid"]]);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1524,16 +1526,20 @@ test(
       const { play, hub, pass } = yield* openPage(list);
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       yield* play.expect(link(/Compare the valves/)).toExist();
       assert.equal(play.root.query(startedByPump), undefined);
 
+      yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       assert.deepEqual(filtersAsked(hub.requests).at(-1), { order: "started" });
 
       yield* play.type(searchBox, "pump");
       yield* pass("300 millis");
+      yield* play.click(button("View options"));
       yield* play.expect(HtmlLocator.role("radio", { name: "Started" })).toExist();
       yield* play.expect(HtmlLocator.role("switch", { name: /Nest sessions/ })).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1798,10 +1804,12 @@ test(
       const { play, hub, told } = yield* openPage(list, (opening) => opening.addLidHelpers(120));
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* play.click(button("Apply"));
       yield* TestHost.settle;
       yield* play.click(button("Show more sessions"));
       yield* TestHost.settle;
 
+      yield* play.mounted(watchSessionReading, true);
       const shown = () => play.root.all(link(/Lid helper \d+$/)).map(Locator.textOf);
       const before = shown().map((text) => Number(/Lid helper (\d+)/u.exec(text)?.[1]));
       const [first = 0, last = 0] = [before[0], before.at(-1)];

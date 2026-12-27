@@ -8,7 +8,9 @@ export function inColumnOrder<Column extends string, Item extends Named<Column>>
   columns: ReadonlyArray<Item>,
   order: ReadonlyArray<Column>,
 ): ReadonlyArray<Item> {
-  const placed = order.flatMap((name) => columns.filter(({ column }) => column === name));
+  const placed = [...new Set(order)].flatMap((name) =>
+    columns.filter(({ column }) => column === name),
+  );
 
   for (const [index, item] of columns.entries()) {
     const previous = columns[index - 1];

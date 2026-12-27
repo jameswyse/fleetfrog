@@ -511,6 +511,7 @@ testOwner(
       await browser.goto(`${fleet.url}/library`);
       await button(screen, "View options").click();
       await screen.getByText(layout, { exact: true }).click();
+      await screen.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(link(screen, "Spillway")).toBeVisible();
       assert.deepEqual((await fits(savedPictures)).toSorted(), ["contain", "scale-down"]);
     }

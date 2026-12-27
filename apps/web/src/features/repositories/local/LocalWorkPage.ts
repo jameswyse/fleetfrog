@@ -30,8 +30,9 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
-import { toolClass, ViewMenu } from "../../overview/overviewMenus.ts";
+import { toolClass, DisplayOptions } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { SavePreference } from "../../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
@@ -77,7 +78,7 @@ const Message = UiSchema.TaggedEnum({
   ClearedFilters: {},
   ChangedView: { view: LocalWorkView },
   Saved: { state: SaveState },
-  ToggledView: { open: Schema.Boolean },
+  ToggledView: { draft: viewDraft(LocalWorkView) },
   ChangedMenu: { change: ContextMenuChange },
 });
 
@@ -137,7 +138,7 @@ export const LocalWorkPage = Html.component({
     route: AppRoute.subset(["LocalWork"]),
     owner: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ viewing: Schema.Boolean, menu: Schema.NullOr(OpenContextMenu) }),
+  model: Schema.Struct({ viewing: viewDraft(LocalWorkView), menu: Schema.NullOr(OpenContextMenu) }),
   reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   queries: {
@@ -174,7 +175,7 @@ export const LocalWorkPage = Html.component({
   },
 })
   .make({
-    init: () => ({ viewing: false, menu: null }),
+    init: () => ({ viewing: null, menu: null }),
     subscriptions: ({ props, queries }) => [
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
@@ -232,22 +233,22 @@ export const LocalWorkPage = Html.component({
           }).pipe(Command.asNoop),
         ),
       ChangedView: ($, { view }) =>
-        $.run(
+        $.evolve({ viewing: null }).run(
           Command.map(SavePreference.make({ patch: { localWork: view } }), (state) =>
             Message.Saved({ state }),
           ),
         ),
       Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("local-work", state)),
-      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
+      ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change)($.model.menu) }),
     },
     view: (h, { viewing, menu }) => {
       const { search } = h.props.route;
       const { work, hub, session, preferences, projects } = h.queries;
 
-      const view = AsyncResult.isSuccess(preferences)
-        ? preferences.value.localWork
-        : defaultLocalWorkView;
+      const view =
+        preview(viewing) ??
+        (AsyncResult.isSuccess(preferences) ? preferences.value.localWork : defaultLocalWorkView);
 
       const fleet = currentFleet(hub);
 
@@ -344,13 +345,13 @@ export const LocalWorkPage = Html.component({
           ],
           onClear: Message.ClearedFilters(),
           actions: [
-            ViewMenu(h, {
-              open: viewing,
+            DisplayOptions(h, {
+              draft: viewing,
               view,
               defaultView: defaultLocalWorkView,
               columns,
-              onOpenChange: (open) => Message.ToggledView({ open }),
-              onChange: (next) => Message.ChangedView({ view: next }),
+              onDraft: (draft) => Message.ToggledView({ draft }),
+              onApply: (next) => Message.ChangedView({ view: next }),
             }),
             isAdmin(session) &&
               h.button
