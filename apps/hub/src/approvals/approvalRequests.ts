@@ -204,7 +204,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
 });
 
 const projectDeletion = (sql: SqlClient.SqlClient) =>
-  sql`(select case when p.pending is null then 'Failed' else 'Running' end from projects p
+  sql`(select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
     where p.owner=r.owner and p.project_id=r.target)`;
 
 export const listRequests = Effect.fn("Approvals.list")(function* (

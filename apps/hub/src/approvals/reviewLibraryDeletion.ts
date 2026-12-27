@@ -112,7 +112,7 @@ export const readDeletableItem = Effect.fnUntraced(function* (
 });
 
 export const lastVersion =
-  "This is the only version left. To delete the whole item, ask for approval through library-item.";
+  "This is the only version left. If the item is archived, ask the owner to restore it first. To delete the whole item, ask for approval through library-item.";
 
 const versionFields = ApprovalFindings.cases.DeleteLibraryVersion.fields;
 
