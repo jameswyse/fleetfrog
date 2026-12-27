@@ -4443,8 +4443,10 @@ async fn grok_temporarily_unreadable(source: &str) {
         .await;
     let store = world.path(&format!("{root}/{source}"));
     let missing_index = store.is_file();
+    let copy_db;
     if missing_index {
-        grok_database(&world, ".cursor/projects/copy")
+        copy_db = grok_database(&world, ".cursor/projects/copy");
+        copy_db
             .execute_batch("update runs set usage_json=null")
             .unwrap();
         fs::rename(&store, world.path("offline")).unwrap();
