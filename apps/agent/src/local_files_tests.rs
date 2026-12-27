@@ -355,15 +355,24 @@ async fn removal_keeps_a_clean_worktree_between_cherry_picks() {
 
 #[tokio::test]
 async fn removal_keeps_private_worktree_commits_in_trash() {
-    for missing in [false, true] {
+    for (namespace, missing) in [
+        ("worktree", false),
+        ("worktree", true),
+        ("bisect", false),
+        ("rewritten", true),
+    ] {
         let home = Sandbox::new();
         let (main, linked) = worktree_pair(&home).await;
         git(&linked.path, &["branch", "CHERRY_PICK_HEAD"]).await;
         commit_file(&linked.path, "work", "only here").await;
-        git(&linked.path, &["update-ref", "refs/worktree/temp", "HEAD"]).await;
         git(
             &linked.path,
-            &["update-ref", "refs/worktree/duplicate", "HEAD"],
+            &["update-ref", &format!("refs/{namespace}/temp"), "HEAD"],
+        )
+        .await;
+        git(
+            &linked.path,
+            &["update-ref", &format!("refs/{namespace}/duplicate"), "HEAD"],
         )
         .await;
         git(&linked.path, &["reset", "--hard", "HEAD~"]).await;
@@ -1373,6 +1382,20 @@ async fn remove_while_saving(home: &Sandbox, reviewed: Option<&str>, save: &str)
     .await;
 
     remove(home, &main, &linked, &inspection).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_cherry_pick_started_while_stashing_keeps_the_worktree() {
+    let home = Sandbox::new();
+    let start =
+        "cd ../main/.git/worktrees/linked && mkdir -p sequencer && echo pick > sequencer/todo";
+    let outcome = remove_while_saving(&home, None, start).await;
+    assert!(
+        matches!(outcome, ActionOutcome::Failed { ref message } if message.contains("changed during cleanup")),
+        "{outcome:?}"
+    );
+    assert!(Path::new(&home.path("linked/.git")).is_file());
+    assert!(Path::new(&home.path("main/.git/worktrees/linked/sequencer/todo")).is_file());
 }
 
 #[tokio::test]

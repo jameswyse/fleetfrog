@@ -343,7 +343,11 @@ const Report = rpc(
   [
     tag("Discovery", {
       checkouts,
-      roots: ["Folder", "Missing", "NotFolder"].map((status) => ({ path, status })),
+      roots: [
+        { path, status: "Folder", resolvedPath: "/fixture/volume" },
+        { path, status: "Missing" },
+        { path, status: "NotFolder" },
+      ],
       completedAt: at,
     }),
     tag("Status", {
@@ -353,6 +357,7 @@ const Report = rpc(
       discoveredRoots: ["Folder", "Missing", "NotFolder", "Unavailable"].map((status) => ({
         path,
         status,
+        ...(status === "Folder" && { resolvedPath: "/fixture/volume" }),
       })),
       completedAt: at,
     }),

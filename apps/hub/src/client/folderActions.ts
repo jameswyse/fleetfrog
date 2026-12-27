@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
+import { archivePath } from "@fleetfrog/protocol/domain/archivePlan";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import {
@@ -42,20 +43,25 @@ function copiesOn({ repositories, archive }: Fleet, machineId: MachineId) {
 }
 
 export function copiesOnlyIn(fleet: Fleet, machine: Machine, folder: string) {
-  const { discoveryRoots, archiveFolder, info } = machine;
+  const { discoveryRoots, info } = machine;
 
   const within = (path: string, parent: string) =>
     isWithin(path, expandHome(parent, info.homeDirectory));
 
-  const kept = [
-    ...discoveryRoots.flatMap(({ path }) => (path === folder ? [] : [path])),
-    ...(archiveFolder === null ? [] : [archiveFolder]),
-  ];
+  const removed = discoveryRoots.find(({ path }) => path === folder)?.resolvedPath ?? folder;
+
+  const remaining = discoveryRoots.filter(({ path }) => path !== folder);
+  const kept = remaining.map(({ path, resolvedPath }) => resolvedPath ?? path);
+  const archive = archivePath({ ...machine, discoveryRoots: remaining });
+
+  if (archive !== null) {
+    kept.push(archive);
+  }
 
   const clones = Map.groupBy(copiesOn(fleet, machine.id), ({ checkout }) => clonePath(checkout));
 
   return [...clones.values()].flatMap((copies) =>
-    copies.some(({ checkout }) => within(checkout.path, folder)) &&
+    copies.some(({ checkout }) => within(checkout.path, removed)) &&
     !copies.some(({ checkout }) => kept.some((parent) => within(checkout.path, parent)))
       ? copies.map(({ repositoryKey, checkout }) => ({ repositoryKey, path: checkout.path }))
       : [],

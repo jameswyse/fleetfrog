@@ -9,6 +9,19 @@ import { CreateFolder, Creation } from "./CreateFolder.ts";
 import { RepositoryFolders, SaveRoots, FolderMessage } from "./RepositoryFolders.ts";
 import { machine, unconfirmed } from "./testFleet.ts";
 
+test("a linked folder counts repositories under its target", () => {
+  const scene = HtmlScene.start(RepositoryFolders, {
+    machine: {
+      ...machine,
+      discoveryRoots: [{ path: "~/Code", resolvedPath: "/volume", status: "Folder" }],
+    },
+    receivedAt: machine.pairedAt,
+    repositoryPaths: [["/volume/team/backend"]],
+  });
+
+  assert(scene.query(Locator.text("1 repository")));
+});
+
 test("a rejected folder change restores the draft and the original default", () => {
   const story = Story.start(RepositoryFolders, {
     machine,

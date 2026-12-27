@@ -42,6 +42,7 @@ export type FolderStatus = typeof FolderStatus.Type;
 
 export const DiscoveryRoot = Schema.Struct({
   path: Schema.String,
+  resolvedPath: Schema.optionalKey(Schema.String),
   status: Schema.NullOr(FolderStatus),
 });
 export type DiscoveryRoot = typeof DiscoveryRoot.Type;
@@ -94,6 +95,7 @@ export const Machine = Schema.Struct({
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),
+  resolvedArchiveFolder: Schema.optionalKey(Schema.String),
   archiveFolderStatus: Schema.NullOr(FolderStatus),
   lastDiscoveryAt: Schema.NullOr(Schema.DateTimeUtc),
   lastStatusAt: Schema.NullOr(Schema.DateTimeUtc),
