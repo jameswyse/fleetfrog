@@ -161,6 +161,15 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     }
 
+    await browser.setViewport({ width: 1600, height: 390 });
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("tab", { name: "Groups" }).click();
+    await screen.getByRole("button", { name: "New group" }).click();
+    const groupName = screen.getByRole("textbox", { name: "Name", exact: true });
+    await expect(groupName).toBeFocused();
+    await expect(groupName).toBeInViewport();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+
     await browser.setViewport({ width: 320, height: 844 });
 
     for (const list of ["fleet", "projects", "library"]) {
