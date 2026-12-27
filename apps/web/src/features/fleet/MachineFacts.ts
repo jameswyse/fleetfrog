@@ -25,8 +25,6 @@ import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 import type { Fact } from "./FactTable.ts";
 import type { FleetMachine } from "./fleetView.ts";
 
-export const sectionTitle = "text-lg font-semibold tracking-tight";
-
 function describeModel({ model, hypervisor }: SystemInfo) {
   return model === null
     ? hypervisor && `Virtual machine, ${hypervisor}`

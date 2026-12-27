@@ -44,7 +44,8 @@ const screens = {
   machine: {
     path: "/fleet",
     link: 'main a[href^="/fleet/"]:has-text("MacBook Pro")',
-    ready: "Load average",
+    ready: "A customer's endpoint was down",
+    height: 1170,
   },
   projects: { path: "/projects", ready: "Recipe Box", height: 560 },
   project: {
@@ -69,7 +70,12 @@ const screens = {
   settings: {
     path: "/settings/sessions",
     ready: "MacBook Pro",
-    height: 620,
+    height: 576,
+  },
+  "audit-log": {
+    path: "/settings/audit-log",
+    ready: "Added a record to the project Lilypad",
+    height: 1090,
   },
 } satisfies Record<string, Screen>;
 
@@ -101,6 +107,7 @@ const screenshots = [
   siteScreenshot(screens.project, "project"),
   siteScreenshot(screens.session, "session"),
   siteScreenshot(screens.usage, "usage"),
+  siteScreenshot(screens["audit-log"], "audit-log"),
 ];
 
 const socialPreviewFile = "apps/site/public/og.png";

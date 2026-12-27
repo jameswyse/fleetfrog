@@ -48,7 +48,7 @@ const usage = {
   "library-show": ["Read a saved item", ["item"]],
   "library-save": ["Save files or a folder", ["files"]],
   "library-download": ["Download files to a folder", ["item"]],
-  "library-edit": ["Rename, move or pin an item", ["item"]],
+  "library-edit": ["Rename a folder or edit an item", ["item"]],
   "library-archive": ["Archive an item", ["item"]],
   "library-restore": ["Restore an archived item", ["item"]],
   "actions-list": ["List available settings and read their current values", ["area"]],

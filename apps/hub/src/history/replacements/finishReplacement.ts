@@ -6,7 +6,7 @@ import { currentOrdinal } from "@fleetfrog/protocol/domain/eventMoves";
 
 import { detachActivity } from "../activity/saveActivity.ts";
 import { joinConversation } from "../conversationProject.ts";
-import { comparedKind } from "../copies/conversationCopies.ts";
+import { comparedKind, separateCodexCopies } from "../copies/conversationCopies.ts";
 import { lockHistory } from "../lockHistory.ts";
 import { matchSession } from "../matchSessions.ts";
 import { findMoves } from "./findMoves.ts";
@@ -131,7 +131,8 @@ export const finishReplacement = Effect.fnUntraced(function* (
 
   yield* sql`update history_sessions h set pieces=r.pieces,chain=r.chain,events=r.events,
       target=r.target,pending=0,started_at=r.started_at,active_at=r.active_at,prompts=r.prompts,
-      reply=r.reply,parent=r.parent,folder=r.folder,
+      reply=r.reply,parent=r.parent,folder=r.folder,fork_of=r.fork_of,
+      scratch_project=case when r.folder=h.folder then h.scratch_project end,
       repository=case when r.folder is not distinct from h.folder
         then coalesce(h.repository,r.repository) else r.repository end,
       read_events=0,compared_events=0,
@@ -147,6 +148,7 @@ export const finishReplacement = Effect.fnUntraced(function* (
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
   yield* sql`delete from history_replacements where owner=${owner} and session=${session}`;
   yield* keepsActivity ? moveActivity(owner, session, moves) : detachActivity(owner, session);
+  yield* separateCodexCopies(owner, [session]);
   yield* matchSession(owner, session);
   yield* joinConversation(owner, session);
 

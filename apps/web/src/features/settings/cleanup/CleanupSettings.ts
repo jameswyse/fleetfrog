@@ -173,7 +173,7 @@ export const CleanupSettings = Html.component({
       title: "Cleanup",
       content: [
         fleet === null
-          ? waitingForHub(h, h.queries.fleet, "settings")
+          ? waitingForHub(h, h.queries.fleet, "settings", "Hub")
           : IgnoredBranches(h, {
               key: "branches",
               props: { branches: fleet.cleanup.ignoredBranches },

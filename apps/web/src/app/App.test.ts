@@ -43,7 +43,7 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { changePreferences, defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { defaultAuthSettings, UserId, type Role } from "@fleetfrog/protocol/domain/user";
@@ -116,7 +116,7 @@ const dashboard = Effect.fnUntraced(function* (
       change: (patch) =>
         SubscriptionRef.update(preferences, (before) => ({
           ...before,
-          preferences: { ...before.preferences, ...patch },
+          preferences: changePreferences(before.preferences, patch),
         })),
     }),
     Layer.mock(RepositoryLayoutService, {}),
@@ -1045,6 +1045,7 @@ test(
               {
                 ...row,
                 path: "/trees/one",
+                workedAt: machine.pairedAt,
                 branch: null,
                 lastSession: {
                   session: SessionId.make(crypto.randomUUID()),
@@ -1057,7 +1058,15 @@ test(
               { ...row, path: "/east", branch: "main", duplicateBranch: true },
               { ...row, path: "/west", branch: "main", duplicateBranch: true },
               { ...row, path: "/south", branch: "Stashes" },
-              { ...row, path: "/east", kind: "stashes", branch: null, changes: 0, stashes: 1 },
+              {
+                ...row,
+                path: "/east",
+                kind: "stashes",
+                branch: null,
+                changes: 0,
+                stashes: 1,
+                workedAt: machine.pairedAt,
+              },
             ],
             warnings: [],
             counts: { all: 6, changes: 5, push: 0, stashes: 1, cleanup: 0, untracked: 0 },
@@ -1067,6 +1076,8 @@ test(
       yield* settle;
       assert(play.root.query(Locator.text(title)));
       assert(play.root.query(Locator.text("/trees/one")));
+      assert(play.root.query(Locator.text("Edited ")));
+      assert(play.root.query(Locator.text("Stashed ")));
       assert(play.root.query(Locator.text("/trees/two")));
       assert(
         play.root.query(

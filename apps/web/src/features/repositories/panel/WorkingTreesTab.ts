@@ -341,10 +341,15 @@ export const WorkingTreesTab = Html.component({
                     : null,
               }),
               clone.anchor !== null &&
-                clone.anchor.git.stashes.total > 0 &&
+                clone.stashes.total > 0 &&
                 StashesSection(h, {
                   key: clone.anchor.checkout.path,
-                  props: { repository, machine, ...clone.anchor },
+                  props: {
+                    repository,
+                    machine,
+                    checkout: clone.anchor.checkout,
+                    git: { ...clone.anchor.git, stashes: clone.stashes },
+                  },
                 }),
             ),
           h.div

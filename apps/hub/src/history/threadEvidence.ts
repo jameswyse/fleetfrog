@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { placeThreads } from "./currentThreads.ts";
+import { placeScratchSessions } from "./matchSessions.ts";
 import { startersInThread } from "./startersInThread.ts";
 import { groupThreads } from "./threadGroups.ts";
 
@@ -147,8 +148,10 @@ export const updateThreads = Effect.fnUntraced(function* (
     ...moved.map(({ thread }) => thread),
   ]);
 
+  const scratch = yield* placeScratchSessions(owner, changed.length > 0 ? sessions : undefined);
+
   yield* groupThreads(owner, {
-    sessions: [...sessions, ...moved.map(({ session }) => session), ...placed],
+    sessions: [...sessions, ...moved.map(({ session }) => session), ...placed, ...scratch],
     threads,
   });
 });

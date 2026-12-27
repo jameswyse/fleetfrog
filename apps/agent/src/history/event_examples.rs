@@ -155,7 +155,7 @@ fn read_antigravity() -> io::Result<Vec<Value>> {
     let mut conversation = antigravity::Conversation::read(&file.path, &transcript)?;
     let mut events = Vec::new();
     for row in rows(&std::fs::read_to_string(&file.path)?) {
-        transcript.visit(Some(&row), &mut conversation, |event| {
+        transcript.visit(Some(&row), &mut conversation, &file, |event| {
             events.push(event);
             Ok(())
         })?;

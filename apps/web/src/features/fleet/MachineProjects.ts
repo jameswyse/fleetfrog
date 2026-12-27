@@ -6,10 +6,10 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { sectionTitle } from "./MachineFacts.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
 
@@ -51,22 +51,24 @@ export const MachineProjects = Html.component({
         snapshot.directory.appearances.map(({ projectId, icon }) => [projectId, icon]),
       );
 
-      return h.section.class("space-y-2").children(
+      return h.section.class("text-sm").children(
         h.div
-          .class("flex items-center max-xs:flex-wrap")
+          .class(titleHeading)
           .children(
-            h.h3.class(sectionTitle).children("Projects"),
+            h.h3.class("text-base font-semibold").children("Projects"),
             forwardLink(h, AppRoute.Projects.href(), "Open Projects"),
           ),
         h.ul
-          .class("grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-2.5")
+          .class(
+            `${unclippedBody} grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-1 p-1`,
+          )
           .children(
             projects.map(({ projectId, name }) =>
               h.li.key(projectId).children(
                 h.a
                   .attr("href", AppRoute.Project.href({ params: { projectId } }))
                   .class(
-                    "flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 font-semibold max-xs:flex-wrap max-xs:gap-y-1 hover:bg-surface-raised",
+                    "flex min-h-14 items-center gap-3 rounded-lg px-3 py-2 font-semibold max-xs:flex-wrap max-xs:gap-y-1 hover:bg-surface-raised",
                   )
                   .children(
                     h.span

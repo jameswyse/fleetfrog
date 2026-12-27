@@ -1,6 +1,6 @@
 # End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) on every pull request and push to `main`, separately from `pnpm verify`. Each width runs all deterministic tests split over three jobs. Model-driven tests run locally only.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) on every pull request and push to `main`, separately from `pnpm verify`. At each width, job 3 runs the [session tests](../../tests/e2e/sessions.e2e.ts), which start a fresh fleet for each test. Jobs 1 and 2 split the rest. Model-driven tests run locally only.
 
 ## Set up
 
@@ -26,7 +26,7 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 | Command                                              | What it runs                             |
 | ---------------------------------------------------- | ---------------------------------------- |
 | `pnpm test:e2e:deterministic`                        | Browser tests without model calls        |
-| `pnpm test:e2e:deterministic --shard 1/3`            | One shard of the deterministic tests     |
+| `pnpm test:e2e:deterministic --shard 1/3`            | One third by test count, unlike CI       |
 | `FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic` | The same tests at a phone's width        |
 | `pnpm test:e2e`                                      | Every test                               |
 | `pnpm test:e2e:agent`                                | Model-driven tests                       |

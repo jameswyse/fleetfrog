@@ -82,7 +82,13 @@ export function tickOf(list: TaskList, item: Markdown.ListItem, done: boolean) {
     : { index, words, unique: isListedOnce(list, words), unmarked: unmarked(list), done };
 }
 
-export function resolveTicks(list: TaskList, ticks: ReadonlyArray<Tick>) {
+export type TaskMatching = "document" | "words";
+
+export function resolveTicks(
+  list: TaskList,
+  ticks: ReadonlyArray<Tick>,
+  matching: TaskMatching = "words",
+) {
   const wanted = new Map<number, boolean>();
   const lost: Array<Tick> = [];
   const current = ticks.length === 0 ? undefined : unmarked(list);
@@ -91,7 +97,7 @@ export function resolveTicks(list: TaskList, ticks: ReadonlyArray<Tick>) {
     const index =
       tick.unmarked === current
         ? tick.index
-        : tick.unique && isListedOnce(list, tick.words)
+        : matching === "words" && tick.unique && isListedOnce(list, tick.words)
           ? list.tasks.findIndex(({ words }) => words === tick.words)
           : -1;
 
@@ -141,9 +147,14 @@ function markPositions(source: string, places: ReadonlyArray<number>, emoji: Emo
   return positions;
 }
 
-export function tickTasks(source: string, ticks: ReadonlyArray<Tick>, emoji: EmojiCodes) {
+export function tickTasks(
+  source: string,
+  ticks: ReadonlyArray<Tick>,
+  emoji: EmojiCodes,
+  matching: TaskMatching = "words",
+) {
   const before = tasksIn(readMarkdown(source, emoji));
-  const { wanted, lost } = resolveTicks(before, ticks);
+  const { wanted, lost } = resolveTicks(before, ticks, matching);
 
   const altered = Array.from(wanted).filter(([index, done]) => before.tasks[index]?.done !== done);
 

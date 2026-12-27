@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Deferred, Effect, Layer, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
@@ -12,7 +12,7 @@ import {
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { fleet, repository } from "../actions/testActionTargets.ts";
+import { fleet, machine, repository } from "../actions/testActionTargets.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { ViewControls } from "./ViewControls.ts";
 
@@ -42,6 +42,7 @@ function testLayer(
   changes: RepositoryLayout[],
   failure: () => string | null = () => null,
   initial: RepositoryLayout = layout,
+  wait = Effect.void,
 ) {
   let current = initial;
 
@@ -62,6 +63,7 @@ function testLayer(
             return yield* new HubRequestFailed({ message: error });
           }
 
+          yield* wait;
           current = updated;
           changes.push(updated);
 
@@ -303,6 +305,37 @@ test(
       });
     }).pipe(Effect.provide(testLayer(changes)));
   }),
+);
+
+test(
+  "applying a group and hiding a machine keeps a new order received while saving the group",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const saved = yield* Deferred.make<void>();
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ViewControls, props);
+        yield* play.click(trigger);
+        yield* play.click(HtmlLocator.role("checkbox", { name: "studio" }));
+        yield* play.click(groups);
+        yield* play.click(newGroup);
+        yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), "Work");
+        yield* play.click(apply);
+        assert.deepEqual(play.root.emitted, []);
+        play.root.setProps({
+          ...props,
+          columns: { ...defaultGridColumns, columnOrder: [machine.id] },
+        });
+        yield* TestHost.settle;
+        yield* Deferred.succeed(saved, undefined);
+        yield* TestHost.settle;
+        assert.match(play.root.emitted[0], {
+          _tag: "Applied",
+          columns: { columnOrder: [machine.id], hiddenColumns: [machine.id] },
+        });
+      }).pipe(Effect.provide(testLayer([], undefined, layout, Deferred.await(saved))));
+    }),
+  ),
 );
 
 const work = {

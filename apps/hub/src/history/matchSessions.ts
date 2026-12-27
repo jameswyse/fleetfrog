@@ -7,6 +7,7 @@ import { SessionId, type ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
+import { separateCodexCopies } from "./copies/conversationCopies.ts";
 import { isoTime } from "./sessionHeader.ts";
 
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
@@ -128,13 +129,122 @@ export const undoMovesInto = Effect.fn("History.undoMovesInto")(function* (
     where owner=${owner} and assigned_project=${project}`;
 });
 
+const scratchpad =
+  "^/(?:private/)?tmp/claude(?:-[0-9]+)?/(-[^/]+)/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/scratchpad(?:/|$)";
+
+const decodeScratchpads = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      machine: Schema.String,
+      folder: Schema.String,
+      repository: Schema.NullOr(Schema.String),
+      project: Schema.NullOr(Schema.String),
+      starter: Schema.NullOr(SessionId),
+      previous: Schema.NullOr(Schema.String),
+      inherited: Schema.NullOr(Schema.String),
+      required: Schema.Array(Schema.String),
+    }),
+  ),
+);
+
+const placeScratchLevel = Effect.fnUntraced(function* (
+  owner: UserId,
+  changed?: readonly (typeof SessionId.Type)[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const children = yield* sql`select c.session,c.machine,c.folder,c.repository,c.project,
+      c.scratch_project as previous,p.session as starter,coalesce(p.assigned_project,p.project) as inherited,
+      array_remove(p.previous_projects || array[p.project,p.assigned_project],null) as required
+    from history_sessions c cross join lateral regexp_match(c.folder, ${scratchpad}) path(parts)
+    left join history_sessions p on p.owner=c.owner and p.machine=c.machine
+      and p.source_tool='claude-code' and p.source_session=path.parts[2]::uuid
+      and p.subagent is null and not p.purged and p.session<>c.session
+      and p.responded_at<c.started_at and p.started_at<c.started_at
+      and regexp_replace(p.folder,'[^a-zA-Z0-9]','-','g')=path.parts[1]
+    where c.owner=${owner} and c.machine is not null and c.folder like '%/scratchpad%' and not c.purged and c.parent is null
+      and path.parts is not null and not ('..'=any(string_to_array(c.folder,'/')))
+      and c.sender is null
+      ${
+        changed
+          ? sql`and (c.session=any(${changed}::uuid[]) or c.started_by=any(${changed}::uuid[])
+        or p.session=any(${changed}::uuid[]))`
+          : sql``
+      }`.pipe(Effect.flatMap(decodeScratchpads));
+
+  if (children.length === 0) {
+    return [];
+  }
+
+  const projects = yield* listProjects(owner);
+
+  const links = children.map((child) => {
+    const matches = matchingProjects(projects, child);
+    const inherit = matches.length === 0 && child.repository === null;
+
+    const previous =
+      projects.find(({ projectId }) => projectId === child.previous)?.projectId ?? null;
+
+    const inherited = child.starter === null ? previous : child.inherited;
+    const project = inherit ? inherited : chooseProject(matches, child.project);
+
+    return {
+      session: child.session,
+      starter: child.starter,
+      project,
+      scratch: inherit ? inherited : null,
+      required: inherit ? child.required : [],
+    };
+  });
+
+  const placed =
+    yield* sql`update history_sessions h set started_by=c.starter,project=c.project,scratch_project=c.scratch,
+      previous_projects=array(select distinct id from unnest(
+        h.previous_projects || array[h.project] || c.required
+      ) id where id is not null and id is distinct from c.project)
+    from jsonb_to_recordset(${JSON.stringify(links)}::jsonb) as c(session uuid,starter uuid,project text,scratch text,required text[])
+    where h.owner=${owner} and h.session=c.session
+      and ((h.started_by,h.project,h.scratch_project) is distinct from (c.starter,c.project,c.scratch)
+        or not (h.previous_projects || array[h.project]) @> c.required)
+    returning h.session`.pipe(Effect.flatMap(decodeMatched));
+
+  const sessions = placed.map(({ session }) => session);
+
+  if (sessions.length > 0) {
+    yield* shareProjectWithSubagents(owner, sessions);
+  }
+
+  return sessions;
+});
+
+export const placeScratchSessions = Effect.fnUntraced(function* (
+  owner: UserId,
+  changed?: readonly (typeof SessionId.Type)[],
+) {
+  const placed = new Set<typeof SessionId.Type>();
+  let sessions = yield* placeScratchLevel(owner, changed);
+
+  while (sessions.length > 0) {
+    for (const session of sessions) {
+      placed.add(session);
+    }
+
+    sessions = yield* placeScratchLevel(owner, sessions);
+  }
+
+  yield* separateCodexCopies(owner, [...placed]);
+
+  return [...placed];
+});
+
 export const matchSessions = Effect.fn("History.matchSessions")(function* (owner: UserId) {
   const matched = yield* match(owner);
 
-  yield* shareProjectWithSubagents(
-    owner,
-    matched.map(({ session }) => session),
-  );
+  const sessions = matched.map(({ session }) => session);
+  yield* shareProjectWithSubagents(owner, sessions);
+  yield* separateCodexCopies(owner, sessions);
+  yield* placeScratchSessions(owner);
 });
 
 const decodeRepositories = Schema.decodeUnknownEffect(Schema.Array(RepositorySessions));

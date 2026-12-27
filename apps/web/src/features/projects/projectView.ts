@@ -148,7 +148,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
   if (snapshot === null) {
     return h.div
       .class("flex flex-1 flex-col items-center justify-center px-4 py-16 text-center text-sm")
-      .children(title, feedback, loading && pageLoadingMark(h));
+      .children(title, feedback, loading && pageLoadingMark(h, "Hub"));
   }
 
   const deleting = page._tag === "Delete" && target !== null;

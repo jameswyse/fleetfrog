@@ -136,7 +136,7 @@ export const StartedTimeline = Html.component({
       }
 
       if (!AsyncResult.isSuccess(started) || !AsyncResult.isSuccess(prompts)) {
-        return paneLoadingMark(h);
+        return paneLoadingMark(h, "Hub");
       }
 
       if (started.value.length === 0) {

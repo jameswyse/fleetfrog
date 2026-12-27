@@ -1,16 +1,22 @@
-import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Schema, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
-import { defaultPreferences, type Preferences } from "@fleetfrog/protocol/domain/preferences";
+import {
+  defaultPreferences,
+  PreferencesPatch,
+  type Preferences,
+} from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesService } from "./PreferencesService.ts";
+import { saveView } from "./SavePreference.ts";
 
 const regularRows = {
   projects: { ...defaultPreferences.projects, compact: false },
@@ -101,6 +107,35 @@ test(
       yield* Fiber.join(second);
       assert.deepEqual(yield* service.current, both);
     }),
+  ),
+);
+
+test(
+  "a row-height change arriving between Apply and the save does not get overwritten by nesting",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests } = yield* openPreferences();
+      yield* TestHost.settle;
+      const current = yield* service.current;
+
+      const { args } = saveView(AsyncResult.success(current), "sessions", {
+        ...current.sessions,
+        nested: false,
+      });
+
+      const key = "fleetfrog.sessionsView";
+      localStorage.setItem(key, JSON.stringify({ ...current.sessions, compact: false }));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+      yield* TestHost.settle;
+      assert.equal((yield* service.current).sessions.compact, false);
+
+      assert(Schema.is(Schema.Struct({ patch: PreferencesPatch }))(args));
+      yield* service.change(args.patch).pipe(Effect.forkChild);
+      assert.deepEqual((yield* Queue.take(requests)).payload, {
+        patch: { sessions: { nested: false } },
+      });
+      assert.equal((yield* service.current).sessions.compact, false);
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
@@ -211,7 +246,7 @@ test(
   "a change in another tab keeps the scripts setting, and projects opened there show here",
   testEffect(() =>
     Effect.gen(function* () {
-      const { service } = yield* openPreferences({ libraryScripts: true });
+      const { service } = yield* openPreferences({ libraryScripts: true, fahrenheit: true });
       yield* TestHost.settle;
 
       const changeInAnotherTab = (key: string, value: string | null) => {
@@ -229,6 +264,11 @@ test(
       const themed = yield* service.current;
       assert.equal(themed.colorScheme, "dark");
       assert.equal(themed.libraryScripts, true);
+      assert.equal(themed.fahrenheit, true);
+
+      changeInAnotherTab("fleetfrog.fahrenheit", null);
+      yield* TestHost.settle;
+      assert.equal((yield* service.current).fahrenheit, false);
 
       changeInAnotherTab("fleetfrog.openLibraryProjects", "[null]");
       yield* TestHost.settle;

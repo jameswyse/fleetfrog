@@ -206,7 +206,7 @@ export const PriceSettingsView = Html.component({
       if (fleet === null) {
         return SidebarPage(h, {
           title: "Prices",
-          content: [waitingForHub(h, h.queries.fleet, "settings")],
+          content: [waitingForHub(h, h.queries.fleet, "settings", "Hub")],
         });
       }
 

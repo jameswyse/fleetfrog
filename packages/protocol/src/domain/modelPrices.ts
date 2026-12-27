@@ -58,6 +58,7 @@ export const listedPrices = {
   "gemini-helium": { input: 1.5, cacheRead: 0.075, output: 7.5, cacheWriteFactor: 1 },
   "gemini-3.8-flash": { input: 1.5, cacheRead: 0.15, output: 7.5, cacheWriteFactor: 1 },
   "gemini-3.6-flash": { input: 1.5, cacheRead: 0.15, output: 7.5, cacheWriteFactor: 1 },
+  "gemini-3.5-flash": { input: 1.5, cacheRead: 0.15, output: 9, cacheWriteFactor: 1 },
   "gemini-3.5-flash-lite": { input: 0.3, cacheRead: 0.03, output: 2.5, cacheWriteFactor: 1 },
   "gemini-3.1-pro": {
     input: 2,

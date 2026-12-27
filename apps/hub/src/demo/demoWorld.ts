@@ -68,12 +68,14 @@ interface SimBranch {
 export interface SimTree {
   path: string;
   head: string;
+  lastEditedAt?: DateTime.Utc;
   changed: Array<ChangedFile>;
   untracked: Array<string>;
   operation: Operation | null;
 }
 
 interface SimStash {
+  readonly createdAt: DateTime.Utc;
   readonly message: string;
   readonly sha: string;
 }
@@ -292,6 +294,7 @@ function createRepository(
     path: mainPath,
     head: spec.branch?.name ?? repository.defaultBranch,
     ...parseChanges(spec.changes ?? []),
+    lastEditedAt: minutesBefore(now, 15),
     operation: spec.operation ?? null,
   };
 
@@ -302,6 +305,7 @@ function createRepository(
       path,
       head: worktree.branch.name,
       ...parseChanges(worktree.changes ?? []),
+      lastEditedAt: minutesBefore(now, 45),
       operation: null,
     };
   });
@@ -330,7 +334,12 @@ function createRepository(
 
   const droppedStashes = (spec.droppedStashes ?? []).map(({ message, daysAgo }) => {
     const droppedAt = DateTime.subtract(now, { days: daysAgo });
-    const stash = { message, sha: digest(key, "dropped", message) };
+
+    const stash = {
+      message,
+      sha: digest(key, "dropped", message),
+      createdAt: minutesBefore(droppedAt, 30),
+    };
 
     return {
       record: {
@@ -353,7 +362,11 @@ function createRepository(
       committedAt: minutesBefore(now, 25 + index * 40),
     })),
     branches,
-    stashes: (spec.stashes ?? []).map((message) => ({ message, sha: digest(key, message) })),
+    stashes: (spec.stashes ?? []).map((message, index) => ({
+      message,
+      sha: digest(key, message),
+      createdAt: minutesBefore(now, 30 + index * 60),
+    })),
     deletedBranches,
     droppedStashes,
     lastFetchedAt:
@@ -593,10 +606,12 @@ export function renderCheckouts(machine: SimMachine, now: DateTime.Utc): Array<C
         }),
         operation: tree.operation,
         lastCommit: tip,
+        ...((tree.changed.length || tree.untracked.length) &&
+          tree.lastEditedAt && { lastEditedAt: tree.lastEditedAt }),
         changed: { items: tree.changed, total: tree.changed.length },
         untracked: { items: tree.untracked, total: tree.untracked.length },
         stashes: {
-          items: repository.stashes.map(({ message, sha }, index) => ({ index, message, sha })),
+          items: repository.stashes.map((stash, index) => ({ index, ...stash })),
           total: repository.stashes.length,
         },
         branches: { items: branches, total: branches.length },
@@ -664,7 +679,14 @@ export function machineInfo(
       cpu: spec.cpu,
       memoryBytes: spec.memoryGiB * gibibyte,
       bootedAt: DateTime.subtract(now, { days: spec.bootedDaysAgo }),
-      versions: { git: spec.gitVersion },
+      versions: {
+        git: spec.gitVersion,
+        ...(spec.purpose === "development" && {
+          nodejs: spec.key === "macbook" ? "24.11.0" : "22.19.0",
+          pnpm: "10.18.0",
+          docker: "28.5.1",
+        }),
+      },
     },
   };
 }
@@ -705,6 +727,7 @@ export function sampleUsage(
       sentBytesPerSecond: Math.round(latestLoad * (0.4 + 0.3 * wobble(13)) * 1e6),
     },
     ...(spec.hypervisor === null && {
+      ...(spec.key === "macbook" && { gpuUsedShare: 0.4 + 0.25 * wobble(5) }),
       cpuCelsius: 38 + 60 * (latestLoad / spec.cpu.cores) + 1.5 * wobble(9),
     }),
     sampledAt: now,

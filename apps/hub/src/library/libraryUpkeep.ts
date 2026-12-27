@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { redirectArchives } from "./archivedItems.ts";
@@ -36,6 +37,16 @@ const decodeFiles = Schema.decodeUnknownEffect(
 
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
 
+const decodeErased = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      owner: UserId,
+      name: Schema.String,
+      version: Schema.NullOr(Schema.Int),
+    }),
+  ),
+);
+
 const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
 const tellOwners = Effect.fnUntraced(function* (changed: ReadonlyArray<unknown>) {
@@ -60,12 +71,25 @@ const eraseExpired = Effect.gen(function* () {
 
   yield* redirectArchives(due);
 
-  const items = yield* sql`delete from library_items where id=any(${due}::uuid[]) returning owner`;
+  const items = yield* sql`delete from library_items where id=any(${due}::uuid[])
+    returning owner,title as name,null as version`;
 
   const versions = yield* sql`with expired as (
-      delete from library_versions where ${expired} returning item_id
+      delete from library_versions where ${expired} returning item_id,number
     )
-    select i.owner from library_items i join expired on expired.item_id=i.id`;
+    select i.owner,i.title as name,expired.number as version from library_items i join expired on expired.item_id=i.id`;
+
+  const audit = yield* AuditLog;
+  const erased = yield* decodeErased([...items, ...versions]);
+
+  for (const { owner, name, version } of erased) {
+    yield* audit.recordForOwner({
+      owner,
+      by: null,
+      event: { _tag: "LibraryExpired" },
+      detail: { name, ...(version !== null && { version }) },
+    });
+  }
 
   yield* sql`with abandoned as (
       delete from library_versions where number is null and expires_at<clock_timestamp()
@@ -73,7 +97,7 @@ const eraseExpired = Effect.gen(function* () {
     )
     delete from library_items i using abandoned a where i.id=a.item_id and i.last_version=0`;
 
-  return [...items, ...versions];
+  return erased;
 });
 
 const removeErased = Effect.gen(function* () {
@@ -192,7 +216,10 @@ export class LibraryUpkeep extends Context.Service<
   static readonly layer = Layer.effect(
     LibraryUpkeep,
     Effect.gen(function* () {
-      const context = yield* Effect.context<SqlClient.SqlClient | LibraryStorage | ChangeNotices>();
+      const context = yield* Effect.context<
+        SqlClient.SqlClient | LibraryStorage | ChangeNotices | AuditLog
+      >();
+
       const oneAtATime = yield* Semaphore.make(1);
       const requests = yield* Queue.sliding<void>(1);
 

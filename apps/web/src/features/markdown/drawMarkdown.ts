@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import { Markdown } from "effect/ui/html";
 import {
   ChevronRight,
@@ -11,8 +12,10 @@ import {
 
 import { Icon } from "#/ui/Icon.ts";
 
+import { longestExpression, mostExpressions } from "./equations.ts";
 import { followedViews } from "./followedViews.ts";
 import { markdownViews } from "./markdownViews.ts";
+import { equation } from "./math.ts";
 import { isAlertKind } from "./readMarkdown.ts";
 
 import type { Html } from "effect/ui/html";
@@ -105,7 +108,7 @@ export function drawMarkdown<M>(
   {
     highlighter,
     anchor,
-    views = markdownViews<M>(highlighter, { drawsDiagrams: true }),
+    views: originalViews = markdownViews<M>(highlighter, { drawsDiagrams: true }),
     marks,
   }: {
     readonly highlighter: Highlighter;
@@ -170,8 +173,47 @@ export function drawMarkdown<M>(
     },
   };
 
+  let equationsDrawn = 0;
+  const canDraw = () => !highlighter.phrase && equationsDrawn < mostExpressions;
+  const code = originalViews.CodeBlock ?? Markdown.defaultViews.CodeBlock;
+
+  const views: Partial<Markdown.Views<M>> = {
+    ...originalViews,
+    CodeBlock: (html, node, occurrence) => {
+      const { value, language } = node;
+
+      if (
+        canDraw() &&
+        Option.contains(language, "math") &&
+        value.length <= longestExpression &&
+        value.trim()
+      ) {
+        equationsDrawn += 1;
+
+        return equation(html, { expression: value, fallback: value, display: true });
+      }
+
+      return code(html, node, occurrence);
+    },
+  };
+
   const inlineIslands: Markdown.Islands<M> = {
     ...marks?.inlineIslands,
+    Equation: (html, { source = "" }, content) => {
+      if (!canDraw()) {
+        return html.span.children(content);
+      }
+
+      equationsDrawn += 1;
+      const display = source.startsWith("$$");
+      const width = display ? 2 : 1;
+
+      return equation(html, {
+        expression: source.slice(width, -width).trim(),
+        display,
+        fallback: source,
+      });
+    },
     FootnoteLink: (_h, { footnote: definition = "", link = "" }) => {
       const place = Number(definition);
       const footnote = footnotes[place];
