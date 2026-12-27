@@ -114,6 +114,9 @@ test("[deterministic] groups reordered from the machine list stay in order, a ma
     await groupsDialog.getByRole("button", { name: "Apply", exact: true }).click();
     await expect.poll(groupOrder).toEqual(["Homelab", "Cloud"]);
     await expect(groupsDialog).toBeHidden();
+    await expect(sidebar.getByRole("button", { name: /^(Homelab|Cloud)/ }).first()).toContainText(
+      "Homelab",
+    );
 
     await row.dragTo(sidebar.getByRole("button", { name: /^Cloud/ }));
     await expect(sidebar.getByRole("button", { name: /^Homelab/ })).toBeHidden();

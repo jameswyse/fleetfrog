@@ -30,6 +30,7 @@ import { HistoryIngest } from "./history/historyIngest.ts";
 import { TranscriptReplacer } from "./history/replacements/transcriptReplacer.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
 import { SessionDescriber } from "./history/sessionDescriber.ts";
+import { VisitorAddress } from "./http/visitorAddress.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
@@ -80,6 +81,7 @@ const Auth = Layer.mergeAll(
   OidcSignIn.layer,
   DashboardSessions.layer,
   LoginThrottle.layer,
+  VisitorAddress.layer,
   ProviderIconStore.layer,
 ).pipe(Layer.provideMerge(UserStore.layer), Layer.provideMerge(AuthSettingsStore.layer));
 
