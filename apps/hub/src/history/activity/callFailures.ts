@@ -51,7 +51,8 @@ export const recordedFailures = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const records = Array.isReadonlyArrayNonEmpty(calls)
-    ? yield* sql`select c.session,c.call,s.activity_events as covered,a.key is not null as "hasRow",
+    ? yield* sql`select c.session,c.call,greatest(s.activity_events,s.previous_activity_events) as covered,
+          a.key is not null as "hasRow",
           case when a.event is not null then a.details->>'outcome' end as outcome,
           a.details->'exitCode' as "exitCode"
         from jsonb_to_recordset(${JSON.stringify(calls.map(({ session, call }) => ({ session, call })))}::jsonb)
