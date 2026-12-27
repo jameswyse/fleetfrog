@@ -256,15 +256,7 @@ fn detail(page: &mut Page, command: &Command) {
     let mut usage = command.name.replacen('-', " ", 1);
     for key in &command.positions {
         let field = command.fields.iter().find(|f| &f.key == key).unwrap();
-        let word = match (command.name.as_str(), key.as_str()) {
-            ("projects-rename", "name") => "new-name",
-            ("projects-link", "key") => "repo",
-            ("projects-edit-link" | "projects-unlink", "linkId") => "repo",
-            ("projects-edit-reference" | "projects-remove-reference", "linkId") => "label",
-            ("library-save", "files") => "files...",
-            ("sessions-search", "text") => "words",
-            _ => &field.flag,
-        };
+        let word = command.placeholder(field);
         if command.required(field) {
             usage.push_str(&format!(" <{word}>"));
         } else {

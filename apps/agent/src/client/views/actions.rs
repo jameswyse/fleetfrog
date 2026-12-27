@@ -29,7 +29,7 @@ fn about(area: &str) -> &'static str {
     }
 }
 
-fn machine<'a>(input: &'a Value, id: &'a str) -> &'a str {
+pub fn machine<'a>(input: &'a Value, id: &'a str) -> &'a str {
     input["machineNames"][id].as_str().unwrap_or(id)
 }
 
@@ -301,10 +301,10 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
     }
     if left_out > 0 {
         page.note(format!(
-            "{} up to date.",
+            "{} up to date when last checked.",
             match copies.len() {
-                0 => counted(left_out, "copy is", "copies are"),
-                _ => counted(left_out, "other copy is", "other copies are"),
+                0 => counted(left_out, "copy was", "copies were"),
+                _ => counted(left_out, "other copy was", "other copies were"),
             }
         ));
     }
@@ -330,10 +330,18 @@ fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option
 fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     #[derive(Deserialize)]
     struct Clone {
+        repositories: Vec<Repository>,
         machines: Vec<Machine>,
     }
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Repository {
+        repository_key: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Machine {
+        machine_id: String,
         name: String,
         blocked: Option<String>,
         roots: Vec<Root>,
@@ -342,7 +350,10 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     struct Root {
         path: String,
     }
-    let Clone { machines } = read(current)?;
+    let Clone {
+        repositories,
+        machines,
+    } = read(current)?;
     page.title(format!("Where {} can go", typed(input, "target")));
     let rows: Vec<Vec<Cell>> = machines
         .iter()
@@ -370,7 +381,26 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
-    page.note("Clone from the dashboard, under Repos, or give the clones as JSON with --input.");
+    let ready = machines
+        .iter()
+        .filter(|machine| machine.blocked.is_none())
+        .find_map(|machine| Some((machine, machine.roots.first()?)));
+    if let Some((machine, root)) = ready
+        && let Some(key) = repositories.first().map(|repo| &repo.repository_key)
+    {
+        let folder = key.rsplit('/').next().unwrap_or(key);
+        let clones = serde_json::json!({"clones": [{
+            "repositoryKey": key,
+            "machineId": machine.machine_id,
+            "destination": format!("{}/{folder}", root.path),
+        }]});
+        page.note(format!(
+            "Clone from the dashboard, under Repos. Or clone to {} with fleetfrog actions run clone --target {} --input {}",
+            machine.name,
+            shell_word(typed(input, "target")),
+            shell_word(&clones.to_string())
+        ));
+    }
     Some(())
 }
 

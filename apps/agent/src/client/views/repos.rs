@@ -150,7 +150,7 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         &rows,
     );
     page.note(format!(
-        "{}. See each copy with fleetfrog repos show {}, or only unfinished work with fleetfrog repos local.",
+        "{}. See each copy with fleetfrog repos show {}. See only unfinished work with fleetfrog repos local.",
         counted(repositories.len() as u64, "repo", "repos"),
         shell_word(&first.label)
     ));

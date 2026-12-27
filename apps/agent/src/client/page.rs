@@ -346,6 +346,14 @@ impl<'a> Page<'a> {
 
     pub fn facts(&mut self, indent: usize, facts: &[&str], kept: Option<&str>) {
         let kept = kept.map(one_line);
+        if let Some(kept) = &kept
+            && let Some(first) = facts.iter().find(|fact| !fact.is_empty())
+            && indent + width(&one_line(first)) + 3 + width(kept) > self.screen.width
+        {
+            self.facts(indent, facts, None);
+            self.facts(indent, &[], Some(kept));
+            return;
+        }
         let mut facts: Vec<String> = facts
             .iter()
             .map(|fact| one_line(fact))
@@ -361,8 +369,8 @@ impl<'a> Page<'a> {
             if width(&line) + indent <= self.screen.width || facts.is_empty() {
                 break line;
             }
-            if facts.len() == 1 && kept.is_none() {
-                break shorten(&line, self.screen.width.saturating_sub(indent));
+            if facts.len() == 1 {
+                break shorten(&facts[0], self.screen.width.saturating_sub(indent));
             }
             facts.pop();
         };

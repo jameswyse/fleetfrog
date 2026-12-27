@@ -1,4 +1,4 @@
-use super::super::page::{Page, cell, one_line, shell_word};
+use super::super::page::{Page, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::counted;
 use super::{note_more, read, typed, when};
@@ -61,7 +61,7 @@ pub fn brief(page: &mut Page, problem: &Problem) {
             format!("workaround: {}", one_line(text))
         });
     page.facts(4, &[&reports, &seen, back], None);
-    page.line(4, &[cell(workaround).quiet()]);
+    page.prose(4, Tone::Quiet, &workaround, Some(2));
 }
 
 fn full(page: &mut Page, problem: &Problem) {
@@ -123,7 +123,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         let (id, name) = projects[0];
         let shared = projects.iter().filter(|(_, other)| *other == name).count() > 1;
         page.note(format!(
-            "See one project's in full with fleetfrog problems list {}.",
+            "See one project's problems in full with fleetfrog problems list {}.",
             shell_word(if shared { id } else { name })
         ));
     } else {

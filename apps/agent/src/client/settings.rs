@@ -182,8 +182,11 @@ impl Account {
             }
             return Ok(page);
         }
-        let inputs = inputs
-            .ok_or("No changes available. Check the area and target with the list command.")?;
+        let inputs = inputs.ok_or(if area == "batch" {
+            "Nothing is left to cancel."
+        } else {
+            "No changes available. Check the area and target with the list command."
+        })?;
         let mut given = Map::new();
         if let Some(input) = args["input"].as_object() {
             for (key, v) in input {
@@ -193,9 +196,13 @@ impl Account {
             }
         }
         for field in &request.paths {
-            let (key, text) = field
-                .split_once('=')
-                .ok_or_else(|| invalid("Use field=value, for example github-seconds=1800."))?;
+            let (key, text) = field.split_once('=').ok_or_else(|| {
+                invalid(if fleet {
+                    "Use field=value, for example branch=main."
+                } else {
+                    "Use field=value, for example github-seconds=1800."
+                })
+            })?;
             if given.insert(key.to_owned(), json!(text)).is_some() {
                 return Err(invalid("Give each setting once."));
             }

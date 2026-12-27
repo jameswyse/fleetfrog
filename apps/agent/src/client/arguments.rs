@@ -124,6 +124,18 @@ impl Command {
         self.positions.iter().any(|name| name == key)
     }
 
+    pub fn placeholder<'a>(&self, field: &'a Field) -> &'a str {
+        match (self.name.as_str(), field.key.as_str()) {
+            ("projects-rename", "name") => "new-name",
+            ("projects-link", "key") => "repo",
+            ("projects-edit-link" | "projects-unlink", "linkId") => "repo",
+            ("projects-edit-reference" | "projects-remove-reference", "linkId") => "label",
+            ("library-save", "files") => "files...",
+            ("sessions-search", "text") => "words",
+            _ => &field.flag,
+        }
+    }
+
     pub fn required(&self, field: &Field) -> bool {
         match (self.name.as_str(), field.key.as_str()) {
             ("machines-show", "machine")
@@ -214,7 +226,7 @@ impl Command {
                 input[&field.key] = json!(crate::actions::trash::random_uuid());
             } else if self.required(field) && !(field.key == "files" && !paths.is_empty()) {
                 return Err(if self.positional(&field.key) {
-                    format!("Give a value for <{}>.", field.flag)
+                    format!("Give a value for <{}>.", self.placeholder(field))
                 } else {
                     format!("Missing --{}.", field.flag)
                 });

@@ -204,6 +204,13 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         None,
     );
+    if let Some(reason) = item
+        .archived
+        .as_ref()
+        .and_then(|archived| archived["reason"].as_str())
+    {
+        page.prose(0, Tone::Plain, &format!("Archived: {reason}"), None);
+    }
     if let Some(source) = &item.source {
         page.facts(
             0,
@@ -297,8 +304,9 @@ pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
 pub fn downloaded(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     let files = answer["files"].as_array()?;
     page.title(format!(
-        "Downloaded {} to {}.",
+        "Downloaded {} from version {} to {}.",
         counted(files.len() as u64, "file", "files"),
+        answer["version"].as_u64()?,
         answer["folder"].as_str()?
     ));
     for file in files.iter().filter_map(Value::as_str).take(20) {

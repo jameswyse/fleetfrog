@@ -77,7 +77,7 @@ Greenhouse
     1 report · 1h ago
     no workaround yet
 
-See one project's in full with fleetfrog problems list Orchard
+See one project's problems in full with fleetfrog problems list Orchard
 "
     );
 }
@@ -335,4 +335,38 @@ fn a_changed_list_shows_what_it_holds_before_it_is_saved() {
     for address in ["https://old.example", "https://new.example"] {
         assert!(shown.contains(address), "{shown}");
     }
+}
+
+#[test]
+fn a_clone_is_reviewed_by_machine_name_and_whole_folder() {
+    let change = json!({"clones": [{"repositoryKey": "remote:github.com/kit/orchard",
+        "machineId": "m1", "destination": "/home/kit/work/a-long-folder-name/orchard"}]});
+    let shown = settings::review(
+        &plain(40),
+        "clone",
+        &json!({}),
+        &change,
+        &json!({"machineNames": {"m1": "barn"}}),
+    );
+    assert_eq!(
+        shown,
+        "\
+kit/orchard to
+/home/kit/work/a-long-folder-name/orchar
+d on barn
+
+Clone this?
+"
+    );
+}
+
+#[test]
+fn a_session_keeps_its_details_beside_its_id_when_narrow() {
+    let shown = at(40, "sessions-list", &sessions("Prune the pears"), json!({}));
+    assert!(
+        shown.starts_with(
+            "Prune the pears\n  1h ago · Orchard · Claude Code\n  8a72b4e2-5409-8624-ace2-d80629dc22c7\n"
+        ),
+        "{shown}"
+    );
 }

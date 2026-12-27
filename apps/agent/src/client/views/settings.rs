@@ -522,6 +522,27 @@ pub fn review(
             return page.finish();
         }
     }
+    if area == "clone"
+        && let Some(clones) = change["clones"].as_array()
+    {
+        for clone in clones {
+            let text = |key: &str| clone[key].as_str().unwrap_or_default();
+            page.prose(
+                0,
+                Tone::Plain,
+                &format!(
+                    "{} to {} on {}",
+                    repo_name(text("repositoryKey")),
+                    text("destination"),
+                    actions::machine(input, text("machineId"))
+                ),
+                None,
+            );
+        }
+        page.gap();
+        page.title("Clone this?");
+        return page.finish();
+    }
     if area == "rescan" {
         page.title(format!(
             "Ask {} to look for repos and changes?",

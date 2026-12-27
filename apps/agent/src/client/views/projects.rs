@@ -125,6 +125,9 @@ pub fn find(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.title(&project.name);
             repos(page, project.links.as_deref().unwrap_or_default());
             references(page, &project.references);
+            if input["only"].is_string() {
+                return Some(());
+            }
             page.note(format!(
                 "See its decisions, problems and other repos with fleetfrog projects show {}.",
                 shell_word(&project.name)
@@ -277,16 +280,16 @@ fn details(page: &mut Page, project: &Project) {
             ],
             &rows,
         );
-        if current.len() > RECORDS {
-            page.line(
-                2,
-                &[cell(format!(
-                    "{} older ones: fleetfrog projects show {name} --json",
-                    current.len() - RECORDS
-                ))
-                .quiet()],
-            );
-        }
+        let older = current.len().saturating_sub(RECORDS);
+        page.line(
+            2,
+            &[cell(if older > 0 {
+                format!("Add --json for the reasons, and {older} older ones.")
+            } else {
+                "Add --json for the reasons.".into()
+            })
+            .quiet()],
+        );
     }
     let open: Vec<_> = project.problems.iter().filter(|p| p.is_open()).collect();
     if !open.is_empty() {

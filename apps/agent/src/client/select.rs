@@ -313,6 +313,17 @@ impl Account {
                 if found.is_empty() && label == "key" {
                     found = named(links, &format!("remote:github.com/{target}"), &["key"]);
                 }
+                if found.is_empty() && label == "key" {
+                    let end = format!("/{}", target.to_lowercase());
+                    found = links
+                        .iter()
+                        .filter(|link| {
+                            link["key"]
+                                .as_str()
+                                .is_some_and(|key| key.to_lowercase().ends_with(&end))
+                        })
+                        .collect();
+                }
                 let id = choose(&found, "link", label, "linkId")?;
                 input["linkId"] = json!(id);
                 links
