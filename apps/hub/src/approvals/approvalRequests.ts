@@ -39,6 +39,7 @@ const RequestRow = Schema.Struct({
   requested_at: Schema.DateTimeUtcFromDate,
   expires_at: Schema.DateTimeUtcFromDate,
   expired: Schema.Boolean,
+  project_deletion: Schema.NullOr(Schema.Literals(["Running", "Failed"])),
   decision: Schema.NullOr(Schema.Literals(["Approved", "Declined"])),
   decided_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
   batch_id: Schema.NullOr(BatchId),
@@ -95,6 +96,14 @@ export const forgetOldRequests = Effect.gen(function* () {
     where coalesce(decided_at,expires_at) < now() - ${keptAfterwards}::interval`;
 });
 
+const deletions: Partial<Record<ApprovalAction, string>> = {
+  DeleteProject: "the project, including its records, problems and links",
+  DeleteRecord: "the record, including all reports if it is a problem",
+  DeleteSession: "the session, its copies and their subagents from the hub",
+  DeleteLibraryVersion: "the selected Library version and its files",
+  DeleteLibraryItem: "the Library item and every version of it",
+};
+
 export const askForApproval = Effect.fn("Approvals.ask")(function* (
   caller: Grant,
   request: {
@@ -102,7 +111,9 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly target: string;
     readonly name: string;
     readonly machine?: string;
-    readonly input: { readonly reason?: string };
+    readonly input:
+      | { readonly reason?: string }
+      | { readonly session: string; readonly reason?: never };
     readonly revision: string;
     readonly seen: ReadonlyArray<string>;
   },
@@ -125,6 +136,8 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     Effect.flatMap(decodeWaiting),
   );
 
+  const deletion = deletions[action];
+
   const receipt = (id: string, expiresAt: DateTime.Utc) => ({
     applied: "ApprovalRequested",
     result: {
@@ -133,7 +146,12 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
       link: origin + approvalPath(id),
       expiresAt: DateTime.formatIso(expiresAt),
     },
-    help: "Nothing has changed yet. Give your person the link, so they can review this and decide. Then give the request ID as target in the requests area to check what they decided.",
+    help:
+      "Nothing has changed yet. " +
+      (deletion
+        ? `Give your person the link and say "Open this link to review whether to permanently delete ${deletion}."`
+        : "Give your person the link, so they can review this and decide.") +
+      " Then give the request ID as target in the requests area to check what they decided.",
   });
 
   if (waiting?.same) {
@@ -185,6 +203,10 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
   return receipt(id, saved.expires_at);
 });
 
+const projectDeletion = (sql: SqlClient.SqlClient) =>
+  sql`(select case when p.pending is null then 'Failed' else 'Running' end from projects p
+    where p.owner=r.owner and p.project_id=r.target)`;
+
 export const listRequests = Effect.fn("Approvals.list")(function* (
   { owner, id: client }: Grant,
   target?: string,
@@ -196,6 +218,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
+        when r.action='DeleteProject' then coalesce(${projectDeletion(sql)},'Done')
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
         else 'Failed' end as state
@@ -236,7 +259,11 @@ export const findRequest = Effect.fnUntraced(function* (
 
   const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=now() as expired,r.decision,
-      r.decided_at,r.batch_id,r.approved_revision,g.label,u.role,g.project_ids is null and case r.action
+      r.decided_at,r.batch_id,r.approved_revision,case when r.action='DeleteProject' and r.decision='Approved' then ${projectDeletion(sql)} end as project_deletion,g.label,u.role,g.project_ids is null and case r.action
+        when 'DeleteSession' then g.access='edit' and g.history_read
+        when 'DeleteProject' then g.access='edit'
+        when 'DeleteRecord' then g.access='edit'
+        when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
         when 'EmptyTrashAutomatically' then g.settings_write
         else g.fleet_actions end as permitted

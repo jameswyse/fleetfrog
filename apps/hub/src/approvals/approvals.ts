@@ -12,6 +12,7 @@ import {
 import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
@@ -22,19 +23,25 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
+import { purgeSession } from "../history/manageHistory.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { manageRecord } from "../projects/projectRecords.ts";
+import { ProjectStore } from "../projects/projectStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
 import { approvalInspections } from "./approvalInspections.ts";
 import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
+import { PersonalDeletion } from "./personalDeletions.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
-import { findLibraryItem, LibraryDeletion } from "./reviewLibraryDeletion.ts";
+import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
 import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
+import { findProject, findRecord } from "./reviewProjectDeletion.ts";
+import { findSession } from "./reviewSessionDeletion.ts";
 import { findTrash, TrashDeletion } from "./reviewTrash.ts";
 import { showUnseen, shownClient } from "./untrustedText.ts";
 
@@ -48,7 +55,7 @@ import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
 import type { RequestRow } from "./approvalRequests.ts";
 
 const decodeDiscard = Schema.decodeUnknownEffect(gitInputs.Discard.input);
-const decodeDeletion = Schema.decodeUnknownEffect(LibraryDeletion);
+const decodePersonal = Schema.decodeUnknownEffect(PersonalDeletion);
 const decodeRemoval = Schema.decodeUnknownEffect(FolderRemoval);
 const decodeTrash = Schema.decodeUnknownEffect(TrashDeletion);
 const decodeEmptying = Schema.decodeUnknownEffect(AutomaticEmptying);
@@ -159,19 +166,95 @@ export const approvals = Effect.gen(function* () {
     }
   });
 
+  const eraseItem = Effect.fnUntraced(function* (target: Parameters<typeof trash>[0]) {
+    yield* trash(target);
+    yield* erase(target);
+    yield* sql.afterCommit(upkeep.sweepSoon);
+
+    return null;
+  });
+
   const review = Effect.fnUntraced(function* (
     owner: UserId,
     request: RequestRow,
     lock?: "forDecision",
   ) {
-    if (request.action === "DeleteLibraryItem") {
-      const { item } = yield* decodeDeletion(request.input_json);
+    if (Object.hasOwn(PersonalDeletion.cases, request.action)) {
+      const change = yield* decodePersonal({ _tag: request.action, input: request.input_json });
 
-      if (lock) {
-        yield* sql`select 1 from library_items where owner=${owner} and id=${item} for update`;
+      switch (change._tag) {
+        case "DeleteProject": {
+          const { projectId } = change.input;
+          const found = yield* findProject(owner, projectId, lock);
+          const revision = found.facts?.saved.revision;
+
+          return {
+            ...found,
+            apply:
+              revision !== undefined
+                ? ProjectStore.use((store) =>
+                    requireOwner.pipe(
+                      Effect.flatMap((caller) =>
+                        store.approveDeletion(caller, projectId, revision),
+                      ),
+                    ),
+                  )
+                : null,
+          };
+        }
+
+        case "DeleteRecord": {
+          const { recordId } = change.input;
+          const found = yield* findRecord(owner, recordId, lock);
+
+          return {
+            ...found,
+            apply: found.facts
+              ? manageRecord("delete", { projectId: found.facts.projectId, recordId })
+              : null,
+          };
+        }
+
+        case "DeleteSession": {
+          const { session } = change.input;
+          const found = yield* findSession(owner, session, lock);
+
+          return {
+            ...found,
+            apply: found.current
+              ? purgeSession(owner, { session, otherCopies: found.current.copies })
+              : null,
+          };
+        }
+
+        case "DeleteLibraryVersion": {
+          const { item, version } = change.input;
+
+          return {
+            ...(yield* findLibraryVersion(owner, item, version, lock)),
+            apply: eraseItem({ item, version }),
+          };
+        }
+
+        case "DeleteLibraryItem": {
+          const { item } = change.input;
+
+          if (lock) {
+            yield* sql`select 1 from library_items where owner=${owner} and id=${item} for update`;
+          }
+
+          return {
+            ...(yield* findLibraryItem(owner, item)),
+            apply: eraseItem({ item, version: null }),
+          };
+        }
+
+        default: {
+          const exhaustive: never = change;
+
+          return exhaustive;
+        }
       }
-
-      return yield* findLibraryItem(owner, item);
     }
 
     const fleet = yield* lock ? lockedFleet(request.role) : feed.git(request.role);
@@ -249,11 +332,17 @@ export const approvals = Effect.gen(function* () {
     const approved = { ...asked, decidedAt, revision: request.approved_revision };
 
     if (batchId === null) {
+      if (request.project_deletion === "Running") {
+        return Approval.cases.Running.make({ ...approved, batchId });
+      }
+
+      const failed = request.project_deletion === "Failed";
+
       return Approval.cases.Finished.make({
         ...approved,
         batchId,
-        outcome: null,
-        done: 1,
+        outcome: failed ? { _tag: "Failed", message: "The project is still there." } : null,
+        done: failed ? 0 : 1,
         kept: 0,
       });
     }
@@ -338,15 +427,6 @@ export const approvals = Effect.gen(function* () {
     (event) =>
       audit.person(owner).pipe(Effect.flatMap((by) => audit.record(event, by, client)));
 
-  const eraseItem = Effect.fnUntraced(function* (request: RequestRow) {
-    const { item } = yield* decodeDeletion(request.input_json);
-    yield* trash({ item, version: null });
-    yield* erase({ item, version: null });
-    yield* sql.afterCommit(upkeep.sweepSoon);
-
-    return null;
-  });
-
   const decide = <E, R>(
     id: string,
     revision: string | null,
@@ -358,35 +438,46 @@ export const approvals = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       const { owner, write } = yield* requireOwner;
-      yield* lockRequests(owner);
-      yield* write;
-      const request = yield* findRequest(owner, id, "forDecision");
 
-      if (!request || request.decided_at !== null || request.expired) {
-        return yield* describe(owner, request);
-      }
+      const answer = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* lockRequests(owner);
+          yield* write;
+          const request = yield* findRequest(owner, id, "forDecision");
 
-      const found = yield* review(owner, request, "forDecision");
-      const current = yield* describe(owner, request, found);
+          if (!request || request.decided_at !== null || request.expired) {
+            return yield* describe(owner, request);
+          }
 
-      if (current._tag !== "Waiting") {
-        return current;
-      }
+          const found = yield* review(owner, request, "forDecision");
+          const current = yield* describe(owner, request, found);
 
-      const { name, machine, problem } = current;
-      const reviewed = request.permitted ? { ...request, name, machine } : request;
+          if (current._tag !== "Waiting") {
+            return current;
+          }
 
-      if (revision === null) {
-        yield* saveDecision(owner, reviewed, "Declined", null);
-      } else if (problem === null && current.revision === revision) {
-        const batchId = yield* act(owner, request, found);
-        yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
-      } else {
-        return current;
+          const { name, machine, problem } = current;
+          const reviewed = request.permitted ? { ...request, name, machine } : request;
+
+          if (revision === null) {
+            yield* saveDecision(owner, reviewed, "Declined", null);
+          } else if (problem === null && current.revision === revision) {
+            const batchId = yield* act(owner, request, found);
+            yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
+          } else {
+            return current;
+          }
+
+          return null;
+        }),
+      );
+
+      if (answer) {
+        return answer;
       }
 
       return yield* describe(owner, yield* findRequest(owner, id));
-    }).pipe(sql.withTransaction, Effect.uninterruptible);
+    }).pipe(Effect.uninterruptible);
 
   return {
     approve: Effect.fn("Approvals.approve")(
@@ -397,7 +488,17 @@ export const approvals = Effect.gen(function* () {
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
               case "DeleteLibraryItem":
-                return yield* eraseItem(request);
+              case "DeleteLibraryVersion":
+              case "DeleteProject":
+              case "DeleteRecord":
+              case "DeleteSession":
+                if (!("apply" in found) || !found.apply) {
+                  return yield* Effect.die("No deletion for an approved request");
+                }
+
+                yield* found.apply;
+
+                return null;
               case "Discard":
                 return yield* startDiscard(owner, request);
               case "EmptyTrashAutomatically":
@@ -428,6 +529,8 @@ export const approvals = Effect.gen(function* () {
           }),
         ).pipe(
           Effect.catchTags({
+            Conflict: Effect.die,
+            ProjectsUnavailable: () => Effect.fail(new StorageUnavailable()),
             ActionChanged: Effect.die,
             InvalidAction: Effect.die,
             LibraryItemMissing: Effect.die,

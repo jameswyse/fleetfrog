@@ -200,7 +200,13 @@ test(
       const stranger = yield* grant(yield* signIn("stranger"), "edit");
       const refused = yield* Effect.flip(stranger.client("Act", request));
       assert(refused._tag === "InvalidAction" && refused.reason.includes("library-search"));
-      assert.deepEqual((yield* stranger.client("Actions", {})).areas, ["library-item", "requests"]);
+      assert.deepEqual((yield* stranger.client("Actions", {})).areas, [
+        "library-item",
+        "delete-project",
+        "delete-record",
+        "library-version",
+        "requests",
+      ]);
     }),
   ),
 );

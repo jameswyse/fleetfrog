@@ -4,8 +4,8 @@ import { Predicate, Schema, SchemaAST, String } from "effect";
 
 import {
   fleetAreas,
+  deletionAreas,
   fleetCommands,
-  libraryItemArea,
   requestsArea,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 
@@ -92,7 +92,7 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   };
 }
 
-const actionAreas = [...fleetAreas, libraryItemArea, requestsArea];
+const actionAreas = [...fleetAreas, ...deletionAreas, requestsArea];
 
 const names = { "actions-list": "settings-list", "actions-run": "settings-set" };
 
@@ -127,7 +127,7 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
                 ...field,
                 options:
                   name === "actions-run"
-                    ? [...fleetCommands, libraryItemArea, "cancel"]
+                    ? [...fleetCommands, ...deletionAreas, "cancel"]
                     : actionAreas,
               }
             : field,

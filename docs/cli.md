@@ -72,6 +72,15 @@ For `switch` and `stash`, give a repo name or key and choose one checkout. Switc
 
 `actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
+With permission to edit projects, you can also request permanent deletion of your own data. Use the ID of the project, record, session or Library item. A session also needs permission to read sessions. Follow the link to review the request, even if you passed `--yes`.
+
+```sh
+fleetfrog actions run delete-project --target "$project"
+fleetfrog actions run delete-record --target "$record"
+fleetfrog actions run delete-session --target "$session"
+fleetfrog actions run library-version --target "$item" version=2
+```
+
 Admins can also look after machines:
 
 ```sh

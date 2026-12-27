@@ -6,6 +6,7 @@ import { BatchId } from "../domain/activity.ts";
 import { trashDays } from "../domain/automation.ts";
 import { Operation } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
+import { SessionId } from "../domain/history.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachinePurpose } from "../domain/machineFeature.ts";
@@ -153,6 +154,42 @@ export const ApprovalFindings = Schema.TaggedUnion({
     untrackedKept: Count,
     unpushedCommits: Count,
   },
+  DeleteProject: {
+    projectId: Id,
+    records: Schema.Array(Schema.String),
+    openProblems: Schema.Array(Schema.String),
+    closedProblems: Count,
+    links: Schema.Array(Schema.String),
+    references: Schema.Array(Schema.String),
+    items: Count,
+  },
+  DeleteRecord: {
+    projectId: Id,
+    recordId: Id,
+    project: Schema.String,
+    kind: Schema.Literals(["decision", "result", "problem"]),
+    confirmed: Schema.Boolean,
+    reports: Count,
+    previous: Schema.NullOr(Schema.String),
+    recordedAt: Schema.String,
+  },
+  DeleteSession: {
+    session: SessionId,
+    title: Schema.NullOr(Schema.String),
+    startedAt: Schema.NullOr(Schema.String),
+    copies: Count,
+    subagents: Count,
+    events: Count,
+  },
+  DeleteLibraryVersion: {
+    item: Id,
+    version: Count,
+    files: Schema.Array(Schema.Struct({ path: Schema.String, size: Count })),
+    remaining: Schema.Array(Count),
+    records: Schema.Array(
+      Schema.Struct({ kind: Schema.Literals(["decision", "result"]), title: Schema.String }),
+    ),
+  },
   DeleteLibraryItem: {
     item: Id,
     versions: Schema.Array(
@@ -198,7 +235,7 @@ export const Approval = Schema.TaggedUnion({
     checking: Schema.Boolean,
     problem: Schema.NullOr(Schema.String),
   },
-  Running: { ...approved, batchId: BatchId },
+  Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
     ...approved,
     batchId: Schema.NullOr(BatchId),
@@ -217,6 +254,6 @@ export const ApprovalRpcs = RpcGroup.make(
   Rpc.make("Approve", {
     payload: { id: Schema.String, revision: Schema.String },
     success: Approval,
-  }).annotate(Changes, ["saves"]),
+  }).annotate(Changes, ["saves", "sessions"]),
   Rpc.make("Decline", { payload: { id: Schema.String }, success: Approval }),
 ).middleware(ClientAuthentication);

@@ -85,7 +85,7 @@ const requireVersion = Effect.fnUntraced(function* (
 
   yield* sql`select 1 from library_versions v join library_items i on i.id=v.item_id
     where i.owner=${owner} and i.id=${item} and i.trashed_at is null
-      and v.number=${version} and v.trashed_at is null`.pipe(
+      and v.number=${version} and v.trashed_at is null for share of v`.pipe(
     Effect.filterOrFail(
       ({ length }) => length > 0,
       () => new LibraryVersionMissing(),

@@ -2,8 +2,8 @@ import { Effect, Schema, SchemaIssue, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  deletionAreas,
   fleetAreas,
-  libraryItemArea,
   requestsArea,
   ActionChanged,
   InvalidAction,
@@ -16,12 +16,8 @@ import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
+import { askForDeletion, PersonalDeletion, readDeletion } from "../approvals/personalDeletions.ts";
 import { emptiesSooner, settingSeen } from "../approvals/reviewAutomaticEmptying.ts";
-import {
-  askToDelete,
-  LibraryDeletion,
-  readDeletableItem,
-} from "../approvals/reviewLibraryDeletion.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { readingsFrom as githubReadingsFrom, GithubReadings } from "../github/githubReadings.ts";
@@ -72,10 +68,9 @@ const decodeFleetAction = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetAct
   onExcessProperty: "error",
 });
 
-const decodeDeletion = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(Schema.TaggedStruct("DeleteLibraryItem", { input: LibraryDeletion })),
-  { onExcessProperty: "error" },
-);
+const decodePersonalDeletion = Schema.decodeUnknownEffect(Schema.toCodecJson(PersonalDeletion), {
+  onExcessProperty: "error",
+});
 
 const invalid = (reason: string) => new InvalidAction({ reason });
 
@@ -629,10 +624,14 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return yield* new Denied();
           }
 
+          const sessionsAllowed = editing && (yield* allowed(Effect.asVoid(caller.history)));
+
           const available = [
             ...(canChangeSettings ? (caller.role === "admin" ? areas : ["repos"]) : []),
             ...(fleet ? fleetAreasFor(caller.role) : []),
-            ...(editing ? [libraryItemArea] : []),
+            ...(editing
+              ? deletionAreas.filter((area) => area !== "delete-session" || sessionsAllowed)
+              : []),
             ...(fleet || editing || caller.role === "admin" ? [requestsArea] : []),
           ];
 
@@ -640,12 +639,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return { areas: available, ...(yield* listRequests(caller, target)) };
           }
 
-          if (requested === libraryItemArea) {
-            if (target === undefined) {
-              return yield* invalid("Give an item ID from library-search as target.");
-            }
+          const deletion = deletionAreas.find((area) => area === requested);
 
-            return { areas: available, ...(yield* readDeletableItem(target)) };
+          if (deletion) {
+            return { areas: available, ...(yield* readDeletion(deletion, target)).page };
           }
 
           const operation = fleetAreas.find((value) => value === requested);
@@ -676,50 +673,53 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           return { areas: available, ...(yield* read(area, caller.owner, target)) };
         }).pipe(rpcStorage),
-      Act: ({ action, revision, input }) =>
-        action === "DeleteLibraryItem"
-          ? decodeDeletion({ _tag: action, input }).pipe(
+      Act: ({ action, revision, input }) => {
+        if (Object.hasOwn(PersonalDeletion.cases, action)) {
+          return decodePersonalDeletion({ _tag: action, input }).pipe(
+            Effect.mapError(invalidInput),
+            Effect.flatMap((change) => askForDeletion(change, revision)),
+            rpcStorage,
+          );
+        }
+
+        return Object.hasOwn(FleetAction.cases, action)
+          ? decodeFleetAction({ _tag: action, input }).pipe(
               Effect.mapError(invalidInput),
-              Effect.flatMap((deletion) => askToDelete(deletion.input, revision)),
+              Effect.flatMap((change) => operations.run(change, revision)),
+              Effect.catchTags({
+                Forbidden: () => Effect.fail(new Denied()),
+                MachineNotFound: () => Effect.fail(changed()),
+                RepositoryNotFound: () => Effect.fail(changed()),
+                NothingToRun: () =>
+                  Effect.fail(
+                    invalid("No checkout can run this action. Check the selection and rescan."),
+                  ),
+                NoCloneSource: () => Effect.fail(changed()),
+              }),
               rpcStorage,
             )
-          : Object.hasOwn(FleetAction.cases, action)
-            ? decodeFleetAction({ _tag: action, input }).pipe(
-                Effect.mapError(invalidInput),
-                Effect.flatMap((change) => operations.run(change, revision)),
-                Effect.catchTags({
-                  Forbidden: () => Effect.fail(new Denied()),
-                  MachineNotFound: () => Effect.fail(changed()),
-                  RepositoryNotFound: () => Effect.fail(changed()),
-                  NothingToRun: () =>
-                    Effect.fail(
-                      invalid("No checkout can run this action. Check the selection and rescan."),
+          : decodeAction({ _tag: action, input }).pipe(
+              Effect.mapError(invalidInput),
+              Effect.flatMap((change) => apply(change, revision)),
+              Effect.catchTags({
+                RepositoryLayoutChanged: () => Effect.fail(changed()),
+                MachineNotFound: () =>
+                  Effect.fail(invalid("Choose a machine ID from the machines area.")),
+                MachineGroupChanged: () => Effect.fail(changed()),
+                InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
+                MachineGroupNameTaken: () =>
+                  Effect.fail(invalid("Choose a different name for this machine group.")),
+                InvalidImage: () =>
+                  Effect.fail(
+                    invalid(
+                      "Use a PNG, JPEG or WebP icon up to 512 KiB with the matching media type.",
                     ),
-                  NoCloneSource: () => Effect.fail(changed()),
-                }),
-                rpcStorage,
-              )
-            : decodeAction({ _tag: action, input }).pipe(
-                Effect.mapError(invalidInput),
-                Effect.flatMap((change) => apply(change, revision)),
-                Effect.catchTags({
-                  RepositoryLayoutChanged: () => Effect.fail(changed()),
-                  MachineNotFound: () =>
-                    Effect.fail(invalid("Choose a machine ID from the machines area.")),
-                  MachineGroupChanged: () => Effect.fail(changed()),
-                  InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
-                  MachineGroupNameTaken: () =>
-                    Effect.fail(invalid("Choose a different name for this machine group.")),
-                  InvalidImage: () =>
-                    Effect.fail(
-                      invalid(
-                        "Use a PNG, JPEG or WebP icon up to 512 KiB with the matching media type.",
-                      ),
-                    ),
-                }),
-                Effect.map((receipt) => receipt ?? { applied: action }),
-                rpcStorage,
-              ),
+                  ),
+              }),
+              Effect.map((receipt) => receipt ?? { applied: action }),
+              rpcStorage,
+            );
+      },
     };
   }),
 );
