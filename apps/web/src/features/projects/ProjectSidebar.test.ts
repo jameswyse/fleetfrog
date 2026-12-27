@@ -13,6 +13,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ArrangeGroups, SaveGroups } from "../groups/groupCommands.ts";
 import { TrackGroupDrag } from "../groups/groupDrag.ts";
+import { ReadFolds } from "../overview/sidebarFolds.ts";
 import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { snapshot, projectId, other } from "./testProjects.ts";
 
@@ -62,11 +63,32 @@ test(
       yield* play.expect(orchard).toBeAbsent();
       yield* play.type(search, "orchard");
       yield* play.expect(orchard).toExist();
+      assert.equal(play.root.get(gardenHeading).attrs?.["aria-disabled"], "true");
       yield* play.type(search, "");
       assert(!play.root.query(orchard));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test("the sidebar restores a fold unless it hides the current project", () => {
+  const grouped = {
+    ...snapshot,
+    directory: {
+      revision: 1,
+      groups: [garden],
+      appearances: [{ projectId, groupId: other, icon: null, revision: 1 }],
+    },
+  };
+
+  const sidebar = (current: string) =>
+    HtmlScene.start(ProjectSidebar, { ...props, snapshot: null, projectId: current })
+      .loaded("preferences", defaultPreferences)
+      .resolve(ReadFolds, [other])
+      .props({ ...props, snapshot: grouped, projectId: current });
+
+  assert(!sidebar(other).query(orchard));
+  assert(sidebar(projectId).query(orchard));
+});
 
 const inGarden = {
   ...snapshot,

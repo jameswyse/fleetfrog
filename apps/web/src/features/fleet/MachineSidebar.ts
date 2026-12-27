@@ -35,7 +35,8 @@ import {
 } from "../groups/groupDrag.ts";
 import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
 import { ungrouped } from "../overview/overviewSections.ts";
-import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/OverviewSidebar.ts";
+import { OverviewSidebar, SidebarGroup, revealGroup } from "../overview/OverviewSidebar.ts";
+import { FoldChange, FoldedGroups, ReadFolds, SaveFold } from "../overview/sidebarFolds.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -59,7 +60,8 @@ const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  ToggledGroup: { id: Schema.String },
+  ReadFolds: { groups: FoldedGroups },
+  ToggledGroup: FoldChange,
   ToggledList: {},
   ChoseMachine: {},
   OpenedMachine: {},
@@ -160,7 +162,8 @@ export const MachineSidebar = Html.component({
   }),
   model: Schema.Struct({
     search: Schema.String,
-    folded: Schema.Array(Schema.String),
+    savedFolds: FoldedGroups,
+    folded: Schema.Record(Schema.String, Schema.Boolean),
     listed: Schema.Boolean,
     menu: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -190,15 +193,21 @@ export const MachineSidebar = Html.component({
   },
 })
   .make({
-    init: () => ({
-      search: "",
-      folded: [],
-      listed: false,
-      menu: null,
-      drag: null,
-      dialog: null,
-      viewing: null,
-    }),
+    init: ($) =>
+      $.set({
+        search: "",
+        folded: {},
+        savedFolds: [],
+        listed: false,
+        menu: null,
+        drag: null,
+        dialog: null,
+        viewing: null,
+      }).run(
+        Command.map(ReadFolds.make({ owner: $.props.owner, kind: "machine" }), (groups) =>
+          Message.ReadFolds({ groups }),
+        ),
+      ),
     onPropsChange: ({ open }, previous) =>
       open?.params.machineId === previous.open?.params.machineId
         ? undefined
@@ -211,11 +220,11 @@ export const MachineSidebar = Html.component({
         ),
       ClearedSearch: ($) =>
         $.evolve({ search: "" }).run(HtmlCommand.focus(searchRef, () => Component.noop)),
-      ToggledGroup: ($, { id }) =>
-        $.evolve({
-          folded: (folded) =>
-            folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id],
-        }),
+      ReadFolds: ($, { groups }) => $.evolve({ savedFolds: groups }),
+      ToggledGroup: ($, { id, folded }) =>
+        $.evolve({ folded: (groups) => ({ ...groups, [id]: folded }) }).run(
+          SaveFold.make({ owner: $.props.owner, kind: "machine", id, folded }).pipe(Command.asNoop),
+        ),
       ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
       ChoseMachine: ($) => $.evolve({ listed: false }),
       OpenedMachine: ($) => {
@@ -224,7 +233,7 @@ export const MachineSidebar = Html.component({
         );
 
         return $.evolve({
-          folded: withoutGroup(opened?.groupId ?? null),
+          folded: revealGroup(opened?.groupId ?? null),
         });
       },
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
@@ -245,7 +254,7 @@ export const MachineSidebar = Html.component({
           return $.evolve({ drag: null });
         }
 
-        return $.evolve({ drag: null, folded: withoutGroup(groupId) })
+        return $.evolve({ drag: null, folded: revealGroup(groupId) })
           .send(ToastProvider, machineMove.cleared)
           .run(
             moveMachine(machine, groupId, (error) => Message.FailedMove({ machine, error })),
@@ -269,7 +278,7 @@ export const MachineSidebar = Html.component({
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { search, folded, listed, menu, drag, dialog, viewing }) => {
+    view: (h, { savedFolds, search, folded, listed, menu, drag, dialog, viewing }) => {
       const { open } = h.props;
       const { preferences } = h.queries;
       const source = currentSnapshot(h.queries.fleet);
@@ -323,11 +332,16 @@ export const MachineSidebar = Html.component({
         const section = ({ group, items, onlyTakesDrops }: FleetSection) => {
           const id = group?.id ?? ungrouped;
 
+          const closed =
+            folded[id] ??
+            (savedFolds.includes(id) &&
+              !items.some(({ machine }) => machine.id === open?.params.machineId));
+
           return SidebarGroup(h, {
             kind: "machine",
             group,
             count: onlyTakesDrops ? null : items.length,
-            folded: folded.includes(id),
+            folded: closed,
             searching,
             drag,
             area,
@@ -340,7 +354,7 @@ export const MachineSidebar = Html.component({
                   h.span.class("sr-only").children("Has a disk that is nearly full"),
                 ),
             rows: rows(items),
-            onToggle: Message.ToggledGroup({ id }),
+            onToggle: Message.ToggledGroup({ id, folded: !closed }),
           });
         };
 

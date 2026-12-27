@@ -223,6 +223,10 @@ testOwner(
     await expect(link(screen, "Orchard")).toBeVisible();
     await screen.getByRole("button", { name: /^Garden/ }).click();
     await expect(link(screen, "Orchard")).toBeHidden();
+    await browser.reload();
+    await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await showProjectList(screen);
+    await expect(link(screen, "Orchard")).toBeVisible();
     await button(screen, "Edit project").click();
     await icons.click();
     await expect(leaf).toBeChecked();

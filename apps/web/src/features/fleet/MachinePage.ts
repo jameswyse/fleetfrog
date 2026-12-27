@@ -19,7 +19,7 @@ import { MachineActivity } from "./MachineActivity.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineDisks } from "./MachineDisks.ts";
 import { MachineDiskUse } from "./MachineDiskUse.ts";
-import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
+import { MachineFacts } from "./MachineFacts.ts";
 import { MachineFeatures } from "./MachineFeatures.ts";
 import { MachineHeader } from "./MachineHeader.ts";
 import { MachineNotices } from "./MachineNotices.ts";
@@ -126,7 +126,7 @@ export const MachinePage = Html.component({
           }),
           owner !== null &&
             features.sessions &&
-            UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
+            UsageSummary(h, { key: "usage", props: { owner, route } }),
           h.div.class("peer-aria-busy/usage:invisible").children(
             MachineFacts(h, {
               described,
