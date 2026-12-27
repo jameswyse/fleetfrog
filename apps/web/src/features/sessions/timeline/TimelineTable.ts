@@ -4,11 +4,11 @@ import { ChevronRight } from "lucide";
 
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { revealSelected } from "#/ui/revealSelected.ts";
 
 import { toolFailureMark } from "../stepLabels.ts";
 import { elapsedTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
-import { revealSelected } from "./revealSelected.ts";
 import {
   costOf,
   describeStart,

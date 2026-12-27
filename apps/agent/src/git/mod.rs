@@ -405,19 +405,24 @@ fn read_last_fetch(common_directory: &str) -> Option<Utc> {
 
 async fn read_stashes(directory: &str) -> Result<Vec<Stash>, CommandFailed> {
     let limit = format!("--max-count={STASH_LIMIT}");
-    let output = run_git(directory, &["stash", "list", &limit, "--format=%H%x00%gs"]).await?;
+    let output = run_git(
+        directory,
+        &["stash", "list", &limit, "--format=%H%x00%cI%x00%gs"],
+    )
+    .await?;
 
     Ok(output
         .split('\n')
         .filter(|line| !line.is_empty())
         .enumerate()
         .map(|(index, line)| {
-            let (sha, message) = line.split_once('\0').unwrap_or((line, ""));
+            let mut fields = line.splitn(3, '\0');
 
             Stash {
                 index: index as Count,
-                message: message.to_string(),
-                sha: Some(sha.to_string()),
+                sha: fields.next().map(String::from),
+                created_at: fields.next().and_then(Utc::parse),
+                message: fields.next().unwrap_or_default().to_string(),
             }
         })
         .collect())
@@ -916,7 +921,40 @@ pub async fn read_worktree_status(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
 ) -> Result<GitStatus, CommandFailed> {
-    read_status(location, repository, LinkCheck::Reachable).await
+    let mut status = read_status(location, repository, LinkCheck::Reachable).await?;
+    let root = Path::new(&location.path);
+    let paths: Vec<_> = status
+        .changed
+        .items
+        .iter()
+        .map(|file| &file.path)
+        .chain(&status.untracked.items)
+        .filter(|path| !path.ends_with('/'))
+        .map(|path| root.join(path))
+        .collect();
+
+    if !paths.is_empty() {
+        status.last_edited_at = silent_drives::ask(&location.path, move || {
+            paths
+                .iter()
+                .filter_map(|path| {
+                    let file = std::fs::symlink_metadata(path).ok()?;
+                    if file.is_dir() {
+                        return None;
+                    }
+                    file.modified()
+                        .ok()?
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                })
+                .max()
+                .map(|elapsed| Utc::from_millis(elapsed.as_millis() as i64))
+        })
+        .await
+        .ok()
+        .flatten();
+    }
+    Ok(status)
 }
 
 async fn read_status(
@@ -1071,5 +1109,6 @@ async fn read_status_from_git(
         dropped_stashes: capped(refs.dropped_stashes.clone()),
         worktrees,
         last_fetched_at: files.last_fetched_at,
+        last_edited_at: None,
     })
 }

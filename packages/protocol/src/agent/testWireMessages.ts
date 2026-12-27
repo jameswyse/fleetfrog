@@ -43,7 +43,7 @@ const system = {
   cpu: { model: "fixture", cores: 4 },
   memoryBytes: 8192,
   bootedAt: at,
-  versions: { git: "2.0.0" },
+  versions: { git: "2.0.0", nodejs: "24.11.0", pnpm: "10.7.1", docker: "29.0.2" },
 };
 
 const machines = [
@@ -225,8 +225,9 @@ const fullGit = {
   changed: capped({ path: "new", originalPath: "old", staged: "R", unstaged: "." }),
   untracked: capped("file"),
   lastFetchedAt: at,
+  lastEditedAt: at,
   operation: "cherry-pick",
-  stashes: capped({ index: 1, message: "fixture", sha }),
+  stashes: capped({ index: 1, message: "fixture", sha, createdAt: at }),
   branches: capped({
     name: branch,
     upstream,
@@ -622,15 +623,24 @@ export const wireMessages = {
     {
       readyToMeasureDisk: true,
       usage: {
+        runningCodingAgents: 2,
         cpuUsedShare: 0.375,
         disks: [
-          { name: "/", holdsHome: true, totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
+          {
+            name: "/",
+            holdsHome: true,
+            totalBytes: 100,
+            freeBytes: 50,
+            purgeableBytes: 10,
+            thinPool: "crates",
+          },
           { name: "crates", holdsHome: false, totalBytes: 400, freeBytes: 20, purgeableBytes: 0 },
         ],
         memoryUsedBytes: 300,
         loadAverage: [1.25, 0.5, 0.25],
         networkSpeed: { receivedBytesPerSecond: 1_250_000, sentBytesPerSecond: 48_000 },
         cpuCelsius: 52.5,
+        gpuUsedShare: 0.25,
         sampledAt: at,
       },
       tailscaleNode: "n292kg92CNTRL",
@@ -654,6 +664,7 @@ export const wireMessages = {
         loadAverage: [1.25, 0.5, 0.25],
         networkSpeed: { receivedBytesPerSecond: 1_250_000, sentBytesPerSecond: 48_000 },
         cpuCelsius: 52.5,
+        gpuUsedShare: 0.25,
       },
     },
     { usage: { cpuUsedShare: null, memoryUsedBytes: null, loadAverage: [1.25, 0.5, 0.25] } },

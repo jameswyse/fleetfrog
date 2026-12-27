@@ -4,13 +4,17 @@ Fleet lists your computers and shows whether they're online, how busy and full t
 
 While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by them uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
 
+Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. A machine also shows current GPU use if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
+
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. Use **View** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
 Use **Needs attention** to find nearly full disks, expiring or expired Tailscale keys and failed agent updates. On a Mac, available space includes storage macOS can reclaim. Git changes don't put a machine in this list.
 
-Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups.
+In the list beside an open machine, your browser remembers which groups you collapse. Opening a machine reveals its group.
 
-In **View › Groups**, you can change several groups together. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to reorder your groups.
+
+In **View › Groups**, you can change several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
@@ -27,18 +31,20 @@ The command installs the agent in `~/.local/bin`, pairs it with your hub and sta
 
 Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
 
-On a Mac, `No route to host` in the log means macOS is blocking the agent from your network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. macOS only asks on the Mac's own screen, so you won't see the question if you added it over SSH.
+If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
 ## A machine's page
 
-- **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
+- **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. On a Linux PC with no device tree, the model comes from the computer's firmware. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
 - **Repos** lists the repos on the machine.
 - **Disk** shows what fills the machine's main disk, and its largest working copies. The agent measures once a day at low priority when the machine is plugged in and other work uses less than 20% of the CPU for two readings a minute apart. If the machine gets busy or switches to battery power, the agent stops and waits to try again. Choose **Measure disk** to start a measurement at any time. If the machine disconnects during a measurement, the hub retries on reconnect up to twice. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
 - **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page. Set **SSH name** when you connect using a different hostname, an SSH alias, an IP address or `user@host`.
 
-### Compare coding agent versions
+### Compare coding agent and developer tool versions
 
-A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare versions** there to see which machines are behind the newest version you have. The FleetFrog agent checks every 10 minutes. FleetFrog doesn't check for new releases.
+On an online machine, **Running processes** counts recognised coding agent executables under the same user account as FleetFrog. It updates once a minute and includes idle processes. Agents running under a generic name such as `node` can be missed. The agent sends only the count, and changes to it never trigger alerts.
+
+A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare tool versions** there to see which machines are behind the newest version you have. The comparison includes Node.js, pnpm, Git and the Docker CLI when the agent can read their versions. It checks these tools when it connects and coding agents every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
 
@@ -47,6 +53,10 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 ### Choose which disk Fleet shows
 
 Fleet adds a machine's disks together. To show the fullest disk or a particular one instead, change **Disk use** in the machine's settings.
+
+On a Mac, Fleet includes writable local drives mounted under `/Volumes`. It skips disk images and APFS containers used for Time Machine. Other volumes that share an APFS container count once.
+
+On Linux, the agent runs as your user. If `lvs` needs root access, Fleet shows mounted filesystems. If your user can read active LVM thin pools, Overview counts each pool once. Fleet checks the filesystem that holds your home folder separately, so it can warn when that filesystem fills up even if the pool has room.
 
 ### Choose where it looks for repos
 

@@ -101,6 +101,155 @@ const discard = Effect.fnUntraced(function* (play: Play) {
 const afterAMoment = TestClock.adjust("2 seconds").pipe(Effect.andThen(TestHost.settle));
 
 test(
+  "Find steps through literal matches in the draft without changing the text",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openReport(chores);
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "A.b a.b acb");
+      yield* play.click(button("Find"));
+      const search = Locator.attr("aria-label", "Find in file");
+      yield* play.type(search, "a.b");
+      yield* play.expect(Locator.text("2 matches")).toExist();
+      yield* play.keydown(search, "Enter");
+      yield* play.expect(Locator.text("1 of 2")).toExist();
+      yield* play.click(button("Previous match"));
+      yield* play.expect(Locator.text("2 of 2")).toExist();
+      yield* play.keydown(search, "Escape");
+      yield* play.expect(search).toHaveCount(0);
+      yield* play.click(button("Find"));
+      yield* play.type(search, "a".repeat(100_000));
+      yield* play.expect(Locator.text("No matches")).toExist();
+      yield* play.click(button("Close find"));
+      yield* play.expect(editor).toHaveValue("A.b a.b acb");
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "front matter stays intact when ticking a task and opening the source",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const header =
+        "---\r\ntitle: 'Pump: report'\r\ntags: [orchard, water]\r\nnotes: |\r\n  - [ ] Prime the pump\r\n---\r\n";
+
+      const { play, newest } = yield* openReport(header + chores);
+      yield* play.expect(Locator.attr("aria-label", "Document properties")).toExist();
+      yield* play.expect(Locator.text("Pump: report")).toExist();
+      yield* play.expect(Locator.text("orchard, water")).toExist();
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue((header + chores).replaceAll("\r\n", "\n"));
+      yield* play.click(button("Close editor"));
+      yield* TestHost.settle;
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* afterAMoment;
+      const updated = header + chores.replace("[ ]", "[x]");
+      assert.equal(newest(3), updated);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "nested properties keep their indentation and aliases stay literal",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport(
+        "---\narea: &site Orchard\nlocation: *site\nowner:\n  name: Sam\n  team: Green\n...\n" +
+          chores,
+      );
+
+      yield* play.expect(Locator.text("*site")).toExist();
+      yield* play.expect(Locator.text("name: Sam\nteam: Green")).toExist();
+      assert(play.root.get(task("Prime the pump")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a queued task never moves into the properties when another edit breaks the header",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const notes = "---\nnotes: |\n\n  - [ ] Prime the pump\n\n";
+      const { play, saveElsewhere, hub } = yield* openReport(notes + "---\n" + chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* saveElsewhere(notes + "bad: [\n---\n# Chores\n");
+      yield* afterAMoment;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text("wasn’t ticked")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new malformed header cannot capture a task removed from ordinary Markdown",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saveElsewhere, hub } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* saveElsewhere("---\nnotes: |\n\n  - [ ] Prime the pump\n\nbad: [\n---\n# Chores\n");
+      yield* afterAMoment;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text("wasn’t ticked")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new properties table leaves a queued task in the body intact",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const header = "---\ntags: ['[]']\n---\n";
+      const { play, saveElsewhere, newest } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* saveElsewhere(header + chores);
+      yield* afterAMoment;
+      assert.equal(newest(4), header + chores.replace("[ ]", "[x]"));
+      yield* play.expect(Locator.text("'[]'")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a commented YAML end marker leaves the following heading and rule in the document",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport(
+        "---\nlocations: ['Brisbane, AU', 'Sydney, AU']\ntags: []\n... # end\n# Findings\n\n---\nBody",
+      );
+
+      assert(play.root.get(HtmlLocator.role("heading", { name: "Findings" })));
+      yield* play.expect(Locator.text("[]")).toExist();
+      yield* play.expect(Locator.text("'Brisbane, AU', 'Sydney, AU'")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an unresolved YAML alias leaves the header in the document",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport("---\nowner: {name: *unknown}\n---\n\n# Body");
+      yield* play.expect(Locator.attr("aria-label", "Document properties")).toHaveCount(0);
+      assert(play.root.get(Locator.text("*unknown")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "thematic breaks around prose stay in the document",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport("---\nA paragraph.\n---\n\nMore text.");
+      yield* play.expect(Locator.attr("aria-label", "Document properties")).toHaveCount(0);
+      assert(play.root.get(Locator.text("A paragraph.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "tasks ticked close together become one version that keeps the item's other files",
   testEffect(() =>
     Effect.gen(function* () {
@@ -180,6 +329,49 @@ test(
       yield* play.expect(Locator.text("Order a hose")).toExist();
       assert(!play.root.query(button("Edit")));
       assert(!play.root.query(task("Prime the pump")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a change to a companion file leaves the draft alone and is kept on save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport("First report.");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My revision.");
+      const revised = savedFile("charts/flow.png", 2400, "3");
+      yield* change([withVersion(report, [savedFile("report.md"), revised])]);
+
+      yield* play
+        .expect(Locator.text("Other files changed in version 3. Saving keeps those changes."))
+        .toExist();
+      yield* play.expect(editor).toHaveValue("My revision.");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal((yield* Ref.get(hub.items))[0]?.files[1]?.sha256, revised.sha256);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new version can change both the edited file and its companions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, change, hub } = yield* openReport("First report.");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My revision.");
+      yield* change([
+        withVersion(report, [
+          savedFile("report.md", 120, "3"),
+          savedFile("charts/flow.png", 2400, "3"),
+        ]),
+      ]);
+      yield* play.expect(Locator.text("Other files also changed")).toExist();
+      yield* play.expect(editor).toHaveValue("My revision.");
+      assert.deepEqual(hub.saves, []);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -372,6 +564,28 @@ test(
 );
 
 test(
+  "a different account using the same browser cannot resume the previous account's draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport(chores);
+      const key = newDraftKey({ owner: "another-account", item, path: "report.md" });
+      keepDraft(key, {
+        text: "Private notes",
+        form: { marked: false, newline: "\n" },
+        sha256: "0",
+      });
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.expect(button("Continue editing")).toHaveCount(0);
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(chores);
+      assert(kept.has(key));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "saving one editor's text keeps the text left in another tab",
   testEffect(() =>
     Effect.gen(function* () {
@@ -450,6 +664,26 @@ test(
       yield* change(yield* Ref.get(hub.items));
       yield* visit(AppRoute.print(latest));
       yield* play.expect(task("Prime the pump")).toBeChecked(false);
+      yield* play.click(button("Edit"));
+      yield* play.expect(editor).toHaveValue(chores);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Edit uses the current version when a checkbox save went straight to the trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* afterAMoment;
+      assert.equal(hub.saves.length, 1);
+      yield* play.expect(button("Edit")).toHaveAttribute("aria-disabled", "true");
+      yield* Ref.set(hub.trashed, [{ item, version: 3 }]);
+      yield* change(yield* Ref.get(hub.items));
+      yield* play.expect(task("Prime the pump")).toBeChecked(false);
+      yield* play.click(button("Edit"));
+      yield* play.expect(editor).toHaveValue(chores);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

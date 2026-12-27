@@ -340,6 +340,7 @@ export const noLibrary = {
   StartLibrarySave: unexpected,
   CancelLibrarySave: unexpected,
   EditLibraryItem: unexpected,
+  RenameLibraryFolder: unexpected,
   ArchiveLibraryItem: unexpected,
   UnarchiveLibraryItem: unexpected,
   SaveLibraryPreview: unexpected,
@@ -514,6 +515,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
+      RankedProblems: () => Effect.succeed({ problems: [], more: 0 }),
       ReadProblems: () => Effect.succeed([...problems]),
       OpenProblems: () =>
         Effect.succeed([
@@ -689,6 +691,19 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
         return (yield* Ref.get(purged)).length;
       }),
+      LastSuccessfulCommand: answer("LastSuccessfulCommand", ({ text }) =>
+        Effect.succeed(
+          text === "spare valves"
+            ? {
+                session: pumpSession,
+                title: pumpTitle,
+                prompt: 500,
+                ordinal: 501,
+                summary: "pnpm test valves",
+              }
+            : null,
+        ),
+      ),
       Sessions: answer("Sessions", ({ text, startedBy, before, order, edited }) =>
         Effect.gen(function* () {
           const items = (yield* allowed).toSorted((one, other) =>

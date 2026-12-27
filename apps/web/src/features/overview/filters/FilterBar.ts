@@ -149,6 +149,7 @@ const Bar = Html.component({
   props: Schema.Struct({
     shown: Schema.Boolean,
     searchable: Schema.Boolean,
+    temporaryShortcuts: Schema.Boolean,
     oneLine: Schema.Boolean,
     grouped: Schema.Boolean,
     navigation: Schema.Boolean,
@@ -513,7 +514,9 @@ const Bar = Html.component({
                   .onMount(
                     watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))),
                   )
-                  .children(shortcutButtons(h, shortcuts)),
+                  .children(
+                    shortcutButtons(h, { field: shortcuts, temporary: h.props.temporaryShortcuts }),
+                  ),
               h.div
                 .key("input")
                 .class(
@@ -617,6 +620,7 @@ export function FilterBar<M, R = never>(
     readonly shown: boolean;
     readonly status: typeof Status.Type;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
+    readonly temporaryShortcuts?: boolean;
     readonly period?: PageFilter<M, DatesField>;
     readonly search: View.Content<M, R> | null;
     readonly grouping?: View.Children<M, R>;
@@ -644,6 +648,7 @@ export function FilterBar<M, R = never>(
     props: {
       shown,
       searchable: search !== null,
+      temporaryShortcuts: options.temporaryShortcuts ?? false,
       oneLine: search === null && actions === null,
       grouped: grouping !== undefined,
       navigation: options.navigation !== undefined,

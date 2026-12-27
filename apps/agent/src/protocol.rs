@@ -464,6 +464,8 @@ pub struct Stash {
     pub index: Count,
     pub message: String,
     pub sha: Option<String>,
+    #[serde(rename = "createdAt", skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Utc>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -547,6 +549,8 @@ pub struct GitStatus {
     pub dropped_stashes: Capped<DroppedStash>,
     pub worktrees: Vec<LinkedWorktree>,
     pub last_fetched_at: Option<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_edited_at: Option<Utc>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -823,6 +827,12 @@ pub struct Cpu {
 #[derive(Serialize, Clone, Debug)]
 pub struct Versions {
     pub git: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nodejs: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pnpm: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker: Option<String>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -846,6 +856,8 @@ pub struct SystemInfo {
 pub struct Disk {
     pub name: String,
     pub holds_home: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thin_pool: Option<String>,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub purgeable_bytes: u64,
@@ -933,6 +945,8 @@ pub struct LiveUsage {
     pub network_speed: Option<NetworkSpeed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cpu_celsius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_used_share: Option<f64>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -942,6 +956,8 @@ pub struct SystemUsage {
     #[serde(flatten)]
     pub live: LiveUsage,
     pub disks: Vec<Disk>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub running_coding_agents: Option<usize>,
     pub sampled_at: Utc,
 }
 

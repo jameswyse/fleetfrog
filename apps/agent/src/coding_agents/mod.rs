@@ -1,16 +1,17 @@
 mod programs;
+mod running;
+
+pub use running::running_count;
 
 use std::collections::HashMap;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::process::Command;
 use tokio::sync::watch;
 
 use crate::hub::rpc::HubClient;
-use crate::installed_programs::{self, PATIENCE, Patience, is_version, program_folders};
+use crate::installed_programs::{self, PATIENCE, is_version, program_folders};
 use crate::log;
 use crate::process::Cancel;
 use crate::protocol::{AgentRequest, CodingAgentProgram, HistoryTool};
@@ -43,42 +44,6 @@ fn parse_version(output: &[u8]) -> Option<String> {
         .map(String::from)
 }
 
-async fn ask_in_empty_home(
-    program: &Path,
-    patience: Patience,
-    stop: &Cancel,
-) -> io::Result<Option<String>> {
-    let home = std::env::temp_dir().join(format!("fleetfrog-{}", crate::random_suffix()));
-
-    std::fs::create_dir(&home)?;
-
-    let answered = installed_programs::run(
-        Command::new(program)
-            .arg("--version")
-            .env_clear()
-            .env("HOME", &home)
-            .env("TMPDIR", &home)
-            .env("PATH", "/usr/bin:/bin")
-            .env("LC_ALL", "C")
-            .current_dir(&home),
-        patience,
-        stop,
-    )
-    .await;
-
-    if let Err(error) = std::fs::remove_dir_all(&home) {
-        log::warning(&format!("Could not delete {}", home.display()), error);
-    }
-
-    answered.map(|output| {
-        output
-            .status
-            .success()
-            .then(|| parse_version(&output.stdout))
-            .flatten()
-    })
-}
-
 impl AnsweredVersions {
     async fn version(&self, tool: HistoryTool, program: Program, stop: &Cancel) -> Option<String> {
         let known = self.0.lock().unwrap().get(&tool).cloned();
@@ -89,10 +54,14 @@ impl AnsweredVersions {
             return Some(answer.version);
         }
 
-        let version = ask_in_empty_home(&program.path, PATIENCE, stop)
-            .await
-            .ok()
-            .flatten()?;
+        let version = installed_programs::version_output(
+            &program.path,
+            "/usr/bin:/bin".as_ref(),
+            PATIENCE,
+            stop,
+        )
+        .await
+        .and_then(|output| parse_version(&output))?;
 
         self.0.lock().unwrap().insert(
             tool,
@@ -184,6 +153,7 @@ pub async fn report(
 mod tests {
     use super::*;
     use crate::test_support::Sandbox;
+    use std::path::Path;
 
     fn fake_opencode(home: &Sandbox, script: &str) -> Program {
         let source = home.path("opencode.sh");
@@ -239,6 +209,33 @@ mod tests {
             assert_ne!(temporary, crate::paths::home());
             assert!(!Path::new(temporary).exists(), "{temporary}");
         }
+    }
+
+    #[tokio::test]
+    async fn dropping_a_version_check_removes_its_temporary_home() {
+        let home = Sandbox::new();
+        let record = home.path("home");
+        let program = fake_opencode(
+            &home,
+            &format!("echo \"$HOME\" > '{record}'\nexec sleep 30"),
+        );
+        let checking =
+            tokio::spawn(async move { version(&AnsweredVersions::default(), program).await });
+        let folder = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&record)
+                    && !text.trim().is_empty()
+                {
+                    break PathBuf::from(text.trim());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        checking.abort();
+        assert!(checking.await.unwrap_err().is_cancelled());
+        assert!(!folder.exists(), "{}", folder.display());
     }
 
     #[tokio::test]

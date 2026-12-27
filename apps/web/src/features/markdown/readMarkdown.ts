@@ -1,6 +1,7 @@
 import { Array as Arr, Option, Schema } from "effect";
 import { MarkdownParser } from "effect/ui/html";
 
+import { equationMarker, mostExpressions, separateEquations } from "./equations.ts";
 import { footnoteKey, richIslands, withRichDirectives } from "./richDirectives.ts";
 import { isWebAddress } from "./webAddress.ts";
 
@@ -63,12 +64,14 @@ function alertIn({ blocks: [first, ...rest] }: Markdown.Blockquote) {
 function enriched(
   document: Markdown.Document,
   footnoteIds: ReadonlyArray<string>,
+  equations: ReadonlyMap<string, string>,
   { emoji, firstFootnote }: { readonly emoji: EmojiCodes; readonly firstFootnote: number },
 ) {
   const footnotes = footnoteIds.map((id) => ({ id, number: 0, links: 0 }));
   const positions = new Map(footnoteIds.map((id, position) => [footnoteKey(id), position]));
   let numbered = 0;
   let islands = 0;
+  const used = new Map<string, string>();
 
   function footnoteLink(id: string): Markdown.Inline | undefined {
     const position = positions.get(footnoteKey(id));
@@ -116,6 +119,34 @@ function enriched(
     return end === 0 ? [text(value)] : [...nodes, text(value.slice(end))];
   }
 
+  function readText(value: string, inLink: boolean) {
+    if (inLink || equations.size === 0 || !value.includes("\uE000")) {
+      return textNodes(value, inLink);
+    }
+
+    const nodes: Markdown.Inline[] = [];
+    let end = 0;
+
+    for (const { index, 0: marker } of value.matchAll(equationMarker)) {
+      const source = equations.get(marker);
+
+      if (source === undefined || used.size >= mostExpressions) {
+        continue;
+      }
+
+      used.set(marker, source);
+      nodes.push(...textNodes(value.slice(end, index), inLink), {
+        _tag: "InlineIsland",
+        name: "Equation",
+        attributes: { source },
+        content: [text(source)],
+      });
+      end = index + marker.length;
+    }
+
+    return [...nodes, ...textNodes(value.slice(end), inLink)];
+  }
+
   const readInlines = (
     content: ReadonlyArray<Markdown.Inline>,
     inLink = false,
@@ -123,7 +154,7 @@ function enriched(
     content.flatMap((node): Markdown.Inline | ReadonlyArray<Markdown.Inline> => {
       switch (node._tag) {
         case "Text":
-          return textNodes(node.value, inLink);
+          return readText(node.value, inLink);
         case "Emphasis":
         case "Strong":
         case "Strikethrough":
@@ -134,8 +165,8 @@ function enriched(
           return inLink || !isWebAddress(node.url)
             ? node
             : { _tag: "Link", url: node.url, title: Option.none(), content: [node] };
-        case "HardBreak":
         case "InlineCode":
+        case "HardBreak":
         case "InlineIsland":
           return node;
 
@@ -221,7 +252,7 @@ function enriched(
     }
   }
 
-  return { document: { blocks }, footnotes, islands };
+  return { document: { blocks }, footnotes, islands, used };
 }
 
 export interface RichDocument {
@@ -232,7 +263,12 @@ export interface RichDocument {
 const mayHoldDirectives = /<details|\[\^/i;
 const typesOwnDirective = /::(?:Section|Summary|Footnote)\b/;
 
-export function readMarkdown(source: string, emoji = noEmoji, firstFootnote = 0): RichDocument {
+function parse(
+  source: string,
+  equations: ReadonlyMap<string, string>,
+  emoji: EmojiCodes,
+  firstFootnote: number,
+) {
   const plain = MarkdownParser.parseMarkdownLenient(source, { islands: {} });
 
   if (
@@ -247,7 +283,10 @@ export function readMarkdown(source: string, emoji = noEmoji, firstFootnote = 0)
         islands: richIslands,
       });
 
-      const { islands, ...read } = enriched(document, rich.footnotes, { emoji, firstFootnote });
+      const { islands, ...read } = enriched(document, rich.footnotes, equations, {
+        emoji,
+        firstFootnote,
+      });
 
       if (islands === rich.islands) {
         return read;
@@ -255,7 +294,29 @@ export function readMarkdown(source: string, emoji = noEmoji, firstFootnote = 0)
     }
   }
 
-  const { islands: _, ...read } = enriched(plain.document, [], { emoji, firstFootnote });
+  const { islands: _, ...read } = enriched(plain.document, [], equations, { emoji, firstFootnote });
 
   return read;
+}
+
+export function readMarkdown(source: string, emoji = noEmoji, firstFootnote = 0): RichDocument {
+  const masked = separateEquations(source);
+  const parsed = parse(masked.source, masked.equations, emoji, firstFootnote);
+
+  if (parsed.used.size === masked.equations.size) {
+    return { document: parsed.document, footnotes: parsed.footnotes };
+  }
+
+  const kept = masked.source.replace(equationMarker, (marker) =>
+    parsed.used.has(marker) ? marker : (masked.equations.get(marker) ?? marker),
+  );
+
+  const restored = parse(kept, parsed.used, emoji, firstFootnote);
+
+  const { document, footnotes } =
+    restored.used.size === parsed.used.size
+      ? restored
+      : parse(source, new Map(), emoji, firstFootnote);
+
+  return { document, footnotes };
 }

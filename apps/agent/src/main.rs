@@ -16,6 +16,7 @@ mod files;
 mod folders;
 mod git;
 mod github;
+mod gpu_usage;
 mod history;
 mod http;
 mod hub;
@@ -187,9 +188,16 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             "Could not save the pairing to {}: {}",
             error.path, error.message
         )),
-        Err(pairing::PairError::HubUnreachable(message)) => report_failure(&format!(
-            "Could not reach the hub at {agent_url}: {message}\n{WRONG_ADDRESS}"
-        )),
+        Err(pairing::PairError::HubUnreachable(message)) => {
+            let hint = if pairing::suggest_local_network_access(&message) {
+                format!("{}\n", pairing::LOCAL_NETWORK_HELP)
+            } else {
+                String::new()
+            };
+            report_failure(&format!(
+                "Could not reach the hub at {agent_url}: {message}\n{hint}{WRONG_ADDRESS}"
+            ))
+        }
     }
 }
 

@@ -91,6 +91,38 @@ test(
 );
 
 test(
+  "reconnecting clears only the previous process count even if the agent clock is ahead",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info,
+        discoveryRoots: [],
+        pairedAt,
+      });
+      yield* machines.recordUsage({ machineId, usage: { ...usage, runningCodingAgents: 2 } });
+      assert.equal((yield* machines.find(machineId)).usage?.runningCodingAgents, 2);
+
+      yield* machines.recordConnection({ machineId, info });
+      assert.deepEqual((yield* machines.find(machineId)).usage, usage);
+
+      yield* machines.recordUsage({
+        machineId,
+        usage: { ...usage, runningCodingAgents: 0, sampledAt: pairedAt },
+      });
+      assert.equal((yield* machines.find(machineId)).usage?.runningCodingAgents, 0);
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
+test(
   "network speed and temperature are averaged over the reports that had them",
   testEffect(() =>
     Effect.gen(function* () {

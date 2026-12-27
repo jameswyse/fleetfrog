@@ -46,6 +46,7 @@ export const LocalWorkRow = Schema.Struct({
   ahead: Count,
   upstream: Schema.NullOr(Schema.Literals(["none", "gone"])),
   stashes: Count,
+  workedAt: Schema.optionalKey(Schema.DateTimeUtc),
   lastSession: Schema.NullOr(FolderSession),
 });
 export type LocalWorkRow = typeof LocalWorkRow.Type;

@@ -150,6 +150,15 @@ test(
         });
         yield* TestHost.settle;
         yield* play.expect(Locator.text("Everything elseUnknown")).toExist();
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: watching.id,
+          values: [{ latest: shared, measurement: { _tag: "Failed", message: "Try again." } }],
+        });
+        yield* TestHost.settle;
+        yield* play.expect(Locator.text("Try again.")).toExist();
+        yield* play.expect(Locator.text("Measured ")).toExist();
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -183,6 +192,7 @@ test(
           }).pipe(Effect.andThen(TestHost.settle));
 
         yield* show("Idle");
+        yield* play.expect(HtmlLocator.role("link", { name: "Clean up" })).toExist();
         yield* play.click(button("Measure disk"));
         const started = yield* Queue.take(sent);
         assert.deepEqual(

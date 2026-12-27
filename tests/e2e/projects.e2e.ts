@@ -170,6 +170,10 @@ testOwner(
     await link(screen, "Resources").click();
     await expect(screen.getByRole("region", { name: "Resources" })).toBeFocused();
     await expect(link(screen, "Resources")).toBeInViewport();
+    await browser.setViewport({ width: 1440, height: 900 });
+    await expect(link(screen, "Overview")).toBeInViewport();
+    await browser.setViewport({ width: 375, height: 800 });
+    await expect(link(screen, "Resources")).toBeInViewport();
   },
 );
 
@@ -219,6 +223,10 @@ testOwner(
     await expect(link(screen, "Orchard")).toBeVisible();
     await screen.getByRole("button", { name: /^Garden/ }).click();
     await expect(link(screen, "Orchard")).toBeHidden();
+    await browser.reload();
+    await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await showProjectList(screen);
+    await expect(link(screen, "Orchard")).toBeVisible();
     await button(screen, "Edit project").click();
     await icons.click();
     await expect(leaf).toBeChecked();

@@ -559,6 +559,54 @@ test(
 );
 
 test(
+  "Overview counts a pool once and shows zero running processes even without session collection",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const pool = {
+        name: "vg/store",
+        holdsHome: false,
+        totalBytes: 500e9,
+        freeBytes: 450e9,
+        purgeableBytes: 0,
+      };
+
+      const home = {
+        name: "/home",
+        holdsHome: true,
+        totalBytes: 50e9,
+        freeBytes: 2e9,
+        purgeableBytes: 0,
+        thinPool: pool.name,
+      };
+
+      const server = {
+        ...machine,
+        features: { repositories: false, sessions: false },
+        codingAgents: [],
+        usage: {
+          cpuUsedShare: null,
+          memoryUsedBytes: null,
+          disks: [home, pool],
+          loadAverage: [0, 0, 0] as const,
+          sampledAt: machine.pairedAt,
+          runningCodingAgents: 0,
+        },
+      };
+
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: AppRoute.Machine({ params: { machineId: machine.id } }),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [server] })))));
+
+      assert(play.root.query(Locator.text("500 GB", { exact: true })));
+      yield* play.expect(Locator.text("Running processes")).toExist();
+    }),
+  ),
+);
+
+test(
   "coding agents that aren't known yet say why, and never that none are installed",
   testEffect(() =>
     Effect.gen(function* () {
@@ -567,6 +615,14 @@ test(
 
       const reporting = {
         ...machine,
+        usage: {
+          cpuUsedShare: null,
+          memoryUsedBytes: null,
+          disks: [],
+          loadAverage: [0, 0, 0] as const,
+          sampledAt: machine.pairedAt,
+          runningCodingAgents: 0,
+        },
         codingAgents: HistoryTool.literals.map((tool) =>
           tool === "kimi-code"
             ? CodingAgentProgram.cases.Installed.make({ tool, version: null })
@@ -594,9 +650,27 @@ test(
         yield* play.expect(Locator.text("Waiting for the FleetFrog agent’s first check")).toExist();
         assert.equal(play.root.query(Locator.text("Not installed")), undefined);
 
+        assert.equal(play.root.query(Locator.text("Running processes")), undefined);
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
+        yield* play.expect(Locator.text("Running processes")).toExist();
         yield* play.expect(Locator.text("Installed, version unknown")).toExist();
         yield* play.expect(Locator.text("Claude Code, Codex, OpenCode")).toExist();
+        yield* SubscriptionRef.set(
+          state,
+          live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),
+        );
+        yield* play.expect(Locator.text("Running processes")).toBeAbsent();
+
+        const quiet = {
+          ...machine,
+          connection: offline.connection,
+          features: { repositories: false, sessions: false },
+          codingAgents: [],
+        };
+
+        yield* SubscriptionRef.set(state, live({ ...fleet, machines: [quiet] }));
+        yield* play.expect(Locator.text("Coding agents")).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("button", { name: "Compare tool versions" })).toExist();
       }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state))));
     }),
   ),

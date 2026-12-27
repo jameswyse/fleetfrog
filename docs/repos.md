@@ -2,11 +2,13 @@
 
 Open **Repos** before switching machines. **Local work** shows edits, commits to push, branches without an upstream and stashes. Repos remembers the last view you used.
 
+**Local work** lists the newest work first. FleetFrog checks the modification times of paths Git reports without searching inside untracked folders. When edit times are unavailable, it uses the last commit. Stashes appear together under the newest stash's date. Older agents report undated stashes, which sort last.
+
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
-Choose **Grid** to find a clean copy or compare machines. In **View**, hide machines you rarely use or move the ones you use most to the left. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -17,9 +19,11 @@ Choose **Grid** to find a clean copy or compare machines. In **View**, hide mach
 | !             | Something needs attention, such as a merge conflict |
 | Dotted circle | The repo isn't on this machine                      |
 
-Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups, and choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
+Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
 
-Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups.
+Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups. On a touchscreen, hold the heading and choose **Move up** or **Move down**.
+
+To select text in a repo name or group heading, hold **Alt** while you drag across it.
 
 ## Show pull requests from GitHub
 
@@ -47,6 +51,8 @@ Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pag
 
 ## Fetch, pull and clone
 
+In a machine's working trees, use **Pull working trees** to review a pull for every copy of the repo on that machine. The review lists paths that would be skipped and why.
+
 Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.
 
 - **Pull** only fast-forwards. It skips a copy with uncommitted changes, commits to push or no upstream branch.
@@ -54,11 +60,15 @@ Use the menu on a repo, a group or the whole page to fetch or pull several at on
 
 Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off, so a pull or clone never runs scripts from a repo.
 
-You can also switch branches and stash changes from a repo's panel.
+You can also switch branches and stash changes on the repo page.
 
 ## Clean up
 
-In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout to review what would be removed.
+In **Repos → Clean up**, choose a folder to compare copies of the same repo across machines. Sizes and change dates come from the last daily disk measurement. To refresh them, filter by machine and choose **Measure disk** or **Measure again**.
+
+**Finished** means no local edits and no file changes for seven days, or one day for a merged branch. Check for work you want to keep before removing anything. Private estimates exclude shared files. Snapshots can keep space in use after deletion.
+
+To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 

@@ -412,6 +412,15 @@ export const EditedFiles = Schema.Struct({
 });
 export type EditedFiles = typeof EditedFiles.Type;
 
+export const LastCommand = Schema.Struct({
+  session: SessionId,
+  title: SessionSource.fields.title,
+  numbering,
+  prompt: ordinal,
+  ordinal,
+  summary: Schema.String,
+});
+
 export const SessionList = Schema.Struct({
   sessions: Schema.Array(
     Schema.Struct({
@@ -466,6 +475,7 @@ export const ToolFailure = Schema.Struct({
   outcome: ToolOutcome.pick(["failed", "denied", "cancelled", "timed-out"]),
   exitCode: Schema.NullOr(Schema.Int),
   recorded: Schema.optionalKey(Schema.Literal(true)),
+  durationMs: Schema.optionalKey(Count),
 });
 export type ToolFailure = typeof ToolFailure.Type;
 

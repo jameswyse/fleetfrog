@@ -194,7 +194,7 @@ export const PullRequestsPage = Html.component({
       const fleet = currentFleet(hub);
 
       if (!fleet) {
-        return waitingForHub(h, hub, "page");
+        return waitingForHub(h, hub, "page", "Hub");
       }
 
       const machines = fleet.machines.filter((m) => m.features.repositories);
@@ -270,7 +270,7 @@ export const PullRequestsPage = Html.component({
         FilterBar(h, {
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "pull-requests"),
+          navigation: repositoryViews(h, "pull-requests", { admin: isAdmin(session) }),
           status: {
             text: page ? plural(count, "pull request") : null,
             hint: null,
@@ -358,7 +358,7 @@ export const PullRequestsPage = Html.component({
               )
           : result === null &&
               (!missingGroup || AsyncResult.isInitial(h.queries.layout)) &&
-              pageLoadingMark(h),
+              pageLoadingMark(h, "Hub"),
         page && [
           Boolean(warning) &&
             h.div

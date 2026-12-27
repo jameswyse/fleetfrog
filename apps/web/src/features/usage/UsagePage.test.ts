@@ -570,7 +570,6 @@ test(
       assert.deepEqual(yield* Queue.take(saves), {
         usage: {
           columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"],
-          columnOrder: [],
         },
       });
 
@@ -582,7 +581,7 @@ test(
       }
 
       assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), {
-        usage: { columns: [], columnOrder: [] },
+        usage: { columns: [] },
       });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1151,3 +1150,32 @@ for (const source of [
     ),
   );
 }
+
+test(
+  "hiding the sorted column keeps its name and direction visible",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          groups: [
+            { ...counts, id: projectId, sessions: 1, output: 4 },
+            { ...counts, id: null, sessions: 2, output: 1 },
+          ],
+        }),
+      );
+
+      yield* play.click(button("Output"));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("checkbox", { name: "Output" }));
+      yield* play.click(button("Apply"));
+      yield* play.expect(column("Output")).toBeAbsent();
+      yield* play.expect(Locator.text("Sorted by Output, descending")).toExist();
+      yield* play.focus(button("Sessions"));
+      yield* play.click(button("Sessions"));
+      yield* play.expect(button("Sessions")).toBeFocused();
+      yield* play.expect(Locator.text("Sorted by Output, descending")).toBeAbsent();
+      assert.equal(play.root.get(column("Sessions")).attrs?.["aria-sort"], "descending");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

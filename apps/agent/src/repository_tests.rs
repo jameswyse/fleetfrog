@@ -9,6 +9,37 @@ use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
 use crate::test_support::{Sandbox, context, git, worktree_pair};
+use crate::time::Utc;
+
+#[tokio::test]
+async fn file_edit_times_come_from_the_listed_paths_in_each_worktree() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    fs::create_dir(home.path("linked/new")).unwrap();
+    fs::write(home.path("linked/new/note"), "ignored by the time probe").unwrap();
+    let scan = async |tree| {
+        read_worktree_status(tree, &OnceCell::new())
+            .await
+            .unwrap()
+            .last_edited_at
+    };
+    assert_eq!(scan(&linked).await, None);
+    let edit = |name: &str, seconds: u64| {
+        let path = format!("{}/{name}", linked.path);
+        let file = fs::File::create(path).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
+    };
+    edit("staged", 100);
+    git(&linked.path, &["add", "staged"]).await;
+    edit("notes", 200);
+    let edited = scan(&linked).await;
+    assert_eq!(edited, Some(Utc::from_millis(200_000)));
+    edit("staged", 300);
+    let updated = scan(&linked).await;
+    assert_eq!(updated, Some(Utc::from_millis(300_000)));
+    assert_eq!(scan(&main).await, None);
+}
 
 #[tokio::test]
 async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
@@ -115,12 +146,11 @@ async fn check_shared_refs(worktrees: &[&CheckoutLocation]) {
     let repository = OnceCell::new();
 
     for location in worktrees {
-        assert_eq!(
-            read_worktree_status(location, &repository).await.unwrap(),
-            read_git_status(location).await.unwrap(),
-            "{}",
-            location.path
-        );
+        let mut scanned = read_worktree_status(location, &repository).await.unwrap();
+        let preflight = read_git_status(location).await.unwrap();
+        assert_eq!(preflight.last_edited_at, None);
+        scanned.last_edited_at = None;
+        assert_eq!(scanned, preflight, "{}", location.path);
     }
 }
 
@@ -181,6 +211,14 @@ async fn check_diverged_branch(shop: &CheckoutLocation) {
     );
     assert_eq!(status.stashes.total, 2);
     assert!(status.stashes.items[0].message.ends_with("second stash"));
+    for stash in &status.stashes.items {
+        let date = git(
+            &shop.path,
+            &["show", "-s", "--format=%cI", stash.sha.as_deref().unwrap()],
+        )
+        .await;
+        assert_eq!(stash.created_at.unwrap(), Utc::parse(&date).unwrap());
+    }
     assert_eq!(
         status.dropped_stashes.items[0].sha,
         *status.stashes.items[0].sha.as_ref().unwrap()
@@ -2876,6 +2914,31 @@ async fn guarded_pull_skips_a_different_branch_or_commit_at_the_front_of_the_que
     git(&main.path, &["switch", "main"]).await;
     git(&main.path, &["commit", "--allow-empty", "-m", "another"]).await;
     assert_eq!(pull().await, skipped(SkipReason::ChangedSinceInspection));
+}
+
+#[tokio::test]
+async fn a_clean_pull_guard_blocks_untracked_files_created_after_review() {
+    use crate::actions::git_actions::pull_checkout;
+    use crate::protocol::{ReviewedChanges, SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let mut review = reviewed_head(&main).await;
+    review.changes = Some(ReviewedChanges {
+        changed: vec![],
+        untracked: vec![],
+    });
+    fs::write(home.path("main/untracked"), "keep this").unwrap();
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+
+    assert_eq!(
+        pull_checkout(&main, &review.repository_key, &action)
+            .await
+            .unwrap(),
+        skipped(SkipReason::ChangedSinceInspection),
+    );
 }
 
 #[tokio::test]

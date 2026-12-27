@@ -19,7 +19,6 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { actionStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { afterDrag, dropGroup, GroupDrag, holdsLiftedRow } from "../groups/groupDrag.ts";
-import { shownColumns } from "../overview/columnOrder.ts";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { TrackGridDrag } from "./gridDrag.ts";
@@ -35,6 +34,7 @@ import {
 } from "./gridMessages.ts";
 import { GridSessions, sessionByFolder } from "./GridSessions.ts";
 import { GroupDialog } from "./GroupDialog.ts";
+import { shownMachines } from "./machineColumns.ts";
 import { newGroupWith, RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
 import { batchDialog } from "./repositoryBatch.ts";
@@ -271,10 +271,7 @@ export const RepositoryGrid = Html.component({
     view: (h, { drag, actions, dialog }) => {
       const { fleet, live, layout, selection, admin, query } = h.props;
 
-      const machines = shownColumns(
-        fleet.machines.map((machine) => ({ column: machine.id, machine })),
-        h.props.columns,
-      ).map(({ machine }) => machine);
+      const machines = shownMachines(fleet.machines, h.props.columns);
 
       const { arrangement, pinnable, landing } = gridLayout(h.props, drag);
       const landingOn = landing(drag?.over ?? null) === null ? null : drag;
@@ -348,7 +345,7 @@ export const RepositoryGrid = Html.component({
               .attr(keepsPlace, "")
               .attr("data-preview-grid", "")
               .class(
-                `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-[min(12rem,100dvh)] w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.div

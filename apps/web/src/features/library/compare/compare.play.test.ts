@@ -138,6 +138,41 @@ test(
 );
 
 test(
+  "formatted comparison keeps literal changes in document properties",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(formatted, {
+        items: [third],
+        text: (from) => `---\ntitle: A ${from.includes("/1/") ? "&amp;" : "&"} B\n---\n# Pump`,
+      });
+
+      yield* play
+        .expect(Locator.text("These versions look the same when formatted."))
+        .toHaveCount(0);
+      assert(play.root.get(Locator.tag("del")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a line break in a property is visible in formatted comparisons",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(formatted, {
+        items: [third],
+        text: (from) =>
+          `---\nnotes: ${from.includes("/1/") ? "|-\n  First\n  Second" : "First Second"}\n---\n# Pump`,
+      });
+
+      assert(play.root.get(Locator.tag("table")));
+      yield* play
+        .expect(Locator.text("These versions look the same when formatted."))
+        .toHaveCount(0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "footnote links reach a note that's shown, whichever version they and the note come from",
   testEffect(() =>
     Effect.gen(function* () {

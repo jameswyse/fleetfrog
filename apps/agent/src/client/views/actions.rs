@@ -80,7 +80,13 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     if input["target"].is_string() {
         return match area {
-            "fetch" | "pull" | "switch" | "stash" | "discard" => copies(page, current, area, input),
+            "fetch" | "pull" | "switch" | "stash" | "discard" => copies(
+                page,
+                current,
+                area,
+                input,
+                answer["reviewedMachine"].as_str(),
+            ),
             "library-item" => library_item(page, current),
             "delete-project" => delete_project(page, current),
             "delete-record" => delete_record(page, current),
@@ -383,7 +389,17 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
     Some(ready)
 }
 
-fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option<()> {
+fn copies(
+    page: &mut Page,
+    current: &Value,
+    area: &str,
+    input: &Value,
+    reviewed_machine: Option<&str>,
+) -> Option<()> {
+    if reviewed_machine.is_some() && current.as_array().is_some_and(Vec::is_empty) {
+        page.title("No copies of this repo on that machine.");
+        return Some(());
+    }
     let target = shell_word(typed(input, "target"));
     let ready = copies_table(page, current, area, input)?;
     if ready == 0 {
@@ -402,9 +418,12 @@ fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option
         "stash" => ("Stash one with", " machine-id=<machine> path=<folder>"),
         _ => ("Pull them with", ""),
     };
+    let machine = reviewed_machine
+        .map(|id| format!(" machine-id={}", shell_word(id)))
+        .unwrap_or_default();
     page.hint(
         words,
-        format!("fleetfrog actions run {area} --target {target}{copy}"),
+        format!("fleetfrog actions run {area} --target {target}{copy}{machine}"),
     );
     if area == "discard" {
         page.note("Nothing changes until you approve it.");
@@ -1178,7 +1197,7 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
     Some(())
 }
 
-fn detail(value: &Value) -> String {
+pub(crate) fn detail(value: &Value) -> String {
     let amount = |key: &str| value[key].as_u64().filter(|amount| *amount > 0);
     let mut text = match value["_tag"].as_str().unwrap_or_default() {
         "UncommittedChanges" => match amount("files") {
@@ -1302,7 +1321,19 @@ pub fn asked(page: &mut Page, answer: &Value) -> Option<()> {
     Some(())
 }
 
+fn skipped_copies(page: &mut Page, answer: &Value) {
+    for copy in answer["skipped"].as_array().into_iter().flatten() {
+        let path = copy["path"].as_str().unwrap_or_default();
+        let reason = copy["reason"].as_str().unwrap_or_default();
+        page.prose(0, Tone::Warning, &format!("Skipped {path}: {reason}"), None);
+    }
+}
+
 pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["skipped"].is_array() && answer["batchId"].is_null() {
+        skipped_copies(page, answer);
+        return Some(());
+    }
     if answer["inspectionId"].is_string() {
         return inspections::counts(page, answer, input);
     }
@@ -1354,6 +1385,7 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .tone(Tone::Warning)],
         );
     }
+    skipped_copies(page, answer);
     page.hint(
         "See how it went with",
         format!("fleetfrog actions batch --target {id}"),

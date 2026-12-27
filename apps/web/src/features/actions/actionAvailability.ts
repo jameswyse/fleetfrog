@@ -1,6 +1,6 @@
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
 import { validateCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
-import { pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
+import { cleanPullBlocker, pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
 import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
 import { switchBlocker } from "@fleetfrog/protocol/domain/switchEligibility";
 
@@ -61,6 +61,24 @@ export function pullSkipReason(machine: Machine, checkout: Checkout): string | n
   return checkoutSkipReason(machine, checkout, "Pull", pullBlocker);
 }
 
+function cleanPullSkipReason(machine: Machine, checkout: Checkout) {
+  const blocked = checkoutSkipReason(machine, checkout, "Pull", cleanPullBlocker);
+
+  if (blocked !== null) {
+    return blocked;
+  }
+
+  if (checkout.status._tag === "Failed") {
+    return "Git status unavailable";
+  }
+
+  if (machine.connection._tag === "Online" && !machine.connection.capabilities.checksGitState) {
+    return "Update the FleetFrog agent before pulling clean working trees";
+  }
+
+  return null;
+}
+
 export function stashSkipReason(machine: Machine, checkout: Checkout): string | null {
   return checkoutSkipReason(machine, checkout, "Stash", stashBlocker);
 }
@@ -87,7 +105,11 @@ function inScope(repository: Repository, scope: PullScope) {
   return scope._tag !== "Repositories" || scope.repositoryKeys.includes(repository.key);
 }
 
-export function pullTargets(fleet: RepositoryFleet, scope: PullScope) {
+export function pullTargets(
+  fleet: Pick<RepositoryFleet, "repositories"> & { readonly machines: ReadonlyArray<Machine> },
+  scope: PullScope,
+  { cleanOnly = false } = {},
+) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   return fleet.repositories
@@ -100,7 +122,16 @@ export function pullTargets(fleet: RepositoryFleet, scope: PullScope) {
 
           return machine === undefined
             ? []
-            : [{ repository, machine, checkout, skip: pullSkipReason(machine, checkout) }];
+            : [
+                {
+                  repository,
+                  machine,
+                  checkout,
+                  skip: cleanOnly
+                    ? cleanPullSkipReason(machine, checkout)
+                    : pullSkipReason(machine, checkout),
+                },
+              ];
         }),
     );
 }

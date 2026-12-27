@@ -10,7 +10,9 @@ import {
   LibraryChecksumNeeded,
   LibraryFileMissing,
   LibraryFileTooLarge,
+  LibraryFolderMissing,
   LibraryFolderNeedsProject,
+  LibraryFolderTaken,
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
@@ -75,7 +77,9 @@ const LibraryRefusal = Schema.Union([
   LibraryChecksumNeeded,
   LibraryFileMissing,
   LibraryFileTooLarge,
+  LibraryFolderMissing,
   LibraryFolderNeedsProject,
+  LibraryFolderTaken,
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
@@ -144,6 +148,9 @@ const messages = {
   LibraryFileTooLarge:
     "A file is over the maximum upload size. An admin can raise it in Settings › Library.",
   LibraryFileUnexpected: "That file wasn't listed when the save started. Start a new save.",
+  LibraryFolderMissing:
+    "That folder isn't in this project. Check the current name in projects-find.",
+  LibraryFolderTaken: "This project already has a folder with that name.",
   LibraryFolderNeedsProject:
     "Folders belong to a project, and this item has none, so give a project too. Nothing was changed.",
   LibraryFull:

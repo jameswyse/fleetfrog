@@ -1,4 +1,4 @@
-import { Effect, Order, Schema, Struct } from "effect";
+import { Effect, Schema, Struct } from "effect";
 
 import { ProblemClosing, ProblemReport, type ProjectProblem } from "@fleetfrog/protocol/projects";
 
@@ -21,29 +21,6 @@ const readProblems = (client: Client, projectId: string) =>
     requestResult,
     Effect.map((problems) => problems.toSorted((a, b) => order[a.status] - order[b.status])),
   );
-
-const mostReported = Order.make<ProjectProblem>(
-  (a, b) => Order.Number(b.reports, a.reports) || Order.String(b.reportedAt, a.reportedAt),
-);
-
-const readOpenProblems = Effect.fnUntraced(function* (client: Client) {
-  const { projects } = yield* client("ReadProjects", {}).pipe(requestResult);
-
-  const problems = yield* Effect.forEach(
-    projects,
-    ({ projectId, name: projectName }) =>
-      readProblems(client, projectId).pipe(
-        Effect.map((all) =>
-          all
-            .filter(({ status }) => status === "open")
-            .map((problem) => ({ projectId, projectName, ...problem })),
-        ),
-      ),
-    { concurrency: 4 },
-  );
-
-  return problems.flat().toSorted(mostReported);
-});
 
 export const locateProblems = (client: Client, projectId: string) =>
   readProblems(client, projectId).pipe(
@@ -84,12 +61,14 @@ export const problemOperations = [
       limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     }),
     (client, { project: projectId, limit = defaultProblems }) =>
-      (projectId === undefined ? readOpenProblems(client) : readProblems(client, projectId)).pipe(
-        Effect.map((all) => ({
-          problems: all.slice(0, limit),
-          more: Math.max(0, all.length - limit),
-        })),
-      ),
+      projectId === undefined
+        ? client("RankedProblems", { limit }).pipe(requestResult)
+        : readProblems(client, projectId).pipe(
+            Effect.map((all) => ({
+              problems: all.slice(0, limit),
+              more: Math.max(0, all.length - limit),
+            })),
+          ),
   ),
   operation(
     "problems-fix",

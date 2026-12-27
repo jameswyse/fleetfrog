@@ -33,6 +33,7 @@ export interface CloneOutline {
   readonly main: WorkingTree | null;
   readonly linked: ReadonlyArray<WorkingTree>;
   readonly anchor: { readonly checkout: Checkout; readonly git: GitStatus } | null;
+  readonly stashes: GitStatus["stashes"];
   readonly parked: ReadonlyArray<LocalBranch>;
   readonly unreportedBranches: number;
 }
@@ -199,11 +200,24 @@ function outlineClone(options: {
   const anchor = anchors.find(({ checkout }) => !checkout.unavailable) ?? anchors[0];
   const branches = anchor?.git.branches;
 
+  let latest = anchor;
+
+  for (const candidate of anchors) {
+    if (
+      latest &&
+      (!candidate.checkout.unavailable || latest.checkout.unavailable) &&
+      candidate.checkout.scannedAt.epochMilliseconds > latest.checkout.scannedAt.epochMilliseconds
+    ) {
+      latest = candidate;
+    }
+  }
+
   return {
     path: options.path,
     main,
     linked,
     anchor: anchor ?? null,
+    stashes: latest?.git.stashes ?? { items: [], total: 0 },
     parked: branches ? parkedBranches(trees, branches.items) : [],
     unreportedBranches: branches === undefined ? 0 : branches.total - branches.items.length,
   };

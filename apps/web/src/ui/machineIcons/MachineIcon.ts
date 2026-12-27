@@ -1,6 +1,7 @@
 import { Component } from "effect/ui";
-import { Server, type IconNode } from "lucide";
+import { Box, Server, type IconNode } from "lucide";
 
+import { groupSymbols } from "../groupSymbols.ts";
 import { HostIcon, Icon } from "../Icon.ts";
 import { devices } from "./devices.ts";
 import { shownIcon, type ShownIcon } from "./shownIcon.ts";
@@ -20,6 +21,12 @@ export function LucideSymbol<M>(
   h: Html.H<M>,
   { key, name, className }: { key: string; name: string; className: string },
 ) {
+  const symbol = name === "box" ? Box : groupSymbols.get(name);
+
+  if (symbol) {
+    return Icon(h, symbol, className);
+  }
+
   return LazySymbol(h, {
     key,
     props: { name, className },

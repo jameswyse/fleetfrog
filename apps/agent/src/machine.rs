@@ -2,16 +2,18 @@ use crate::cpu_temperature::read_cpu_celsius;
 use crate::cpu_usage::{SystemTicks, read_ticks};
 use crate::discovery::root_path;
 use crate::disks::read_disks;
+use crate::installed_programs::{Patience, find_in, is_version, program_folders, version_output};
 use crate::memory_usage::{read_memory_used, read_total_memory};
 use crate::network_usage::{Interfaces, read_interfaces, speed_between};
 use crate::paths;
-use crate::process::run_tool;
+use crate::process::{Cancel, run_tool};
 use crate::processor::processor_name;
 use crate::protocol::{
     Cpu, GithubCli, LiveUsage, MachineInfo, MachineModel, NetworkSpeed, SystemInfo, SystemUsage,
     Versions,
 };
 use crate::time::Utc;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -196,10 +198,23 @@ pub fn parse_product_name(output: &str) -> Option<MachineModel> {
     })
 }
 
-pub fn parse_device_tree_model(model: &str) -> Option<MachineModel> {
-    let name = model.trim_end_matches('\0').trim();
-
-    (!name.is_empty()).then(|| MachineModel {
+fn linux_model(tree: Option<&str>, product: Option<&str>) -> Option<MachineModel> {
+    let name = tree
+        .map(|model| model.trim_end_matches('\0').trim())
+        .filter(|model| !model.is_empty())
+        .or_else(|| {
+            product.filter(|name| {
+                !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "" | "system product name"
+                        | "to be filled by o.e.m."
+                        | "default string"
+                        | "none"
+                        | "unknown"
+                )
+            })
+        })?;
+    Some(MachineModel {
         name: name.to_string(),
         detail: None,
     })
@@ -393,7 +408,11 @@ pub fn sysctl_number<T: Default + Copy>(name: &str) -> Option<T> {
     (result == 0).then_some(value)
 }
 
-async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Option<MachineKind> {
+async fn read_kind(
+    model: Option<&MachineModel>,
+    hypervisor: Option<&str>,
+    product: Option<&str>,
+) -> Option<MachineKind> {
     if is_mac() {
         // Intel Macs have no marketing name, but their model identifier shares its prefix.
         if let Some(kind) = model.and_then(|model| kind_from_apple_name(&model.name)) {
@@ -420,7 +439,7 @@ async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Op
     kind_from_firmware(
         read_trimmed("/sys/class/dmi/id/chassis_type").as_deref(),
         read_trimmed("/sys/class/dmi/id/sys_vendor").as_deref(),
-        read_trimmed("/sys/class/dmi/id/product_name").as_deref(),
+        product,
     )
 }
 
@@ -493,12 +512,63 @@ fn uptime_seconds() -> f64 {
         .unwrap_or(0.0)
 }
 
+fn developer_version(output: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(output).ok()?.trim();
+    let number = match text.strip_prefix("Docker version ") {
+        Some(docker) => docker.split(',').next()?,
+        None => text.strip_prefix('v').unwrap_or(text),
+    };
+
+    is_version(number).then(|| number.to_owned())
+}
+
+async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
+    let find = async |name: &'static str| {
+        let folders = folders.clone();
+        let place = format!("A folder with {name}");
+        let search = crate::silent_drives::ask(&place, move || find_in(&folders, name));
+        tokio::time::timeout(Duration::from_secs(1), search)
+            .await
+            .ok()?
+            .ok()?
+    };
+    let (node, pnpm, docker) = tokio::join!(find("node"), find("pnpm"), find("docker"));
+    let path = std::env::join_paths(
+        node.as_deref()
+            .and_then(Path::parent)
+            .into_iter()
+            .chain([Path::new("/usr/bin"), Path::new("/bin")]),
+    )
+    .unwrap_or_else(|_| "/usr/bin:/bin".into());
+    let stop = Cancel::new();
+    let read = async |program: Option<&Path>| {
+        let patience = Patience {
+            answer: Duration::from_secs(1),
+            exit: Duration::from_millis(100),
+        };
+        let output = version_output(program?, &path, patience, &stop).await?;
+
+        developer_version(&output)
+    };
+    let home = paths::home();
+    let (git, node, pnpm, docker) = tokio::join!(
+        run_tool("git", &home, &["--version"]),
+        read(node.as_deref()),
+        read(pnpm.as_deref()),
+        read(docker.as_deref()),
+    );
+
+    Versions {
+        git: git.ok().and_then(|output| parse_git_version(&output)),
+        nodejs: node,
+        pnpm,
+        docker,
+    }
+}
+
 /// Hardware and software facts, read once per connection.
 pub async fn read_system_info() -> SystemInfo {
-    let git = run_tool("git", &paths::home(), &["--version"])
-        .await
-        .ok()
-        .and_then(|output| parse_git_version(&output));
+    let versions = developer_versions(program_folders()).await;
     let now = Utc::now();
     // It exits with a failure on a physical machine, which reads as no hypervisor.
     let hypervisor = if is_mac() {
@@ -508,6 +578,11 @@ pub async fn read_system_info() -> SystemInfo {
             .await
             .ok()
             .and_then(|output| parse_hypervisor(&output))
+    };
+    let product = if !is_mac() && hypervisor.is_none() {
+        read_trimmed("/sys/class/dmi/id/product_name")
+    } else {
+        None
     };
     let model = if is_mac() {
         run_tool(
@@ -519,16 +594,17 @@ pub async fn read_system_info() -> SystemInfo {
         .ok()
         .and_then(|output| parse_product_name(&output))
     } else if hypervisor.is_none() {
-        std::fs::read_to_string("/proc/device-tree/model")
-            .ok()
-            .and_then(|model| parse_device_tree_model(&model))
+        linux_model(
+            read_trimmed("/proc/device-tree/model").as_deref(),
+            product.as_deref(),
+        )
     } else {
         None
     };
 
     SystemInfo {
         os: read_os_name().await,
-        kind: read_kind(model.as_ref(), hypervisor.as_deref())
+        kind: read_kind(model.as_ref(), hypervisor.as_deref(), product.as_deref())
             .await
             .map(MachineKind::into_str),
         model,
@@ -542,7 +618,7 @@ pub async fn read_system_info() -> SystemInfo {
         },
         memory_bytes: read_total_memory().unwrap_or(0),
         booted_at: Utc::from_millis(now.millis() - (uptime_seconds().round() as i64) * 1000),
-        versions: Versions { git },
+        versions,
     }
 }
 
@@ -616,6 +692,7 @@ impl LiveUsageReader {
             load_average: load,
             network_speed,
             cpu_celsius: read_cpu_celsius(),
+            gpu_used_share: crate::gpu_usage::read_gpu_used_share().await,
         }
     }
 }
@@ -630,6 +707,7 @@ impl UsageReader {
         SystemUsage {
             live: self.live.read().await,
             disks: read_disks().await,
+            running_coding_agents: None,
             sampled_at: Utc::now(),
         }
     }
@@ -638,6 +716,49 @@ impl UsageReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn developer_versions_use_an_empty_home_and_skip_tools_that_do_not_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = crate::test_support::Sandbox::new();
+
+        for (name, script) in [
+            ("node", "echo v24.11.0"),
+            (
+                "pnpm",
+                r#"[ "$COREPACK_ENABLE_NETWORK" = 0 ] && [ "$COREPACK_HOME" = "$HOME/corepack" ] && [ -L "$COREPACK_HOME/v1/pnpm" ] && [ "$PWD" -ef "$HOME" ] && [ "$(node --version)" = v24.11.0 ] && echo 10.7.1"#,
+            ),
+            (
+                "docker",
+                "echo 'Docker version 28.0.0, build example'; exit 1",
+            ),
+        ] {
+            let file = sandbox.path(name);
+            std::fs::write(
+                &file,
+                format!("#!/bin/sh\n[ \"$1\" = --version ] || exit 1\n{script}\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let versions = developer_versions(vec![sandbox.path("").into()]).await;
+        assert_eq!(versions.nodejs.as_deref(), Some("24.11.0"));
+        assert_eq!(versions.pnpm.as_deref(), Some("10.7.1"));
+        assert_eq!(versions.docker, None);
+    }
+
+    #[test]
+    fn parses_developer_versions_without_reporting_other_output() {
+        for (answer, expected) in [
+            ("v24.11.0\n", Some("24.11.0")),
+            ("10.7.1\n", Some("10.7.1")),
+            ("Docker version 29.0.2, build 810c4b1\n", Some("29.0.2")),
+            ("Unknown version 10.0", None),
+            ("v24.0.0\nUnexpected output", None),
+        ] {
+            assert_eq!(developer_version(answer.as_bytes()).as_deref(), expected);
+        }
+    }
 
     #[test]
     fn parses_system_tools() {
@@ -664,10 +785,10 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_device_tree_model("Raspberry Pi 4 Model B Rev 1.5\0").map(|model| model.name),
+            linux_model(Some("Raspberry Pi 4 Model B Rev 1.5\0"), None).map(|model| model.name),
             Some("Raspberry Pi 4 Model B Rev 1.5".into())
         );
-        assert_eq!(parse_device_tree_model("\0"), None);
+        assert_eq!(linux_model(Some("\0"), None), None);
         assert_eq!(parse_hypervisor("kvm\n").as_deref(), Some("KVM"));
         assert_eq!(parse_hypervisor("none"), None);
         assert_eq!(
@@ -684,5 +805,19 @@ mod tests {
                 .map(MachineKind::into_str),
             Some("cloud")
         );
+    }
+
+    #[test]
+    fn linux_model_uses_the_firmware_product_without_a_device_tree() {
+        let name = |tree, product| linux_model(tree, product).map(|model| model.name);
+        assert_eq!(
+            name(None, Some("ThinkPad X1")).as_deref(),
+            Some("ThinkPad X1")
+        );
+        assert_eq!(name(Some("Pi\0"), Some("other")).as_deref(), Some("Pi"));
+        assert_eq!(name(Some("\0"), Some("NUC")).as_deref(), Some("NUC"));
+        assert_eq!(name(None, Some("System Product Name")), None);
+        assert_eq!(name(None, Some("To Be Filled By O.E.M.")), None);
+        assert_eq!(name(None, None), None);
     }
 }

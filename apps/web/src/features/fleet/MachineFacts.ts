@@ -4,6 +4,7 @@ import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { buildName } from "@fleetfrog/protocol/domain/buildName";
+import { disksForTotal, type Disk } from "@fleetfrog/protocol/domain/disk";
 
 import { FactTable } from "./FactTable.ts";
 import {
@@ -17,15 +18,12 @@ import type { DateTime } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 
 import type { Fact } from "./FactTable.ts";
 import type { FleetMachine } from "./fleetView.ts";
-
-export const sectionTitle = "text-lg font-semibold tracking-tight";
 
 function describeModel({ model, hypervisor }: SystemInfo) {
   return model === null
@@ -130,7 +128,7 @@ export function MachineFacts<M, R>(
 ) {
   const { info, usage } = machine;
   const { system } = info;
-  const disks = usage?.disks ?? [];
+  const disks = disksForTotal(usage?.disks ?? []);
 
   const column = h.div.class("min-w-0 space-y-6");
 

@@ -48,7 +48,12 @@ export const SystemInfo = Schema.Struct({
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
   memoryBytes: Amount,
   bootedAt: Schema.DateTimeUtc,
-  versions: Schema.Struct({ git: Schema.NullOr(ReportedText) }),
+  versions: Schema.Struct({
+    git: Schema.NullOr(ReportedText),
+    nodejs: Schema.optionalKey(ReportedText),
+    pnpm: Schema.optionalKey(ReportedText),
+    docker: Schema.optionalKey(ReportedText),
+  }),
 });
 export type SystemInfo = typeof SystemInfo.Type;
 
@@ -63,15 +68,19 @@ export const maximumDisks = 100;
 export const SystemUsage = Schema.Struct({
   cpuUsedShare: Schema.NullOr(Share),
   disks: ReportedList(Disk, maximumDisks),
+  runningCodingAgents: Schema.optionalKey(Count),
   memoryUsedBytes: Schema.NullOr(Amount),
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   networkSpeed: Schema.optionalKey(NetworkSpeed),
   cpuCelsius: Schema.optionalKey(Schema.Finite),
+  gpuUsedShare: Schema.optionalKey(Share),
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;
 
-export const LiveUsage = SystemUsage.mapFields(Struct.omit(["disks", "sampledAt"]));
+export const LiveUsage = SystemUsage.mapFields(
+  Struct.omit(["disks", "runningCodingAgents", "sampledAt"]),
+);
 export type LiveUsage = typeof LiveUsage.Type;
 
 const AgentRuntime = Schema.Literals(["node", "rust"]);

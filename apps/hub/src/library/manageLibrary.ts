@@ -1,8 +1,12 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   LibraryFolderNeedsProject,
+  type LibraryFolderRename,
+  LibraryFolderMissing,
+  LibraryFolderTaken,
   LibraryItemMissing,
   LibraryOnlyVersion,
   LibraryPreviewRefused,
@@ -58,6 +62,74 @@ const lockItem = Effect.fnUntraced(function* (owner: UserId, item: string) {
   }
 
   return found;
+});
+
+export const renameFolder = Effect.fn("Library.renameFolder")(function* ({
+  project,
+  folder,
+  name,
+}: typeof LibraryFolderRename.Type) {
+  yield* projectsReady(project);
+
+  yield* transaction(
+    Effect.gen(function* () {
+      const caller = yield* libraryEditor;
+      const { owner } = caller;
+      yield* requireProject(owner, project);
+      yield* lockFolders(owner);
+
+      if ((yield* findFolder(owner, project, folder)) !== folder) {
+        return yield* new LibraryFolderMissing();
+      }
+
+      if (name === folder) {
+        return undefined;
+      }
+
+      const existing = yield* findFolder(owner, project, name);
+
+      if (existing !== null && existing !== folder) {
+        return yield* new LibraryFolderTaken();
+      }
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const changed = yield* sql`update library_items set folder=${name}
+        where owner=${owner} and project_id=${project} and folder=${folder}
+        returning title, last_version>0 as saved, trashed_at is not null as trashed`.pipe(
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(
+            Schema.Array(
+              Schema.Struct({
+                title: Schema.String,
+                saved: Schema.Boolean,
+                trashed: Schema.Boolean,
+              }),
+            ),
+          ),
+        ),
+      );
+
+      if (caller._tag === "Grant" && changed.some(({ trashed }) => trashed)) {
+        return yield* new Denied();
+      }
+
+      const audit = yield* AuditLog;
+
+      for (const item of changed) {
+        if (item.saved) {
+          yield* audit.recordForOwner({
+            owner,
+            by: requesterOf(caller),
+            event: { _tag: "LibraryItemChanged" },
+            detail: { name: item.title, folder: name },
+          });
+        }
+      }
+
+      return undefined;
+    }),
+  );
 });
 
 export const editItem = Effect.fn("Library.edit")(function* ({

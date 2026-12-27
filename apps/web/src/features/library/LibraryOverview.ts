@@ -55,7 +55,7 @@ import {
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -66,6 +66,7 @@ import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { ChangeArchive } from "./archive/ChangeArchive.ts";
 import { EditItem } from "./folders/EditItem.ts";
+import { renamedFolders } from "./folders/renamedFolders.ts";
 import { groupBand } from "./groups/groupBand.ts";
 import { itemSections, waitingItems } from "./groups/itemSections.ts";
 import { LibraryGroup } from "./groups/LibraryGroup.ts";
@@ -296,7 +297,7 @@ export const LibraryOverview = Html.component({
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) =>
         $.evolve({ viewing: null }).run(
-          Command.map(SavePreference.make({ patch: { library: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "library", view), (state) =>
             Message.FinishedSave({ state }),
           ),
         ),
@@ -514,7 +515,16 @@ export const LibraryOverview = Html.component({
                 project,
                 typed,
                 menu: { area, drag },
+                owner: h.props.owner,
                 folderOf: onlyProject(search, project),
+                ...(search.folders?.length && {
+                  renamed: (folder, name) =>
+                    Message.Filtered({
+                      patch: {
+                        folders: renamedFolders(search.folders, folder, name),
+                      },
+                    }),
+                }),
               },
             ));
 
@@ -598,8 +608,8 @@ export const LibraryOverview = Html.component({
           (refined
             ? !searching && PanelLoading(h, "Loading the Library…")
             : project === null
-              ? pageLoadingMark(h)
-              : paneLoadingMark(h)),
+              ? pageLoadingMark(h, "Hub")
+              : paneLoadingMark(h, "Hub")),
         grouped && loaded && day !== null && groupList(day, headingArea),
         !grouped &&
           list !== null &&

@@ -35,11 +35,11 @@ export const TrashPage = Html.component({
       opensAtFragment: true,
       content: [
         admin && connecting
-          ? LoadingTrash(h, { key: "loading" })
+          ? LoadingTrash(h, { key: "loading", props: { reason: "Repositories" } })
           : h.div.class("mx-auto w-full max-w-4xl space-y-10").children(
               admin &&
                 (fleet === null
-                  ? waitingForHub(h, h.queries.fleet, "page")
+                  ? waitingForHub(h, h.queries.fleet, "page", "Repositories")
                   : RepositoryTrash(h, { key: "repositories", props: { fleet } })),
               owner !== null &&
                 LibraryTrash(h, {

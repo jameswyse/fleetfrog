@@ -4,7 +4,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { LoginFailure, LoginRequest } from "@fleetfrog/protocol/dashboard/auth";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
-import { clientAddress } from "../http/serveSocket.ts";
+import { VisitorAddress } from "../http/visitorAddress.ts";
 import { authResponse, forbidden, signedInResponse } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
@@ -39,7 +39,8 @@ export const passwordSignIn = HttpRouter.add(
 
     const { email, password } = body.value;
     const user = yield* users.findByEmail(email);
-    const attempt = { email, address: Option.getOrNull(clientAddress(request)) };
+    const address = yield* VisitorAddress.use((visitor) => visitor.find(request));
+    const attempt = { email, address: Option.getOrNull(address) };
     const wait = yield* throttle.reserve(attempt);
 
     if (Option.isSome(wait)) {

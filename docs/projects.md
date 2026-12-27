@@ -18,9 +18,11 @@ Open **Projects** and choose **Create project**. To start with several at once, 
 
 Then open the project and add its repos, services and folders. You can also organise projects into groups.
 
+In the list beside an open project, your browser remembers which groups you collapse. Opening a project reveals its group.
+
 Right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups. This works in the list of projects and in the one beside an open project.
 
-Use **View › Groups** to edit several groups together. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
+Use **View › Groups** to edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
 
 ## How sessions join a project
 
@@ -28,7 +30,7 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 
 ## Work in a project
 
-In **Repos**, search by name or purpose. Fetch and Pull apply to the repos that match your search and filters.
+In **Repos**, search by name or purpose. Choose **View** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
 
@@ -48,6 +50,8 @@ When something changes, a new record replaces the old one. The earlier versions 
 ## Problems
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
+
+**Projects** shows the most reported open problems. The CLI's `fleetfrog problems` command and the `problems-list` tool give the same ranking across the projects you can read.
 
 Each problem shows how often it's been reported. Agents see the open ones when they start work, and can mark one as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
 

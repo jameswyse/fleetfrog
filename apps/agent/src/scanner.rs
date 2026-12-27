@@ -93,8 +93,9 @@ struct Followed {
 }
 
 struct Sent {
-    content: String,
+    content: Content,
     changed_at: Option<Instant>,
+    reported_at: Instant,
 }
 
 #[derive(Default)]
@@ -158,8 +159,21 @@ pub struct Scanner {
     first_walk: watch::Sender<bool>,
 }
 
-/// A checkout's content with its timestamps blanked, so unchanged checkouts are not resent.
-fn content_key(checkout: &Checkout) -> String {
+#[derive(PartialEq, Eq)]
+struct Content {
+    checkout: String,
+    edited: Option<Utc>,
+}
+
+impl Sent {
+    fn needs_update(&self, current: Content) -> bool {
+        self.content.checkout != current.checkout
+            || (self.content.edited != current.edited
+                && self.reported_at.elapsed() >= Duration::from_secs(60))
+    }
+}
+
+fn content_key(checkout: &Checkout) -> Content {
     let mut blank = checkout.clone();
 
     blank.scanned_at = Utc::EPOCH;
@@ -168,7 +182,14 @@ fn content_key(checkout: &Checkout) -> String {
         github.checked_at = Utc::EPOCH;
     }
 
-    serde_json::to_string(&blank).expect("checkouts encode as JSON")
+    let edited = match &mut blank.status {
+        CheckoutStatus::Read { git } => git.last_edited_at.take(),
+        CheckoutStatus::Failed { .. } => None,
+    };
+    Content {
+        checkout: serde_json::to_string(&blank).expect("checkouts encode as JSON"),
+        edited,
+    }
 }
 
 /// What is at each discovery folder and the Archive folder, so the dashboard can point out a
@@ -514,7 +535,7 @@ impl Scanner {
                     && state
                         .sent
                         .get(&checkout.path)
-                        .is_none_or(|sent| sent.content != content_key(checkout))
+                        .is_none_or(|sent| sent.needs_update(content_key(checkout)))
             })
             .collect()
     }
@@ -611,7 +632,7 @@ impl Scanner {
                 state.sent.remove(path);
             }
         }
-        let keys: Vec<(String, String)> = changed
+        let keys: Vec<(String, Content)> = changed
             .iter()
             .map(|checkout| (checkout.path.clone(), content_key(checkout)))
             .collect();
@@ -657,6 +678,7 @@ impl Scanner {
                 Sent {
                     content,
                     changed_at,
+                    reported_at: Instant::now(),
                 },
             );
         }
@@ -857,7 +879,7 @@ impl Scanner {
 
     fn record_discovery(
         &self,
-        contents: Vec<(String, String)>,
+        contents: Vec<(String, Content)>,
         locations: &[CheckoutLocation],
         finished: Finished,
     ) {
@@ -880,6 +902,7 @@ impl Scanner {
                     Sent {
                         content,
                         changed_at,
+                        reported_at: Instant::now(),
                     },
                 )
             })
@@ -1454,6 +1477,25 @@ impl Scanner {
 #[cfg(test)]
 mod folder_tests {
     use super::*;
+
+    #[test]
+    fn only_edit_times_can_wait_until_the_next_minute() {
+        let content = |key: &str, time| Content {
+            checkout: key.into(),
+            edited: Some(Utc::from_millis(time)),
+        };
+        let mut sent = Sent {
+            content: content("first", 100),
+            changed_at: None,
+            reported_at: Instant::now(),
+        };
+
+        assert!(!sent.needs_update(content("first", 200)));
+        assert!(sent.needs_update(content("second", 200)));
+        sent.reported_at -= Duration::from_secs(60);
+        assert!(sent.needs_update(content("first", 200)));
+        assert!(!sent.needs_update(content("first", 100)));
+    }
 
     #[tokio::test]
     async fn a_readable_replacement_folder_can_receive_new_checkouts() {

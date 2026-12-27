@@ -13,7 +13,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { overviewOptions } from "../overview/overviewMenus.ts";
-import { editView, viewDraft } from "../overview/ViewDialog.ts";
+import { appliedView, editView, viewDraft } from "../overview/ViewDialog.ts";
 import { BuiltInGroup, withBuiltInGroup } from "./builtInGroup.ts";
 import { GroupSet, SaveGroups } from "./groupCommands.ts";
 import {
@@ -37,7 +37,7 @@ const Tab = Schema.Literals(["display", "groups"]);
 const focusName = HtmlCommand.focus(groupName, () => Component.noop);
 
 function makeGroupOptions<C extends string, I>(
-  kind: MemberKind,
+  kind: Exclude<MemberKind, "repository">,
   View: Schema.Codec<OverviewView<C>, I>,
   defaultView: OverviewView<C>,
   column: Schema.Codec<C, string>,
@@ -62,7 +62,7 @@ function makeGroupOptions<C extends string, I>(
     StartedReading: {},
     FailedImage: { error: Schema.String },
     Apply: { view: View },
-    Saved: { state: SaveState, view: View },
+    Saved: { state: SaveState },
   });
 
   return Html.component({
@@ -184,14 +184,21 @@ function makeGroupOptions<C extends string, I>(
               next: result.next,
               revision: groups.revision,
             }),
-            (state) => Message.Saved({ state, view }),
+            (state) => Message.Saved({ state }),
           ),
         );
       },
-      Saved: ($, { state, view }) =>
-        state._tag === "Failed"
-          ? $.evolve({ pending: false, error: state.message })
-          : $.emit(Equal.equals(view, $.props.view) ? Events.Closed() : Events.Applied({ view })),
+      Saved: ($, { state }) => {
+        if (state._tag === "Failed") {
+          return $.evolve({ pending: false, error: state.message });
+        }
+
+        const view = appliedView($.props.view, $.model.draft);
+
+        return $.emit(
+          Equal.equals(view, $.props.view) ? Events.Closed() : Events.Applied({ view }),
+        );
+      },
     },
     view: (h, { groups, tab, draft, pending, reading, error }) => {
       const busy = pending || reading;

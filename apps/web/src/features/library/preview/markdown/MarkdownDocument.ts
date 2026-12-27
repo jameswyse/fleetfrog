@@ -13,6 +13,7 @@ import { countingHighlighter } from "../../../sessions/highlighted.ts";
 import { holdPlace } from "../holdPlace.ts";
 import { PreviewPlace } from "../previewPlace.ts";
 import { documentViews } from "./documentViews.ts";
+import { taskMatching } from "./frontMatter.ts";
 import { SavedDocument } from "./prepareDocument.ts";
 
 import type { FollowedDocument } from "../../../markdown/followBlocks.ts";
@@ -53,7 +54,8 @@ const ticksAfter = (ticks: ShownTicks | null, version: number) =>
 const versionOf = ({ files }: SavedDocument, path: string) =>
   files.find((file) => file.path === path)?.version ?? 0;
 
-const read = ({ text, emoji }: SavedDocument) => readMarkdown(text, emoji);
+const read = ({ text, properties, emoji }: SavedDocument) =>
+  readMarkdown(text.slice(properties.length), emoji);
 
 export const MarkdownDocument = Html.component({
   name: "MarkdownDocument",
@@ -88,7 +90,11 @@ export const MarkdownDocument = Html.component({
 
       const followed = props.isDraft
         ? { ...after, changed: new Set<number>() }
-        : withoutTicked(after, ticksAfter(ticks, version));
+        : withoutTicked(
+            after,
+            ticksAfter(ticks, version),
+            taskMatching(saved.text, saved.properties.length),
+          );
 
       return $.evolve({ followed, version })
         .emit(Events.Changed({ marked: followed.changed.size > 0 }))
@@ -99,7 +105,13 @@ export const MarkdownDocument = Html.component({
   },
   view: (h, { followed, version }) => {
     const { saved, path, place, ticks, isDraft } = h.props;
-    const shown = withTicks(followed, ticksAfter(ticks, version));
+
+    const shown = withTicks(
+      followed,
+      ticksAfter(ticks, version),
+      taskMatching(saved.text, saved.properties.length),
+    );
+
     const list = tasksIn(shown);
     const highlighter = countingHighlighter("");
 
@@ -119,6 +131,28 @@ export const MarkdownDocument = Html.component({
     });
 
     return h.div.onMount(holdPlace()).children(
+      saved.properties.rows.length > 0 &&
+        h.table
+          .key("properties")
+          .attr("aria-label", "Document properties")
+          .class("mb-5 w-full table-fixed text-start text-sm wrap-anywhere")
+          .children(
+            h.tbody
+              .class("divide-y divide-line")
+              .children(
+                ...saved.properties.rows.map(({ name, value }) =>
+                  h.tr
+                    .key(name)
+                    .children(
+                      h.th
+                        .attr("scope", "row")
+                        .class("w-1/3 py-1.5 pe-4 text-start align-top font-medium text-ink-muted")
+                        .children(name),
+                      h.td.attr("dir", "auto").class("py-1.5 whitespace-pre-wrap").children(value),
+                    ),
+                ),
+              ),
+          ),
       drawMarkdown(h, shown, { highlighter, anchor: documentAnchor, views })
         .attr("dir", "auto")
         .class("space-y-3 wrap-break-word")

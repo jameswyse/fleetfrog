@@ -168,7 +168,7 @@ test(
 );
 
 test(
-  "trashing, restoring and erasing are each recorded once, and automatic erasure isn't",
+  "trashing, restoring and erasing are each recorded once, including automatic erasure",
   liveEffect(() =>
     Effect.gen(function* () {
       const { dashboard, save, libraryUpkeep, sql } = yield* librarySetup;
@@ -189,6 +189,7 @@ test(
       yield* dashboard("TrashFromLibrary", { item: expired.item, version: null });
       yield* sql`update library_items set trashed_at=now()-interval '31 days'`;
       yield* libraryUpkeep.sweep;
+      yield* libraryUpkeep.sweep;
 
       assert.deepEqual(yield* recordedEvents(sql, ["Library"]), [
         "LibraryVersionSaved",
@@ -199,7 +200,47 @@ test(
         "LibraryTrashed",
         "LibraryErased",
         "LibraryTrashed",
+        "LibraryExpired",
       ]);
+      assert.deepEqual((yield* recordedEntries(sql, ["Library"])).at(-1), {
+        event: { _tag: "LibraryExpired" },
+        by: null,
+        detail: { name: "Lid drawing" },
+      });
+    }),
+  ),
+);
+
+test(
+  "the trash sweep records expired versions but leaves recent ones alone",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, libraryUpkeep, sql } = yield* librarySetup;
+      const { item } = yield* save(report);
+
+      for (const version of [1, 2]) {
+        yield* save(
+          { "report.md": String(version) },
+          { to: { _tag: "Version", item, expectedVersion: version } },
+        );
+        yield* dashboard("TrashFromLibrary", { item, version });
+      }
+
+      yield* sql`update library_versions set trashed_at=now()-interval '31 days' where item_id=${item} and number=1`;
+      yield* libraryUpkeep.sweep;
+      yield* libraryUpkeep.sweep;
+      const entries = yield* recordedEntries(sql, ["Library"]);
+
+      assert.deepEqual(
+        entries.filter(({ event }) => event._tag === "LibraryExpired"),
+        [
+          {
+            event: { _tag: "LibraryExpired" },
+            by: null,
+            detail: { name: "Lid drawing", version: 1 },
+          },
+        ],
+      );
     }),
   ),
 );
@@ -815,6 +856,13 @@ test(
       assert.equal((yield* download(saved, "report.md", asReader)).status, 404);
       yield* dashboard("RestoreToLibrary", only);
       assert.equal((yield* dashboard("LibraryItem", { item })).versions.length, 2);
+      yield* dashboard("TrashFromLibrary", { item, version: 2 });
+      assert.match(yield* dashboard("LibraryItem", { item }), {
+        lastVersion: 2,
+        shown: { version: 1 },
+      });
+      assert(!Object.hasOwn(yield* reader.client("LibraryItem", { item }), "lastVersion"));
+      yield* dashboard("RestoreToLibrary", { item, version: 2 });
 
       const whole = { item, version: null };
       yield* dashboard("TrashFromLibrary", whole);

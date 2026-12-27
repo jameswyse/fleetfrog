@@ -2698,7 +2698,7 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     world.write(&antigravity_log(TWO), forked, 20);
     for file in [
         format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/logs/transcript.jsonl"),
-        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/tasks/task-15.log"),
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/tasks/task-16.log"),
         format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/plan.md"),
         format!("{ANTIGRAVITY_HOME}/conversations/{THREE}.pb"),
         format!("{ANTIGRAVITY_HOME}/history.jsonl"),
@@ -2750,6 +2750,88 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     assert_eq!(bodies(&fork.events()[copied..]), ["Rake the leaves again."]);
     assert_eq!(usage_counted(&fork), usage_counted(&session));
     assert!(!json!(world.state().batches).to_string().contains(secret));
+}
+
+#[tokio::test]
+async fn antigravity_collects_late_task_output_only_for_its_running_command() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let task = |session: &str| {
+        format!("{ANTIGRAVITY_HOME}/brain/{session}/.system_generated/tasks/task-15.log")
+    };
+    let log = antigravity_log(ONE);
+    world.write(&log, ANTIGRAVITY, 30);
+    world.write(&antigravity_log(TWO), ANTIGRAVITY, 30);
+    world.write(&antigravity_log(THREE), ANTIGRAVITY, 30);
+    world.write("unrelated/task-15.log", "private marker", 40);
+    let linked = world.path(&task(TWO));
+    fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    symlink(world.path("unrelated/task-15.log"), linked).unwrap();
+    symlink(
+        world.path("unrelated"),
+        world.path(&task(THREE)).parent().unwrap(),
+    )
+    .unwrap();
+    world.write(&task(ONE), "Watering started.", 0);
+    world.start();
+
+    let keys = [ONE, TWO, THREE].map(|session| key("antigravity", session, None));
+    world.until_collected(&keys).await;
+    let earlier = world.stored(&keys[0]).events();
+    let result = |events: &[Value]| {
+        events
+            .iter()
+            .find(|e| {
+                e["kind"] == "result"
+                    && e["body"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("task-15"))
+            })
+            .unwrap()["body"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(!result(&earlier).contains("Watering started."));
+    assert!(
+        !json!(world.state().batches)
+            .to_string()
+            .contains("private marker")
+    );
+
+    let next = antigravity_prompt(27, "Count the flowers.");
+    world.write(&log, format!("{ANTIGRAVITY}{next}"), 0);
+    world.check_again();
+    world
+        .until("the new prompt while the command is active", |state| {
+            let session = &state.stored[&keys[0]];
+            session.is_complete() && bodies(&session.events()).contains(&"Count the flowers.")
+        })
+        .await;
+    assert!(!result(&world.stored(&keys[0]).events()).contains("Watering started."));
+
+    world.write(
+        &task(ONE),
+        "Watering finished.\npassword: orchard-1234!",
+        35,
+    );
+    world.check_again();
+    world
+        .until("the later command output", |state| {
+            state.stored.get(&keys[0]).is_some_and(|session| {
+                session.is_complete()
+                    && session.events().iter().any(|e| {
+                        e["body"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("Watering finished."))
+                    })
+            })
+        })
+        .await;
+    let updated = world.stored(&keys[0]).events();
+    assert_eq!(updated.len(), earlier.len() + 1);
+    assert!(result(&updated).contains("[redacted]"));
+    assert!(!result(&updated).contains("orchard"));
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@ use super::{
     connection::Account,
     page::{one_line, shell_word},
     terminal::Screen,
+    views::action_detail as detail,
 };
 use serde_json::{Map, Value, json};
 use std::io::{self, IsTerminal, Write};
@@ -235,6 +236,36 @@ impl Account {
                 _ => {}
             }
         }
+        if area == "pull"
+            && (request
+                .paths
+                .iter()
+                .any(|field| field.starts_with("machine-id="))
+                || args["input"].get("machineId").is_some()
+                || args["input"].get("machine-id").is_some())
+        {
+            query["cleanOnly"] = json!(true);
+        }
+        let reviewed_machine = if !write && !request.paths.is_empty() {
+            let [field] = request.paths.as_slice() else {
+                return Err(invalid("Give machine-id only once."));
+            };
+            let name = field
+                .strip_prefix("machine-id=")
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| invalid("Give machine-id=<machine>."))?;
+            if !query["target"]
+                .as_str()
+                .is_some_and(|target| target.starts_with("remote:") || target.starts_with("root:"))
+            {
+                return Err(invalid("Use machine-id with a repository target."));
+            }
+            let mut filter = json!({"machine":name});
+            self.resolve("machines-show", &mut filter).await?;
+            Some(filter["machine"].take())
+        } else {
+            None
+        };
         let mut page = match self.call("actions-list", query.clone()).await {
             Err(error) if !fleet && query["area"].is_string() => {
                 let all = self.call("actions-list", json!({})).await?;
@@ -251,6 +282,15 @@ impl Account {
             }
             answer => answer?,
         };
+        if let Some(machine) = reviewed_machine.as_ref().and_then(Value::as_str) {
+            if let Some(copies) = page["current"].as_array_mut() {
+                copies.retain(|copy| copy["machineId"] == machine);
+            }
+            if let Some(revision) = page["revision"].as_str() {
+                page["revision"] = json!(format!("{machine}:{revision}"));
+            }
+            page["reviewedMachine"] = json!(machine);
+        }
         if let Some(areas) = page["areas"].as_array_mut() {
             areas.retain(|a| command.fleet_areas.iter().any(|n| a == n) == fleet);
         }
@@ -310,9 +350,50 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             given.insert("machine-id".to_owned(), filter["machine"].take());
         }
+        let machine_pull = if area == "pull" {
+            given.remove("machine-id")
+        } else {
+            None
+        };
+        let mut skipped = Vec::new();
+        if let Some(machine) = &machine_pull {
+            if given.contains_key("targets")
+                || !query["target"].as_str().is_some_and(|target| {
+                    target.starts_with("remote:") || target.starts_with("root:")
+                })
+            {
+                return Err(invalid(
+                    "Use machine-id with a repository target and without explicit targets.",
+                ));
+            }
+            given.insert("clean-only".into(), json!(true));
+            for copy in page["current"].as_array().into_iter().flatten() {
+                if copy["machineId"] == *machine && !copy["blocked"].is_null() {
+                    let reason = copy["blocked"]
+                        .as_str()
+                        .map_or_else(|| detail(&copy["blocked"]), str::to_owned);
+                    skipped.push(json!({"path":copy["path"],"reason":reason}));
+                }
+            }
+        }
         if area == "pull" && !given.contains_key("targets") {
+            let copies = if let Some(machine) = &machine_pull {
+                json!(
+                    page["current"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|copy| { copy["machineId"] == *machine })
+                        .collect::<Vec<_>>()
+                )
+            } else {
+                page["current"].clone()
+            };
+            if !skipped.is_empty() && skipped.len() == copies.as_array().map_or(0, Vec::len) {
+                return Ok(json!({"skipped":skipped}));
+            }
             let ready = everything_ready(
-                &page["current"],
+                &copies,
                 &["machineId", "repositoryKey", "path"],
                 "None of these copies can be pulled. Run fleetfrog actions pull --target <target> to see why.",
             )?;
@@ -380,6 +461,15 @@ impl Account {
             .as_str()
             .or_else(|| page["revision"].as_str())
             .ok_or("No settings revision available.")?;
+        let revision = machine_pull
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(|machine| {
+                revision
+                    .split_once(':')
+                    .and_then(|(reviewed, value)| (reviewed == machine).then_some(value))
+            })
+            .unwrap_or(revision);
         if !request.yes && args.get("revision").is_none() {
             if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
                 return Err(invalid(
@@ -412,12 +502,15 @@ impl Account {
                 return Ok(json!({"changed":false}));
             }
         }
-        let done = self
+        let mut done = self
             .call(
                 "actions-run",
                 json!({"action":action,"revision":revision,"input":input}),
             )
             .await?;
+        if !skipped.is_empty() {
+            done["skipped"] = json!(skipped);
+        }
         match done["result"]["inspectionId"].as_str() {
             Some(id) => self.finished_inspection(id).await,
             None => Ok(done),

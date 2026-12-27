@@ -226,6 +226,7 @@ const preferences = {
   localWork: LocalWorkView,
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
+  fahrenheit: Schema.Boolean,
   fleet: FleetView,
   machine: MachineView,
   projects: ProjectsView,
@@ -238,6 +239,7 @@ const preferences = {
 
 export const Preferences = Schema.Struct({
   ...preferences,
+  fahrenheit: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   gridColumns: GridColumns.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultGridColumns))),
   repositoryView: RepositoryView.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("local-work" as const)),
@@ -254,7 +256,32 @@ export const Preferences = Schema.Struct({
 });
 export type Preferences = typeof Preferences.Type;
 
-export const PreferencesPatch = Schema.Struct(Struct.map(preferences, Schema.optionalKey)).check(
+function viewPatch<const Fields extends Schema.Struct.Fields>(fields: Fields) {
+  return Schema.Struct(Struct.map(fields, Schema.optionalKey));
+}
+
+const patches = {
+  ...preferences,
+  gridColumns: viewPatch(GridColumns.fields),
+  localWork: viewPatch(LocalWorkView.fields),
+  fleet: viewPatch({ ...FleetView.fields, columnOrder: FleetView.fields.columnOrder.to }),
+  projects: viewPatch({ ...ProjectsView.fields, columnOrder: ProjectsView.fields.columnOrder.to }),
+  sessions: viewPatch({
+    ...SessionsView.fields,
+    order: SessionsView.fields.order.to,
+    nested: SessionsView.fields.nested.to,
+    columnOrder: SessionsView.fields.columnOrder.to,
+  }),
+  library: viewPatch({
+    ...LibraryView.fields,
+    smallTiles: LibraryView.fields.smallTiles.to,
+    sections: LibraryView.fields.sections.to,
+    sidebar: LibraryView.fields.sidebar.to,
+    columnOrder: LibraryView.fields.columnOrder.to,
+  }),
+};
+
+export const PreferencesPatch = Schema.Struct(Struct.map(patches, Schema.optionalKey)).check(
   Schema.isMinProperties(1),
 );
 export type PreferencesPatch = typeof PreferencesPatch.Type;
@@ -265,6 +292,7 @@ export const defaultPreferences: Preferences = {
   localWork: defaultLocalWorkView,
   colorScheme: "system",
   blurPersonal: false,
+  fahrenheit: false,
   fleet: defaultFleetView,
   machine: defaultMachineView,
   projects: defaultProjectsView,
@@ -285,14 +313,17 @@ function changeUsage(saved: UsageView, patch: UsageView): UsageView {
   };
 }
 
-export function changePreferences(
-  saved: Preferences,
-  { usage = {}, machine, ...replaced }: PreferencesPatch,
-): Preferences {
+export function changePreferences(saved: Preferences, patch: PreferencesPatch): Preferences {
   return {
     ...saved,
-    ...replaced,
-    usage: changeUsage(saved.usage, usage),
-    machine: { ...saved.machine, ...machine },
+    ...patch,
+    usage: changeUsage(saved.usage, patch.usage ?? {}),
+    machine: { ...saved.machine, ...patch.machine },
+    gridColumns: { ...saved.gridColumns, ...patch.gridColumns },
+    localWork: { ...saved.localWork, ...patch.localWork },
+    fleet: { ...saved.fleet, ...patch.fleet },
+    projects: { ...saved.projects, ...patch.projects },
+    sessions: { ...saved.sessions, ...patch.sessions },
+    library: { ...saved.library, ...patch.library },
   };
 }

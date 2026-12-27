@@ -51,6 +51,7 @@ import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQuer
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { addressIn } from "./preview/fileVersions.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
+import { ReadingPosition, readPosition } from "./preview/readingPosition.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
 import { DeleteItem } from "./trash/DeleteItem.ts";
@@ -72,6 +73,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
   Pictured: { item: LibraryPreview },
   Edited: { path: Schema.String },
+  Located: { path: Schema.String, position: ReadingPosition },
   SavedText: { version: Schema.Int },
   ClosedEditor: {},
   Retried: {},
@@ -94,6 +96,8 @@ const iconButton =
 
 const latestOf = ({ params: { item }, search }: ItemRoute) =>
   AppRoute.LibraryItem({ params: { item }, search: openedFrom(search.project) });
+
+const atStart = { progress: 0, excerpt: "" };
 
 const heading = Html.ref("Library item title", "h1");
 
@@ -208,8 +212,12 @@ export const LibraryItemPage = Html.component({
     problem: Schema.NullOr(Schema.String),
     adding: Schema.NullOr(Saving.cases.Version),
     unfolded: Schema.Array(Schema.Int),
+    position: ReadingPosition,
     editing: Schema.NullOr(
-      Schema.Struct({ path: Schema.String, saved: Schema.NullOr(Schema.Int) }),
+      Schema.Struct({
+        path: Schema.String,
+        saved: Schema.NullOr(Schema.Int),
+      }),
     ),
   }),
   message: Message,
@@ -252,6 +260,7 @@ export const LibraryItemPage = Html.component({
       problem: null,
       adding: null,
       unfolded: [],
+      position: atStart,
       editing: null,
     }),
     onPropsChange: ({ route }, previous) =>
@@ -267,15 +276,21 @@ export const LibraryItemPage = Html.component({
         });
       },
       ChoseFile: ($, { path }) =>
-        $.run(
-          Router.replace(AppRoute, {
-            ...$.props.route,
-            search: { ...$.props.route.search, file: path },
-          }).pipe(Command.asNoop),
-        ),
+        $.evolve({ position: atStart })
+          .run(
+            Router.replace(AppRoute, {
+              ...$.props.route,
+              search: { ...$.props.route.search, file: path },
+            }).pipe(Command.asNoop),
+          )
+          .run(focusHeading),
       Pictured: ($, { item }) =>
         $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
-      Edited: ($, { path }) => $.evolve({ editing: { path, saved: null } }),
+      Edited: ($, { path }) =>
+        $.run(
+          Command.map(readPosition.make({}), (position) => Message.Located({ path, position })),
+        ),
+      Located: ($, { path, position }) => $.evolve({ position, editing: { path, saved: null } }),
       SavedText: ($, { version }) =>
         $.evolve({ editing: (editing) => editing && { ...editing, saved: version } }).run(
           refreshItem.make({}),
@@ -328,7 +343,7 @@ export const LibraryItemPage = Html.component({
         }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
-      LeftItem: ($) => $.evolve({ adding: null, unfolded: [], editing: null }),
+      LeftItem: ($) => $.evolve({ adding: null, unfolded: [], position: atStart, editing: null }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -343,7 +358,7 @@ export const LibraryItemPage = Html.component({
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h, { opened, deleted, problem, adding, unfolded, editing }) => {
+    view: (h, { opened, deleted, problem, adding, unfolded, editing, position: reading }) => {
       const { owner, route, overview } = h.props;
       const { project } = route.search;
       const search = openedFrom(project);
@@ -524,7 +539,10 @@ export const LibraryItemPage = Html.component({
             .key("body")
             .class(body)
             .children(
-              loadingFrame(h, opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
+              loadingFrame(
+                h,
+                opened ? paneLoadingMark(h, "Hub", "size-full") : pageLoadingMark(h, "Hub"),
+              ),
             ),
         );
       }
@@ -548,6 +566,8 @@ export const LibraryItemPage = Html.component({
         (editing.saved !== null && item.shown.version >= editing.saved)
           ? null
           : editing.path;
+
+      const editorFile = addressIn(item.item, item.shown.version, new Map());
 
       const editedFile =
         item.shown.files.find((other) => other.path === editedPath && !other.missing) ?? null;
@@ -584,21 +604,22 @@ export const LibraryItemPage = Html.component({
                     }),
                   item.decisions.length > 0 && itemDecisions(h, item),
                 ),
-            editedPath !== null
+            editing !== null && editedPath !== null
               ? LazyTextEditor(h, {
                   key: "editor",
                   props: {
                     place: { owner, item: item.item, path: editedPath },
+                    position: reading,
                     latest: editedFile && {
                       version: item.shown.version,
                       sha256: editedFile.sha256,
                       size: editedFile.size,
                       address: libraryFileAddress(item.item, item.shown.version, editedPath),
                     },
-                    files: Arr.map(
-                      item.shown.files,
-                      addressIn(item.item, item.shown.version, new Map()),
-                    ),
+                    files: Arr.map(item.shown.files, (source) => ({
+                      ...editorFile(source),
+                      sha256: source.sha256,
+                    })),
                     drawn: mediaTypeOf(editedPath) === "text/markdown",
                     locked: !current,
                   },
@@ -617,18 +638,20 @@ export const LibraryItemPage = Html.component({
                             "Reload the page to try again.",
                             Button(h, { onPress: Message.ClosedEditor() }).children("Close editor"),
                           )
-                        : paneLoadingMark(h),
+                        : paneLoadingMark(h, "Page"),
                     ),
                 })
               : FilePreview(h, {
                   key: AppRoute.printPath(route),
                   props: {
                     owner,
+                    progress: route._tag === "LibraryItem" ? reading.progress : 0,
                     editable: current && available && route._tag === "LibraryItem",
                     item: item.item,
                     title: item.title,
                     kind: shown.kind,
                     version: item.shown.version,
+                    lastVersion: item.lastVersion ?? item.shown.version,
                     versions: item.versions.map(({ version }) => version),
                     savedBy: saverName(shown),
                     savedAt: instant(shown.savedAt),

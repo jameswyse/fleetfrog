@@ -112,6 +112,18 @@ const shownRepository = {
   path: Schema.optionalKey(Schema.String),
 };
 
+export const CopyState = Schema.Literals([
+  "finished",
+  "edits",
+  "merged",
+  "main",
+  "worktrees",
+  "rebuildable",
+]);
+
+export const CopyAge = Schema.Literals(["7", "30", "90"]);
+export const CopySort = Schema.Literals(["oldest", "rebuildable", "repo"]);
+
 export const MachineTab = Schema.Literals(["repos", "disk", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
@@ -197,6 +209,20 @@ export const AppRoute = Route.union({
       machine: Schema.optionalKey(MachineId),
       project: Schema.optionalKey(ProjectId),
       group: Schema.optionalKey(RepositoryGroupId),
+      page: Schema.optionalKey(Count),
+    },
+  }),
+  CleanUp: Route.make("/repos/clean-up", {
+    search: {
+      q: Schema.optionalKey(searchText),
+      machine: Schema.optionalKey(MachineId),
+      repo: Schema.optionalKey(RepositoryKey),
+      on: Schema.optionalKey(MachineId),
+      from: Schema.optionalKey(Schema.String),
+      path: Schema.optionalKey(Schema.String),
+      sort: Schema.optionalKey(CopySort),
+      show: Schema.optionalKey(CopyState),
+      age: Schema.optionalKey(CopyAge),
       page: Schema.optionalKey(Count),
     },
   }),
@@ -359,6 +385,7 @@ export const titles = {
   Repositories: "Repos",
   RepositoryGrid: "Repos",
   LocalWork: "Repos",
+  CleanUp: "Repos",
   PullRequests: "Repos",
   Account: "Profile",
   RetiredActivity: "Audit log",

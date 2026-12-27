@@ -11,7 +11,6 @@ import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { besideToasts } from "#/ui/testToasts.ts";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultFleetView, type FleetView } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testSessionHub } from "../sessions/testSessions.ts";
@@ -34,6 +33,7 @@ import {
 import { boat, boatReading, compost, exeDev, onlyBoat } from "./testSandboxes.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 import type { CloudSandboxesStatus } from "@fleetfrog/protocol/domain/sandbox";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -183,7 +183,7 @@ test(
         yield* play.click(groups);
         yield* play.click(button("Apply"));
         assert.deepEqual(yield* Queue.take(saves), {
-          fleet: { ...defaultFleetView, hiddenColumns: [], grouped: false },
+          fleet: { grouped: false },
         });
         yield* play.expect(heading).toBeAbsent();
 
@@ -468,6 +468,26 @@ test(
 );
 
 test(
+  "clearing a linked group with only one machine keeps focus when Filters disappears",
+  testEffect(() =>
+    withFleet(
+      ({ play, router }) =>
+        Effect.gen(function* () {
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+          yield* play.click(button("Apply"));
+          yield* router.navigate(AppRoute.Fleet.href({ search: { group: homelab.id } }));
+          yield* play.click(button(/^Remove filter: Homelab/));
+          yield* play.expect(button("Filters")).toBeAbsent();
+          yield* play.expect(button("View options")).toBeFocused();
+          assert.equal(router.location().url, AppRoute.Fleet.href());
+        }),
+      { shown: { ...grouped, machines: grouped.machines.slice(0, 1) } },
+    ),
+  ),
+);
+
+test(
   "a link to a group shows only its machines to someone who has groups off, until they choose All",
   testEffect(() =>
     withFleet(({ play, router }) =>
@@ -485,6 +505,7 @@ test(
         yield* play.click(button(/^All/));
         yield* play.expect(link("laptop")).toExist();
         yield* play.expect(button(/^Homelab\d/)).toBeAbsent();
+        yield* play.expect(button("Filters")).toBeFocused();
         assert.equal(router.location().url, AppRoute.Fleet.href());
       }),
     ),
@@ -713,7 +734,7 @@ test(
           assert.equal(play.root.query(HtmlLocator.role("option", { name: "Cost" })), undefined);
           yield* play.click(button("Hide all"));
           yield* play.click(button("Apply"));
-          assert((yield* Queue.take(saves)).fleet?.hiddenColumns.includes("cost"));
+          assert((yield* Queue.take(saves)).fleet?.hiddenColumns?.includes("cost"));
         }),
       {
         costs,
@@ -1217,49 +1238,57 @@ test(
   ),
 );
 
-test(
-  "Needs attention shows the disk and usable space even when Disk is hidden",
-  testEffect(() =>
-    withFleet(
-      ({ play }) =>
-        Effect.sync(() => {
-          assert.equal(
-            play.root.get(
-              HtmlLocator.role("link", { name: /Disk is 90% full, with 10 GB available/ }),
-            ).attrs?.href,
-            AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: "disk" } }),
-          );
-        }),
-      {
-        hiddenColumns: ["disk"],
-        route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
-        shown: {
-          ...fleet,
-          machines: [
-            {
-              ...machine,
-              usage: {
-                cpuUsedShare: null,
-                memoryUsedBytes: null,
-                loadAverage: [0, 0, 0],
-                sampledAt: at,
-                disks: [
-                  {
-                    name: "/",
-                    holdsHome: true,
-                    totalBytes: 100e9,
-                    freeBytes: 1e9,
-                    purgeableBytes: 9e9,
-                  },
-                ],
+for (const repositories of [true, false]) {
+  test(
+    `Needs attention shows usable space and links to ${repositories ? "Clean up" : "Disk"} even when Disk is hidden`,
+    testEffect(() =>
+      withFleet(
+        ({ play }) =>
+          Effect.sync(() => {
+            assert.equal(
+              play.root.get(
+                HtmlLocator.role("link", { name: /Disk is 90% full, with 10 GB available/ }),
+              ).attrs?.href,
+              repositories
+                ? AppRoute.CleanUp.href({ search: { machine: machine.id } })
+                : AppRoute.Machine.href({
+                    params: { machineId: machine.id },
+                    search: { tab: "disk" },
+                  }),
+            );
+          }),
+        {
+          hiddenColumns: ["disk"],
+          route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
+          shown: {
+            ...fleet,
+            machines: [
+              {
+                ...machine,
+                features: { ...machine.features, repositories },
+                usage: {
+                  cpuUsedShare: null,
+                  memoryUsedBytes: null,
+                  loadAverage: [0, 0, 0],
+                  sampledAt: at,
+                  disks: [
+                    {
+                      name: "/",
+                      holdsHome: true,
+                      totalBytes: 100e9,
+                      freeBytes: 1e9,
+                      purgeableBytes: 9e9,
+                    },
+                  ],
+                },
               },
-            },
-          ],
+            ],
+          },
         },
-      },
+      ),
     ),
-  ),
-);
+  );
+}
 
 test(
   "a repository can have a Git status without a machine alert or any changes to sync",

@@ -38,9 +38,11 @@ import { menuChoice, menuRow, DisplayOptions } from "../overview/overviewMenus.t
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
+import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects, reopenRefused } from "../projects/projectCommands.ts";
+import { numbered } from "./eventPlace.ts";
 import { sessionMoved } from "./SessionChangeDialog.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
@@ -61,6 +63,7 @@ import {
   CountSessions,
   isSearchable,
   ListSessions,
+  LastSuccessfulCommand,
   refreshSessions,
   SearchText,
   Today,
@@ -190,6 +193,25 @@ export const SessionsOverview = Html.component({
           ? Message.Read({ refused: isNextRefused(result.value) })
           : undefined,
     },
+    lastCommand: {
+      query: LastSuccessfulCommand,
+      args: ({ queries }) => {
+        const { sessions } = queries;
+
+        if (!AsyncResult.isSuccess(sessions) || !sessions.value.items.length) {
+          return undefined;
+        }
+
+        const listed = sessions.value.pages[0]?.listing;
+
+        return listed &&
+          isSearchable(listed.text) &&
+          listed.filter.projects?.length === 1 &&
+          listed.filter.projects[0]
+          ? listed
+          : undefined;
+      },
+    },
   },
 })
   .make({
@@ -256,7 +278,7 @@ export const SessionsOverview = Html.component({
 
         const updated = apply
           ? next.run(
-              Command.map(SavePreference.make({ patch: { sessions: apply } }), (state) =>
+              Command.map(saveView($.queries.preferences, "sessions", apply), (state) =>
                 Message.FinishedSave({ state }),
               ),
             )
@@ -366,6 +388,18 @@ export const SessionsOverview = Html.component({
       const searching =
         searchable && !nothing && failure === undefined && (answersEarlierRequest || list === null);
 
+      const { lastCommand } = h.queries;
+
+      const command =
+        searchable &&
+        !searching &&
+        !failure &&
+        AsyncResult.isSuccess(lastCommand) &&
+        !lastCommand.waiting &&
+        Equal.equals(lastCommand.value.listing, requested)
+          ? lastCommand.value.command
+          : undefined;
+
       const searchedTo = list?.pages.at(-1)?.searchedTo;
 
       const paused =
@@ -459,6 +493,35 @@ export const SessionsOverview = Html.component({
           onRetry: Message.Retried(),
         }),
         failed,
+        command &&
+          h.a
+            .key("last-command")
+            .attr(
+              "href",
+              AppRoute.Session.href({
+                params: { session: command.session },
+                search: {
+                  ...openedFrom(project),
+                  at: command.prompt,
+                  ...numbered(command.numbering),
+                  view: "timeline",
+                  step: `tool-${command.ordinal}`,
+                },
+              }),
+            )
+            .class("group flex min-h-11 min-w-0 flex-col justify-center gap-1 text-sm")
+            .children(
+              h.span
+                .class("truncate text-ink-muted")
+                .children(
+                  command.title
+                    ? `Last successful command in ${command.title}`
+                    : "Last successful command",
+                ),
+              h.code
+                .class("line-clamp-2 wrap-anywhere text-accent-text group-hover:underline")
+                .children(command.summary),
+            ),
         failure === undefined &&
           awaitsRows &&
           (list === null || sessions.waiting) &&
@@ -466,8 +529,8 @@ export const SessionsOverview = Html.component({
           (refined
             ? !searching && PanelLoading(h, "Loading sessions…")
             : project === null
-              ? pageLoadingMark(h)
-              : paneLoadingMark(h)),
+              ? pageLoadingMark(h, "Hub")
+              : paneLoadingMark(h, "Hub")),
         list !== null &&
           day !== null &&
           filter !== null &&
@@ -569,6 +632,7 @@ export const SessionsOverview = Html.component({
       Today.layer,
       TypedText.layer,
       ListSessions.layer,
+      LastSuccessfulCommand.layer,
       CountSessions.layer,
     ]),
   );

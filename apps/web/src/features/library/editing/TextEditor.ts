@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { X } from "lucide";
+import { ArrowDown, ArrowUp, Search, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -11,14 +11,17 @@ import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 
 import { linkScroller } from "../../markdown/followLinks.ts";
+import { matchesOf } from "../../sessions/highlighted.ts";
 import { refreshItem } from "../libraryQueries.ts";
 import { MarkdownDocument } from "../preview/markdown/MarkdownDocument.ts";
 import { PreviewFile } from "../preview/previewFile.ts";
+import { ReadingPosition, restoreReading } from "../preview/readingPosition.ts";
 import { DraftPreview } from "./DraftPreview.ts";
 import { dropDraft } from "./drafts.ts";
 import { Base, Opening, OpenText, SaveOutcome, SaveTyped } from "./editText.ts";
 import { keepTyped } from "./keepTyped.ts";
 import { TextPlace } from "./SaveText.ts";
+import { showMatch } from "./selectText.ts";
 
 import type { View } from "effect/ui";
 
@@ -29,6 +32,10 @@ const Pane = Schema.Literals(["write", "preview"]);
 const Message = UiSchema.TaggedEnum({
   Answered: { opening: Opening },
   RequestedLatest: {},
+  Find: {},
+  Searched: { phrase: Schema.String },
+  Stepped: { backwards: Schema.Boolean },
+  ClosedFind: {},
   Typed: { text: Schema.String },
   Kept: { kept: Schema.Boolean },
   Chose: { pane: Pane },
@@ -60,6 +67,28 @@ const Latest = Schema.Struct({
   address: Schema.String,
 });
 
+const EditorFiles = Schema.Array(Schema.Struct({ ...PreviewFile.fields, sha256: Schema.String }));
+
+function companionsChanged(
+  before: typeof EditorFiles.Type,
+  after: typeof EditorFiles.Type,
+  path: string,
+) {
+  if (before.length !== after.length) {
+    return true;
+  }
+
+  if (before[0]?.version === after[0]?.version) {
+    return false;
+  }
+
+  const hashes = new Map(before.map((file) => [file.path, file.sha256]));
+
+  return after.some((file) => file.path !== path && hashes.get(file.path) !== file.sha256);
+}
+
+const maximumPhraseLength = 4096;
+const search = Html.ref("Find text", "input");
 const writing = Html.ref("Library text", "textarea");
 
 const open = (
@@ -84,14 +113,17 @@ export const TextEditor = Html.component({
   name: "TextEditor",
   props: Schema.Struct({
     place: TextPlace,
+    position: ReadingPosition,
     latest: Schema.NullOr(Latest),
-    files: Schema.Array(PreviewFile),
+    files: EditorFiles,
     drawn: Schema.Boolean,
     locked: Schema.Boolean,
   }),
   model: Schema.Struct({
     base: Schema.NullOr(Base),
-    files: Schema.Array(PreviewFile),
+    phrase: Schema.NullOr(Schema.String),
+    step: Schema.NullOr(Schema.Int),
+    files: EditorFiles,
     text: Schema.String,
     problem: Schema.NullOr(Schema.String),
     pane: Pane,
@@ -115,6 +147,8 @@ export const TextEditor = Html.component({
     init: ($) =>
       $.set({
         base: null,
+        phrase: null,
+        step: null,
         files: $.props.files,
         text: "",
         problem: null,
@@ -128,7 +162,7 @@ export const TextEditor = Html.component({
       Answered: ($, { opening }) =>
         Opening.match(opening, {
           Opened: ({ base, text, kept }) =>
-            $.evolve({ base, text, keeps: kept, problem: null, opening: false }).run(
+            $.evolve({ base, text, step: null, keeps: kept, problem: null, opening: false }).run(
               HtmlCommand.focus(writing, () => Component.noop),
             ),
           Closed: () => $.emit(Events.Closed()),
@@ -138,7 +172,24 @@ export const TextEditor = Html.component({
         $.evolve({ files: $.props.files, problem: null, opening: true }).run(
           open($.props, $.model.base?.draftKey ?? null),
         ),
-      Typed: ($, { text }) => $.evolve({ text, problem: null }),
+      Find: ($) =>
+        $.evolve({ phrase: $.model.phrase ?? "", pane: "write" }).run(
+          HtmlCommand.focus(search, () => Component.noop),
+        ),
+      Searched: ($, { phrase }) => $.evolve({ phrase, step: null }),
+      Stepped: ($, { backwards }) => {
+        const { step } = $.model;
+        const next = backwards ? (step ?? 0) - 1 : (step ?? -1) + 1;
+
+        return $.evolve({ step: next, pane: "write" }).run(
+          HtmlCommand.focus(search, () => Component.noop),
+        );
+      },
+      ClosedFind: ($) =>
+        $.evolve({ phrase: null, step: null }).run(
+          HtmlCommand.focus(writing, () => Component.noop),
+        ),
+      Typed: ($, { text }) => $.evolve({ text, step: null, problem: null }),
       Kept: ($, { kept }) => $.evolve({ keeps: kept }),
       Chose: ($, { pane }) => $.evolve({ pane }),
       RequestedSave: ($) => {
@@ -194,12 +245,67 @@ export const TextEditor = Html.component({
     subscriptions: ({ model: { keeps } }) => [
       !keeps && Router.blocked("editor", (attempt) => Message.AskedToDiscard({ before: attempt })),
     ],
-    view: (h, { base, text, problem, pane, opening, saving, asking }) => {
+    view: (h, { base, files, text, problem, pane, opening, saving, asking, phrase, step }) => {
       const { place, latest, drawn, locked } = h.props;
       const busy = opening || saving;
+      const matches = phrase && phrase.length <= maximumPhraseLength ? matchesOf(text, phrase) : [];
+      const count = matches.length;
+      const match = step === null || count === 0 ? -1 : ((step % count) + count) % count;
+
+      const amount = count === 0 ? "No matches" : `${count} ${count === 1 ? "match" : "matches"}`;
+
+      const shortcut = ({ key, ctrl, meta, shift, composing }: Html.KeyPayload) => {
+        if (composing || asking !== null) {
+          return undefined;
+        }
+
+        if (phrase !== null && key === "Escape") {
+          return Message.ClosedFind();
+        }
+
+        if (ctrl || meta) {
+          if (key.toLowerCase() === "s") {
+            return Message.RequestedSave();
+          }
+
+          if (key.toLowerCase() === "f") {
+            return Message.Find();
+          }
+
+          if (phrase !== null && key.toLowerCase() === "g") {
+            return Message.Stepped({ backwards: shift });
+          }
+        }
+
+        return undefined;
+      };
+
+      const control = (
+        label: string,
+        icon: typeof X,
+        message: typeof Message.Type,
+        disabled = false,
+      ) =>
+        h.button
+          .attrs({
+            type: "button",
+            "aria-label": label,
+            title: label,
+            disabled: disabled ? "" : undefined,
+          })
+          .on("click", message)
+          .class(
+            "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink disabled:opacity-50 pointer-coarse:size-10",
+          )
+          .children(Icon(h, icon));
+
       const { item, path } = place;
       const changed = base !== null && base.text !== text;
       const overtaken = base !== null && latest !== null && latest.sha256 !== base.sha256;
+
+      const otherChanges =
+        !busy && latest !== null && companionsChanged(files, h.props.files, path);
+
       const preview = loadedValue(h.queries.preview);
       const both = drawn ? "max-md:data-hidden:hidden " : "";
 
@@ -217,30 +323,18 @@ export const TextEditor = Html.component({
         .class(
           "flex h-[75dvh] min-h-80 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface text-[0.8125rem] text-ink lg:col-span-2 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]",
         )
-        .on(
-          "keydown",
-          ({ key, ctrl, meta, composing }) =>
-            (ctrl || meta) && key.toLowerCase() === "s" && !composing
-              ? Message.RequestedSave()
-              : undefined,
-          { preventDefault: true },
-        )
+        .on("keydown", shortcut, { preventDefault: true })
         .children(
           h.div
             .key("bar")
             .class("flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line p-1.5")
             .children(
-              h.button
-                .attrs({ type: "button", "aria-label": "Close editor", title: "Close editor" })
-                .on("click", Message.RequestedClose())
-                .class(
-                  "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10",
-                )
-                .children(Icon(h, X)),
+              control("Close editor", X, Message.RequestedClose()),
               h.p
                 .attrs({ dir: "ltr", title: path })
                 .class("min-w-16 flex-1 truncate text-ink-muted")
                 .children(path),
+              control("Find", Search, Message.Find()),
               changed &&
                 !busy &&
                 Button(h, {
@@ -256,6 +350,41 @@ export const TextEditor = Html.component({
                 onPress: Message.RequestedSave(),
               }).children(saving ? "Saving…" : "Save"),
             ),
+          phrase !== null &&
+            h.div
+              .key("find")
+              .attr("role", "search")
+              .class("flex shrink-0 items-center gap-1 border-b border-line p-1.5")
+              .children(
+                h.input
+                  .ref(search)
+                  .attrs({
+                    type: "text",
+                    "aria-label": "Find in file",
+                    placeholder: "Find in file",
+                    autocomplete: "off",
+                  })
+                  .class(
+                    "min-h-8 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2 text-base sm:text-sm",
+                  )
+                  .value(phrase)
+                  .on("input", ({ value }) => Message.Searched({ phrase: value }))
+                  .on(
+                    "keydown",
+                    (event) =>
+                      event.key === "Enter" && !event.composing
+                        ? Message.Stepped({ backwards: event.shift })
+                        : shortcut(event),
+                    { preventDefault: true },
+                  ),
+                h.span
+                  .attr("role", "status")
+                  .class("px-1 text-ink-muted tabular-nums")
+                  .children(phrase && (match >= 0 ? `${match + 1} of ${count}` : amount)),
+                control("Previous match", ArrowUp, Message.Stepped({ backwards: true }), !count),
+                control("Next match", ArrowDown, Message.Stepped({ backwards: false }), !count),
+                control("Close find", X, Message.ClosedFind()),
+              ),
           problem !== null &&
             h.div
               .key("problem")
@@ -276,13 +405,19 @@ export const TextEditor = Html.component({
               "gone",
               "The newest version doesn’t have this file any more. Copy your text to keep it.",
             ),
+          otherChanges &&
+            !overtaken &&
+            notice(
+              "companions",
+              `Other files changed in version ${latest.version}. Saving keeps those changes.`,
+            ),
           overtaken &&
             !busy &&
             notice(
               "overtaken",
-              changed
-                ? `Version ${latest.version} was saved while you were editing. Saving adds yours as the newest version.`
-                : `Version ${latest.version} was saved while you were editing.`,
+              `Version ${latest.version} was saved while you were editing.` +
+                (changed ? " Saving adds yours as the newest version." : "") +
+                (otherChanges ? " Other files also changed." : ""),
               changed
                 ? h.a
                     .attrs({
@@ -316,10 +451,11 @@ export const TextEditor = Html.component({
               ),
           h.div
             .key("text")
+            .onMount(showMatch({ step, match: pane === "write" ? (matches[match] ?? null) : null }))
             .class("flex min-h-0 flex-1")
             .children(
               base === null
-                ? problem === null && paneLoadingMark(h, "size-full")
+                ? problem === null && paneLoadingMark(h, "Hub", "size-full")
                 : [
                     h.textarea
                       .key(base.draftKey)
@@ -334,7 +470,9 @@ export const TextEditor = Html.component({
                       .value(text)
                       .on("input", ({ value }) => Message.Typed({ text: value }))
                       .onMount(
-                        keepTyped({ base }).pipe(Mount.map(({ kept }) => Message.Kept({ kept }))),
+                        keepTyped({ base, position: h.props.position }).pipe(
+                          Mount.map(({ kept }) => Message.Kept({ kept })),
+                        ),
                       )
                       .class(
                         paneClass +
@@ -344,6 +482,7 @@ export const TextEditor = Html.component({
                     drawn &&
                       h.div
                         .key("preview")
+                        .onMount(restoreReading({ progress: h.props.position.progress }))
                         .attrs({
                           tabindex: "0",
                           role: "region",

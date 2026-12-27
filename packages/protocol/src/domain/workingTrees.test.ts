@@ -107,6 +107,25 @@ const mergedFix = {
 };
 
 describe("outlineCell", () => {
+  test("a newer linked stash report keeps the main checkout as the action target", () => {
+    const stashes = { items: [{ index: 0, sha: "abc", message: "keep" }], total: 1 };
+    const linked = entry("/work", { branch: "topic", main, git: { stashes } });
+
+    const [clone] = outlineCell({
+      ignoredBranches: [],
+      entries: [
+        entry(main, { branch: "main" }),
+        {
+          ...linked,
+          checkout: { ...linked.checkout, scannedAt: DateTime.add(at, { seconds: 1 }) },
+        },
+      ],
+    });
+
+    assert.equal(clone?.anchor?.checkout.path, main);
+    assert.deepEqual(clone?.stashes, stashes);
+  });
+
   test("nests each clone's worktrees under it and parks only branches no working tree has checked out", () => {
     const outline = outlineCell({
       ignoredBranches: [],

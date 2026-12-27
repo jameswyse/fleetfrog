@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { AppRoute } from "#/app/routes.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
@@ -43,6 +44,7 @@ export const CellPanel = Html.component({
     machine: Machine,
     path: Schema.NullOr(Schema.String),
     tab: CellTab,
+    admin: Schema.optionalKey(Schema.Boolean),
   }),
   model: Schema.Null,
   message: PanelEvents,
@@ -65,6 +67,7 @@ export const CellPanel = Html.component({
 
     const header = (list?: View.Content<typeof PanelEvents.Type>) =>
       PanelHeader(h, {
+        page: true,
         focusKey: entry === undefined ? "missing" : "present",
         title: [
           h.span.class("flex min-w-0 items-center gap-1.5 text-ink-muted").children(
@@ -86,18 +89,24 @@ export const CellPanel = Html.component({
                 h.span.class("font-normal text-ink-muted").children("(offline)"),
             ),
         ],
-        subtitle: h.span
-          .class("flex min-w-0 flex-wrap items-center gap-x-3")
-          .children(
-            RepositoryLink(h, { identity: repository.identity }),
-            fetchedAt !== null &&
-              h.span
-                .class("shrink-0")
-                .children(
-                  "Fetched ",
-                  RelativeTime(h, { key: "fetched", props: { at: fetchedAt } }),
-                ),
-          ),
+        subtitle: h.span.class("flex min-w-0 flex-wrap items-center gap-x-3").children(
+          RepositoryLink(h, { identity: repository.identity }),
+          h.props.admin &&
+            entry &&
+            h.a
+              .attr(
+                "href",
+                AppRoute.CleanUp.href({
+                  search: { repo: repository.key, on: machine.id, path: entry.checkout.path },
+                }),
+              )
+              .class("text-accent-text hover:underline")
+              .children("Folder sizes"),
+          fetchedAt !== null &&
+            h.span
+              .class("shrink-0")
+              .children("Fetched ", RelativeTime(h, { key: "fetched", props: { at: fetchedAt } })),
+        ),
         actions: RepositoryActions(h, { key: repository.key, props: { fleet, repository } }),
         tabs: list,
         onClose: PanelEvents.Closed(),
@@ -107,7 +116,7 @@ export const CellPanel = Html.component({
       return h.div.children(
         header(),
         h.div
-          .class("px-4 pb-6")
+          .class("mx-auto max-w-2xl px-4 py-6")
           .children(CloneSections(h, { key: machine.id, props: { fleet, repository, machine } })),
       );
     }
@@ -119,7 +128,7 @@ export const CellPanel = Html.component({
       current: tab,
       onChoose: (value) => PanelEvents.ChoseTab({ tab: value }),
       header,
-      content: h.div.class("px-4 pb-6").children(
+      content: h.div.class("px-4 pb-6 sm:px-6", tab === "about" && "mx-auto max-w-3xl").children(
         tab === "about"
           ? AboutTab(h, { repository, machine, clones })
           : WorkingTreesTab(h, {

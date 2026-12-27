@@ -10,15 +10,19 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by group, project, machine, provider and date.
 
+To find a command that worked, search a project's sessions for a phrase from the prompt. Open **Last successful command** to see the command and its output in the timeline. FleetFrog skips background commands and calls with no recorded outcome.
+
 **Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Newly collected edits can include both names of a file renamed by Codex and notebooks named in Claude Code edit results. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
-The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
+The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. Nested sessions use the same columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
+
+If you change the row height in one tab and turn off nesting in another, FleetFrog keeps both changes. If you change the same setting in both tabs, the last save wins.
 
 Right-click a session to see the files it edited, move it to another project or delete it. On a touchscreen, hold it instead.
 
 ## Read a session
 
-- **Conversation** shows each prompt and reply, with the tool calls between them. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
+- **Conversation** shows each prompt and reply, with the tool calls between them. Replies can show [maths](library.md) in Markdown. Searching shows the source so you can find the original notation. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
 - **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
 
@@ -58,13 +62,13 @@ If you continue a session on another machine, FleetFrog still collects it from t
 | Antigravity      | `~/.gemini/antigravity-cli`, for sessions from the command line                        |
 | ZCode            | `~/.zcode/cli/db/db.sqlite`, `ZCODE_SESSION_DB_PATH` and `ZCODE_SESSION_DB`            |
 
-FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
+FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers. For Antigravity, background command output appears once the task log has gone ten minutes without a change.
 
 Before anything leaves the computer, the FleetFrog agent removes passwords, tokens and keys that it recognises. It can miss some, so treat your sessions as private.
 
 ## Choose what to collect
 
-Admins can turn each tool on or off for each machine in **Settings › Sessions**. Turning one off keeps the sessions already collected.
+Admins can turn each tool on or off for each machine in **Settings › Sessions**. Search by machine name or hostname. Turning one off keeps the sessions already collected.
 
 ### Keep sessions on a machine
 

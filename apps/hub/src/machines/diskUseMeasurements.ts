@@ -16,12 +16,12 @@ import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { DiskMeasurement, DiskUse, DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { AgentSessions, type OnlineAgent } from "../agents/agentSessions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
-import type { DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
-import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { CopySizes, DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -66,6 +66,7 @@ function without(attempts: Attempts, machineId: MachineId): Attempts {
 export class DiskUseMeasurements extends Context.Service<
   DiskUseMeasurements,
   {
+    readonly watchCopies: Stream.Stream<ReadonlyArray<CopySizes>, StorageError>;
     readonly watch: (machineId: MachineId) => Stream.Stream<DiskUseState, StorageError>;
     readonly measure: (machineId: MachineId) => Effect.Effect<void>;
     readonly updateReadiness: (
@@ -86,6 +87,7 @@ export class DiskUseMeasurements extends Context.Service<
       const sessions = yield* AgentSessions;
       const attempts = yield* SubscriptionRef.make<Attempts>(new Map());
 
+      const saved = yield* SubscriptionRef.make(0);
       const commands = yield* Semaphore.make(1);
       const nextDaily = new Map<MachineId, number>();
 
@@ -230,7 +232,26 @@ export class DiskUseMeasurements extends Context.Service<
         Effect.forkScoped,
       );
 
+      const decodeCopies = Schema.decodeUnknownEffect(
+        Schema.Array(Schema.Struct({ machineId: MachineId, measurement: JsonColumn(DiskUse) })),
+      );
+
       return {
+        watchCopies: SubscriptionRef.changes(saved).pipe(
+          Stream.mapEffect(() =>
+            sql`select machine_id as "machineId", measurement_json as measurement from disk_use`.pipe(
+              Effect.flatMap(decodeCopies),
+              Effect.map((rows) =>
+                rows.map(({ machineId, measurement: { measuredAt, checkouts } }) => ({
+                  machineId,
+                  measuredAt,
+                  checkouts,
+                })),
+              ),
+            ),
+          ),
+          Stream.withSpan("DiskUseMeasurements.watchCopies"),
+        ),
         watch: (machineId) =>
           SubscriptionRef.changes(attempts).pipe(
             Stream.map((current) => current.get(machineId) ?? null),
@@ -340,6 +361,7 @@ export class DiskUseMeasurements extends Context.Service<
                   () => ({ _tag: "Superseded" as const }),
                 ),
                 sql.withTransaction,
+                Effect.tap(() => SubscriptionRef.update(saved, (n) => n + 1)),
                 Effect.catchTag("Superseded", () => Effect.void),
                 Effect.tapError(() =>
                   finish(request, "The hub couldn't save the measurement. Try again."),

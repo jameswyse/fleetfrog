@@ -13,6 +13,7 @@ import {
   EditedFiles,
   EventBody,
   HistoryRead,
+  LastCommand,
   PromptSteps,
   PromptTotals,
   SearchResults,
@@ -56,6 +57,9 @@ import {
   LibraryPreviewRefused,
   LibraryRead,
   LibraryFolderNeedsProject,
+  LibraryFolderRename,
+  LibraryFolderMissing,
+  LibraryFolderTaken,
   LibraryReplacementRefused,
   LibrarySave,
   LibrarySaveProgress,
@@ -74,6 +78,7 @@ import {
   ProblemClosing,
   ProblemReport,
   ProjectProblem,
+  RankedProblems,
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
@@ -229,6 +234,11 @@ export const ProjectRpcs = RpcGroup.make(
     success: Schema.Array(ProjectProblem),
     error: ProjectsUnavailable,
   }),
+  Rpc.make("RankedProblems", {
+    payload: { limit: Count.check(Schema.isGreaterThanOrEqualTo(1)) },
+    success: RankedProblems,
+    error: ProjectsUnavailable,
+  }),
   Rpc.make("OpenProblems", { payload: {}, success: OpenProblems, error: ProjectsUnavailable }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("ReadPullRequests", {
@@ -341,6 +351,11 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Sessions", {
     payload: HistoryRead.Sessions,
     success: SessionList,
+    error: SearchTimeout,
+  }),
+  Rpc.make("LastSuccessfulCommand", {
+    payload: HistoryRead.Sessions,
+    success: Schema.NullOr(LastCommand),
     error: SearchTimeout,
   }),
   Rpc.make("SessionCounts", {
@@ -486,6 +501,10 @@ export const LibraryRpcs = RpcGroup.make(
     ]),
   }),
   Rpc.make("CancelLibrarySave", { payload: { save: LibrarySave.fields.save } }),
+  Rpc.make("RenameLibraryFolder", {
+    payload: LibraryFolderRename,
+    error: Schema.Union([LibraryFolderMissing, LibraryFolderTaken, ProjectsUnavailable]),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("EditLibraryItem", {
     payload: LibraryEdit,
     error: Schema.Union([LibraryFolderNeedsProject, LibraryItemMissing, ProjectsUnavailable]),

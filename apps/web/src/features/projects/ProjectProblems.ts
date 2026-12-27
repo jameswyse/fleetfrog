@@ -487,121 +487,114 @@ export const ProjectProblems = Html.component({
           ]
         : [];
 
-      return h.section
-        .attr("aria-busy", loading ? "true" : "false")
-        .class("@container space-y-2 text-sm")
-        .children(
-          h.h3
-            .ref(heading)
-            .attr("tabindex", "-1")
-            .class("sr-only scroll-mt-20")
-            .children("Problems"),
-          recordChoices(h, {
-            label: "Show problems",
-            choices: Struct.keys(lists).map((selection) => ({
-              selection,
-              label: lists[selection],
-              count:
-                loadedValue(query) === null
-                  ? null
-                  : problems.filter((problem) => problem.status === selection).length,
-            })),
-            selection: list,
-            onChoose: (selection) => Message.ChoseList({ list: selection ?? "open" }),
-            add: addTo(h, {
-              label: "Add problem",
-              disabled: loading,
-              onPress: Message.OpenedForm({ editing: null }),
-            }).ref(addButton),
-          }),
-          loading
-            ? paneLoadingMark(h)
-            : shown.length > 0
-              ? ContextMenu(h, {
-                  key: "problems",
-                  label: target?.title ?? "Problem actions",
-                  open: activeMenu,
-                  onChange: (change) => Message.ChangedMenu({ change }),
-                  sections,
-                  view: (area) =>
-                    h.ul
-                      .onMount(revealChosen({}))
-                      .class(
-                        "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
-                      )
-                      .children(
-                        shown.map((problem) =>
-                          problemRow(
-                            h,
-                            problem,
-                            {
-                              machines,
-                              clients,
-                              project: h.props.route.params.projectId,
-                              saving: saving(problem),
-                              amongClosed: list !== "open",
-                              chosen: problem === chosen,
-                            },
-                            area,
-                          ),
+      return h.section.class("@container space-y-2 text-sm").children(
+        h.h3.ref(heading).attr("tabindex", "-1").class("sr-only scroll-mt-20").children("Problems"),
+        recordChoices(h, {
+          label: "Show problems",
+          choices: Struct.keys(lists).map((selection) => ({
+            selection,
+            label: lists[selection],
+            count:
+              loadedValue(query) === null
+                ? null
+                : problems.filter((problem) => problem.status === selection).length,
+          })),
+          selection: list,
+          onChoose: (selection) => Message.ChoseList({ list: selection ?? "open" }),
+          add: addTo(h, {
+            label: "Add problem",
+            disabled: loading,
+            onPress: Message.OpenedForm({ editing: null }),
+          }).ref(addButton),
+        }),
+        loading
+          ? paneLoadingMark(h, "Hub")
+          : shown.length > 0
+            ? ContextMenu(h, {
+                key: "problems",
+                label: target?.title ?? "Problem actions",
+                open: activeMenu,
+                onChange: (change) => Message.ChangedMenu({ change }),
+                sections,
+                view: (area) =>
+                  h.ul
+                    .onMount(revealChosen({}))
+                    .class(
+                      "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
+                    )
+                    .children(
+                      shown.map((problem) =>
+                        problemRow(
+                          h,
+                          problem,
+                          {
+                            machines,
+                            clients,
+                            project: h.props.route.params.projectId,
+                            saving: saving(problem),
+                            amongClosed: list !== "open",
+                            chosen: problem === chosen,
+                          },
+                          area,
                         ),
                       ),
-                })
-              : failed === null &&
-                h.p
-                  .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-                  .children(nothingListed[list]),
-          h.p
-            .attr("role", "status")
-            .class(failed === null ? "sr-only" : "text-ink-muted")
-            .children(failed ?? model.announcement),
-          model.form &&
-            ProblemForm(h, {
-              key: model.form.editing?.problemId ?? "new",
-              props: {
-                owner: h.props.owner,
-                projectId: h.props.projectId,
-                editing: model.form.editing,
-                latest:
-                  loadedValue(query) === null
-                    ? model.form.editing
-                    : (problems.find(
-                        ({ problemId }) => problemId === model.form?.editing?.problemId,
-                      ) ?? null),
-              },
-              onEmit: { Closed: () => Message.ClosedForm(), Saved: Message.Saved },
-            }),
-          selected &&
-            Dialog(h, {
-              key: "delete-problem",
-              title: "Delete problem?",
-              open: true,
-              onClose: Message.Cancelled(),
-              dismissible: !deleting,
-              returnFocus: !deleting,
-              content: [
-                h.div.class("space-y-4 text-sm").children(
-                  h.p.class("font-semibold wrap-anywhere").children(selected.title),
-                  h.p.children(
-                    "This permanently deletes the problem and every report of it. Collected sessions stay intact.",
-                  ),
-                  h.div.class("flex justify-end gap-3").children(
-                    Button(h, { disabled: deleting, onPress: Message.Cancelled() }).children(
-                      "Cancel",
                     ),
-                    Button(h, {
-                      disabled: deleting,
-                      tone: "danger",
-                      onPress: Message.Submitted({
-                        problemId: selected.problemId,
-                        change: Change.Delete(),
-                      }),
-                    }).children("Delete problem"),
-                  ),
+              })
+            : failed === null &&
+              h.p
+                .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+                .children(nothingListed[list]),
+        h.p
+          .attr("role", "status")
+          .class(failed === null ? "sr-only" : "text-ink-muted")
+          .children(failed ?? model.announcement),
+        model.form &&
+          ProblemForm(h, {
+            key: model.form.editing?.problemId ?? "new",
+            props: {
+              owner: h.props.owner,
+              projectId: h.props.projectId,
+              editing: model.form.editing,
+              latest:
+                loadedValue(query) === null
+                  ? model.form.editing
+                  : (problems.find(
+                      ({ problemId }) => problemId === model.form?.editing?.problemId,
+                    ) ?? null),
+            },
+            onEmit: { Closed: () => Message.ClosedForm(), Saved: Message.Saved },
+          }),
+        selected &&
+          Dialog(h, {
+            key: "delete-problem",
+            title: "Delete problem?",
+            open: true,
+            onClose: Message.Cancelled(),
+            dismissible: !deleting,
+            returnFocus: !deleting,
+            content: [
+              h.div.class("space-y-4 text-sm").children(
+                h.p.class("font-semibold wrap-anywhere").children(selected.title),
+                h.p.children(
+                  "This permanently deletes the problem and every report of it. Collected sessions stay intact.",
                 ),
-              ],
-            }),
-        );
+                h.div.class("flex justify-end gap-3").children(
+                  Button(h, { disabled: deleting, onPress: Message.Cancelled() }).children(
+                    "Cancel",
+                  ),
+                  Button(h, {
+                    disabled: deleting,
+                    tone: "danger",
+                    onPress: Message.Submitted({
+                      problemId: selected.problemId,
+                      change: Change.Delete(),
+                    }),
+                  }).children("Delete problem"),
+                ),
+              ),
+            ],
+          }),
+      );
     },
   })
   .pipe(

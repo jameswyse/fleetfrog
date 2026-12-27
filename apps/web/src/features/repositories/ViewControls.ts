@@ -1,37 +1,47 @@
 import { Equal, Schema } from "effect";
-import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Archive, FolderPlus } from "lucide";
+import { Archive } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { Button } from "#/ui/Button.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { menuItemClass } from "#/ui/Menu.ts";
-import { MenuItem } from "#/ui/MenuItem.ts";
 import { notice } from "#/ui/notice.ts";
 import { Switch } from "#/ui/TextField.ts";
-import { machineLabel, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, Repository, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { GridColumns, defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import {
   defaultRepositoryLayout,
-  RepositoryGroupId,
+  RepositoryGroup,
   RepositoryLayout,
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
+import { GroupDraft, addGroup, pendingGroups } from "../groups/groupDraft.ts";
+import { GroupPanel, groupName, groupRow, newGroup } from "../groups/GroupPanel.ts";
 import { ColumnList } from "../overview/ColumnList.ts";
 import { menuDivider, menuLegend, toggled } from "../overview/overviewMenus.ts";
 import {
+  appliedView,
   editView,
   ViewDialog,
   viewDraft,
   viewTrigger,
+  viewButton,
   type ViewOptions,
 } from "../overview/ViewDialog.ts";
 import { EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
-import { GroupDialog } from "./GroupDialog.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
+import {
+  GroupOpening,
+  applyGroups,
+  repositoryGroups,
+  repositoryMembers,
+  startRepositoryGroups,
+} from "./repositoryGroups.ts";
 
 const ownerId = "group-by-owner";
 
@@ -53,11 +63,13 @@ const sorts = [
   readonly description: string;
 }>;
 
+export const RepositoryView = Schema.Struct({ sort: RepositorySort, ...GridColumns.fields });
+type RepositoryView = typeof RepositoryView.Type;
+
 export const GridView = Schema.Struct({
-  sort: RepositorySort,
+  ...RepositoryView.fields,
   groupByOwner: Schema.Boolean,
   sessions: Schema.Boolean,
-  columns: GridColumns,
 });
 type GridView = typeof GridView.Type;
 
@@ -67,21 +79,52 @@ const Props = Schema.Struct({
   repositories: Schema.Array(Repository),
   layout: RepositoryLayout,
   archived: Schema.Int,
+  opening: Schema.optionalKey(GroupOpening),
   sessions: Schema.optionalKey(Schema.Boolean),
 });
 
+export const GridPreview = Schema.Struct({
+  sort: RepositorySort,
+  groupByOwner: Schema.Boolean,
+  sessions: Schema.Boolean,
+  columns: GridColumns,
+  groups: Schema.optionalKey(Schema.Array(RepositoryGroup)),
+});
+
 export const GridViewEvents = {
-  Previewed: { preview: Schema.NullOr(GridView) },
+  Previewed: { preview: Schema.NullOr(GridPreview) },
   Applied: { sessions: Schema.Boolean, columns: GridColumns },
 };
 
-const Events = UiSchema.TaggedEnum(GridViewEvents);
+const Events = UiSchema.TaggedEnum({ ...GridViewEvents, Closed: {} });
+
+function gridView({ layout, sessions, columns }: typeof Props.Type): GridView {
+  return {
+    sort: layout.sort,
+    groupByOwner: layout.groupByOwner,
+    sessions: sessions ?? false,
+    ...columns,
+  };
+}
+
+function applied({ columnOrder, hiddenColumns, sessions }: GridView) {
+  return Events.Applied({ columns: { columnOrder, hiddenColumns }, sessions });
+}
+
+const Tab = Schema.Literals(["display", "groups"]);
+const focusName = HtmlCommand.focus(groupName, () => Component.noop);
+const focusView = HtmlCommand.focus(viewTrigger, () => Component.noop);
 
 const Message = UiSchema.TaggedEnum({
   Edited: { draft: viewDraft(GridView) },
   Applied: { view: GridView },
-  OpenedNewGroup: { id: RepositoryGroupId },
-  ClosedNewGroup: {},
+  Tab: { tab: Tab },
+  ChangedGroups: { groups: GroupDraft },
+  Add: {},
+  Select: { id: Schema.String },
+  Back: {},
+  Saved: {},
+  Failed: { error: Schema.String, nameError: Schema.Boolean },
   FailedChangeViewLayout: { error: Schema.String },
 });
 
@@ -122,15 +165,58 @@ function sortChoices<M>(h: Html.H<M>, sort: RepositorySort, onSort: (sort: Repos
   );
 }
 
-export function repositoryViewOptions<M>(h: Html.H<M>, options: ViewOptions<M, RepositorySort>) {
-  const sort = options.draft?.view ?? options.view;
-  const choose = (view: RepositorySort) => options.onDraft(editView(options.draft, view));
+function machineList<M>(
+  h: Html.H<M>,
+  machines: readonly Machine[],
+  columns: GridColumns,
+  onChange: (next: GridColumns) => M,
+) {
+  const arrange = (next: Partial<GridColumns>) => onChange({ ...columns, ...next });
+
+  return [
+    ColumnList(h, {
+      title: "Machines",
+      columns: machines.map((machine) => ({
+        column: machine.id,
+        label: machineLabel(machine),
+      })),
+      order: columns.columnOrder,
+      shows: (id) => !columns.hiddenColumns.includes(id),
+      onToggle: (id, show) => arrange({ hiddenColumns: toggled(columns.hiddenColumns, id, !show) }),
+      onOrder: (columnOrder) => arrange({ columnOrder }),
+      onAll: (show) => arrange({ hiddenColumns: show ? [] : machines.map((m) => m.id) }),
+      onReset: onChange(defaultGridColumns),
+    }),
+    h.p
+      .class("mt-2 text-xs text-ink-muted")
+      .children("Machine order and visibility apply to Repos and all projects."),
+  ];
+}
+
+export function repositoryViewOptions<M>(
+  h: Html.H<M>,
+  options: ViewOptions<M, RepositoryView>,
+  machines: readonly Machine[],
+) {
+  const current = options.draft?.view ?? options.view;
+
+  const edit = (patch: Partial<RepositoryView>) =>
+    options.onDraft(editView(options.draft, { ...current, ...patch }));
+
+  const defaults = { sort: "attention", ...defaultGridColumns } as const;
 
   return ViewDialog(h, {
     ...options,
-    display: [sortChoices(h, sort, choose)],
-    ...(sort !== "attention" && { reset: choose("attention") }),
+    display: [sortChoices(h, current.sort, (sort) => edit({ sort }))],
+    columnPanel: machineList(h, machines, current, edit),
+    ...(!Equal.equals(defaults, current) && { reset: edit(defaults) }),
   });
+}
+
+function groupChanges(draft: GroupDraft, next: GroupDraft["expected"]) {
+  return Equal.equals(draft.expected, next)
+    ? undefined
+    : { expected: repositoryGroups(draft.expected), next: repositoryGroups(next) };
 }
 
 export const ViewControls = Html.component({
@@ -138,101 +224,259 @@ export const ViewControls = Html.component({
   props: Props,
   model: Schema.Struct({
     draft: viewDraft(GridView),
-    groupId: Schema.NullOr(RepositoryGroupId),
+    groups: Schema.NullOr(GroupDraft),
+    tab: Tab,
+    busy: Schema.Boolean,
+    nameError: Schema.Boolean,
+    error: Schema.String,
   }),
   message: Message,
   events: Events,
   reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ draft: null, groupId: null }),
+    init: ({ props }) => ({
+      draft: null,
+      groups: props.opening ? startRepositoryGroups(props.layout, props.opening) : null,
+      tab: props.opening ? "groups" : "display",
+      busy: false,
+      nameError: false,
+      error: "",
+    }),
     update: {
-      Edited: ($, { draft }) => {
-        const next = $.evolve({ draft });
+      Tab: ($, { tab }) => $.evolve({ tab }),
+      ChangedGroups: ($, { groups }) => {
+        const next = $.evolve({ groups, error: "" });
 
-        return draft?.preview || $.model.draft?.preview
-          ? next.emit(Events.Previewed({ preview: draft?.preview ? draft.view : null }))
+        return groups.selected === null && $.model.groups?.selected
+          ? next.run(HtmlCommand.focus(newGroup, () => Component.noop))
           : next;
+      },
+      Add: ($) =>
+        $.model.groups
+          ? $.evolve({ groups: addGroup($.model.groups), error: "" }).run(focusName)
+          : $.model,
+      Select: ($, { id }) =>
+        $.model.groups
+          ? $.evolve({
+              groups: { ...$.model.groups, selected: id, editing: true, search: "" },
+              error: "",
+            }).run(focusName)
+          : $.model,
+      Back: ($) => {
+        const { groups } = $.model;
+
+        return groups
+          ? $.evolve({ groups: { ...groups, editing: false } }).run(
+              HtmlCommand.focus(
+                groups.selected ? groupRow.at(groups.selected) : newGroup,
+                () => Component.noop,
+              ),
+            )
+          : $.model;
+      },
+      Edited: ($, { draft }) => {
+        if (!draft) {
+          if ($.props.opening) {
+            return $.emit(Events.Closed());
+          }
+
+          const closed = $.evolve({ draft: null, groups: null, tab: "display", error: "" }).run(
+            focusView,
+          );
+
+          return $.model.draft?.preview ? closed.emit(Events.Previewed({ preview: null })) : closed;
+        }
+
+        const groups = $.model.groups ?? startRepositoryGroups($.props.layout);
+
+        if (!draft.preview) {
+          const next = $.evolve({ draft, groups });
+
+          return $.model.draft?.preview ? next.emit(Events.Previewed({ preview: null })) : next;
+        }
+
+        const result = pendingGroups(groups);
+
+        if (!result.next) {
+          return $.evolve({
+            tab: "groups",
+            groups: { ...groups, selected: $.props.opening?.id ?? result.id, editing: true },
+            error: result.error,
+            nameError: true,
+          }).run(focusName);
+        }
+
+        const changes = groupChanges(groups, result.next);
+        const preview = changes && applyGroups($.props.layout, changes);
+
+        if (preview && "reason" in preview) {
+          return $.evolve({ error: layoutFailure(preview), nameError: false });
+        }
+
+        const { columnOrder, hiddenColumns, ...display } = draft.view;
+
+        return $.evolve({ draft, groups }).emit(
+          Events.Previewed({
+            preview: {
+              ...display,
+              columns: { columnOrder, hiddenColumns },
+              ...(preview && { groups: preview.groups }),
+            },
+          }),
+        );
       },
       Applied: ($, { view }) => {
         const { layout } = $.props;
+        const { groups, busy } = $.model;
 
-        const next = $.evolve({ draft: null }).emit(
-          Events.Applied({ columns: view.columns, sessions: view.sessions }),
-        );
+        if (!groups || busy) {
+          return $.model;
+        }
 
+        const result = pendingGroups(groups);
+
+        if (!result.next) {
+          return $.evolve({
+            tab: "groups",
+            groups: { ...groups, selected: $.props.opening?.id ?? result.id, editing: true },
+            error: result.error,
+            nameError: true,
+          }).run(focusName);
+        }
+
+        const changes = groupChanges(groups, result.next);
         const sort = view.sort !== layout.sort;
-        const group = view.groupByOwner !== layout.groupByOwner;
+        const owner = view.groupByOwner !== layout.groupByOwner;
 
-        return sort || group
-          ? next.send(ToastProvider, layoutChange.cleared).run(
-              changeView({
-                _tag: "Display",
-                ...(sort && { sort: view.sort }),
-                ...(group && { groupByOwner: view.groupByOwner }),
+        const edit = {
+          _tag: "Display" as const,
+          ...(sort && { sort: view.sort }),
+          ...(owner && { groupByOwner: view.groupByOwner }),
+        };
+
+        if (changes) {
+          return $.evolve({ busy: true, error: "" }).run(
+            EditGrid.make({ edit: { ...edit, groups: changes } }).pipe(
+              Command.match({
+                onSuccess: () => Message.Saved(),
+                onFailure: (error) =>
+                  Message.Failed({
+                    error: layoutFailure(error),
+                    nameError:
+                      $.props.opening !== undefined &&
+                      error._tag === "WriteRejected" &&
+                      error.reason === "DuplicateName",
+                  }),
               }),
-            )
+            ),
+          );
+        }
+
+        if ($.props.opening) {
+          return $.emit(Events.Closed());
+        }
+
+        const next = $.evolve({ draft: null, groups: null, tab: "display", error: "" })
+          .emit(applied(view))
+          .run(focusView);
+
+        return sort || owner
+          ? next.send(ToastProvider, layoutChange.cleared).run(changeView(edit))
           : next;
       },
-      OpenedNewGroup: ($, { id }) =>
-        $.evolve({
-          draft: Equal.equals($.model.draft?.view, $.model.draft?.initial) ? null : $.model.draft,
-          groupId: id,
-        }),
-      ClosedNewGroup: ($) =>
-        $.model.draft
-          ? $.evolve({ groupId: null })
-          : $.evolve({ groupId: null }).run(HtmlCommand.focus(viewTrigger, () => Component.noop)),
+      Saved: ($) =>
+        $.props.opening
+          ? $.emit(Events.Closed())
+          : $.evolve({ draft: null, groups: null, tab: "display", busy: false, error: "" })
+              .emit(applied(appliedView(gridView($.props), $.model.draft)))
+              .run(focusView),
+      Failed: ($, { error, nameError }) =>
+        $.evolve({ error, nameError, busy: false, tab: "groups" }).run(focusName),
       FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
-    view: (h, { draft, groupId }) => {
-      const { layout, repositories, archived, machines, columns } = h.props;
+    view: (h, { draft, groups, tab, busy, error, nameError }) => {
+      const { layout, repositories, archived, machines, opening } = h.props;
+      const view = gridView(h.props);
 
-      const view = {
-        sort: layout.sort,
-        groupByOwner: layout.groupByOwner,
-        sessions: h.props.sessions ?? false,
-        columns,
-      };
+      const trigger = viewButton(h, Message.Edited({ draft: editView(null, view) }));
+
+      if (!groups) {
+        return trigger;
+      }
+
+      const panel = GroupPanel(h, {
+        draft: groups,
+        kind: "repository",
+        members: repositoryMembers(repositories, layout),
+        busy,
+        onChange: (next) => Message.ChangedGroups({ groups: next }),
+        onAdd: Message.Add(),
+        onSelect: (id) => Message.Select({ id }),
+        onBack: Message.Back(),
+        single: opening !== undefined,
+        nameError: nameError && error ? error : undefined,
+      });
+
+      if (opening) {
+        const cancel = Message.Edited({ draft: null });
+
+        return Dialog(h, {
+          key: "group",
+          open: true,
+          title: opening.name === null ? "New group" : "Edit " + opening.name,
+          onClose: cancel,
+          dismissible: !busy,
+          content: [
+            h.form
+              .class("space-y-4 text-sm")
+              .on("submit", Message.Applied({ view }))
+              .children(
+                panel,
+                !nameError &&
+                  error &&
+                  h.p.attr("role", "alert").class("text-danger").children(error),
+                h.div
+                  .class("flex justify-end gap-3")
+                  .children(
+                    Button(h, { onPress: cancel, disabled: busy }).children("Cancel"),
+                    Button(h, { tone: "primary", type: "submit", disabled: busy }).children(
+                      opening.name === null ? "Create group" : "Save",
+                    ),
+                  ),
+              ),
+          ],
+        });
+      }
 
       const current = draft?.view ?? view;
 
       const edit = (patch: Partial<GridView>) =>
         Message.Edited({ draft: editView(draft, { ...current, ...patch }) });
 
-      const arrange = (next: Partial<GridColumns>) =>
-        edit({ columns: { ...current.columns, ...next } });
-
       const defaults = {
         sort: defaultRepositoryLayout.sort,
         groupByOwner: defaultRepositoryLayout.groupByOwner,
         sessions: false,
-        columns: defaultGridColumns,
+        ...defaultGridColumns,
       } as const;
 
       return h.div.class("contents").children(
+        trigger,
         ViewDialog(h, {
           view,
-          draft: groupId === null ? draft : null,
+          draft,
+          groups: {
+            current: tab,
+            busy,
+            error: nameError ? "" : error,
+            onChoose: (value) => Message.Tab({ tab: value }),
+            content: [panel],
+          },
           onDraft: (next) => Message.Edited({ draft: next }),
           onApply: (next) => Message.Applied({ view: next }),
           ...(!Equal.equals(defaults, current) && { reset: edit(defaults) }),
-          columnPanel: [
-            ColumnList(h, {
-              title: "Machines",
-              columns: machines.map((machine) => ({
-                column: machine.id,
-                label: machineLabel(machine),
-              })),
-              order: current.columns.columnOrder,
-              shows: (id) => !current.columns.hiddenColumns.includes(id),
-              onToggle: (id, show) =>
-                arrange({ hiddenColumns: toggled(current.columns.hiddenColumns, id, !show) }),
-              onOrder: (columnOrder) => arrange({ columnOrder }),
-              onAll: (show) => arrange({ hiddenColumns: show ? [] : machines.map((m) => m.id) }),
-              onReset: edit({ columns: defaultGridColumns }),
-            }),
-          ],
+          columnPanel: machineList(h, machines, current, edit),
           display: [
             sortChoices(h, current.sort, (sort) => edit({ sort })),
             h.props.sessions !== undefined &&
@@ -280,11 +524,6 @@ export const ViewControls = Html.component({
                     onToggle: (groupByOwner) => edit({ groupByOwner }),
                   }),
                 ),
-              MenuItem(h, FolderPlus, "New group…", () =>
-                Message.OpenedNewGroup({
-                  id: RepositoryGroupId.make(SecureRandom.uuidV4Unsafe()),
-                }),
-              ),
             ),
             archived > 0 &&
               h.div.class(menuDivider).children(
@@ -299,17 +538,6 @@ export const ViewControls = Html.component({
               ),
           ],
         }),
-        groupId !== null &&
-          GroupDialog(h, {
-            key: groupId,
-            props: {
-              repositories,
-              id: groupId,
-              name: null,
-              initialMembers: [],
-            },
-            onEmit: { Closed: () => Message.ClosedNewGroup() },
-          }),
       );
     },
   })

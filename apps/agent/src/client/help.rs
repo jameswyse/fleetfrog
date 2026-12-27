@@ -205,6 +205,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "note") => "What fixed it",
         (_, "title") => "Name to show in the Library",
         (_, "folder") => "Library folder",
+        (_, "renameFolder") => "New name for the whole folder",
         ("library-save", "item") => "Save a new version of this title or ID",
         (_, "item") => "Title or ID",
         (_, "replacement") => "Title or ID of the item to use instead",
@@ -286,9 +287,12 @@ fn detail(page: &mut Page, command: &Command) {
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."
         }
+        "library-edit" => {
+            "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
+        }
         "library-save" => "Give --title for a new item, or --item for a new version of one.",
         "actions-list" => {
-            "Give an action to see what it would do, or a reading to see how a machine is going."
+            "Give an action or a reading. For a pull of one repo, add machine-id=<machine> to review clean working trees."
         }
         "actions-run" => "Shows what will happen and asks first.",
         "settings-list" => "Leave out the area to see them all.",

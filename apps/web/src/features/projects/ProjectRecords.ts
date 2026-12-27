@@ -349,112 +349,103 @@ export const ProjectRecords = Html.component({
           ]
         : [];
 
-      return h.section
-        .attr("aria-busy", loading ? "true" : "false")
-        .class("@container space-y-2 text-sm")
-        .children(
-          h.h3
-            .ref(heading)
-            .attr("tabindex", "-1")
-            .class("sr-only scroll-mt-20")
-            .children("Records"),
-          recordChoices(h, {
-            label: "Show records",
-            choices: kinds.map(({ selection, label }) => ({
-              selection,
-              label,
-              count:
-                loadedValue(query) === null
-                  ? null
-                  : current.filter(({ kind }) => selection === null || kind === selection).length,
-            })),
-            selection: chosenKind,
-            onChoose: (kind) => Message.ChoseKind({ kind }),
-            add: addTo(h, {
-              label: "Add record",
-              disabled: loading,
-              onPress: Message.OpenedForm({ editing: null }),
-            }).ref(addButton),
+      return h.section.class("@container space-y-2 text-sm").children(
+        h.h3.ref(heading).attr("tabindex", "-1").class("sr-only scroll-mt-20").children("Records"),
+        recordChoices(h, {
+          label: "Show records",
+          choices: kinds.map(({ selection, label }) => ({
+            selection,
+            label,
+            count:
+              loadedValue(query) === null
+                ? null
+                : current.filter(({ kind }) => selection === null || kind === selection).length,
+          })),
+          selection: chosenKind,
+          onChoose: (kind) => Message.ChoseKind({ kind }),
+          add: addTo(h, {
+            label: "Add record",
+            disabled: loading,
+            onPress: Message.OpenedForm({ editing: null }),
+          }).ref(addButton),
+        }),
+        shown.length > 0
+          ? ContextMenu(h, {
+              key: "records",
+              label: target?.title ?? "Record actions",
+              open: target ? menu : null,
+              onChange: (change) => Message.ChangedMenu({ change }),
+              sections,
+              view: (area) =>
+                h.ul
+                  .onMount(revealChosen({}))
+                  .class(
+                    "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
+                  )
+                  .children(shown.map((record) => row(record, area))),
+            })
+          : loading
+            ? paneLoadingMark(h, "Hub")
+            : !AsyncResult.isFailure(query) &&
+              h.p
+                .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+                .children(nothingListed[chosenKind ?? "all"]),
+        h.p
+          .attr("role", "status")
+          .class(problem ? "text-ink-muted" : "sr-only")
+          .children(problem ?? announcement),
+        form &&
+          RecordForm(h, {
+            key: form.editing?.recordId ?? "new",
+            props: {
+              owner: h.props.owner,
+              projectId: h.props.projectId,
+              editing: form.editing,
+              latest:
+                form.editing && loadedValue(query) !== null
+                  ? latestOf(form.editing.recordId)
+                  : form.editing,
+            },
+            onEmit: {
+              Closed: () => Message.ClosedForm(),
+              Confirmed: ({ recordId }) =>
+                Message.Submitted({ recordId, operation: "ConfirmRecord" }),
+              Saved: Message.Saved,
+            },
           }),
-          shown.length > 0
-            ? ContextMenu(h, {
-                key: "records",
-                label: target?.title ?? "Record actions",
-                open: target ? menu : null,
-                onChange: (change) => Message.ChangedMenu({ change }),
-                sections,
-                view: (area) =>
-                  h.ul
-                    .onMount(revealChosen({}))
-                    .class(
-                      "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
-                    )
-                    .children(shown.map((record) => row(record, area))),
-              })
-            : loading
-              ? paneLoadingMark(h)
-              : !AsyncResult.isFailure(query) &&
-                h.p
-                  .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-                  .children(nothingListed[chosenKind ?? "all"]),
-          h.p
-            .attr("role", "status")
-            .class(problem ? "text-ink-muted" : "sr-only")
-            .children(problem ?? announcement),
-          form &&
-            RecordForm(h, {
-              key: form.editing?.recordId ?? "new",
-              props: {
-                owner: h.props.owner,
-                projectId: h.props.projectId,
-                editing: form.editing,
-                latest:
-                  form.editing && loadedValue(query) !== null
-                    ? latestOf(form.editing.recordId)
-                    : form.editing,
-              },
-              onEmit: {
-                Closed: () => Message.ClosedForm(),
-                Confirmed: ({ recordId }) =>
-                  Message.Submitted({ recordId, operation: "ConfirmRecord" }),
-                Saved: Message.Saved,
-              },
-            }),
-          selected &&
-            Dialog(h, {
-              key: "delete-record",
-              title: "Delete record?",
-              open: true,
-              onClose: Message.Cancelled(),
-              dismissible: !pending,
-              returnFocus: !pending,
-              content: [
-                h.div.class("space-y-4 text-sm").children(
-                  h.p.class("font-semibold wrap-anywhere").children(selected.title),
-                  h.p.children(
-                    "This permanently deletes the record. The collected session stays intact.",
-                  ),
-                  restore &&
-                    h.p
-                      .class("wrap-anywhere")
-                      .children(`This puts "${restore.title}" back in force.`),
-                  h.div.class("flex justify-end gap-3").children(
-                    Button(h, { disabled: pending, onPress: Message.Cancelled() }).children(
-                      "Cancel",
-                    ),
-                    Button(h, {
-                      disabled: pending,
-                      tone: "danger",
-                      onPress: Message.Submitted({
-                        operation: "DeleteRecord",
-                        recordId: selected.recordId,
-                      }),
-                    }).children("Delete record"),
-                  ),
+        selected &&
+          Dialog(h, {
+            key: "delete-record",
+            title: "Delete record?",
+            open: true,
+            onClose: Message.Cancelled(),
+            dismissible: !pending,
+            returnFocus: !pending,
+            content: [
+              h.div.class("space-y-4 text-sm").children(
+                h.p.class("font-semibold wrap-anywhere").children(selected.title),
+                h.p.children(
+                  "This permanently deletes the record. The collected session stays intact.",
                 ),
-              ],
-            }),
-        );
+                restore &&
+                  h.p
+                    .class("wrap-anywhere")
+                    .children(`This puts "${restore.title}" back in force.`),
+                h.div.class("flex justify-end gap-3").children(
+                  Button(h, { disabled: pending, onPress: Message.Cancelled() }).children("Cancel"),
+                  Button(h, {
+                    disabled: pending,
+                    tone: "danger",
+                    onPress: Message.Submitted({
+                      operation: "DeleteRecord",
+                      recordId: selected.recordId,
+                    }),
+                  }).children("Delete record"),
+                ),
+              ),
+            ],
+          }),
+      );
     },
   })
   .pipe(
