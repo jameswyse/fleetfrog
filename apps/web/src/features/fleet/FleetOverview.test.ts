@@ -468,6 +468,26 @@ test(
 );
 
 test(
+  "clearing a linked group with only one machine keeps focus when Filters disappears",
+  testEffect(() =>
+    withFleet(
+      ({ play, router }) =>
+        Effect.gen(function* () {
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+          yield* play.click(button("Apply"));
+          yield* router.navigate(AppRoute.Fleet.href({ search: { group: homelab.id } }));
+          yield* play.click(button(/^Remove filter: Homelab/));
+          yield* play.expect(button("Filters")).toBeAbsent();
+          yield* play.expect(button("View options")).toBeFocused();
+          assert.equal(router.location().url, AppRoute.Fleet.href());
+        }),
+      { shown: { ...grouped, machines: grouped.machines.slice(0, 1) } },
+    ),
+  ),
+);
+
+test(
   "a link to a group shows only its machines to someone who has groups off, until they choose All",
   testEffect(() =>
     withFleet(({ play, router }) =>
@@ -485,6 +505,7 @@ test(
         yield* play.click(button(/^All/));
         yield* play.expect(link("laptop")).toExist();
         yield* play.expect(button(/^Homelab\d/)).toBeAbsent();
+        yield* play.expect(button("Filters")).toBeFocused();
         assert.equal(router.location().url, AppRoute.Fleet.href());
       }),
     ),
