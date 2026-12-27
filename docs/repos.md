@@ -62,7 +62,7 @@ In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 
-When you confirm a discard, the agent checks the branch, commit and list of changes again. If they differ, review the files again. The check compares file names and Git status, so it can miss further edits to a file already marked as changed. If Git leaves changes in a submodule or nested repo, check that folder separately. You can still restore what Git saved from the Trash.
+When you confirm a discard, the agent checks the branch, commit and list of changes again. If they differ, review the files again. If the agent reports only part of the list, the dashboard still checks the repo, branch and commit. An approval request needs the complete list. The file check compares names and Git status, so it can miss further edits to a file already marked as changed. Discarding an untracked folder includes new files added inside it since the scan. If Git leaves changes in a submodule or nested repo, check that folder separately. You can still restore what Git saved from the Trash.
 
 Finish or abort a paused Git operation before removing a worktree. If only that worktree holds a commit, you can restore it from Trash as a branch named `detached-` followed by the short commit ID.
 

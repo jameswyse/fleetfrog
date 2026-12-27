@@ -87,7 +87,7 @@ test("switch defaults to stash and only sends discard after an explicit choice a
     .emitted(ActionEvents.Started({ batchId }));
 });
 
-test("switch names replacements, leaves siblings out and refuses to discard an incomplete list", () => {
+test("switch names replacements, leaves siblings out and explains the check for an incomplete list", () => {
   const git = {
     ...mainGit,
     changed: {
@@ -112,8 +112,9 @@ test("switch names replacements, leaves siblings out and refuses to discard an i
     checkout: checkoutWith({ ...git, untracked: { ...git.untracked, total: 201 } }),
   }).loaded("session", session);
 
-  assert.equal(partial.get(discard).attrs?.disabled, "");
-  assert(partial.query(Locator.text("Review and discard them on the machine")));
+  assert(partial.query(Locator.text("The agent reported only some files")));
+  partial.click(discard);
+  assert.equal(partial.get(button("Discard and switch")).attrs?.disabled, undefined);
 });
 
 test("a refresh that clears tracked changes stops discard and switch", () => {

@@ -158,36 +158,40 @@ const connected = Effect.gen(function* () {
   };
 });
 
-test(
-  "the agent checks the files the dashboard confirmed, even if the latest scan differs",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { dashboard, machineId, path, key, commands } = yield* connected;
+for (const complete of [true, false]) {
+  test(
+    complete
+      ? "the agent checks the files the dashboard confirmed, even if the latest scan differs"
+      : "a dashboard discard with a capped list still checks the repo, branch and commit",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { dashboard, machineId, path, key, commands } = yield* connected;
 
-      const guard = {
-        repositoryKey: key,
-        branch: "before",
-        commit: "abc",
-        changes: { changed: [], untracked: ["notes"] },
-      };
+        const guard = {
+          repositoryKey: key,
+          branch: "before",
+          commit: "abc",
+          ...(complete && { changes: { changed: [], untracked: ["notes"] } }),
+        };
 
-      yield* dashboard.StartBatch({
-        request: {
-          _tag: "Targeted",
-          runs: [{ machineId, request: { _tag: "Discard", path }, guard }],
-        },
-      });
+        yield* dashboard.StartBatch({
+          request: {
+            _tag: "Targeted",
+            runs: [{ machineId, request: { _tag: "Discard", path }, guard }],
+          },
+        });
 
-      const command = yield* commands.pipe(
-        Stream.filter((c) => c._tag === "RunAction"),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
+        const command = yield* commands.pipe(
+          Stream.filter((c) => c._tag === "RunAction"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
 
-      assert.deepEqual(command.guard, guard);
-    }).pipe(Effect.scoped, Effect.provide(services)),
-  ),
-);
+        assert.deepEqual(command.guard, guard);
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    ),
+  );
+}
 
 test(
   "Pull runs only on the machine, repository and path confirmed before the scan",

@@ -446,7 +446,7 @@ export const planBatch = Effect.fn("planBatch")(function* (
           if (discard && !outcome && machine.connection._tag === "Online") {
             const { checksGitState, checksDiscard } = machine.connection.capabilities;
 
-            if (!guard?.changes) {
+            if (!guard) {
               outcome = { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } };
             } else if (!checksGitState || !checksDiscard) {
               outcome = {

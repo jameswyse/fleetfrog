@@ -5,4 +5,4 @@
 "@fleetfrog/protocol": patch
 ---
 
-Recheck the files you confirmed before discarding changes. Show replacement files before a branch switch and report changes Git leaves behind.
+Recheck the repo, branch and commit before a discard, and compare the changed paths when the list is complete. Show replacement files before a branch switch and report changes Git leaves behind.

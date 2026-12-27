@@ -65,23 +65,8 @@ export function stashSkipReason(machine: Machine, checkout: Checkout): string | 
   return checkoutSkipReason(machine, checkout, "Stash", stashBlocker);
 }
 
-export function discardReviewProblem({ status }: Checkout): string | null {
-  if (status._tag !== "Read") {
-    return "Rescan this checkout before discarding changes";
-  }
-
-  const { changed, untracked } = status.git;
-
-  return changed.total !== changed.items.length || untracked.total !== untracked.items.length
-    ? "The agent reported only some of the files. Review and discard them on the machine"
-    : null;
-}
-
 export function discardSkipReason(machine: Machine, checkout: Checkout): string | null {
-  return (
-    discardReviewProblem(checkout) ??
-    checkoutSkipReason(machine, checkout, "Discard", discardBlocker)
-  );
+  return checkoutSkipReason(machine, checkout, "Discard", discardBlocker);
 }
 
 export function switchSkipReason(

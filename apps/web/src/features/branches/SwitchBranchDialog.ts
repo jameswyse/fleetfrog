@@ -18,6 +18,8 @@ import {
 import {
   ChangesChoice,
   ChangesHandling,
+  completeList,
+  partialList,
   discardGuard,
   discardOption,
 } from "../actions/ChangesChoice.ts";
@@ -54,7 +56,7 @@ export const SwitchBranchDialog = Html.component({
         if (
           $.model.pending ||
           $.props.changedFiles === 0 ||
-          (discardChanges && !discardOption($.queries.session, machine, checkout).allowed)
+          (discardChanges && !discardOption($.queries.session, machine).allowed)
         ) {
           return $.model;
         }
@@ -103,7 +105,7 @@ export const SwitchBranchDialog = Html.component({
       const replacements = git ? untrackedReplacements(git) : [];
       const discarding = model.handling === "Discard";
 
-      const { offered, blocked, allowed } = discardOption(h.queries.session, machine, checkout);
+      const { offered, blocked, allowed } = discardOption(h.queries.session, machine);
 
       return ActionForm(h, {
         ...model,
@@ -142,7 +144,10 @@ export const SwitchBranchDialog = Html.component({
                 branch: head === null || head._tag === "Detached" ? null : head.name,
               }),
             ],
-            discard: "They go to the Trash instead of the Stashes list.",
+            discard:
+              git && !completeList(git)
+                ? `They go to the Trash. ${partialList}`
+                : "They go to the Trash instead of the Stashes list.",
           }),
         ],
       });
