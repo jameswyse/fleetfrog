@@ -22,8 +22,6 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { Grant } from "../approvals/approvalRequests.ts";
 
 const largestCopies = 10;
-const listedCopies = 200;
-const largestParts = 5;
 
 export const MeasureDiskUse = Schema.Struct({
   machineId: MachineId,
@@ -72,7 +70,7 @@ function diskUseSummary(use: DiskUse, copies: ReadonlyArray<MeasuredCopy>) {
       kind,
       bytes,
       ...(incomplete && { incomplete }),
-      parts: parts.toSorted((left, right) => right.bytes - left.bytes).slice(0, largestParts),
+      parts,
     })),
     everythingElseBytes: otherBytes,
     copies: { total: copies.length, bytes: copiesBytes(copies) },
@@ -116,7 +114,7 @@ export const diskUseActions = Effect.gen(function* () {
         machineId: machine.id,
         measuredAt: latest?.measuredAt.toJSON() ?? null,
         total: copies.length,
-        copies: copies.slice(0, listedCopies).map(describeCopy),
+        copies: copies.map(describeCopy),
       },
       help: "Largest first. rebuildableBytes is dependencies and build output. Measure in the disk-use area.",
     };

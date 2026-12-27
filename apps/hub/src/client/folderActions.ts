@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -93,7 +95,7 @@ function folderPage(fleet: Fleet, machine: Machine) {
       archiveFolder: machine.archiveFolder,
     },
     revision: folderRevision(machine),
-    help: "Give machineId, change and path. Add creates a missing folder if the machine allows it. Remove deletes no files. FleetFrog stops tracking the copies counted in copiesOnlyHere, which goes by path and can miss copies behind a symlink. Adding the folder back finds them again. MakeDefault suggests that folder for new clones. repos-list shows a machine's copies.",
+    help: "Give machineId, change and path. Add creates a missing folder if the machine allows it. Remove deletes no files. FleetFrog stops tracking the copies counted in copiesOnlyHere, which goes by path, so the next scan can differ. Adding the folder back finds them again. MakeDefault suggests that folder for new clones. repos-list shows a machine's copies.",
   };
 }
 
@@ -111,7 +113,11 @@ function changeProblem(
     return "Choose a valid folder name.";
   }
 
-  const expand = (folder: string) => expandHome(folder, info.homeDirectory);
+  if (discoveryRoots.some((root) => root.path === path && root.status === "Missing")) {
+    return null;
+  }
+
+  const expand = (folder: string) => posix.resolve(expandHome(folder, info.homeDirectory));
 
   if (archiveFolder !== null && isWithin(expand(path), expand(archiveFolder))) {
     return "Choose a folder outside the Archive folder. Adding this one would turn the Archive off.";
@@ -182,7 +188,7 @@ export const folderActions = Effect.gen(function* () {
           machine.connection._tag === "Online"
             ? "once the machine has scanned again"
             : "once the machine reconnects"
-        }. Add the folder again to find them.`,
+        }. Copies on a disconnected drive can stay listed until it's back. Add the folder again to find them.`,
       };
     }
 

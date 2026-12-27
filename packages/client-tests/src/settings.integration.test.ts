@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Fiber, Option, Schema, Stream } from "effect";
+import { Effect, Fiber, Option, Predicate, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -266,7 +266,7 @@ test(
     Effect.gen(function* () {
       const hub = yield* installationWithMachine;
       const owner = yield* hub.signIn("owner");
-      const { id, env } = yield* hub.grant(owner, "read");
+      const { id, env, client } = yield* hub.grant(owner, "read");
       const { machineId } = hub;
       yield* hub.rpc(owner, {
         _tag: "Update",
@@ -316,6 +316,22 @@ test(
         Effect.map(Option.getOrThrow),
       );
 
+      const target = repositoryKey({ _tag: "Remote", host: "example.test", path: "orchard" });
+      const { revision } = yield* client("Actions", { area: "inspect", target });
+      assert(revision);
+
+      const { result } = yield* client("Act", {
+        action: "Inspect",
+        input: { target, machineId, path: asked.path },
+        revision,
+      });
+
+      assert(Predicate.hasProperty(result, "inspectionId"));
+      assert(Predicate.isString(result.inspectionId));
+      assert.match(
+        (yield* client("Actions", { area: "inspection", target: result.inspectionId })).current,
+        { state: "Checking" },
+      );
       yield* hub.agent.ReportInspection(
         {
           requestId: asked.requestId,

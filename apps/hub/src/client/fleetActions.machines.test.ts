@@ -1,11 +1,16 @@
+import { randomUUID } from "node:crypto";
+
 import { DateTime, Effect, Fiber, Option, Predicate, Schema, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubVersion } from "../hubBuild.ts";
+import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { fleetClient, fleetClientFor } from "./testFleetClient.ts";
+import { connect, reply } from "./testMcpClient.ts";
 
 import type { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
@@ -144,11 +149,8 @@ test(
       assert.notContains(JSON.stringify(current), ".env");
 
       const names = yield* list("inspection-files", id);
-      assert.match(names.current, {
-        ignored: { total: 1, items: [{ path: ".env" }] },
-        unpushedBranches: { total: 120 },
-      });
-      assert.notContains(JSON.stringify(names.current), "idea-100");
+      assert.match(names.current, { ignored: { total: 1, items: [{ path: ".env" }] } });
+      assert.contains(JSON.stringify(names.current), "idea-119");
 
       const other = yield* hub.grant(owner, "read");
       yield* hub.rpc(owner, {
@@ -164,6 +166,30 @@ test(
         yield* Effect.flip(other.client("Actions", { area: "inspection", target: id })),
         yield* Effect.flip(list("inspection", "never-issued")),
       );
+    }),
+  ),
+);
+
+test(
+  "an inspection that's still running is kept when later ones finish, and answers as checking",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* adminClient({ allowedTiers: ["cleanup"] });
+      const { hub, grant, list, next } = client;
+      const slow = yield* startInspection(client);
+      yield* next("Inspect");
+
+      for (let finished = 0; finished < 20; finished++) {
+        const id = yield* startInspection(client);
+        const { requestId } = yield* next("Inspect");
+        yield* hub.agent.ReportInspection({ requestId, result: checked }, hub.asMachine);
+        assert.match((yield* list("inspection", id)).current, { state: "Checked" });
+      }
+
+      const { call } = yield* connect(grant.env);
+      assert.match(reply(yield* call("actions-list", { area: "inspection", target: slow })), {
+        current: { state: "Checking" },
+      });
     }),
   ),
 );
@@ -321,6 +347,54 @@ test(
 );
 
 test(
+  "a machine reviewed as blocked isn't restarted once the blocker clears",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, review, fetch, next } = yield* adminClient(updatable);
+      yield* fetch(yield* review("fetch", "all"));
+      const { runId } = yield* next("RunAction");
+      const revision = yield* review("update-agent", "all");
+      yield* hub.agent.ReportAction(
+        { runId, update: { _tag: "Finished", outcome: { _tag: "Cancelled" }, output: [] } },
+        hub.asMachine,
+      );
+      const failure = yield* Effect.flip(act("UpdateAgent", { target: "all" }, revision));
+      assert(failure._tag === "InvalidAction" || failure._tag === "ActionChanged");
+      assert.match(
+        (yield* act("UpdateAgent", { target: "all" }, yield* review("update-agent", "all"))).result,
+        { restarting: [{ machineId }] },
+      );
+    }),
+  ),
+);
+
+test(
+  "an update that restarts nothing says why for each machine",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, review } = yield* adminClient({ updatesItself: true });
+      const { tokenHash } = issueAgentToken();
+      yield* hub.machines.create({
+        ...(yield* hub.machines.find(machineId)),
+        id: MachineId.make(randomUUID()),
+        owner: null,
+        tokenHash,
+        pairedAt: hub.now,
+      });
+      yield* hub.feed.invalidate;
+
+      const failure = yield* Effect.flip(
+        act("UpdateAgent", { target: "all" }, yield* review("update-agent", "all")),
+      );
+
+      assert(failure._tag === "InvalidAction");
+      assert.contains(failure.reason, "hasn't allowed updates");
+      assert.contains(failure.reason, "offline");
+    }),
+  ),
+);
+
+test(
   "updating all leaves out an agent whose last update failed until it's named",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -404,6 +478,39 @@ test(
 );
 
 test(
+  "adding a listed folder that's missing tries to create it again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, review, next, setRoots } = yield* adminClient();
+      yield* setRoots(["~/Orchard"]);
+      yield* hub.agent.Report(
+        {
+          report: {
+            _tag: "Discovery",
+            checkouts: [],
+            roots: [{ path: "~/Orchard", status: "Missing" }],
+            completedAt: hub.now,
+          },
+        },
+        hub.asMachine,
+      );
+      yield* hub.feed.invalidate;
+
+      const adding = yield* act(
+        "ChangeFolder",
+        { machineId, change: "Add", path: "~/Orchard" },
+        yield* review("folders", machineId),
+      ).pipe(Effect.forkScoped);
+
+      const { requestId } = yield* next("CreateFolder");
+      yield* hub.agent.ReportFolder({ requestId, outcome: { _tag: "Created" } }, hub.asMachine);
+      assert.match((yield* Fiber.join(adding)).result, { folder: { _tag: "Created" } });
+      assert.deepEqual((yield* hub.machines.find(machineId)).discoveryRoots, ["~/Orchard"]);
+    }),
+  ),
+);
+
+test(
   "adding a folder creates it on a machine that allows it, and refuses an unusable path",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -411,7 +518,7 @@ test(
       yield* hub.machines.setArchiveFolder({ machineId, folder: "~/Archive" });
       const revision = yield* review("folders", machineId);
 
-      for (const path of ["orchard", "   ", "/orchard\0", "~/Archive/2025"]) {
+      for (const path of ["orchard", "   ", "/orchard\0", "~/Archive/2025", "~/Archive/"]) {
         assert.equal(
           (yield* Effect.flip(act("ChangeFolder", { machineId, change: "Add", path }, revision)))
             ._tag,

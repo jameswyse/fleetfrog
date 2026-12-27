@@ -118,7 +118,7 @@ const descriptions = {
   Fetch: "Fetch once per clone without changing working files.",
   Rescan: "Ask a connected machine to look for repos and changes.",
   Cancel: "Ask to cancel one run or the rest of a batch.",
-  Inspect: "Check what only one copy of a repo holds, without changing its files.",
+  Inspect: "Check what only one copy of a repo holds, without changing working files.",
   MeasureDiskUse: "Start or stop measuring what fills a machine's main disk.",
   UpdateAgent: "Update the FleetFrog agent on one or more machines. Each agent restarts.",
   ChangeFolder:

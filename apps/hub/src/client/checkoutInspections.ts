@@ -22,10 +22,9 @@ import type { InspectedCheckout } from "../agents/inspectCheckout.ts";
 import type { Grant } from "../approvals/approvalRequests.ts";
 
 const mostRunning = 4;
-const mostHeld = 20;
+const mostFinished = 16;
 const heldFor = Duration.minutes(30);
-const longestWait = Duration.seconds(20);
-const listedNames = 100;
+const longestWait = Duration.seconds(5);
 
 export const Inspect = Schema.Struct({
   target: Schema.NonEmptyString,
@@ -136,18 +135,10 @@ function listNames(result: InspectionResult) {
   return {
     state: "Checked" as const,
     ...(result._tag === "Inspected" && {
-      unpushedBranches: {
-        total: result.inspection.unpushedBranches.length,
-        items: result.inspection.unpushedBranches.slice(0, listedNames),
-      },
+      unpushedBranches: result.inspection.unpushedBranches,
     }),
-    ignored: { total: ignored.total, items: ignored.items.slice(0, listedNames) },
-    caches: {
-      total: caches.length,
-      items: caches
-        .toSorted((left, right) => right.sizeBytes - left.sizeBytes)
-        .slice(0, listedNames),
-    },
+    ignored,
+    caches: caches.toSorted((left, right) => right.sizeBytes - left.sizeBytes),
   };
 }
 
@@ -203,7 +194,7 @@ export const checkoutInspections = Effect.gen(function* () {
     return {
       current: copies.map(({ current }) => current),
       revision: inspectRevision(target, copies),
-      help: "Give the machineId and path of one copy to check what only it holds, as the dashboard does before a cleanup. It fetches from the remote if the machine allows it, and changes no files.",
+      help: "Give the machineId and path of one copy to check what only it holds, as the dashboard does before a cleanup. It fetches from the remote if the machine allows it, and doesn't change working files.",
     };
   });
 
@@ -268,7 +259,10 @@ export const checkoutInspections = Effect.gen(function* () {
     const client = heldBy(caller);
     const earlier = held.get(client) ?? [];
 
-    if (earlier.filter(({ answer }) => !Deferred.isDoneUnsafe(answer)).length >= mostRunning) {
+    const running = earlier.filter(({ answer }) => !Deferred.isDoneUnsafe(answer));
+    const finished = earlier.filter(({ answer }) => Deferred.isDoneUnsafe(answer));
+
+    if (running.length >= mostRunning) {
       return yield* blockedAction("Wait for one of your inspections to finish first.");
     }
 
@@ -279,7 +273,7 @@ export const checkoutInspections = Effect.gen(function* () {
       answer: Deferred.makeUnsafe(),
     };
 
-    held.set(client, [...earlier, inspection].slice(-mostHeld));
+    held.set(client, [...finished.slice(-mostFinished), ...running, inspection]);
 
     yield* inspect(copy.selection).pipe(
       Effect.catch((error) =>

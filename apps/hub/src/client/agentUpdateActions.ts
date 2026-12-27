@@ -77,28 +77,38 @@ function updatePage({ machines, hubVersion }: Fleet, runs: RunCounts, target: st
         (agentBehindHub(machine, hubVersion) || machine.update?._tag === "Missing")),
   );
 
+  const entries = selected.map((machine) => {
+    const { id, pairedAt, info, update } = machine;
+    const runsInProgress = runs.get(id) ?? 0;
+    const blocked = updateProblem(machine, hubVersion, runsInProgress);
+
+    return {
+      current: {
+        machineId: id,
+        name: machineLabel(machine),
+        agentVersion: info.agentVersion,
+        update: updateState(machine, hubVersion),
+        runsInProgress,
+        blocked,
+      },
+      identity: revisionOf("agent", [
+        pairedAt,
+        info.agentVersion,
+        update?._tag ?? null,
+        update?.version,
+        blocked,
+      ]),
+    };
+  });
+
   const identities = new Map(
-    selected.map(({ id, pairedAt, info, update }) => [
-      id,
-      revisionOf("agent", [pairedAt, info.agentVersion, update?._tag ?? null, update?.version]),
-    ]),
+    entries.map(({ current, identity }) => [current.machineId, identity] as const),
   );
 
   return {
     current: {
       hubVersion,
-      machines: selected.map((machine) => {
-        const inProgress = runs.get(machine.id) ?? 0;
-
-        return {
-          machineId: machine.id,
-          name: machineLabel(machine),
-          agentVersion: machine.info.agentVersion,
-          update: updateState(machine, hubVersion),
-          runsInProgress: inProgress,
-          blocked: updateProblem(machine, hubVersion, inProgress),
-        };
-      }),
+      machines: entries.map(({ current }) => current),
       ...(target === "all" && { otherMachines: machines.length - selected.length }),
     },
     identities,
@@ -145,9 +155,12 @@ export const agentUpdateActions = Effect.gen(function* () {
     const { current, identities, revision } = yield* page(caller, target, true);
     const reviewed = yield* review({ identities, revision });
     const listed = new Map(current.machines.map((machine) => [machine.machineId, machine]));
-    const chosen = [...new Set(machineIds ?? listed.keys())];
 
-    if (!chosen.length || chosen.some((id) => !listed.has(id) && !reviewed.has(id))) {
+    const chosen = [
+      ...new Set(machineIds ?? Array.from(reviewed.keys(), (id) => MachineId.make(id))),
+    ];
+
+    if (!chosen.length || chosen.some((id) => !reviewed.has(id))) {
       return yield* new InvalidAction({
         reason: "Choose machines listed in the update-agent area for this target.",
       });
@@ -156,13 +169,17 @@ export const agentUpdateActions = Effect.gen(function* () {
     const problemWith = (id: MachineId) => {
       const machine = listed.get(id);
 
+      if (machine?.blocked) {
+        return machine.blocked;
+      }
+
       if (!machine || !matchesReview(reviewed, identities, id)) {
         return "It changed since you listed it. List it again.";
       }
 
       return !machineIds && target === "all" && machine.update.state === "Failed"
         ? "Its last update failed. Check the message, then name it to try again."
-        : machine.blocked;
+        : null;
     };
 
     const start = Effect.fnUntraced(function* (machineId: MachineId) {
@@ -197,13 +214,12 @@ export const agentUpdateActions = Effect.gen(function* () {
     yield* feed.invalidate;
 
     const restarting = results.flatMap(({ skipped, ...machine }) => (skipped ? [] : [machine]));
-    const [first] = results;
 
-    if (!restarting.length && first) {
+    if (!restarting.length) {
       return yield* blockedAction(
-        results.length === 1
-          ? `${first.name ?? "The machine"} wasn't updated. ${first.skipped}`
-          : "No agent was updated. The update-agent area says why for each machine.",
+        results
+          .map(({ name, skipped }) => `${name ?? "A machine"} wasn't updated. ${skipped}`)
+          .join("\n"),
       );
     }
 
