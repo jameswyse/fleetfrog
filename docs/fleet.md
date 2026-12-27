@@ -4,7 +4,7 @@ Fleet lists your computers and shows whether they're online, how busy and full t
 
 While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by them uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
 
-Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. A machine also shows current GPU use if macOS or the Linux driver reports it. With several GPUs, you see the busiest one the agent can read.
+Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. A machine also shows current GPU use if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. Use **View** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
