@@ -19,7 +19,7 @@ use crate::discovery::{
 };
 use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
-use crate::github::{self, GithubReader, github_repository, pause_while_in_use};
+use crate::github::{self, GithubReader, GithubScan, github_repository, pause_while_in_use};
 use crate::hub::rpc::HubClient;
 use crate::paths;
 use crate::process::look_behind_apple_git_launcher;
@@ -367,6 +367,7 @@ impl Scanner {
         &self,
         location: &CheckoutLocation,
         repository: &OnceCell<RepositoryRefs>,
+        github: &GithubScan,
         github_maximum_age: Duration,
     ) -> Option<Checkout> {
         let git = git::read_worktree_status(location, repository).await;
@@ -381,7 +382,7 @@ impl Scanner {
                 let branches = github::local_branch_names(status);
 
                 reader
-                    .read(location, &branches, refs, github_maximum_age)
+                    .read(github, location, &branches, refs, github_maximum_age)
                     .await
             }
             _ => None,
@@ -480,10 +481,11 @@ impl Scanner {
             })
             .collect();
 
+        let github = &GithubScan::default();
         stream::iter(targets)
             .map(|(location, repository)| async move {
                 let checkout = self
-                    .read_checkout(&location, &repository, github_maximum_age)
+                    .read_checkout(&location, &repository, github, github_maximum_age)
                     .await?;
 
                 let unread = matches!(checkout.status, CheckoutStatus::Failed { .. })
@@ -1088,7 +1090,12 @@ impl Scanner {
                     let scanner = &scanner;
                     async move {
                         let checkout = scanner
-                            .read_checkout(&location, &OnceCell::new(), Duration::ZERO)
+                            .read_checkout(
+                                &location,
+                                &OnceCell::new(),
+                                &GithubScan::default(),
+                                Duration::ZERO,
+                            )
                             .await
                             .filter(|checkout| {
                                 matches!(checkout.status, CheckoutStatus::Read { .. })

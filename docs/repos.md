@@ -27,7 +27,7 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, choose **Profile › Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
 
-Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
+Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. When a machine scans several worktrees of the same repo together, they share one GitHub check. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) with read access to pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works. FleetFrog warns admins 14 days before a token expires.
 

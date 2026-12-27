@@ -1,13 +1,10 @@
-//! Default-branch and pull request state from GitHub, read through `gh` at most once per
-//! repository per interval, however many checkouts share it. A repository GitHub won't return is
-//! retried less and less often, and logged only when its error changes.
-
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, de::DeserializeOwned};
+use tokio::sync::OnceCell;
 
 use crate::git::{CheckoutLocation, RepositoryRefs};
 use crate::paths;
@@ -137,7 +134,6 @@ struct Response<Repository> {
     data: Data<Repository>,
 }
 
-#[derive(Clone)]
 struct RemoteState {
     default_branch: String,
     remote_sha: String,
@@ -175,7 +171,7 @@ fn is_within(since: Utc, now: Utc, lifetime: Duration) -> bool {
 #[derive(Clone)]
 enum Reading {
     Read {
-        state: RemoteState,
+        state: Arc<RemoteState>,
         asked_at: Utc,
         limited: bool,
     },
@@ -211,7 +207,7 @@ impl From<RemoteState> for Reading {
         let asked_at = state.checked_at;
 
         Reading::Read {
-            state,
+            state: Arc::new(state),
             asked_at,
             limited: false,
         }
@@ -243,6 +239,32 @@ pub fn local_branch_names(status: &GitStatus) -> Vec<String> {
     }
 
     names
+}
+
+#[derive(Default)]
+pub struct GithubScan {
+    readings: Mutex<HashMap<String, Arc<OnceCell<Reading>>>>,
+}
+
+impl GithubScan {
+    async fn read(
+        &self,
+        key: &str,
+        load: impl Future<Output = Reading>,
+    ) -> Option<Arc<RemoteState>> {
+        let reading = self
+            .readings
+            .lock()
+            .unwrap()
+            .entry(key.to_owned())
+            .or_default()
+            .clone();
+
+        match reading.get_or_init(|| load).await {
+            Reading::Read { state, .. } => Some(state.clone()),
+            Reading::Unavailable { .. } => None,
+        }
+    }
 }
 
 pub struct GithubReader {
@@ -444,6 +466,7 @@ impl GithubReader {
     /// Returns None for repositories not hosted on GitHub or when GitHub cannot be reached.
     pub async fn read(
         &self,
+        scan: &GithubScan,
         location: &CheckoutLocation,
         local_branches: &[String],
         refs: &RepositoryRefs,
@@ -451,8 +474,23 @@ impl GithubReader {
     ) -> Option<GithubState> {
         let (owner, name) = github_repository(&location.identity)?;
         let key = location.identity.key();
-        let previous = self.cache.lock().unwrap().get(&key).cloned();
-        let reading = match previous {
+        let remote = scan
+            .read(&key, self.read_remote(&key, owner, name, maximum_age))
+            .await?;
+        let tracking_sha = refs.remote_commit(&remote.default_branch);
+
+        Some(remote.for_checkout(tracking_sha, local_branches))
+    }
+
+    async fn read_remote(
+        &self,
+        key: &str,
+        owner: &str,
+        name: &str,
+        maximum_age: Duration,
+    ) -> Reading {
+        let previous = self.cache.lock().unwrap().get(key).cloned();
+        match previous {
             Some(reading) if reading.is_fresh(Utc::now(), maximum_age) => reading,
             _ => {
                 let reading = match (self.fetch(owner, name).await, previous) {
@@ -499,36 +537,35 @@ impl GithubReader {
                     }
                 };
 
-                self.cache.lock().unwrap().insert(key, reading.clone());
+                self.cache
+                    .lock()
+                    .unwrap()
+                    .insert(key.to_owned(), reading.clone());
                 reading
             }
-        };
-        let Reading::Read { state: remote, .. } = reading else {
-            return None;
-        };
-        let tracking_sha = refs.remote_commit(&remote.default_branch);
-
-        Some(remote.for_checkout(tracking_sha, local_branches))
+        }
     }
 }
 
 impl RemoteState {
-    fn for_checkout(self, tracking_sha: Option<String>, local_branches: &[String]) -> GithubState {
+    fn for_checkout(&self, tracking_sha: Option<String>, local_branches: &[String]) -> GithubState {
         let branches: HashSet<&String> = local_branches.iter().collect();
 
         GithubState {
-            default_branch: self.default_branch,
-            remote_sha: self.remote_sha,
+            default_branch: self.default_branch.clone(),
+            remote_sha: self.remote_sha.clone(),
             tracking_sha,
             pull_requests: self
                 .pull_requests
-                .into_iter()
+                .iter()
                 .filter(|pull| branches.contains(&pull.branch))
+                .cloned()
                 .collect(),
             merged_pull_requests: self
                 .merged_pull_requests
-                .into_iter()
+                .iter()
                 .filter(|pull| branches.contains(&pull.branch))
+                .cloned()
                 .collect(),
             checked_at: self.checked_at,
         }
@@ -540,6 +577,30 @@ mod tests {
     use super::*;
 
     const INTERVAL: Duration = Duration::from_secs(900);
+
+    #[tokio::test]
+    async fn concurrent_worktrees_share_one_github_read_per_scan() {
+        let scan = GithubScan::default();
+        let load = async || {
+            tokio::task::yield_now().await;
+            Reading::from(RemoteState {
+                default_branch: "main".into(),
+                remote_sha: "tip".into(),
+                pull_requests: Vec::new(),
+                merged_pull_requests: Vec::new(),
+                checked_at: Utc::now(),
+            })
+        };
+
+        let (main, linked, other) = tokio::join!(
+            scan.read("tree", load()),
+            scan.read("tree", load()),
+            scan.read("shed", load())
+        );
+        let main = main.unwrap();
+        assert!(Arc::ptr_eq(&main, &linked.unwrap()));
+        assert!(!Arc::ptr_eq(&main, &other.unwrap()));
+    }
 
     #[test]
     fn retries_less_often_after_each_failure_up_to_the_interval() {
