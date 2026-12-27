@@ -542,6 +542,10 @@ impl RemoteState {
             }
         }
 
+        if let Some(unmatched) = &mut unmatched_pull_requests {
+            unmatched.sort_unstable_by_key(|pull| std::cmp::Reverse(pull.number));
+        }
+
         GithubState {
             default_branch: self.default_branch,
             remote_sha: self.remote_sha,
@@ -767,7 +771,7 @@ mod tests {
         let unmatched = state.unmatched_pull_requests.as_ref().unwrap();
         assert_eq!(
             unmatched.iter().map(|pull| pull.number).collect::<Vec<_>>(),
-            [2, 3]
+            [3, 2]
         );
         assert_eq!(state.default_branch, "trunk");
         assert_eq!(state.remote_sha, "new");

@@ -84,15 +84,17 @@ export function githubPullPath({ url, number }: Pick<PullRequest, "url" | "numbe
   return isGithubPath(path) ? path : undefined;
 }
 
-function machinePullPath({ checkouts }: Repository, path: string) {
+function machinePullPath({ checkouts }: Repository, path: string, useUnmatched: boolean) {
   const owner = path.split("/")[0];
 
   const readings = checkouts
     .flatMap(({ checkout }) => checkout.github ?? [])
     .toSorted((a, b) => DateTime.Order(b.checkedAt, a.checkedAt));
 
-  for (const { pullRequests, mergedPullRequests } of readings) {
-    for (const pull of [...pullRequests, ...mergedPullRequests]) {
+  for (const { pullRequests, mergedPullRequests, unmatchedPullRequests } of readings) {
+    const unmatched = useUnmatched ? (unmatchedPullRequests ?? []) : [];
+
+    for (const pull of [...pullRequests, ...mergedPullRequests, ...unmatched]) {
       const address = githubPullPath(pull);
 
       if (address && address.split("/")[0] === owner) {
@@ -106,10 +108,16 @@ function machinePullPath({ checkouts }: Repository, path: string) {
 
 export function pullRequestGroups(
   repositories: ReadonlyArray<Repository>,
-  readings?: ReadonlyMap<
-    RepositoryKey,
-    { readonly pullRequests: PullRequestReading | null; readonly renamedTo?: string }
-  >,
+  {
+    readings,
+    useUnmatched = false,
+  }: {
+    readonly readings?: ReadonlyMap<
+      RepositoryKey,
+      { readonly pullRequests: PullRequestReading | null; readonly renamedTo?: string }
+    >;
+    readonly useUnmatched?: boolean;
+  } = {},
 ) {
   const sources = repositories.flatMap((repo) => {
     if (repo.identity._tag !== "Remote" || repo.identity.host !== "github.com") {
@@ -121,7 +129,9 @@ export function pullRequestGroups(
     const path = repo.identity.path.toLowerCase();
 
     const confirmed = reading?.renamedTo ?? hub?.renamedTo;
-    const canonical = confirmed?.toLowerCase() ?? (hub ? path : machinePullPath(repo, path));
+
+    const canonical =
+      confirmed?.toLowerCase() ?? (hub ? path : machinePullPath(repo, path, useUnmatched));
 
     return [{ repo, path, hub, canonical }];
   });

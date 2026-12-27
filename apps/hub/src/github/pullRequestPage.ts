@@ -219,7 +219,7 @@ export function pullRequestPage(
     return true;
   });
 
-  const byPath = pullRequestGroups(visible, repositories);
+  const byPath = pullRequestGroups(visible, { readings: repositories, useUnmatched: !connected });
 
   const ignored = new Set<string>(settings?.ignored);
   const query = input.query.trim().toLowerCase();

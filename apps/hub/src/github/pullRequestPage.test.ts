@@ -208,6 +208,17 @@ test("without a hub connection, the newest applicable agent reading adds PRs wit
   assert.equal(pageFromAgents(current).total, 0);
 });
 
+test("an agent reading with no local branches follows a rename within the same GitHub owner", () => {
+  const fleet = buildFleet(
+    testFleet([testMachine(laptop), [copy([], -2, [pull(9, "orchard/valve")])]]),
+  );
+
+  assert.match(pageFromAgents(fleet).rows, [
+    { number: 9, url: "https://github.com/orchard/valve/pull/9", copies: [] },
+  ]);
+  assert.notContains(JSON.stringify(pageWithHead(fleet)), "/pull/9");
+});
+
 test("an unavailable checkout keeps its branch but its last commit cannot confirm GitHub checks", () => {
   const checkout = copy([pull(2)], -1);
   assert(checkout.status._tag === "Read");
