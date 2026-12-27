@@ -144,6 +144,9 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await expect(screen.getByRole("rowheader").last()).toBeInViewport();
       await expect(screen.getByRole("columnheader", { name: "Repository" })).toBeInViewport();
       await screen.getByRole("button", { name: "View options" }).click();
+      const sort = screen.getByRole("dialog").getByRole("radio").first();
+      await sort.focus();
+      await expect(sort).toBeInViewport();
       await screen.getByRole("button", { name: "Preview", exact: true }).click();
       const back = screen.getByRole("button", { name: "Back to options" });
       await back.press("ArrowRight");

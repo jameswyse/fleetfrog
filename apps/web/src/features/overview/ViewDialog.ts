@@ -175,7 +175,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
   const panel = (content: View.Children<M, R>) =>
     h.div
       .class(
-        "min-h-0 flex-1 overflow-y-auto overscroll-contain pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
+        "min-h-0 flex-1 overflow-y-auto overscroll-contain short:overflow-visible pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
       )
       .children(content);
 
@@ -190,7 +190,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
     ...(peeking && { modal: false, backdropClass: "pointer-events-none bg-transparent" }),
     className: peeking
       ? "pointer-events-auto mx-auto mt-auto mb-4 max-w-[calc(100vw-1rem)] rounded-xl border p-1"
-      : "@container/view m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm max-xs:w-[calc(100vw-1rem)] " +
+      : "@container/view m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm short:block short:overflow-y-auto short:overscroll-contain max-xs:w-[calc(100vw-1rem)] " +
         (groups ? "max-w-[50rem] h-[44rem]" : width),
     content: (p) => [
       (peeking ? h.div.onMount(inspectPage()) : h.div)
