@@ -30,7 +30,7 @@ import { LibrarySettings } from "@fleetfrog/protocol/library/libraryItem";
 
 const unique = (items: readonly string[]) => new Set(items).size === items.length;
 
-export function layoutProblem({ groups, pinned, collapsed }: RepositoryLayout) {
+export function layoutProblem({ groups, pinned, hidden, collapsed }: RepositoryLayout) {
   if (!unique(groups.map(({ id }) => id))) {
     return "Give each repo group a different ID.";
   }
@@ -45,6 +45,10 @@ export function layoutProblem({ groups, pinned, collapsed }: RepositoryLayout) {
 
   if (!unique(pinned)) {
     return "List each repo only once in pinned.";
+  }
+
+  if (hidden && !unique(hidden)) {
+    return "List each repo only once in hidden.";
   }
 
   if (!unique(collapsed)) {
@@ -196,7 +200,7 @@ const help: Record<Area, string> = {
     "Set only fields to change. emptyTrashDays is how long a copy stays in the Trash before FleetFrog deletes it for good, or null to keep it until someone empties the Trash. Setting it to null or a longer time applies now. Starting it or choosing a shorter time asks your person to approve it on a page that lists the copies that would go first. Ask for that on its own, with a short reason for them to read, without secrets.",
   library: "Set the maximum upload size in bytes.",
   repos:
-    "Send the whole layout with your changes. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",
+    "Send the whole layout with your changes. Use hidden for repo keys to hide from your dashboard only. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",
   github:
     "Ignore or show an unconnected GitHub owner directly. ConnectGithub (also replaces a token) and DisconnectGithub need approval. Use null for the first token's own account, otherwise give the owner. Never send a token. Your person enters it on the approval page.",
   tailscale:

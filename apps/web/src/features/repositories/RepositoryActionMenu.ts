@@ -33,6 +33,10 @@ function placementVerb(edit: typeof Placement.Type) {
     return "move";
   }
 
+  if (edit._tag === "Hide") {
+    return edit.hidden ? "hide" : "unhide";
+  }
+
   return edit.pinned ? "pin" : "unpin";
 }
 
@@ -146,7 +150,7 @@ export const RepositoryActionMenu = Html.component({
           onPull: Message.Opened({ dialog: { action: "Pull", repository: key } }),
           onClone: Message.Opened({ dialog: { action: "Clone", repository: key } }),
           onCreateGroup: Message.RequestedGroup(),
-          onPin: (edit) => Message.ChosePlacement({ edit }),
+          onPlace: (edit) => Message.ChosePlacement({ edit }),
         },
       );
 
@@ -167,6 +171,7 @@ export const RepositoryActionMenu = Html.component({
               actionButton(h, actions.clone, { busy }),
               h.div.class("my-1 border-t border-line"),
               actionButton(h, actions.pin, { busy }),
+              actionButton(h, actions.visibility, { busy }),
               h.div.class("my-1 border-t border-line"),
               h.p.class("px-3 pt-1 pb-0.5 text-xs font-medium text-ink-muted").children("Group"),
               h.div

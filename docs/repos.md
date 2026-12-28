@@ -23,6 +23,8 @@ Choose a cell to open that repo on one machine. Choose a folder to see its chang
 
 Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups. On a touchscreen, hold the heading and choose **Move up** or **Move down**.
 
+Choose **Hide** to leave a repo out of your **Local work** and **Grid** lists and their counts. Its files, pins and groups stay where they are. Search and **Clean up** still find it, and other people and agents still see it. To bring it back, filter the grid by **Hidden** and choose **Unhide**.
+
 To select text in a repo name or group heading, hold **Alt** while you drag across it.
 
 ## Show pull requests from GitHub

@@ -89,7 +89,13 @@ test(
       );
       const layout = yield* personal.client("Actions", { area: "repos" });
       assert(layout.revision);
-      const input = { ...defaultRepositoryLayout, groupByOwner: true };
+
+      const input = {
+        ...defaultRepositoryLayout,
+        groupByOwner: true,
+        hidden: ["example.test/team/shop"],
+      };
+
       const group = { id: randomUUID(), name: "Work", repositories: [] };
 
       const duplicate = yield* Effect.flip(

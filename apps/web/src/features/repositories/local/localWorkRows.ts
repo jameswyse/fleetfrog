@@ -15,6 +15,7 @@ import {
   stackedNameCell,
   besideStackedName,
 } from "../../overview/OverviewTable.ts";
+import { visibilityAction } from "../gridActions.ts";
 import { localWorkFocus } from "./localWorkFocus.ts";
 
 import type { Html } from "effect/ui/html";
@@ -22,6 +23,9 @@ import type { Html } from "effect/ui/html";
 import type { ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import type { LocalWorkPage, LocalWorkRow } from "@fleetfrog/protocol/dashboard/localWork";
 import type { LocalWorkView } from "@fleetfrog/protocol/domain/preferences";
+import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+
+import type { GridEdit } from "../gridLayout.ts";
 
 export const columns = [
   { column: "machine", label: "Machine" },
@@ -96,6 +100,8 @@ export function localWorkRows<M>(
   options: {
     readonly names: ReadonlyMap<string, string>;
     readonly view: LocalWorkView;
+    readonly layout: RepositoryLayout | null;
+    readonly onVisibility: (edit: typeof GridEdit.cases.Hide.Type) => M;
     readonly menu: OpenContextMenu | null;
     readonly onChange: (change: ContextMenuChange) => M;
   },
@@ -135,6 +141,7 @@ export function localWorkRows<M>(
                 },
               ]
             : [],
+          [visibilityAction(h, target.repository, options.layout, options.onVisibility)],
         ]
       : [],
     view: (area) =>

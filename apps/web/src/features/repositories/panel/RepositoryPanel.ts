@@ -3,6 +3,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { isAdmin } from "#/rpc/viewerRole.ts";
+import { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../RepositorySelection.ts";
@@ -26,6 +27,7 @@ export const RepositoryPanel = Html.component({
   name: "RepositoryPanel",
   props: Schema.Struct({
     fleet: RepositoryFleet,
+    hidden: RepositoryLayout.fields.hidden,
     receivedAt: Schema.DateTimeUtc,
     selection: Schema.NullOr(RepositorySelection),
     path: Schema.NullOr(Schema.String),
@@ -61,6 +63,7 @@ export const RepositoryPanel = Html.component({
       return (summary ? panel : aside.class("relative hidden lg:block")).children(
         FleetOverview(h, {
           fleet,
+          hidden: h.props.hidden ?? [],
           admin,
           expanded,
           onSelect: (value, summarySection) =>
