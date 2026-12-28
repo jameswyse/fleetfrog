@@ -11,7 +11,7 @@ const pause = 400;
 export const keepTyped = Mount.makeStream(
   "KeepTyped",
   { args: { base: Base, position: ReadingPosition } },
-  (element: HTMLElement, { position, base: { text: saved, form, sha256, draftKey } }) =>
+  (element: HTMLElement, { position, base: { text: saved, form, sha256, draftKey, version } }) =>
     Stream.callback<{ readonly kept: boolean }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -29,7 +29,13 @@ export const keepTyped = Mount.makeStream(
               dropDraft(draftKey);
               Queue.offerUnsafe(queue, { kept: true });
             } else {
-              const kept = keepDraft(draftKey, { text: value, form, sha256 });
+              const kept = keepDraft(draftKey, {
+                text: value,
+                form,
+                sha256,
+                ...(version && { version }),
+              });
+
               Queue.offerUnsafe(queue, { kept });
             }
           };

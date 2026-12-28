@@ -1,14 +1,15 @@
 import { Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { TextForm } from "./textForm.ts";
-
 import type { TextPlace } from "./SaveText.ts";
+
+export const TextForm = Schema.Struct({ marked: Schema.Boolean, newline: Schema.String });
 
 const Draft = Schema.Struct({
   text: Schema.String,
   form: TextForm,
   sha256: Schema.String,
+  version: Schema.optionalKey(Schema.Int),
   keptAt: Schema.Int,
 });
 type Draft = typeof Draft.Type;

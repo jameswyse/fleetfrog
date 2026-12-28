@@ -16,10 +16,12 @@ import { refreshItem } from "../libraryQueries.ts";
 import { MarkdownDocument } from "../preview/markdown/MarkdownDocument.ts";
 import { PreviewFile } from "../preview/previewFile.ts";
 import { ReadingPosition, restoreReading } from "../preview/readingPosition.ts";
+import { Choice, chosenText, Review } from "./draftMerge.ts";
 import { DraftPreview } from "./DraftPreview.ts";
 import { dropDraft } from "./drafts.ts";
 import { Base, Opening, OpenText, SaveOutcome, SaveTyped } from "./editText.ts";
 import { keepTyped } from "./keepTyped.ts";
+import { reviewChanges, reviewHeading } from "./ReviewChanges.ts";
 import { TextPlace } from "./SaveText.ts";
 import { showMatch } from "./selectText.ts";
 
@@ -39,7 +41,10 @@ const Message = UiSchema.TaggedEnum({
   Typed: { text: Schema.String },
   Kept: { kept: Schema.Boolean },
   Chose: { pane: Pane },
-  RequestedSave: {},
+  RequestedSave: { separateFrom: Schema.NullOr(Schema.String) },
+  Selected: { index: Schema.Int, choice: Choice },
+  ViewedChange: { position: Schema.Int },
+  Resumed: {},
   Finished: { outcome: SaveOutcome },
   AskedToDiscard: { before: Before },
   Stayed: {},
@@ -98,7 +103,7 @@ const open = (
   Command.map(
     OpenText.make({
       place,
-      latest: latest && { address: latest.address, size: latest.size, sha256: latest.sha256 },
+      latest,
       leaving,
     }),
     (opening) => Message.Answered({ opening }),
@@ -130,6 +135,8 @@ export const TextEditor = Html.component({
     keeps: Schema.Boolean,
     opening: Schema.Boolean,
     saving: Schema.Boolean,
+    review: Schema.NullOr(Review),
+    cannotMerge: Schema.NullOr(Schema.String),
     asking: Schema.NullOr(Before),
   }),
   message: Message,
@@ -156,15 +163,23 @@ export const TextEditor = Html.component({
         keeps: true,
         opening: true,
         saving: false,
+        review: null,
+        cannotMerge: null,
         asking: null,
       }).run(open($.props, null)),
     update: {
       Answered: ($, { opening }) =>
         Opening.match(opening, {
           Opened: ({ base, text, kept }) =>
-            $.evolve({ base, text, step: null, keeps: kept, problem: null, opening: false }).run(
-              HtmlCommand.focus(writing, () => Component.noop),
-            ),
+            $.evolve({
+              base,
+              text,
+              step: null,
+              keeps: kept,
+              problem: null,
+              cannotMerge: null,
+              opening: false,
+            }).run(HtmlCommand.focus(writing, () => Component.noop)),
           Closed: () => $.emit(Events.Closed()),
           Unopened: ({ message }) => $.evolve({ problem: message, opening: false }),
         }),
@@ -192,19 +207,49 @@ export const TextEditor = Html.component({
       Typed: ($, { text }) => $.evolve({ text, step: null, problem: null }),
       Kept: ($, { kept }) => $.evolve({ keeps: kept }),
       Chose: ($, { pane }) => $.evolve({ pane }),
-      RequestedSave: ($) => {
+      Selected: ($, { index, choice }) => {
+        const { review } = $.model;
+
+        return review
+          ? $.evolve({ review: { ...review, choices: review.choices.with(index, choice) } })
+          : $.model;
+      },
+      ViewedChange: ($, { position }) => {
+        const { review } = $.model;
+
+        return review
+          ? $.evolve({ review: { ...review, position } }).run(
+              HtmlCommand.focus(reviewHeading, () => Component.noop),
+            )
+          : $.model;
+      },
+      Resumed: ($) =>
+        $.evolve({ review: null, pane: "write", problem: null }).run(
+          HtmlCommand.focus(writing, () => Component.noop),
+        ),
+      RequestedSave: ($, { separateFrom }) => {
         const { place, latest, locked } = $.props;
-        const { base, text, opening, saving } = $.model;
+        const { base, text, opening, saving, review } = $.model;
+
+        if (separateFrom !== null && separateFrom !== latest?.sha256) {
+          return $.model;
+        }
+
+        if (review && (review.sha256 !== latest?.sha256 || chosenText(review) === null)) {
+          return $.model;
+        }
 
         return base === null || latest === null || base.text === text || locked || opening || saving
           ? $.model
-          : $.evolve({ saving: true, problem: null }).run(
+          : $.evolve({ saving: true, problem: null, cannotMerge: null }).run(
               Command.map(
                 SaveTyped.make({
                   place,
                   text,
                   base,
                   known: latest.sha256,
+                  separate: separateFrom !== null,
+                  review,
                 }),
                 (outcome) => Message.Finished({ outcome }),
               ),
@@ -213,7 +258,16 @@ export const TextEditor = Html.component({
       Finished: ($, { outcome }) =>
         SaveOutcome.match(outcome, {
           Saved: ({ version }) => $.emit(Events.Saved({ version })),
-          Overtaken: () => $.evolve({ saving: false }).run(refreshItem.make({})),
+          Overtaken: () =>
+            $.evolve({ saving: false, review: null, pane: "write" }).run(
+              refreshItem.make({}),
+              HtmlCommand.focus(writing, () => Component.noop),
+            ),
+          Review: ({ review }) =>
+            $.evolve({ saving: false, review, phrase: null }).run(
+              HtmlCommand.focus(reviewHeading, () => Component.noop),
+            ),
+          CannotMerge: ({ sha256 }) => $.evolve({ saving: false, cannotMerge: sha256 }),
           Refused: ({ message }) => $.evolve({ saving: false, problem: message }),
         }),
       AskedToDiscard: ($, { before }) => $.evolve({ asking: before }),
@@ -245,7 +299,23 @@ export const TextEditor = Html.component({
     subscriptions: ({ model: { keeps } }) => [
       !keeps && Router.blocked("editor", (attempt) => Message.AskedToDiscard({ before: attempt })),
     ],
-    view: (h, { base, files, text, problem, pane, opening, saving, asking, phrase, step }) => {
+    view: (
+      h,
+      {
+        base,
+        files,
+        text,
+        problem,
+        pane,
+        opening,
+        saving,
+        asking,
+        phrase,
+        step,
+        review,
+        cannotMerge,
+      },
+    ) => {
       const { place, latest, drawn, locked } = h.props;
       const busy = opening || saving;
       const matches = phrase && phrase.length <= maximumPhraseLength ? matchesOf(text, phrase) : [];
@@ -265,10 +335,10 @@ export const TextEditor = Html.component({
 
         if (ctrl || meta) {
           if (key.toLowerCase() === "s") {
-            return Message.RequestedSave();
+            return Message.RequestedSave({ separateFrom: null });
           }
 
-          if (key.toLowerCase() === "f") {
+          if (!review && key.toLowerCase() === "f") {
             return Message.Find();
           }
 
@@ -325,31 +395,34 @@ export const TextEditor = Html.component({
         )
         .on("keydown", shortcut, { preventDefault: true })
         .children(
-          h.div
-            .key("bar")
-            .class("flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line p-1.5")
-            .children(
-              control("Close editor", X, Message.RequestedClose()),
-              h.p
-                .attrs({ dir: "ltr", title: path })
-                .class("min-w-16 flex-1 truncate text-ink-muted")
-                .children(path),
-              control("Find", Search, Message.Find()),
-              changed &&
-                !busy &&
+          !review &&
+            h.div
+              .key("bar")
+              .class(
+                "flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line p-1.5",
+              )
+              .children(
+                control("Close editor", X, Message.RequestedClose()),
+                h.p
+                  .attrs({ dir: "ltr", title: path })
+                  .class("min-w-16 flex-1 truncate text-ink-muted")
+                  .children(path),
+                control("Find", Search, Message.Find()),
+                changed &&
+                  !busy &&
+                  Button(h, {
+                    tone: "quiet",
+                    size: "compact",
+                    onPress: Message.AskedToDiscard({ before: "editing" }),
+                  }).children("Discard changes"),
                 Button(h, {
-                  tone: "quiet",
+                  tone: "primary",
                   size: "compact",
-                  onPress: Message.AskedToDiscard({ before: "editing" }),
-                }).children("Discard changes"),
-              Button(h, {
-                tone: "primary",
-                size: "compact",
-                disabled: !changed || busy || locked || latest === null,
-                focusableWhenDisabled: true,
-                onPress: Message.RequestedSave(),
-              }).children(saving ? "Saving…" : "Save"),
-            ),
+                  disabled: !changed || busy || locked || latest === null,
+                  focusableWhenDisabled: true,
+                  onPress: Message.RequestedSave({ separateFrom: null }),
+                }).children(saving ? "Saving…" : "Save"),
+              ),
           phrase !== null &&
             h.div
               .key("find")
@@ -405,18 +478,37 @@ export const TextEditor = Html.component({
               "gone",
               "The newest version doesn’t have this file any more. Copy your text to keep it.",
             ),
-          otherChanges &&
+          !review &&
+            otherChanges &&
             !overtaken &&
             notice(
               "companions",
               `Other files changed in version ${latest.version}. Saving keeps those changes.`,
             ),
-          overtaken &&
+          changed &&
+            latest &&
+            cannotMerge === latest.sha256 &&
+            notice(
+              "separate",
+              `Couldn’t combine your draft with version ${latest.version}. You can save the draft on its own. Version ${latest.version} stays in the history.`,
+              Button(h, {
+                size: "compact",
+                disabled: locked || busy,
+                onPress: Message.RequestedSave({ separateFrom: latest.sha256 }),
+              }).children("Save draft separately"),
+            ),
+          !review &&
+            overtaken &&
+            (!changed || cannotMerge !== latest.sha256) &&
             !busy &&
             notice(
               "overtaken",
               `Version ${latest.version} was saved while you were editing.` +
-                (changed ? " Saving adds yours as the newest version." : "") +
+                (changed
+                  ? base.text === null
+                    ? " Saving adds yours as the newest version."
+                    : " Saving combines separate edits. You choose between changes to the same lines."
+                  : "") +
                 (otherChanges ? " Other files also changed." : ""),
               changed
                 ? h.a
@@ -434,7 +526,25 @@ export const TextEditor = Html.component({
                     `Edit version ${latest.version}`,
                   ),
             ),
-          drawn &&
+          review &&
+            latest &&
+            review.sha256 !== latest.sha256 &&
+            notice(
+              "stale",
+              `Version ${latest.version} was saved. Go back to your draft and save again to compare it.`,
+            ),
+          review &&
+            reviewChanges(h, review, {
+              saving,
+              locked,
+              stale: review.sha256 !== latest?.sha256,
+              onChoose: (index, choice) => Message.Selected({ index, choice }),
+              onMove: (position) => Message.ViewedChange({ position }),
+              back: Message.Resumed(),
+              save: Message.RequestedSave({ separateFrom: null }),
+            }),
+          !review &&
+            drawn &&
             h.div
               .key("panes")
               .attrs({ role: "group", "aria-label": "Show" })
@@ -452,7 +562,7 @@ export const TextEditor = Html.component({
           h.div
             .key("text")
             .onMount(showMatch({ step, match: pane === "write" ? (matches[match] ?? null) : null }))
-            .class("flex min-h-0 flex-1")
+            .class(review ? "hidden" : "flex min-h-0 flex-1")
             .children(
               base === null
                 ? problem === null && paneLoadingMark(h, "Hub", "size-full")

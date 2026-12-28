@@ -77,7 +77,7 @@ function splitMarks(lines: Lines, marks: Marks): ReadonlyArray<Marks> {
   });
 }
 
-function markWords(removed: Lines, added: Lines) {
+export function markWords(removed: Lines, added: Lines) {
   const before = wordsIn(removed.join("\n"));
   const after = wordsIn(added.join("\n"));
   const none = { removed: removed.map(() => []), added: added.map(() => []) };

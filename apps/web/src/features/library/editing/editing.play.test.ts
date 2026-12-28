@@ -19,7 +19,15 @@ const latest = AppRoute.LibraryItem({ params: { item } });
 const newestAddress = (version: number) => `/library-files/${item}/${version}/report.md`;
 
 const savedMeanwhile =
-  "Version 3 was saved while you were editing. Saving adds yours as the newest version.";
+  "Version 3 was saved while you were editing. Saving combines separate edits. You choose between changes to the same lines.";
+
+const choice = (name: string) => HtmlLocator.role("radio", { name });
+
+const keepMine = Effect.fnUntraced(function* (play: Play) {
+  yield* play.change(choice("Your draft"), { checked: true });
+  yield* play.click(button("Save version"));
+  yield* TestHost.settle;
+});
 
 const unreachable = "Couldn’t reach your hub to save this. Check your connection and try again.";
 
@@ -377,7 +385,7 @@ test(
 );
 
 test(
-  "text saved over a newer version says so first, and the newer version is kept",
+  "overlapping edits wait for a choice and keep the other version in history",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, saveElsewhere, newest, kept } = yield* openReport("Lift by hand.\n");
@@ -392,11 +400,111 @@ test(
 
       yield* play.click(button("Save"));
       yield* TestHost.settle;
+      assert.equal(kept.size, 1);
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text("Lift with a hoist.")).toExist();
+      yield* keepMine(play);
       assert.equal(newest(3), "Lift with a hoist.\n");
       assert.equal(newest(4), "Lift with two people.\n");
       assert.equal(kept.size, 0);
       yield* play.expect(editor).toHaveCount(0);
       yield* play.expect(Locator.text("Lift with two people.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "saving combines independent edits after reopening the stored draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, newest, kept, saveElsewhere } =
+        yield* openReport("One\nTwo\nThree");
+
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "First\nTwo\nThree");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("10 minutes");
+      yield* TestHost.settle;
+      yield* Ref.set(hub.failing, []);
+      yield* visit("/library");
+      yield* saveElsewhere("One\nSecond\nThree");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(newest(4), "First\nSecond\nThree");
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an unavailable starting version falls back to saving the whole draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit, newest } = yield* openReport("Latest\n");
+      const key = newDraftKey({ owner: "tester", item, path: "report.md" });
+
+      keepDraft(key, {
+        text: "My draft\n",
+        form: { marked: false, newline: "\n" },
+        sha256: "unavailable",
+        version: 1,
+      });
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play
+        .expect(
+          Locator.text(
+            "Version 2 was saved while you were editing. Saving adds yours as the newest version.",
+          ),
+        )
+        .toExist();
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(newest(3), "My draft\n");
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a newer save invalidates the choices without discarding the draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, newest, saveElsewhere, kept } = yield* openReport("One\nTwo\nThree");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "A\nTwo\nC");
+      yield* saveElsewhere("1\nTwo\n3");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* play.change(choice("Your draft"), { checked: true });
+      yield* play.click(button("Next change"));
+      yield* play.change(choice("Version 3"), { checked: true });
+      hub.texts.set(newestAddress(4), "1\nTwo\n4");
+      const [report3] = yield* Ref.get(hub.items);
+      assert(report3);
+      yield* Ref.set(hub.items, [withVersion(report3, [savedFile("report.md", 7, "4")])]);
+      yield* play.click(button("Save version"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("A\nTwo\nC");
+      assert.equal(kept.size, 1);
+      assert.deepEqual(hub.saves, []);
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* play.change(choice("Your draft"), { checked: true });
+      yield* play.click(button("Next change"));
+      yield* play.change(choice("Version 4"), { checked: true });
+      yield* play.click(button("Save version"));
+      yield* TestHost.settle;
+      assert.equal(newest(5), "A\nTwo\n4");
+      assert.equal(kept.size, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -419,6 +527,7 @@ test(
 
       yield* play.click(button("Save"));
       yield* TestHost.settle;
+      yield* keepMine(play);
       assert.equal(newest(4), "Lift with two people.\n");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -530,6 +639,93 @@ test(
       yield* saveElsewhere("Lift with a hoist.\n");
       yield* play.click(button("Edit version 3"));
       yield* play.expect(editor).toHaveAttribute("readonly", "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "when the latest file is too large the person can save the draft as a separate version",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, change, newest } = yield* openReport("One\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My draft\n");
+      yield* change([withVersion(report, [savedFile("report.md", 5_000_000, "3")])]);
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(kept.size, 1);
+      assert.deepEqual(hub.saves, []);
+      yield* play.click(button("Save draft separately"));
+      yield* TestHost.settle;
+      assert.equal(newest(4), "My draft\n");
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a download that never finishes still offers to save the draft separately",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, saveElsewhere, newest } = yield* openReport("One\n", {
+        unanswered: "/3/report.md",
+      });
+
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My draft\n");
+      yield* saveElsewhere("Unavailable\n");
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("30 minutes");
+      yield* TestHost.settle;
+      assert.equal(kept.size, 1);
+      assert.deepEqual(hub.saves, []);
+      yield* play.click(button("Save draft separately"));
+      yield* TestHost.settle;
+      assert.equal(newest(4), "My draft\n");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a separate save stops if another version arrives before the page refreshes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, change } = yield* openReport("One\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My draft\n");
+      const large = withVersion(report, [savedFile("report.md", 5_000_000, "3")]);
+
+      yield* change([large]);
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* Ref.set(hub.items, [withVersion(large, [savedFile("report.md", 4, "4")])]);
+      yield* play.click(button("Save draft separately"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("My draft\n");
+      yield* play.expect(button("Save draft separately")).toHaveCount(0);
+      assert.equal(kept.size, 1);
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an automatic merge already present in the latest version finishes without a duplicate",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, saveElsewhere } = yield* openReport("One\nTwo\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "First\nTwo\n");
+      yield* saveElsewhere("First\nSecond\n");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(editor).toHaveCount(0);
+      assert.equal(kept.size, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -747,6 +943,8 @@ test(
       yield* saveElsewhere(`Theirs. ${picture}`);
       yield* Ref.set(hub.failing, ["report.md"]);
       yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* keepMine(play);
       yield* TestClock.adjust("10 minutes");
       yield* TestHost.settle;
       yield* play.expect(Locator.text(unreachable)).toExist();

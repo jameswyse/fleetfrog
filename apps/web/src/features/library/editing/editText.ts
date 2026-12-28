@@ -1,17 +1,22 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { Command, UiSchema } from "effect/ui";
 
-import { dropDraft, findDraft, keepDraft, newDraftKey } from "./drafts.ts";
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
+
+import { chosenText, combine, MergeFailed, Review } from "./draftMerge.ts";
+import { dropDraft, findDraft, keepDraft, newDraftKey, TextForm } from "./drafts.ts";
 import { readWholeText, TextNotEditable } from "./readWholeText.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
-import { readForm, TextForm, writeForm } from "./textForm.ts";
+import { readForm, writeForm } from "./textForm.ts";
 
 export const Base = Schema.Struct({
   text: Schema.NullOr(Schema.String),
   form: TextForm,
   sha256: Schema.String,
   draftKey: Schema.String,
+  version: Schema.optionalKey(Schema.Int),
 });
 
 export const Opening = UiSchema.TaggedEnum({
@@ -20,11 +25,42 @@ export const Opening = UiSchema.TaggedEnum({
   Unopened: { message: Schema.String },
 });
 
+const startingText = Effect.fnUntraced(
+  function* (
+    api: OwnerClient["Service"],
+    http: HttpClient.HttpClient,
+    { owner, item, path }: TextPlace,
+    version: number,
+    sha256: string,
+  ) {
+    const { shown } = yield* api.request(owner, (client) =>
+      client("LibraryItem", { item, version }),
+    );
+
+    const file = shown.files.find((entry) => entry.path === path);
+
+    if (!file || file.sha256 !== sha256) {
+      return null;
+    }
+
+    const source = yield* readWholeText(http, libraryFileAddress(item, version, path), file.size);
+
+    return readForm(source).text;
+  },
+  Effect.option,
+  Effect.map(Option.getOrNull),
+);
+
 export class OpenText extends Command.Service<OpenText>()("Library/openText", {
   args: {
     place: TextPlace,
     latest: Schema.NullOr(
-      Schema.Struct({ address: Schema.String, size: Schema.Int, sha256: Schema.String }),
+      Schema.Struct({
+        address: Schema.String,
+        size: Schema.Int,
+        sha256: Schema.String,
+        version: Schema.Int,
+      }),
     ),
     leaving: Schema.NullOr(Schema.String),
   },
@@ -32,8 +68,8 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
-      HttpClient.HttpClient,
-      (http) =>
+      Effect.all([OwnerClient, HttpClient.HttpClient]),
+      ([api, http]) =>
         ({ place, latest, leaving }) =>
           Effect.gen(function* () {
             if (latest === null) {
@@ -55,14 +91,25 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             const found = leaving === null ? findDraft(place) : null;
 
             if (found !== null && found.text !== saved?.text) {
-              const { key, text, form, sha256: startedFrom } = found;
+              const { key, text, form, sha256: startedFrom, version } = found;
 
-              dropDraft(key);
-              const kept = keepDraft(draftKey, { text, form, sha256: startedFrom });
+              const kept = keepDraft(draftKey, found);
+
+              if (kept) {
+                dropDraft(key);
+              }
+
+              const original =
+                startedFrom === sha256
+                  ? (saved?.text ?? null)
+                  : version === undefined
+                    ? null
+                    : yield* startingText(api, http, place, version, startedFrom);
 
               return Opening.Opened({
                 base: {
-                  text: saved !== null && startedFrom === sha256 ? saved.text : null,
+                  text: original,
+                  ...(version && { version }),
                   form,
                   sha256: startedFrom,
                   draftKey,
@@ -83,7 +130,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             }
 
             return Opening.Opened({
-              base: { ...saved, sha256, draftKey },
+              base: { ...saved, sha256, version: latest.version, draftKey },
               text: saved.text,
               kept: true,
             });
@@ -108,12 +155,19 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
 export const SaveOutcome = UiSchema.TaggedEnum({
   Saved: { version: Schema.Int },
   Overtaken: {},
+  CannotMerge: { sha256: Schema.String },
+  Review: { review: Review },
   Refused: { message: Schema.String },
 });
 
 class NewerText extends Schema.TaggedError<NewerText, { readonly brand: unique symbol }>()(
   "NewerText",
-  {},
+  { cause: Schema.optionalKey(Schema.Defect()) },
+) {}
+
+class NeedsReview extends Schema.TaggedError<NeedsReview, { readonly brand: unique symbol }>()(
+  "NeedsReview",
+  { review: Review },
 ) {}
 
 export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped", {
@@ -122,6 +176,8 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
     text: Schema.String,
     base: Base,
     known: Schema.String,
+    separate: Schema.Boolean,
+    review: Schema.NullOr(Review),
   },
   success: SaveOutcome,
 }) {
@@ -129,26 +185,76 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
     Effect.map(
       SaveText,
       (saveText) =>
-        ({ place, text, base: { form, sha256, draftKey }, known }) =>
+        ({ place, text, base, known, separate, review }) =>
           Effect.gen(function* () {
+            const { form, sha256, draftKey } = base;
             const whole = writeForm(text, form);
-            const keptDraft = keepDraft(draftKey, { text, form, sha256 });
+
+            const keptDraft = keepDraft(draftKey, {
+              text,
+              form,
+              sha256,
+              ...(base.version && { version: base.version }),
+            });
 
             const version = yield* saveText.save(
               place,
               Effect.fnUntraced(function* (latest) {
-                if (latest.sha256 === known) {
+                if (latest.sha256 !== known) {
+                  if (review || separate) {
+                    return yield* new NewerText();
+                  }
+
+                  const newest = yield* latest.read.pipe(
+                    Effect.mapError((cause) => new NewerText({ cause })),
+                  );
+
+                  return newest === whole ? null : yield* new NewerText();
+                }
+
+                if (review) {
+                  const resolved = chosenText(review);
+
+                  return resolved ?? (yield* new NeedsReview({ review }));
+                }
+
+                if (latest.sha256 === sha256 || base.text === null || separate) {
                   return whole;
                 }
 
-                return (yield* latest.read) === whole ? null : yield* new NewerText();
+                const saved = yield* latest.read.pipe(
+                  Effect.mapError((cause) => new MergeFailed({ cause })),
+                );
+
+                if (saved === whole) {
+                  return null;
+                }
+
+                const parts = yield* combine({ base: base.text, draft: text, latest: saved });
+
+                const merged = {
+                  version: latest.version,
+                  position: 0,
+                  sha256: latest.sha256,
+                  parts,
+                  choices: parts.map(() => null),
+                };
+
+                const resolved = chosenText(merged) ?? (yield* new NeedsReview({ review: merged }));
+
+                return resolved === saved ? null : resolved;
               }),
               { keptDraft, whenSaved: Effect.sync(() => dropDraft(draftKey)) },
             );
 
             return SaveOutcome.Saved({ version });
           }).pipe(
-            Effect.catchTag("NewerText", () => Effect.succeed(SaveOutcome.Overtaken())),
+            Effect.catchTags({
+              NewerText: () => Effect.succeed(SaveOutcome.Overtaken()),
+              NeedsReview: (conflict) =>
+                Effect.succeed(SaveOutcome.Review({ review: conflict.review })),
+              MergeFailed: () => Effect.succeed(SaveOutcome.CannotMerge({ sha256: known })),
+            }),
             Effect.catch((refusal) =>
               Effect.succeed(SaveOutcome.Refused({ message: describeTextRefusal(refusal) })),
             ),
