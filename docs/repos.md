@@ -72,7 +72,7 @@ In **Repos → Clean up**, choose the machines to measure. You can start choosin
 
 Review the paths before confirming. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
 
-If an ignored file such as `.env` blocks removal, move it somewhere safe first. Ignored caches such as `.DS_Store`, `*.tsbuildinfo` and `.pnpm/` can go with the folder.
+Removing a worktree also deletes its ignored files, such as `.env`. The review shows the total and up to three names. Move any you need somewhere safe first. If these files change after review, FleetFrog keeps the worktree. For a main copy, move ignored files before removal. Ignored caches such as `.DS_Store`, `*.tsbuildinfo` and `.pnpm/` can go with the folder.
 
 To keep the code, clear build files instead. This permanently deletes everything in the listed folders, including any files you saved there. You may need to reinstall dependencies or rebuild.
 

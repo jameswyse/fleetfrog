@@ -60,7 +60,7 @@ import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/ac
 import type { ActionRun, BatchId, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
-import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { RequestRow } from "./approvalRequests.ts";
 
@@ -115,12 +115,6 @@ export const approvals = Effect.gen(function* () {
     Effect.repeat(Schedule.spaced(cleanupInterval)),
     Effect.forkScoped,
   );
-
-  const lockedFleet = Effect.fnUntraced(function* (role: Role) {
-    yield* sql`select id from machines order by id for share`;
-
-    return yield* feed.git(role, true);
-  });
 
   const findRuns = Effect.fnUntraced(function* (
     fleet: Fleet,
@@ -310,7 +304,7 @@ export const approvals = Effect.gen(function* () {
       }
     }
 
-    const fleet = yield* lock ? lockedFleet(request.role) : feed.git(request.role);
+    const fleet = yield* feed.git(request.role, lock ? "plan" : undefined);
 
     if (request.action !== "Discard") {
       const found = yield* findChange(fleet, request, lock);
@@ -431,7 +425,7 @@ export const approvals = Effect.gen(function* () {
   const startDiscard = Effect.fnUntraced(function* (owner: UserId, request: RequestRow) {
     const input = yield* decodeDiscard(request.input_json);
     const by = yield* audit.person(owner);
-    const fleet = yield* lockedFleet(request.role);
+    const fleet = yield* feed.git(request.role, "plan");
 
     const plan = yield* planGit(fleet, { _tag: "Discard", input }, ({ identities }) =>
       Effect.succeed(identities),
@@ -442,7 +436,7 @@ export const approvals = Effect.gen(function* () {
       label: request.label,
       checkRuns: Effect.gen(function* () {
         return (yield* stillGranted(owner, request))
-          ? plan.check(yield* lockedFleet(request.role))
+          ? plan.check(yield* feed.git(request.role, "dispatch"))
           : () => changed;
       }),
     });
@@ -458,7 +452,7 @@ export const approvals = Effect.gen(function* () {
     }
 
     const by = yield* audit.person(owner);
-    const fleet = yield* lockedFleet(request.role);
+    const fleet = yield* feed.git(request.role, "plan");
 
     return yield* dispatcher.start({ _tag: "Targeted", runs }, by && { ...by, viaClient: true }, {
       fleet,
@@ -468,7 +462,7 @@ export const approvals = Effect.gen(function* () {
           return () => changed;
         }
 
-        const latest = yield* findRuns(yield* lockedFleet(request.role), request);
+        const latest = yield* findRuns(yield* feed.git(request.role, "dispatch"), request);
 
         return (
           machineId: MachineId,

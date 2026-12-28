@@ -9,6 +9,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
@@ -150,7 +151,7 @@ export class FleetFeed extends Context.Service<
   {
     readonly invalidate: Effect.Effect<void>;
     readonly current: (role: Role, fresh?: boolean) => Effect.Effect<Fleet, StorageError>;
-    readonly git: (role: Role, fresh?: boolean) => Effect.Effect<GitFleet, StorageError>;
+    readonly git: (role: Role, lock?: "plan" | "dispatch") => Effect.Effect<GitFleet, StorageError>;
     readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
     readonly changesFor: (
       role: Role,
@@ -160,6 +161,7 @@ export class FleetFeed extends Context.Service<
 >()("fleetfrog/FleetFeed") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       const machines = yield* MachineStore;
       const groups = yield* MachineGroupStore;
       const checkouts = yield* CheckoutStore;
@@ -326,8 +328,14 @@ export class FleetFeed extends Context.Service<
         current: Effect.fn("FleetFeed.current")((role, fresh) =>
           Effect.flatMap(fresh ? read(true) : latest, ({ fleet }) => fleet[role]),
         ),
-        git: Effect.fn("FleetFeed.git")(function* (role, fresh) {
-          const snapshot = yield* fresh ? read(true) : latest;
+        git: Effect.fn("FleetFeed.git")(function* (role, lock) {
+          if (lock === "dispatch") {
+            yield* sql`lock table machines in exclusive mode`;
+          } else if (lock === "plan") {
+            yield* sql`select id from machines order by id for share`;
+          }
+
+          const snapshot = yield* lock ? read(true) : latest;
 
           return gitFleet(yield* snapshot.fleet[role], yield* snapshot.full.admin);
         }),

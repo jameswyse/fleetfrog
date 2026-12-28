@@ -1,6 +1,16 @@
 //! POSIX path handling as Node's `path.posix` does it, and the folder checks the protocol package
 //! shares with the hub and dashboard (`cloneDestination.ts` and `archiveFolder.ts`).
 
+use std::path::PathBuf;
+
+pub const GROK_HOME: &str = "GROK_HOME";
+
+pub fn grok_home() -> PathBuf {
+    std::env::var_os(GROK_HOME)
+        .filter(|path| !path.is_empty())
+        .map_or_else(|| PathBuf::from(home()).join(".grok"), PathBuf::from)
+}
+
 /// The home directory as Node's `os.homedir()` finds it: `HOME`, or else the user's account.
 pub fn home() -> String {
     if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {

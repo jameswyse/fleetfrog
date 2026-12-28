@@ -34,7 +34,7 @@ When a message settles something, choose **Record a decision** beside its **Copy
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
-For Pi, the conversation marks failed and interrupted replies, including any partial text. A fork links to its original session when you can open it.
+When the tool records a failed or interrupted reply, you can still read any text it produced. A fork links to its original session if you have access and the tool recorded the link. Older forks may have no link until the agent sends the session again. DeepSeek Harness records the source of a side conversation. Its current format omits the source of an ordinary fork. Grok Build records the outcome of a run without identifying the prompt it answered.
 
 A full copy of a Codex conversation can share one row with its original. Once the messages differ, the sessions appear separately.
 
@@ -70,7 +70,7 @@ Before anything leaves the computer, the FleetFrog agent removes passwords, toke
 
 ## Choose what to collect
 
-Admins can turn each tool on or off for each machine in **Settings › Sessions**. Search by machine name or hostname. Turning one off keeps the sessions already collected.
+In **Settings › Sessions**, admins can search by machine name or hostname and expand a machine to choose individual tools. **All on** turns on collection for the tools the connected machine supports and allows. **All off** also works while the machine is offline. Turning off collection keeps existing sessions.
 
 ### Keep sessions on a machine
 

@@ -7,7 +7,7 @@ import type { Html } from "effect/ui/html";
 
 import type { ActionRun } from "@fleetfrog/protocol/domain/activity";
 
-const progressClasses =
+export const progressClasses =
   "block h-1 appearance-none overflow-hidden rounded-full border-0 bg-sync-soft p-0 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-sync [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-sync-soft [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-sync motion-safe:[&::-moz-progress-bar]:transition-[width] motion-safe:[&::-moz-progress-bar]:duration-700 motion-safe:[&::-webkit-progress-value]:transition-[width] motion-safe:[&::-webkit-progress-value]:duration-700";
 
 export function RunActivity<M>(

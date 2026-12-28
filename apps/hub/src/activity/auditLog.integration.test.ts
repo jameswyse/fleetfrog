@@ -11,6 +11,7 @@ import { createSetUpCode } from "../auth/setUpCode.ts";
 import { execute, installation, installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
+import { overlapWrites } from "../persistence/testDatabase.ts";
 import { recordedEntries } from "./testAuditLog.ts";
 
 import type { ActivityPage } from "@fleetfrog/protocol/domain/activity";
@@ -485,6 +486,95 @@ test(
         events(yield* readActivity(owner)).map(({ event }) => event),
         ["ProjectCreated", "ClientConnected"],
       );
+    }),
+  ),
+);
+
+test(
+  "All on collects only supported tools on a connected machine that allows sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { agents, machines, dashboard, machineId, readActivity, admin, as, database } =
+        yield* setup;
+
+      const change = (enabled: boolean) =>
+        dashboard.SetSessionCollection({ machineId, tool: "all", enabled }, as(admin));
+
+      const enabledTools = machines
+        .find(machineId)
+        .pipe(
+          Effect.map((machine) =>
+            machine.sessionCollection.filter(({ enabled }) => enabled).map(({ tool }) => tool),
+          ),
+        );
+
+      yield* change(false);
+      assert.deepEqual(yield* enabledTools, []);
+
+      const capabilities = {
+        historyTools: ["codex", "pi"],
+        policyReadable: true,
+        updatesItself: false,
+      };
+
+      const allow = agents.advertise({
+        machineId,
+        capabilities: { ...capabilities, allowedTiers: ["sessions"] },
+      });
+
+      const deny = { machineId, capabilities: { ...capabilities, allowedTiers: [] } };
+
+      yield* agents.connect(deny).pipe(Effect.asVoid);
+      yield* allow;
+
+      const [, blocked] = yield* overlapWrites(
+        machines.findForChange(machineId),
+        change(true).pipe(Effect.flip),
+        agents.advertise(deny),
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(yield* enabledTools, []);
+      assert.equal(blocked._tag, "SessionCollectionUnavailable");
+      yield* allow;
+      const before = events(yield* readActivity(admin));
+      yield* change(true);
+      yield* change(true);
+      assert.deepEqual(yield* enabledTools, ["codex", "pi"]);
+      assert.equal(events(yield* readActivity(admin)).length, before.length + 2);
+    }),
+  ),
+);
+
+test(
+  "a failure partway through All off rolls back every switch and audit entry",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, machines, dashboard, machineId, admin, as, readActivity } = yield* setup;
+      yield* sql`alter table machines add constraint refuse_second check (cardinality(uncollected_tools) < 2)`;
+
+      const refused = yield* dashboard
+        .SetSessionCollection({ machineId, tool: "all", enabled: false }, as(admin))
+        .pipe(Effect.flip);
+
+      assert.equal(refused._tag, "StorageUnavailable");
+      assert((yield* machines.find(machineId)).sessionCollection.every(({ enabled }) => enabled));
+      assert.deepEqual(events(yield* readActivity(admin)), []);
+    }),
+  ),
+);
+
+test(
+  "All on reports that collection is unavailable when the machine goes offline",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, admin, as } = yield* setup;
+      yield* dashboard.SetSessionCollection({ machineId, tool: "all", enabled: false }, as(admin));
+
+      const result = yield* dashboard
+        .SetSessionCollection({ machineId, tool: "all", enabled: true }, as(admin))
+        .pipe(Effect.flip);
+
+      assert.equal(result._tag, "SessionCollectionUnavailable");
     }),
   ),
 );

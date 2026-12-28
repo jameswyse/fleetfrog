@@ -84,7 +84,7 @@ fleetfrog actions run fetch --target "$key"
 fleetfrog actions list batch --target "$batch"
 ```
 
-Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
+Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. If the batch skipped a copy because it changed, list the targets again before retrying. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
 For `pull`, use a repo name or key, a machine name or ID, or `all`. It only fast-forwards and skips copies with changes to tracked files or commits to push.
 

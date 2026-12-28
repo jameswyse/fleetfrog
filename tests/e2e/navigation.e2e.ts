@@ -12,15 +12,19 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   const search = screen.getByRole("searchbox", { name: "Search repositories" });
   await expect(search).toBeFocused();
+  await expect(search).toHaveAttribute("aria-keyshortcuts", "/");
+  await search.press("/");
+  await expect(search).toHaveValue("/");
   await search.fill("nothing-matches-this-name");
   await expect(
     screen.getByText('No repositories match "nothing-matches-this-name".'),
   ).toBeVisible();
-  expect(await browser.url()).toContain("q=nothing-matches-this-name");
+  await expect(browser).toHaveURL(/q=nothing-matches-this-name/);
   await browser.reload();
   await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await expect(search).toHaveValue("nothing-matches-this-name");
   await screen.getByRole("button", { name: "Clear the search" }).click();
+  await expect(search).toBeFocused();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
 
   await app.open("/repos?q=nothing-matches-this-name");

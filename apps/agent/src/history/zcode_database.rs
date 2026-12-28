@@ -67,9 +67,12 @@ const PARTS: &str = "
 
 const EXTRA_USAGE: &str = "
     select u.id, u.provider_id, u.model_id, u.started_at, u.input_tokens, u.output_tokens, u.reasoning_tokens,
-           u.cache_read_input_tokens, u.cache_creation_input_tokens
+           u.cache_read_input_tokens, u.cache_creation_input_tokens,
+           coalesce(u.provider_total_tokens, u.computed_total_tokens)
       from model_usage u
-     where u.session_id = ?1 and (u.input_tokens > 0 or u.output_tokens > 0)
+     where u.session_id = ?1
+       and (u.input_tokens > 0 or u.output_tokens > 0
+            or u.cache_read_input_tokens > 0 or u.cache_creation_input_tokens > 0)
        and not exists (
          select 1 from message m
           where m.id = u.assistant_message_id and m.session_id = u.session_id
@@ -199,7 +202,7 @@ fn extra_usage(db: &Connection, id: &str) -> rusqlite::Result<VecDeque<Value>> {
             Ok(json!({
                 "role": "background", "id": row.get::<_,String>(0)?,
                 "providerId": row.get::<_,String>(1)?, "modelId": row.get::<_,String>(2)?,
-                "time": {"created": count(3)?},
+                "time": {"created": count(3)?}, "storedTotal": count(9)?,
                 "tokens": {
                     "input": count(4)?, "output": count(5)?, "reasoning": count(6)?,
                     "cache": {"read": count(7)?, "write": count(8)?}
