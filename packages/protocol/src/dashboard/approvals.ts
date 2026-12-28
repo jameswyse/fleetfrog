@@ -172,6 +172,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     kind: Schema.Literals(["decision", "result", "problem"]),
     confirmed: Schema.Boolean,
     reports: Count,
+    mergedTitles: Schema.optionalKey(Schema.Array(Schema.String)),
     previous: Schema.NullOr(Schema.String),
     recordedAt: Schema.String,
   },

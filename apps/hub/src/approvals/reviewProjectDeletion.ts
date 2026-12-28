@@ -84,7 +84,7 @@ const decodeRecords = Schema.decodeUnknownEffect(
     Schema.Struct({
       ...ApprovalFindings.cases.DeleteRecord.fields,
       title: Schema.String,
-      merged: Schema.Array(Schema.String),
+      merged: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
       changes: Schema.Array(Schema.String),
     }),
   ),
@@ -110,7 +110,7 @@ export const findRecord = Effect.fnUntraced(function* (
         and n.series=r.series and n.sequence>r.sequence and n.title is not null)
         then (select title from project_records e where e.owner=r.owner and e.series=r.series
           and e.sequence<r.sequence and e.title is not null order by e.sequence desc limit 1) end as previous,
-      array(select d.problem from individual d where d.project_id=r.project_id and d.merged_into=r.series order by d.problem) as merged,
+      array(select json_build_object('id',d.problem,'title',d.title) from individual d where d.project_id=r.project_id and d.merged_into=r.series order by d.problem) as merged,
       array(select e.record_id::text from project_records e where e.owner=r.owner and coalesce(e.merged_into,e.series)=r.series
         and e.title is not null order by e.sequence) as changes
     from project_records r join projects p using(owner,project_id)
@@ -136,6 +136,9 @@ export const findRecord = Effect.fnUntraced(function* (
             kind: found.kind,
             confirmed: found.confirmed,
             reports: found.reports,
+            ...(found.merged.length > 0 && {
+              mergedTitles: found.merged.map(({ title }) => showUnseen(title)),
+            }),
             previous: found.previous && showUnseen(found.previous),
             recordedAt: found.recordedAt,
           },

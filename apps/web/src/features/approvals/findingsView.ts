@@ -166,6 +166,14 @@ function details<M>(
 
     case "DeleteRecord":
       return [
+        findings.mergedTitles &&
+          scrollingList(h, "Merged problems to delete", revision, [
+            h.ul.children(
+              findings.mergedTitles.map((title) =>
+                listRow(h, { name: h.bdi.children(title), note: "Merged problem" }),
+              ),
+            ),
+          ]),
         findings.previous !== null &&
           h.p.children(
             h.bdi.children("“" + findings.previous + "”"),

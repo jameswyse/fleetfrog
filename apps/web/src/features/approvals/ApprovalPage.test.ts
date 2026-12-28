@@ -807,11 +807,14 @@ test("the four personal deletion requests distinguish what goes from what stays"
     kind: "problem",
     confirmed: false,
     reports: 3,
+    mergedTitles: ["Low pressure", "Check the valves"],
     previous: null,
     recordedAt,
   });
 
   assert(seen(problem, "The problem and 3 reports will be lost for good"));
+  assert(seen(problem, "Low pressure"));
+  assert(seen(problem, "Check the valves"));
 
   const session = review(id, {
     _tag: "DeleteSession",

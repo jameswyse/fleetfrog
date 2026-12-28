@@ -236,7 +236,7 @@ export const approvals = Effect.gen(function* () {
               ? manageRecord("delete", {
                   projectId: found.facts.projectId,
                   recordId,
-                  merged: found.facts.merged,
+                  merged: found.facts.merged.map(({ id }) => id),
                 })
               : null,
           };

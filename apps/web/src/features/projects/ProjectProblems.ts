@@ -270,15 +270,22 @@ function closingLine(
 const problemMenuTarget = ({ problemId, closing, reports }: ProjectProblem) =>
   closing?.recordId ?? `${problemId}-${reports}`;
 
+function lastReported(h: Html.H<Message>, key: string, reportedAt: string) {
+  const at = instant(reportedAt);
+
+  return at && RelativeTime(h, { key, props: { at } });
+}
+
 function problemRow(
   h: Html.H<Message>,
   problem: ProjectProblem,
   state: RowState,
   area: MenuArea<Message>,
 ) {
-  const { problemId, title, workaround, cost, cameBack, reports, source } = problem;
+  const { problemId, title, workaround, cost, cameBack, reports } = problem;
+  const origin = problem.kept ?? problem;
   const { machines, clients, project, saving, amongClosed, chosen } = state;
-  const lastSeen = instant(problem.reportedAt);
+  const lastSeen = instant(origin.reportedAt);
 
   return h.li
     .key(problemId)
@@ -343,6 +350,7 @@ function problemRow(
                         machines,
                         project,
                       }),
+                      lastReported(h, duplicate.problemId, duplicate.reportedAt),
                     ),
                 ),
             ),
@@ -354,8 +362,8 @@ function problemRow(
               .children(
                 cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
                 recordOrigin(h, {
-                  source,
-                  client: problem.reportedBy,
+                  source: origin.source,
+                  client: origin.reportedBy,
                   clients,
                   machines,
                   project,

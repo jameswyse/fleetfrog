@@ -66,10 +66,15 @@ export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope
     ) totals using(project_id,series) where i.merged_into is null
   )`;
 
-const problemSource = (sql: SqlClient.SqlClient, source: Statement.Fragment, row: string) => sql`
+const problemSource = (
+  sql: SqlClient.SqlClient,
+  source: Statement.Fragment,
+  row: "p" | "d",
+  combined = false,
+) => sql`
   (select source from (
     select ${source} as source,r.sequence from entries r
-    where r.series=${sql(row)}.series and r.project_id=${sql(row)}.project_id and r.kind='problem'
+    where ${combined ? sql`coalesce(r.merged_into,r.series)` : sql`r.series`}=${sql(row)}.series and r.project_id=${sql(row)}.project_id and r.kind='problem'
   ) linked where source is not null order by sequence desc limit 1)`;
 
 const problemClosing = (
@@ -81,8 +86,11 @@ const problemClosing = (
 
 const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment) => sql`
     p.problem as "problemId",p.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.combined as reports,
-      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",primary_report.recorded_by as "reportedBy",
-      ${problemSource(sql, source, "p")} as source,
+      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
+      ${problemSource(sql, source, "p", true)} as source,
+      case when p.combined>p.reports then json_build_object(
+        'reportedAt',${isoTime(sql, sql`primary_report.recorded_at`)},'reportedBy',primary_report.recorded_by,
+        'source',${problemSource(sql, source, "p")}) end as kept,
       case when p.combined=p.reports then '{}'::json[] else array(select json_build_object('problemId',d.problem,'title',d.title,'reports',d.reports,
           'cost',d.cost,'status',d.status,'cameBack',d.came_back,'closing',${problemClosing(sql, "d")},
           'reportedAt',${isoTime(sql, sql`report.recorded_at`)},'workaround',d.workaround,'reportedBy',report.recorded_by,'source',${problemSource(sql, source, "d")})

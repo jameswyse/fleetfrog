@@ -244,16 +244,20 @@ test(
   "a problem links to the newest session that reported it, for readers of that session",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, reader, project, history, machineId, key, position } = yield* setup;
+      const { editor, reader, project, history, machineId, key, position, grant, owner } =
+        yield* setup;
+
       const first = yield* editor.client("ReportProblem", newProblem(project));
       const second = yield* editor.client("ReportProblem", again(project, first.recordId));
       yield* editor.client("ReportProblem", again(project, first.recordId));
       const read = reader.client("ReadProblems", { projectId: project });
       assert.match(yield* read, [{ source: null }]);
 
+      const originalSession = randomUUID();
+
       for (const [session, receipt] of [
         [key.session, first],
-        [randomUUID(), second],
+        [originalSession, second],
       ] as const) {
         const pieces = [
           header,
@@ -270,16 +274,40 @@ test(
         assert.match(yield* read, [{ source: { session } }]);
       }
 
-      const kept = yield* editor.client("ReportProblem", newProblem(project, "Seed failed"));
+      const another = yield* grant(owner, "edit");
+      const duplicate = yield* another.client("ReportProblem", newProblem(project, "Seed failed"));
+      const session = randomUUID();
+
+      const pieces = [
+        header,
+        line({ ...common, kind: "result", call: "two", body: JSON.stringify(duplicate) }),
+      ];
+
+      yield* history.append(machineId, {
+        ...key,
+        session,
+        position,
+        pieces,
+        target: pieces.length,
+      });
+
       yield* editor.client("MergeProblems", {
         projectId: project,
-        problem: first.recordId,
-        into: kept.recordId,
+        problem: duplicate.recordId,
+        into: first.recordId,
       });
-      const [combined] = yield* read;
-      assert(combined?.merged?.[0]?.source);
+
+      const expected = {
+        reportedBy: another.id,
+        source: { session },
+        kept: { reportedBy: editor.id, source: { session: originalSession } },
+        merged: [{ reportedBy: another.id, source: { session } }],
+      };
+
+      assert.match(yield* read, [expected]);
+      assert.match(yield* reader.client("RankedProblems", { limit: 1 }), { problems: [expected] });
       assert.match(yield* editor.client("ReadProblems", { projectId: project }), [
-        { source: null, merged: [{ source: null }] },
+        { source: null, kept: { source: null }, merged: [{ source: null }] },
       ]);
     }),
   ),

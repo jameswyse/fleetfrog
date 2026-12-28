@@ -171,7 +171,7 @@ test(
       const duplicate = yield* editor.client("ReportProblem", {
         commandId: randomUUID(),
         projectId,
-        title: "Low pressure",
+        title: "Low\u200B pressure",
       });
 
       yield* editor.client("MergeProblems", {
@@ -180,7 +180,11 @@ test(
         into: recordId,
       });
       const merged = waiting(yield* page.approve(requestId, next.revision));
-      assert.match(merged.findings, { kind: "problem", reports: 3 });
+      assert.match(merged.findings, {
+        kind: "problem",
+        reports: 3,
+        mergedTitles: ["Low\uFFFD pressure"],
+      });
       yield* page.approve(requestId, merged.revision);
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
     }),
