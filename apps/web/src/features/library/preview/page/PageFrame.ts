@@ -5,14 +5,20 @@ import { AppWindow } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
-import { PageScripts, pageSandbox } from "@fleetfrog/protocol/library/savedPage";
+import { PageScripts, pageSandbox, PageTarget } from "@fleetfrog/protocol/library/savedPage";
 
 import { tallestReading } from "../measureHeight.ts";
 import { previewNotice } from "../previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "../previewPlace.ts";
 import { watchFrame } from "./watchFrame.ts";
 
-const Message = UiSchema.TaggedEnum({ Loaded: {}, Blocked: {}, Reopened: {} });
+const Message = UiSchema.TaggedEnum({
+  Loaded: {},
+  Blocked: {},
+  Reopened: {},
+  Unsaved: { full: Schema.Boolean },
+});
+
 const Events = UiSchema.TaggedEnum({ Measured: { height: Schema.Finite } });
 
 export const PageFrame = Html.component({
@@ -20,24 +26,34 @@ export const PageFrame = Html.component({
   props: Schema.Struct({
     address: Schema.String,
     scripts: PageScripts,
+    storage: Schema.NullOr(PageTarget),
     title: Schema.String,
     fileName: Schema.String,
     place: PreviewPlace,
   }),
-  model: Schema.Struct({ state: Schema.Literals(["Loading", "Shown", "Left", "Refused"]) }),
+  model: Schema.Struct({
+    failure: Schema.NullOr(Schema.String),
+    state: Schema.Literals(["Loading", "Shown", "Left", "Refused"]),
+  }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ state: "Loading" }),
+  init: () => ({ state: "Loading", failure: null }),
   update: {
     Loaded: ($) =>
       $.model.state === "Loading"
         ? $.evolve({ state: "Shown" }).emit(Events.Measured({ height: tallestReading }))
         : $.model,
     Blocked: ($) => $.evolve({ state: $.model.state === "Loading" ? "Refused" : "Left" }),
-    Reopened: ($) => $.evolve({ state: "Loading" }),
+    Unsaved: ($, { full }) =>
+      $.evolve({
+        failure: full
+          ? "This page has run out of space. Your change wasn’t saved."
+          : "Couldn’t save your changes. Reload the page and try again.",
+      }),
+    Reopened: ($) => $.evolve({ state: "Loading", failure: null }),
   },
-  view: (h, { state }) => {
+  view: (h, { state, failure }) => {
     const { address, scripts, title, fileName, place } = h.props;
 
     if (state === "Refused") {
@@ -61,7 +77,7 @@ export const PageFrame = Html.component({
 
     return h.div
       .key("page")
-      .class("relative size-full")
+      .class("relative flex size-full flex-col")
       .children(
         state === "Loading" && paneLoadingMark(h, "Hub", "absolute inset-0"),
         h.iframe
@@ -74,8 +90,23 @@ export const PageFrame = Html.component({
             title,
           })
           .on("load", Message.Loaded())
-          .onMount(watchFrame().pipe(Mount.map(() => Message.Blocked())))
-          .class("block size-full bg-[Canvas]" + (state === "Loading" ? " invisible" : "")),
+          .onMount(
+            watchFrame({ storage: h.props.storage }).pipe(
+              Mount.map((result) =>
+                result === "Blocked"
+                  ? Message.Blocked()
+                  : Message.Unsaved({ full: result === "Full" }),
+              ),
+            ),
+          )
+          .class(
+            "block min-h-0 w-full flex-1 bg-[Canvas]" + (state === "Loading" ? " invisible" : ""),
+          ),
+        failure &&
+          h.p
+            .attr("role", "alert")
+            .class("shrink-0 border-t border-line bg-surface px-4 py-2 text-sm text-ink")
+            .children(failure),
       );
   },
 });

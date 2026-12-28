@@ -54,6 +54,8 @@ struct Details {
     files: Vec<File>,
     #[serde(default)]
     file_count: usize,
+    #[serde(default)]
+    page_storage: Vec<(String, String)>,
     file: Option<File>,
     content: Option<Content>,
     address: Option<String>,
@@ -253,6 +255,12 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         );
     }
     page.link(0, &item.link);
+    if !item.page_storage.is_empty() {
+        page.heading("Saved page values");
+        for (key, value) in &item.page_storage {
+            page.prose(2, Tone::Plain, &format!("{key:?} = {value:?}"), None);
+        }
+    }
     if item.files.len() > 1 || (item.content.is_none() && !item.files.is_empty()) {
         page.heading("Files");
         let rows: Vec<Vec<Cell>> = item
@@ -407,6 +415,11 @@ pub fn downloaded(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
 }
 
 pub fn edited(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["pageKey"].is_string() {
+        page.title("Saved the page value.");
+        return Some(());
+    }
+
     if let Some(previous) = answer["previousFolder"].as_str() {
         let folder = answer["folder"].as_str()?;
         page.title(format!("Renamed folder {previous} to {folder}."));

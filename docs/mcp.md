@@ -110,7 +110,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | Tool                                                                             | What it does                                                      |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | `actions-list`, `actions-run`                                                    | Check settings, repos and machines, and run or ask for one action |
-| `guide`                                                                          | Explains to the agent how to use FleetFrog                        |
+| `guide`                                                                          | Explains FleetFrog and reports the Library script setting         |
 | `projects-find`                                                                  | Finds the project for a folder, Git remote or Jira issue          |
 | `projects-list`, `projects-show`                                                 | List projects, and read one                                       |
 | `projects-create`, `projects-rename`                                             | Create and rename projects                                        |
@@ -126,7 +126,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
 | `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                                 |
 | `library-save`, `library-download`                                               | Save and download files                                           |
-| `library-edit`                                                                   | Rename a folder or edit an item                                   |
+| `library-edit`                                                                   | Rename a folder, edit an item or set a saved page value           |
 | `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back            |
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.

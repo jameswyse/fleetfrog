@@ -1056,11 +1056,14 @@ test(
     Effect.gen(function* () {
       const { play } = yield* openPage(latest(1), { ...website, page: savedPage("none") });
       yield* play.fire(pageFrame, "load", {});
-      yield* play.mounted(watchFrame, undefined);
+      yield* play.mounted(watchFrame, "Full");
+      yield* play.expect(Locator.text("run out of space")).toExist();
+      yield* play.mounted(watchFrame, "Blocked");
       assert.equal(play.root.all(pageFrame).length, 0);
 
       yield* play.click(button("Back to the page"));
       yield* play.expect(pageFrame).toExist();
+      yield* play.expect(Locator.text("run out of space")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

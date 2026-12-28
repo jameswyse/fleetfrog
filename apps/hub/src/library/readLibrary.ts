@@ -475,7 +475,7 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
 
   const [found] =
     yield* sql`select id as item,title,project_id as project,${folderOf(sql)} as folder,pinned,
-      ${reader.trash ? sql`last_version as "lastVersion",` : sql``}
+      ${reader.trash ? sql`last_version as "lastVersion",` : sql`page_storage::json as "pageStorage",`}
       ${isoTime(sql, sql`created_at`)} as "createdAt",${isoTime(sql, sql`trashed_at`)} as "trashedAt",
       ${decisionsAbout(sql, reader)} as decisions,
       ${describeArchived(sql, reader)} as archived,${yield* describeArchiver()} as archiver

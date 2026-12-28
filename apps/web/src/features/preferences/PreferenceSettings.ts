@@ -82,7 +82,7 @@ export const PreferenceSettings = Html.component({
             SettingsRow(h, {
               title: "Run scripts in Library pages",
               description:
-                "Some charts and buttons need them. A page that runs scripts can send its own files to other sites.",
+                "Some charts and buttons need them. A page that runs scripts can send its files and what you tick or type to other sites.",
               htmlFor: "library-scripts",
               control: Switch(h, {
                 id: "library-scripts",
