@@ -1029,6 +1029,16 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     .compact-connection {
       display: none;
     }
+    button:has(.compact-offline) {
+      position: relative;
+      padding-block: 1rem;
+      color: var(--ink-muted);
+    }
+    .compact-offline {
+      display: block;
+      position: absolute;
+      bottom: 0.0625rem;
+    }
     display: block;
     min-width: calc(var(--machines) * 2.4375rem);
 

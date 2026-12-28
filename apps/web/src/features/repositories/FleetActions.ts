@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ChevronDown, Ellipsis, FolderDown } from "lucide";
+import { ChevronDown, CloudOff, Ellipsis, FolderDown } from "lucide";
 
 import { writeProblem } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
@@ -146,6 +146,7 @@ export const FleetActions = Html.component({
           : heading !== undefined
             ? [
                 dot.class("compact-connection"),
+                !online && Icon(h, CloudOff, "compact-offline hidden size-3.5"),
                 h.span
                   .attr("title", label)
                   .class("group-focus-visible:hidden wrap-anywhere")
