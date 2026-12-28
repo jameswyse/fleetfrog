@@ -1,4 +1,4 @@
-import { Cache, Effect } from "effect";
+import { Cache, DateTime, Effect, Option, Stream, SubscriptionRef } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
@@ -6,8 +6,11 @@ import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboar
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { githubAccount, GithubReadings, readingsFrom } from "../github/githubReadings.ts";
+import { GithubStore } from "../github/githubStore.ts";
 import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { listProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
@@ -57,6 +60,9 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
     const feed = yield* FleetFeed;
+    const github = yield* GithubReadings;
+    const users = yield* UserStore;
+    const { connection } = yield* GithubStore;
     const timeZones = yield* databaseTimeZones;
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
@@ -155,7 +161,29 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           return report;
         }
 
-        return withPullRequests(report, yield* readableRepositories);
+        const readable = yield* readableRepositories;
+        const settings = yield* SubscriptionRef.get(connection);
+        const readings = readingsFrom(settings, yield* SubscriptionRef.get(github));
+
+        const restricted = readable.some(
+          ({ key }) => readings.repositories.get(key)?.details?.restricted.length,
+        );
+
+        if (!settings || !restricted) {
+          return withPullRequests(report, readable, readings);
+        }
+
+        const { owner } = yield* CurrentCaller;
+        const viewer = yield* Stream.runHead(users.githubViewer(owner)).pipe(rpcStorage);
+
+        const account = githubAccount(
+          Option.getOrNull(viewer),
+          settings.connections,
+          readings,
+          yield* DateTime.now,
+        );
+
+        return withPullRequests(report, readable, readings, account);
       }),
       StoredInsights: Effect.fnUntraced(function* ({ tab, ...input }) {
         const timeZone = yield* knownTimeZone(input.timeZone);
