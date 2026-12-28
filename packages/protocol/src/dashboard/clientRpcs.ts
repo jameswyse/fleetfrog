@@ -28,7 +28,8 @@ import {
 import {
   InsightOverview,
   InsightSection,
-  InsightsRead,
+  InsightRequest,
+  StoredInsights,
   InsightsReport,
   SkillInsights,
 } from "../domain/insights.ts";
@@ -355,7 +356,7 @@ export const HistoryRpcs = RpcGroup.make(
     error: SearchTimeout,
   }),
   Rpc.make("LastSuccessfulCommand", {
-    payload: HistoryRead.Sessions,
+    payload: Schema.Struct({ ...HistoryRead.Sessions.fields, words: SessionList.fields.words }),
     success: Schema.NullOr(LastCommand),
     error: SearchTimeout,
   }),
@@ -414,12 +415,16 @@ export const HistoryRpcs = RpcGroup.make(
     payload: UsageRead.fields,
     success: UsageReport,
   }),
-  Rpc.make("InsightOverview", { payload: InsightsRead.fields, success: InsightOverview }),
+  Rpc.make("StoredInsights", {
+    payload: { ...InsightRequest, tab: Schema.optionalKey(InsightSection) },
+    success: StoredInsights,
+  }),
+  Rpc.make("InsightOverview", { payload: InsightRequest, success: InsightOverview }),
   Rpc.make("Insights", {
-    payload: { ...InsightsRead.fields, section: Schema.optionalKey(InsightSection) },
+    payload: { ...InsightRequest, section: Schema.optionalKey(InsightSection) },
     success: InsightsReport,
   }),
-  Rpc.make("SkillInsights", { payload: InsightsRead.fields, success: SkillInsights }),
+  Rpc.make("SkillInsights", { payload: InsightRequest, success: SkillInsights }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
   Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),

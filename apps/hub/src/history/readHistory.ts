@@ -18,7 +18,16 @@ import { executorCalls, executorResult } from "./executorCalls.ts";
 import { findNewestMatches, listedAfter, matchRows, newestFirst } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
-import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
+import {
+  firstTerm,
+  searchPage,
+  separateWords,
+  type SearchTerms,
+  containsText,
+  inSessions,
+  matchedText,
+  runSearch,
+} from "./searchText.ts";
 import { isoTime, recordedAt, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
@@ -49,7 +58,7 @@ const decodePage = Schema.decodeUnknownEffect(
 export const searchHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
   {
-    text,
+    text: phrase,
     saidBy: speaker,
     project,
     session,
@@ -66,8 +75,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     yield* openSession(reader, session);
   }
 
-  const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
-  const { offset, snippet } = matchedText(sql, text);
+  const readable = yield* visibleHistory(reader, project === undefined ? project : [project]);
 
   const between = (first: Statement.Fragment, last: Statement.Fragment) =>
     sql.and([
@@ -78,22 +86,29 @@ export const searchHistory = Effect.fnUntraced(function* (
   const at = recordedAt(sql, "e");
   const saidThen = sql`coalesce(${between(at, at)},true)`;
 
-  const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}
-    and ${said.sessions} and ${between(sql`s.started_at`, sql`s.active_at`)} ${session ? sql`and s.session=${session}` : sql``}`;
+  const find = Effect.fnUntraced(function* (text: SearchTerms, cursor: string | undefined) {
+    const [, resumed, passed] = cursor?.split("/") ?? [];
 
-  const [, resumed, passed] = before?.split("/") ?? [];
-  const sessions = before ? listedAfter(sql, { before, order: "started" }, sql`true`) : sql`true`;
-
-  const [following, direction] =
-    session && order === "newest" ? [sql`<`, sql`desc`] : [sql`>`, sql`asc`];
-
-  const unread = (ordinal: Statement.Fragment) =>
-    before
-      ? sql`(s.session<>${resumed}::uuid or ${ordinal}${following}${passed}::bigint)`
+    const sessions = cursor
+      ? listedAfter(sql, { before: cursor, order: "started" }, sql`true`)
       : sql`true`;
 
-  const readHits = (matches: Statement.Fragment) =>
-    sql`with page as (
+    const [following, direction] =
+      session && order === "newest" ? [sql`<`, sql`desc`] : [sql`>`, sql`asc`];
+
+    const unread = (ordinal: Statement.Fragment) =>
+      cursor
+        ? sql`(s.session<>${resumed}::uuid or ${ordinal}${following}${passed}::bigint)`
+        : sql`true`;
+
+    const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
+    const { offset, snippet } = matchedText(sql, firstTerm(text));
+
+    const visible = sql`${readable}
+    and ${said.sessions} and ${between(sql`s.started_at`, sql`s.active_at`)} ${session ? sql`and s.session=${session}` : sql``}`;
+
+    const readHits = (matches: Statement.Fragment) =>
+      sql`with page as (
       select * from (
         select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.events,s.target,
           s.parent,s.sender,s.starter,s.copy_of,s.numbering,m.ordinal
@@ -105,18 +120,19 @@ export const searchHistory = Effect.fnUntraced(function* (
       (select h.title from retained_history_sessions h
         where h.owner=s.owner and h.session=s.session) as title,
       e.skipped+${offset} as "offset",
-      ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
+      ${snippet} as snippet,
+      ${Predicate.isString(text) ? sql`` : sql`${text.anchor}::text as word,`}
+      s.events<s.target as incomplete,${startedBy(sql, reader)},
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
       e.details::json->>'at' as at
     from page s join ${said.recorded} e using(owner,session,ordinal)
     order by ${newestFirst(sql, "started")},s.ordinal ${direction}`.pipe(
-      Effect.flatMap(decodeHits),
-    );
+        Effect.flatMap(decodeHits),
+      );
 
-  const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
-    if (chosen) {
+    if (session) {
       const hits = yield* readHits(sql`(select e.session,e.ordinal from history_events e
-        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)} and ${containsText(sql, text)}
+        where e.owner=${reader.owner} and ${inSessions(sql, [session], text)} and ${containsText(sql, text)}
           and ${saidThen})`);
 
       return { found: hits, stoppedAfter: null };
@@ -141,7 +157,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     return { found: yield* readHits(matchRows(sql, reader.owner, matches)), stoppedAfter };
   });
 
-  const { found, stoppedAfter } = yield* findIn(session).pipe(runSearch);
+  const { found, stoppedAfter, suffix } = yield* searchPage(phrase, before, find).pipe(runSearch);
   const hits = found.slice(0, limit);
 
   const last =
@@ -155,7 +171,7 @@ export const searchHistory = Effect.fnUntraced(function* (
 
   return {
     hits,
-    before: last ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}` : null,
+    before: last ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}${suffix}` : null,
     ...(stoppedAfter && { searchedTo: stoppedAfter.at }),
   };
 });
@@ -169,18 +185,22 @@ export const findMatches = Effect.fnUntraced(function* (
   const folded = (value: Statement.Fragment) =>
     sql`lower(translate(${value},'İ','i') collate pg_c_utf8)`;
 
-  const phrase = sql`${text}::text`;
+  const visible = yield* visibleHistory(reader);
 
-  return yield* sql`select e.ordinal,m."offset" from (
+  const matching = (terms: SearchTerms) => sql`(
       select e.ordinal,e.body from (
         select s.owner,s.session from retained_history_sessions s
-        where ${yield* visibleHistory(reader)} and s.session=${session} offset 0
+        where ${visible} and s.session=${session} offset 0
       ) s cross join lateral (
         select e.ordinal,e.body from history_events e
-        where e.owner=s.owner and ${inSessions(sql, [session], text)}
-          and ${containsText(sql, text)} offset 0
+        where e.owner=s.owner and ${inSessions(sql, [session], terms)}
+          and ${containsText(sql, terms)} offset 0
       ) e order by e.ordinal offset 0
-    ) e cross join lateral (
+    ) e`;
+
+  const phrase = sql`${text}::text`;
+
+  const exact = yield* sql`select e.ordinal,m."offset" from ${matching(text)} cross join lateral (
       select before.part,count(*) over () as parts,
         (sum(length(before.text)+length(${phrase})) over (order by before.part)
           -length(${phrase}))::integer as "offset"
@@ -188,6 +208,20 @@ export const findMatches = Effect.fnUntraced(function* (
         with ordinality before(text,part)
     ) m where m.part<m.parts
     order by e.ordinal,m.part limit ${mostSessionMatches}`.pipe(
+    Effect.flatMap(decodeMatches),
+    runSearch,
+  );
+
+  const terms = exact.length === 0 && separateWords(text);
+
+  if (!terms) {
+    return exact;
+  }
+
+  const { offset } = matchedText(sql, terms.anchor);
+
+  return yield* sql`select e.ordinal,${offset} as "offset",length(${terms.anchor}::text) as length
+    from ${matching(terms)} order by e.ordinal limit ${mostSessionMatches}`.pipe(
     Effect.flatMap(decodeMatches),
     runSearch,
   );

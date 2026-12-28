@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -11,19 +11,15 @@ import { noText } from "../sessions/sessionList.ts";
 import { projectTabNames, ProjectTab } from "./projectTabs.ts";
 import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
-const Events = UiSchema.TaggedEnum({ LeftEditor: {} });
-
 export const ProjectTabBar = Html.component({
   name: "ProjectTabBar",
   props: Schema.Struct({
     ...recordsOf,
     current: Schema.NullOr(ProjectTab),
     repositories: Schema.Int,
-    inEditor: Schema.Boolean,
   }),
   model: Schema.Null,
-  message: Events,
-  events: Events,
+  message: Schema.Never,
   queries: {
     problems: {
       query: ReadProblems,
@@ -37,9 +33,9 @@ export const ProjectTabBar = Html.component({
 })
   .make({
     init: () => null,
-    update: ($, event) => $.emit(event),
+    update: () => null,
     view: (h) => {
-      const { projectId, current, repositories, inEditor } = h.props;
+      const { projectId, current, repositories } = h.props;
       const problems = loadedValue(h.queries.problems);
       const library = loadedValue(h.queries.library);
 
@@ -55,7 +51,6 @@ export const ProjectTabBar = Html.component({
 
       return PageTabs(h, {
         label: "Project",
-        ...(inEditor && { onChooseCurrent: Events.LeftEditor() }),
         tabs: [
           {
             label: "Overview",

@@ -111,7 +111,7 @@ Ask in your own words, such as:
 - "Which repos have changes I haven't committed?"
 - "Which worktrees take up the most space on this machine, and which can go?"
 
-Session search matches an exact phrase, so a word or two that someone probably used works better than a description.
+Session search tries the exact phrase first. If nothing matches, it looks for all the words in any order in one entry. Use up to eight words, including one of at least three letters or digits.
 
 ## Tools
 

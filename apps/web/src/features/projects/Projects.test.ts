@@ -6,6 +6,7 @@ import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { editorHistory } from "#/ui/editorHistory.ts";
 import { Conflict, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -60,7 +61,7 @@ test("repositories that couldn’t be linked leave a warning", () => {
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
     .childEmit(ProjectResources, { _tag: "Opened", page: Page.LinkMany() })
-    .resolve(HtmlCommand.Focus, { found: true })
+    .expectMount(editorHistory({}))
     .childEmit(RepositoryPicker, other, {
       _tag: "Submitted",
       submission: Submission.Links({

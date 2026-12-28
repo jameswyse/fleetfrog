@@ -146,8 +146,13 @@ testOwner(
     await expect(screen.getByRole("textbox", { name: /Purpose/ })).toHaveValue("Build firmware");
     await button(screen, "Cancel").click();
     await expect(search).toHaveValue("clone");
-    await button(screen, "Edit clone-project").click();
-    await repos.click();
+    const edit = button(screen, "Edit clone-project");
+    await edit.click();
+    const dialog = screen.getByRole("dialog", { name: "Edit repo" });
+    await expect(dialog).toBeVisible();
+    await browser.back();
+    await expect(dialog).toBeHidden();
+    await expect(edit).toBeFocused();
     await expect(search).toHaveValue("clone");
     await screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }).click();
     const copy = screen.getByRole("region", { name: "clone-project on E2E clone machine" });

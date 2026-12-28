@@ -66,7 +66,7 @@ Keep private data out of the fleet feed, which everyone on the hub can see.
 
 ## Searching
 
-Search matches literal text with a PostgreSQL trigram index. Wildcards in the phrase count as ordinary characters. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
+Search matches literal text with a PostgreSQL trigram index. Wildcards count as ordinary characters. After a complete search with no results, the hub can try two to eight distinct words in any order in the same entry. At least one word must have a trigram the index can use. That word sets the snippet and link. The next page keeps the same search mode. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
 
 The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. If the first group has no matches, the hub can try the text index across the whole history. If that takes too long, it resumes with the next group. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
 
