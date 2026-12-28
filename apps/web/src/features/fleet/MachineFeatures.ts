@@ -14,7 +14,7 @@ import { FeatureSwitch } from "./FeatureSwitch.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 
 const LatestSave = Schema.Struct({
-  field: Schema.Literals(["repositories", "roots", "archive", "sessions"]),
+  field: Schema.Literals(["repositories", "roots", "archive", "sessions", "menuBar"]),
   state: SaveState,
 });
 
@@ -44,6 +44,14 @@ export const MachineFeatures = Html.component({
     const repositoriesId = "repositories-" + machineId;
     const archiveId = "archive-" + machineId;
     const sessionsId = "sessions-" + machineId;
+    const menuBarId = "menu-bar-" + machineId;
+
+    const menuBarVisible =
+      machine.connection._tag === "Online"
+        ? machine.connection.capabilities.menuBarVisible
+        : undefined;
+
+    const savingMenuBar = latest.field === "menuBar" && latest.state._tag === "Saving";
 
     const repositoryPaths = currentFleet(h.queries.fleet)
       ?.repositories.map(({ checkouts }) =>
@@ -114,6 +122,22 @@ export const MachineFeatures = Html.component({
             onEmit: (state) => Message.ChangedSave({ field: "sessions", state }),
           }),
         }),
+        (menuBarVisible !== undefined || savingMenuBar) &&
+          SettingsRow(h, {
+            title: featureLabels.menuBar,
+            description: "Shows your plan limits and this Mac in its menu bar.",
+            htmlFor: menuBarId,
+            control: FeatureSwitch(h, {
+              key: "menuBar",
+              props: {
+                id: menuBarId,
+                machineId,
+                feature: "menuBar",
+                enabled: menuBarVisible === true,
+              },
+              onEmit: (state) => Message.ChangedSave({ field: "menuBar", state }),
+            }),
+          }),
       ],
     });
   },

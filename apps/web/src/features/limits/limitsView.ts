@@ -2,6 +2,7 @@ import { Array, DateTime, Order, Schema } from "effect";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { plural } from "#/ui/plural.ts";
+import { isOldReading } from "@fleetfrog/protocol/domain/limits";
 
 import type {
   AccountLimits,
@@ -280,7 +281,7 @@ export function accountRows(limits: readonly AccountLimits[], previous: readonly
 }
 
 export function readingStatus(
-  { readAt, tool }: AccountLimits,
+  account: AccountLimits,
   {
     now,
     hubUnavailable,
@@ -295,13 +296,12 @@ export function readingStatus(
     return { muted: true, failed: false, note: "Hub unavailable" };
   }
 
-  const maxAge = tool === "grok-build" ? 2 * hourMillis : 20 * minuteMillis;
-  const old = now - DateTime.toEpochMillis(readAt) >= maxAge;
+  const old = isOldReading(account, now);
 
   return {
     failed: outcome === "failed",
     muted: old || (outcome !== "ready" && outcome !== "reading"),
-    note: describeCheck(outcome, agentNames[tool])?.short ?? (old ? "Old reading" : null),
+    note: describeCheck(outcome, agentNames[account.tool])?.short ?? (old ? "Old reading" : null),
   };
 }
 

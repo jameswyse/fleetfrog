@@ -396,6 +396,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         gravatar: "Turned off Gravatar",
         providerIcon: "Changed the sign-in provider icon",
         tailscale: "Changed which Tailscale devices to ignore",
+        menuBar: "Showed or hid FleetFrog in a Mac’s menu bar",
       })[setting],
     ActionRequested: ({ action }) => `Asked for approval to ${asked(action)}`,
     ActionApproved: ({ action }) => `Approved ${askedBy}’s request to ${asked(action)}`,

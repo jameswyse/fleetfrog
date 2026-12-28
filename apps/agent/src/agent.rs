@@ -81,6 +81,7 @@ fn read_capabilities() -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        menu_bar_visible: None,
     }
 }
 
@@ -472,6 +473,8 @@ impl Session {
             } => self.measure_disk_use(request_id, repositories_only.unwrap_or(false)),
             HubCommand::StopMeasuringDiskUse {} => self.disk_use.lock().unwrap().cancel(),
             HubCommand::Update { version } => self.update(version),
+            #[cfg(test)]
+            HubCommand::SetMenuBar { .. } => {}
         }
     }
 

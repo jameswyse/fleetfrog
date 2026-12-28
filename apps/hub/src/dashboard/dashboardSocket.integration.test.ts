@@ -270,3 +270,27 @@ test(
     }),
   ),
 );
+
+test(
+  "a Mac's menu opens the dashboard at the address its owner last used",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, url, agent, asMachine, sql, machineId } = yield* installationWithMachine;
+      const { origin } = new URL(url);
+      const owner = yield* signIn("owner");
+      yield* sql`update machines set owner=(select id from users where display_name='owner'), has_sessions=false
+        where id=${machineId}`;
+
+      const visit = Effect.fnUntraced(function* (headers: Record<string, string>) {
+        const socket = yield* openSocket(url, headers);
+        yield* socket.WatchProjects({}).pipe(Stream.runHead);
+
+        return (yield* agent.ReadMenuBar({ refresh: false }, asMachine)).dashboard;
+      });
+
+      assert.equal(yield* visit({ cookie: yield* signIn("other"), origin }), null);
+      assert.equal(yield* visit({ cookie: owner }), null);
+      assert.equal(yield* visit({ cookie: owner, origin: `${origin}/projects?from=menu` }), origin);
+    }),
+  ),
+);

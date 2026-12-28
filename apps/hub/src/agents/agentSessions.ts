@@ -323,9 +323,12 @@ export class AgentSessions extends Context.Service<
                   new Map(current).set(machineId, {
                     ...session,
                     capabilities: {
-                      ...session.capabilities,
-                      allowedTiers: capabilities.allowedTiers,
-                      policyReadable: capabilities.policyReadable,
+                      ...Struct.omit(session.capabilities, ["menuBarVisible"]),
+                      ...Struct.pick(capabilities, [
+                        "allowedTiers",
+                        "policyReadable",
+                        "menuBarVisible",
+                      ]),
                     },
                   }),
                 )

@@ -17,6 +17,7 @@ import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
+import { MenuBarReading } from "./menuBar.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
 
 import type { MachineId } from "../domain/machine.ts";
@@ -88,6 +89,7 @@ export const HubCommand = Schema.TaggedUnion({
   },
   StopMeasuringDiskUse: {},
   Update: { version: Schema.String },
+  SetMenuBar: { visible: Schema.Boolean },
 });
 export type HubCommand = typeof HubCommand.Type;
 
@@ -149,6 +151,10 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportLimits", {
     payload: { homes: Schema.Array(HomeLimits) },
     success: LimitsTurn,
+  }),
+  Rpc.make("ReadMenuBar", {
+    payload: { refresh: Schema.Boolean },
+    success: MenuBarReading,
   }),
   Rpc.make("ReportT3Code", {
     payload: {

@@ -116,6 +116,15 @@ export const PlanLimits = Schema.Struct({
 const minuteMillis = 60 * 1000;
 const passedBeforePredicting = 0.1;
 
+export function isOldReading(
+  { tool, readAt }: Pick<AccountLimits, "tool" | "readAt">,
+  now: number,
+) {
+  const minutes = tool === "grok-build" ? 120 : 20;
+
+  return now - DateTime.toEpochMillis(readAt) >= minutes * minuteMillis;
+}
+
 export function paceWhenRead(
   { minutes, usedPercent, resetsAt }: LimitWindow,
   readAt: DateTime.Utc,

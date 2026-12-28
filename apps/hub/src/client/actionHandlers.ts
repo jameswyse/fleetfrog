@@ -16,6 +16,7 @@ import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sand
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { machineSettings } from "../approvals/adminSettings.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
 import { askForDeletion, PersonalDeletion, readDeletion } from "../approvals/personalDeletions.ts";
@@ -176,6 +177,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const releases = yield* ReleaseCheck;
     const settings = yield* changeSettings;
     const machineChanges = yield* changeMachineSettings;
+    const setMenuBar = yield* changeMenuBar;
 
     const runnerPrices = yield* RunnerPriceStore;
     const modelPrices = yield* PriceStore;
@@ -272,6 +274,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
           }
 
           const current = machineSettings(found);
+          const menuBar = (yield* sessions.online).get(found.id)?.capabilities.menuBarVisible;
           const caller = yield* CurrentCaller;
 
           const counts = yield* caller.history.pipe(
@@ -287,7 +290,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           return settingsPage(
             area,
-            { ...current, ...(counts && { counts }) },
+            {
+              ...current,
+              ...(counts && { counts }),
+              ...(menuBar !== undefined && { menuBar }),
+            },
             revisionOf(area, current),
           );
         }
@@ -914,6 +921,24 @@ export const ActionHandlers = ActionRpcs.toLayer(
             ),
             Effect.uninterruptible,
           );
+
+        case "SetMenuBar":
+          yield* check(machineSettings(yield* machines.find(action.input.machineId)));
+
+          yield* setMenuBar({
+            machineId: action.input.machineId,
+            visible: action.input.menuBar,
+          }).pipe(
+            Effect.catchTag("MenuBarUnavailable", () =>
+              Effect.fail(
+                invalid(
+                  "This machine didn't answer. It must be a connected Mac whose settings include menuBar.",
+                ),
+              ),
+            ),
+          );
+
+          return yield* note("menuBar");
 
         default: {
           const exhaustive: never = action;

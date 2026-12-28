@@ -193,6 +193,7 @@ export const HubEvent = Schema.TaggedUnion({
       "preferences",
       "gravatar",
       "providerIcon",
+      "menuBar",
     ]),
   },
   ClientRevoked: {
