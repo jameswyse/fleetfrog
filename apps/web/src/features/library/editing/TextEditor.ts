@@ -18,7 +18,7 @@ import { PreviewFile } from "../preview/previewFile.ts";
 import { ReadingPosition, restoreReading } from "../preview/readingPosition.ts";
 import { Choice, chosenText, Review } from "./draftMerge.ts";
 import { DraftPreview } from "./DraftPreview.ts";
-import { dropDraft } from "./drafts.ts";
+import { DraftKeys, dropDraft } from "./drafts.ts";
 import { Base, Opening, OpenText, SaveOutcome, SaveTyped } from "./editText.ts";
 import { keepTyped } from "./keepTyped.ts";
 import { reviewChanges, reviewHeading } from "./ReviewChanges.ts";
@@ -54,15 +54,12 @@ const Message = UiSchema.TaggedEnum({
 
 const Events = UiSchema.TaggedEnum({ Saved: { version: Schema.Int }, Closed: {} });
 
-const ForgetTyped = Command.make(
-  "Library/forgetTyped",
-  { args: { draftKey: Schema.String } },
-  ({ draftKey }) =>
-    Effect.sync(() => {
-      dropDraft(draftKey);
+const ForgetTyped = Command.make("Library/forgetTyped", { args: DraftKeys.fields }, (keys) =>
+  Effect.sync(() => {
+    dropDraft(keys);
 
-      return Component.noop;
-    }),
+    return Component.noop;
+  }),
 );
 
 const Latest = Schema.Struct({
@@ -98,7 +95,7 @@ const writing = Html.ref("Library text", "textarea");
 
 const open = (
   { place, latest }: { readonly place: TextPlace; readonly latest: typeof Latest.Type | null },
-  leaving: string | null,
+  leaving: DraftKeys | null,
 ) =>
   Command.map(
     OpenText.make({
@@ -185,7 +182,7 @@ export const TextEditor = Html.component({
         }),
       RequestedLatest: ($) =>
         $.evolve({ files: $.props.files, problem: null, opening: true }).run(
-          open($.props, $.model.base?.draftKey ?? null),
+          open($.props, $.model.base),
         ),
       Find: ($) =>
         $.evolve({ phrase: $.model.phrase ?? "", pane: "write" }).run(
@@ -281,13 +278,11 @@ export const TextEditor = Html.component({
 
         if (asking === "editing") {
           return $.evolve({ files: $.props.files, asking: null, opening: true }).run(
-            open($.props, base.draftKey),
+            open($.props, base),
           );
         }
 
-        const leaving = $.evolve({ asking: null, keeps: true }).run(
-          ForgetTyped.make({ draftKey: base.draftKey }),
-        );
+        const leaving = $.evolve({ asking: null, keeps: true }).run(ForgetTyped.make(base));
 
         return asking === "closing"
           ? leaving.emit(Events.Closed())

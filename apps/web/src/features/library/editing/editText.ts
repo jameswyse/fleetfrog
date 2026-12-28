@@ -6,7 +6,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { chosenText, combine, MergeFailed, Review } from "./draftMerge.ts";
-import { dropDraft, findDraft, keepDraft, newDraftKey, TextForm } from "./drafts.ts";
+import { DraftKeys, dropDraft, findDraft, keepDraft, newDraftKey, TextForm } from "./drafts.ts";
 import { readWholeText, TextNotEditable } from "./readWholeText.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
 import { readForm, writeForm } from "./textForm.ts";
@@ -15,7 +15,7 @@ export const Base = Schema.Struct({
   text: Schema.NullOr(Schema.String),
   form: TextForm,
   sha256: Schema.String,
-  draftKey: Schema.String,
+  ...DraftKeys.fields,
   version: Schema.optionalKey(Schema.Int),
 });
 
@@ -62,7 +62,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
         version: Schema.Int,
       }),
     ),
-    leaving: Schema.NullOr(Schema.String),
+    leaving: Schema.NullOr(DraftKeys),
   },
   success: Opening,
 }) {
@@ -91,13 +91,9 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             const found = leaving === null ? findDraft(place) : null;
 
             if (found !== null && found.text !== saved?.text) {
-              const { key, text, form, sha256: startedFrom, version } = found;
+              const { entry, text, form, sha256: startedFrom, version } = found;
 
-              const kept = keepDraft(draftKey, found);
-
-              if (kept) {
-                dropDraft(key);
-              }
+              const kept = keepDraft(draftKey, found, entry);
 
               const original =
                 startedFrom === sha256
@@ -109,6 +105,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               return Opening.Opened({
                 base: {
                   text: original,
+                  ...(!kept && { resumed: entry }),
                   ...(version && { version }),
                   form,
                   sha256: startedFrom,
@@ -123,10 +120,10 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               return yield* new TextNotEditable({ reason: "NotText" });
             }
 
-            const finished = leaving ?? found?.key;
-
-            if (finished !== undefined) {
-              dropDraft(finished);
+            if (leaving) {
+              dropDraft(leaving);
+            } else if (found) {
+              dropDraft({ draftKey: found.entry.key });
             }
 
             return Opening.Opened({
@@ -190,12 +187,16 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
             const { form, sha256, draftKey } = base;
             const whole = writeForm(text, form);
 
-            const keptDraft = keepDraft(draftKey, {
-              text,
-              form,
-              sha256,
-              ...(base.version && { version: base.version }),
-            });
+            const keptDraft = keepDraft(
+              draftKey,
+              {
+                text,
+                form,
+                sha256,
+                ...(base.version && { version: base.version }),
+              },
+              base.resumed,
+            );
 
             const version = yield* saveText.save(
               place,
@@ -244,7 +245,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
 
                 return resolved === saved ? null : resolved;
               }),
-              { keptDraft, whenSaved: Effect.sync(() => dropDraft(draftKey)) },
+              { keptDraft, whenSaved: Effect.sync(() => dropDraft(base)) },
             );
 
             return SaveOutcome.Saved({ version });

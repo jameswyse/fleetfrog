@@ -9,7 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { archivedByAgent, itemId, savedFile, savedItem, withVersion } from "../testLibrary.ts";
 import { openPage } from "../testLibraryPage.ts";
-import { keepDraft, newDraftKey } from "./drafts.ts";
+import { findDraft, keepDraft, newDraftKey } from "./drafts.ts";
 
 const item = itemId(1);
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -988,3 +988,75 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const action of [
+  "discard",
+  "save",
+  "discard after another tab edits",
+  "discard after storage recovers",
+] as const) {
+  test(
+    `resuming with full storage supports ${action}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, kept, visit, newest, hub } = yield* openReport("Original\n");
+        const key = newDraftKey({ owner: "tester", item, path: "report.md" });
+        const form = { marked: false, newline: "\n" };
+        keepDraft(key, { text: "My draft\n", form, sha256: "0" });
+        yield* visit("/library");
+        yield* visit(AppRoute.print(latest));
+        const write = kept.set.bind(kept);
+
+        kept.set = () => {
+          throw new Error("The storage is full.");
+        };
+
+        yield* play.click(button("Continue editing"));
+        yield* TestHost.settle;
+        yield* play.expect(editor).toHaveValue("My draft\n");
+        assert(kept.has(key));
+
+        if (action === "discard after storage recovers") {
+          kept.set = write;
+          yield* play.type(editor, "New text\n");
+          yield* Ref.set(hub.failing, ["report.md"]);
+          yield* play.click(button("Save"));
+          yield* TestClock.adjust("5 minutes");
+          yield* TestHost.settle;
+          yield* play.expect(Locator.text(unreachable)).toExist();
+          assert.equal(kept.size, 1);
+          assert(!kept.has(key));
+          assert.equal(findDraft({ owner: "tester", item, path: "report.md" })?.text, "New text\n");
+          yield* Ref.set(hub.failing, []);
+        }
+
+        if (action === "discard after another tab edits") {
+          kept.set = write;
+          keepDraft(key, { text: "Other changes\n", form, sha256: "0" });
+        }
+
+        if (action === "save") {
+          yield* play.click(button("Save"));
+          yield* TestHost.settle;
+          assert.equal(newest(3), "My draft\n");
+        } else {
+          yield* discard(play);
+          yield* play.click(button("Close editor"));
+          yield* TestHost.settle;
+        }
+
+        yield* visit("/library");
+        yield* visit(AppRoute.print(latest));
+
+        if (action === "discard after another tab edits") {
+          yield* play.click(button("Continue editing"));
+          yield* TestHost.settle;
+          yield* play.expect(editor).toHaveValue("Other changes\n");
+        } else {
+          assert.equal(kept.size, 0);
+          yield* play.expect(button("Continue editing")).toHaveCount(0);
+        }
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
