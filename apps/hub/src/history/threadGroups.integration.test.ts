@@ -356,12 +356,11 @@ test(
     Effect.gen(function* () {
       const library = yield* sessionLibrary;
       const { client } = library.reader;
-      const between = ran(handedOver("orchard", 3), [30, 50]);
 
       const [resumed, deleted, moved, , after] = yield* library.record([
         ran("Plan it all", [0, 90], namesThread("orchard")),
-        between,
-        { ...between, events: [...(between.events ?? []), ...namesThread("meadow")] },
+        ran(handedOver("orchard", 3), [30, 50]),
+        ran(handedOver("orchard", 3), [30, 51], namesThread("meadow")),
         ran(sentFromThread("orchard", "Drain the pond"), [40, 45], namesThread("pond")),
         ran(handedOver("pond", 3), [60, 70]),
       ]);
