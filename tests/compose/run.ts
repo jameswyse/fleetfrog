@@ -156,7 +156,9 @@ const pausedDump = path.join(directory, "pg_dump");
 writeFileSync(
   pausedDump,
   `#!/bin/sh
-echo incomplete > /data/before-upgrade/database.dump.partial
+for option do
+  case "$option" in --file=*) echo incomplete > "\${option#--file=}" ;; esac
+done
 touch /tmp/copying
 exec sleep 180
 `,
@@ -214,6 +216,10 @@ await step("The older version refused that database, then went back to the copy"
   assert.match(String(query(hub, "table hub.before_upgrade")), /\n\s*1\n/);
   assert.doesNotMatch(String(query(hub, "select datname from pg_database")), /fleetfrog_upgrade_/);
   await hub.start();
+  assert.doesNotMatch(
+    String(hub.compose(["exec", "-T", "hub", "ls", "/data/before-upgrade"])),
+    /partial/,
+  );
   await checkOrchard(hub, { ...orchard, cookie: await recoverOwner(hub) }, 3);
 });
 

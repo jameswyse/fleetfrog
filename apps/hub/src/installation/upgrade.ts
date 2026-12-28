@@ -199,6 +199,7 @@ export const undoUpgrade = Effect.gen(function* () {
         }),
     ),
   );
+  yield* requireStoppedHub;
   yield* restoreDatabase(directory);
 
   return yield* Console.log(

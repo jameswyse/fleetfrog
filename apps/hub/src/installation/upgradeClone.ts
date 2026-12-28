@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { Effect, FileSystem, Predicate, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type SqlConnection } from "effect/sql";
 
 import { connection, dumpDatabase, dumpFile, publishFile, syncPath } from "./databaseBackup.ts";
 
@@ -27,16 +27,22 @@ export const logCloneCleanup = (error: unknown) =>
     error,
   );
 
-export const discardClone = Effect.fnUntraced(function* (directory: string) {
+export const discardClone = Effect.fnUntraced(function* (
+  directory: string,
+  session?: SqlConnection.Connection,
+) {
   const clone = yield* readClone(directory);
 
   if (clone !== undefined) {
     const sql = yield* SqlClient.SqlClient;
     const fs = yield* FileSystem.FileSystem;
-    yield* sql`drop database if exists ${sql(clone)} with (force)`;
+    const reserved = session ?? (yield* sql.reserve);
+    yield* reserved.executeRaw(
+      ...sql`drop database if exists ${sql(clone)} with (force)`.compile(),
+    );
     yield* fs.remove(marker(directory));
   }
-});
+}, Effect.scoped);
 
 const createClone = Effect.fnUntraced(function* (source: string, clone: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -96,6 +102,18 @@ export const cloneDatabase = Effect.fn("Installation.cloneDatabase")(function* (
 });
 
 export const finishClone = Effect.fn("Installation.finishClone")(function* (directory: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const session = yield* sql.reserve;
+  const key = ["finish upgrade copy"];
+  yield* Effect.acquireRelease(
+    session.executeRaw("select pg_advisory_lock(hashtextextended($1, 0))", key),
+    () =>
+      session
+        .executeRaw("select pg_advisory_unlock(hashtextextended($1, 0))", key)
+        .pipe(Effect.catch(Effect.logWarning)),
+    { interruptible: true },
+  );
+
   const clone = yield* readClone(directory);
 
   if (clone === undefined) {
@@ -109,5 +127,5 @@ export const finishClone = Effect.fn("Installation.finishClone")(function* (dire
   }
 
   yield* syncPath(directory);
-  yield* discardClone(directory).pipe(Effect.catchTag("SqlError", logCloneCleanup));
-});
+  yield* discardClone(directory, session).pipe(Effect.catchTag("SqlError", logCloneCleanup));
+}, Effect.scoped);

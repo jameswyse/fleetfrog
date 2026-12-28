@@ -1,15 +1,46 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
-import { Effect, FileSystem } from "effect";
+import { ConfigProvider, Effect, FileSystem } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { TestDatabase } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { refuseNewerDatabase } from "./upgrade.ts";
+import { finishClone } from "./upgradeClone.ts";
+
+test(
+  "a restart waits for undo to publish the dump and leaves it intact",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const marker = path.join(directory, "clone");
+      const dump = path.join(directory, "database.dump");
+      const partial = dump + ".partial-" + randomUUID();
+      yield* fs.writeFileString(marker, randomUUID());
+      yield* fs.writeFileString(partial, "saved before upgrading");
+
+      yield* overlapWrites(
+        sql`select pg_advisory_xact_lock(hashtextextended('finish upgrade copy', 0))`,
+        finishClone(directory).pipe(
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+        ),
+        Effect.gen(function* () {
+          yield* fs.rename(partial, dump);
+          yield* fs.remove(marker);
+        }).pipe(Effect.orDie),
+      );
+
+      assert.equal(yield* fs.readFileString(dump), "saved before upgrading");
+    }).pipe(Effect.scoped, Effect.provide([TestDatabase, NodeServices.layer])),
+  ),
+);
 
 const refusalWithDetails = Effect.fnUntraced(function* (
   details: string | null,

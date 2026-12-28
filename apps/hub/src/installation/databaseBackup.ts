@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { DateTime, Effect, FileSystem, Redacted, Schema, Stream } from "effect";
@@ -71,8 +72,17 @@ export const dumpDatabase = Effect.fn("Installation.dumpDatabase")(function* (
   const { address, environment } = yield* connection(options.clone);
   const file = path.join(directory, dumpFile);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const partial = options.clone ? file + ".partial-" + randomUUID() : file + ".partial";
 
-  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(file + ".partial", { force: true })));
+  if (options.clone) {
+    for (const name of yield* fs.readDirectory(directory)) {
+      if (name.startsWith(dumpFile + ".partial-")) {
+        yield* fs.remove(path.join(directory, name), { force: true });
+      }
+    }
+  }
+
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(partial, { force: true })));
 
   const dump = yield* spawner.spawn(
     ChildProcess.make(
@@ -83,7 +93,7 @@ export const dumpDatabase = Effect.fn("Installation.dumpDatabase")(function* (
         options.upgrade ? "--compress=zstd:1" : "--compress=zstd",
         "--schema=hub",
         "--schema=runner",
-        `--file=${file}.partial`,
+        `--file=${partial}`,
         `--dbname=${address}`,
       ],
       {
@@ -107,10 +117,10 @@ export const dumpDatabase = Effect.fn("Installation.dumpDatabase")(function* (
   }
 
   if (options.upgrade) {
-    yield* syncPath(file + ".partial");
+    yield* syncPath(partial);
   }
 
-  return yield* fs.rename(file + ".partial", file);
+  return yield* fs.rename(partial, file);
 }, Effect.scoped);
 
 export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
