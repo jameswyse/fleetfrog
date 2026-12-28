@@ -118,7 +118,7 @@ export function placeOf(
       at: match.ordinal,
       ...numbered(numbering),
       offset: match.offset,
-      length: lengthOf(text),
+      length: match.word ? Array.from(match.word).length : lengthOf(text),
     };
   }
 
@@ -135,10 +135,11 @@ const copyId = (session: string) => `copy-${session}`;
 function excerpt<M>(
   h: Html.H<M>,
   session: string,
-  { snippet }: NonNullable<ListedSession["match"]>,
+  { snippet, word }: NonNullable<ListedSession["match"]>,
   text: typeof SearchText.Type,
 ) {
-  const wanted = Redacted.value(text).trim();
+  const phrase = Redacted.value(text).trim();
+  const wanted = word ? phrase.split(/\s+/u) : phrase;
 
   return h.span
     .attrs({ id: excerptId(session), dir: "auto" })

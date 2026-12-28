@@ -5,7 +5,8 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import {
   containsText,
-  hasPhrase,
+  hasText,
+  firstTerm,
   hasTrigram,
   inSessions,
   limitReads,
@@ -18,6 +19,8 @@ import type { Statement } from "effect/sql";
 
 import type { ListOrder, SessionOrder } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { SearchTerms } from "./searchText.ts";
 
 type Sql = SqlClient.SqlClient;
 type Fragment = Statement.Fragment;
@@ -86,7 +89,7 @@ export function matchRows(sql: Sql, owner: UserId, matches: readonly Match[]) {
 interface Searched {
   readonly owner: UserId;
   readonly visible: Fragment;
-  readonly text: string;
+  readonly text: SearchTerms;
   readonly titles: boolean;
   readonly isEarlierCopy: Fragment;
   readonly shownFromEarlierCopy: Fragment;
@@ -151,7 +154,7 @@ const matchesWithin = Effect.fnUntraced(function* (
       select s.session,s.numbering,s.${place},null::integer as ordinal
       from retained_history_sessions s
       where ${listed} ${among}
-        and ${hasPhrase(sql, sql`s.title`, text)} and not ${isEarlierCopy}
+        and ${hasText(sql, sql`s.title`, text)} and not ${isEarlierCopy}
         and not exists(select 1 from found where found.session=s.session)
     )`;
 
@@ -234,7 +237,7 @@ export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
         matches.length === 0 &&
         sessions.length - searched > largestGroup &&
         elapsed < longestWithoutMatches - millisPerGroup &&
-        hasTrigram.test(search.text)
+        hasTrigram.test(firstTerm(search.text))
       ) {
         const [attempt, all] = yield* withLimitedReads(
           Effect.andThen(limitReads(millisPerGroup), matchesWithin(search, "all")),

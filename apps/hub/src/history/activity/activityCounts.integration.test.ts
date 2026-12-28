@@ -1397,6 +1397,14 @@ test(
       const found = yield* reader.client("LastSuccessfulCommand", { projects: [project], text });
       assert.match(found, { session, ordinal: 4, summary: "pnpm test filter" });
       assert.equal(yield* reader.client("LastSuccessfulCommand", { text }), null);
+      assert.deepEqual(
+        yield* reader.client("LastSuccessfulCommand", {
+          projects: [project],
+          text: "filter pond",
+          words: true,
+        }),
+        found,
+      );
       assert.equal(
         yield* reader.client("LastSuccessfulCommand", {
           projects: [project],

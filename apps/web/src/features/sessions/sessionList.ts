@@ -101,7 +101,10 @@ function countSearched(
       return { ...counting, fromList };
     }
 
-    if (pages.some(({ searchedTo }) => searchedTo !== undefined)) {
+    if (
+      (last.words && (narrowed || project !== null)) ||
+      pages.some(({ searchedTo }) => searchedTo !== undefined)
+    ) {
       return undefined;
     }
   }

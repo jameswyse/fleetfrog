@@ -134,15 +134,18 @@ const cursor = (pattern: RegExp) =>
   );
 
 const sessionCursor = cursor(
-  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/(?:words|pending))?$/,
 );
 
 export const matchCursor = cursor(
-  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}(?:\/(?:words|pending))?$/,
 );
 
 export const datedMatchCursor = matchCursor.check(
-  Schema.makeFilter((value) => !value.startsWith("/"), fromPreviousPage),
+  Schema.makeFilter(
+    (value) => !value.startsWith("/") && !value.endsWith("/words") && !value.endsWith("/pending"),
+    fromPreviousPage,
+  ),
 );
 
 export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
@@ -349,6 +352,7 @@ const Hit = Schema.Struct({
   kind: Schema.String,
   offset: Count,
   snippet: Schema.String,
+  word: Schema.optionalKey(Schema.String),
   incomplete: Schema.Boolean,
 });
 
@@ -382,7 +386,10 @@ export const SearchResults = Schema.Struct({
 });
 
 export const mostSessionMatches = 10_000;
-export const SessionMatches = Schema.Array(Schema.Struct({ ordinal, offset }));
+
+export const SessionMatches = Schema.Array(
+  Schema.Struct({ ordinal, offset, length: Schema.optionalKey(Count) }),
+);
 
 export const SessionEdit = Schema.Struct({
   path: Schema.String,
@@ -422,6 +429,7 @@ export const LastCommand = Schema.Struct({
 });
 
 export const SessionList = Schema.Struct({
+  words: Schema.optionalKey(Schema.Boolean),
   sessions: Schema.Array(
     Schema.Struct({
       ...Session.fields,
@@ -431,7 +439,13 @@ export const SessionList = Schema.Struct({
       prompts: Count,
       worked: Count,
       match: Schema.optionalKey(
-        Schema.Struct({ ordinal, kind: Schema.String, offset, snippet: Schema.String }),
+        Schema.Struct({
+          ordinal,
+          kind: Schema.String,
+          offset,
+          snippet: Schema.String,
+          word: Schema.optionalKey(Schema.String),
+        }),
       ),
       edit: Schema.optionalKey(SessionEdit),
     }),

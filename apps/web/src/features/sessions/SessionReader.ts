@@ -817,14 +817,18 @@ export const SessionReader = Html.component({
       const isSettled = Redacted.value(settledText(h.queries.typed)).trim() === typedText;
       const hits = isSettled && AsyncResult.isSuccess(found) ? found.value : null;
 
-      const { offset = hits?.find(({ ordinal }) => ordinal === at)?.offset } = route.search;
+      const atEvent = hits?.find(({ ordinal }) => ordinal === at);
+      const { offset = atEvent?.offset } = route.search;
 
       const target =
         at === undefined
           ? null
           : {
               ordinal: at,
-              match: offset === undefined ? null : { offset, length: route.search.length },
+              match:
+                offset === undefined
+                  ? null
+                  : { offset, length: atEvent?.length ?? route.search.length },
             };
 
       const { current: currentMatch, previous, next } = matchesAround(hits ?? [], target);
@@ -833,7 +837,7 @@ export const SessionReader = Html.component({
         match &&
         Message.Opened({
           at: match.ordinal,
-          match: { offset: match.offset, length: lengthOf(text) },
+          match: { offset: match.offset, length: match.length ?? lengthOf(text) },
           keepFocus: true,
         });
 
@@ -916,7 +920,14 @@ export const SessionReader = Html.component({
                 .children("Try again"),
           );
 
-      const event = { owner, purges, session: id, text: settledText(h.queries.typed), target };
+      const event = {
+        owner,
+        purges,
+        session: id,
+        text: hits?.[0]?.length === undefined ? settledText(h.queries.typed) : noText,
+        target,
+      };
+
       const loaded = AsyncResult.isSuccess(conversation) ? conversation.value : null;
       const promptAt = new Map(listedPrompts.map((prompt) => [prompt.ordinal, prompt]));
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));

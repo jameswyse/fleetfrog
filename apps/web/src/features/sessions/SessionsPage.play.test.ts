@@ -2052,3 +2052,18 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a filtered word search counts the list without mixing in exact hits elsewhere",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = [MachineId.make(studio)];
+      const { play, pass, hub } = yield* openPage(AppRoute.Sessions({ search: { machines } }));
+      const initial = countsAsked(hub.requests);
+      yield* play.type(searchBox, "order sent.");
+      yield* pass("300 millis");
+      assert.equal(countsAsked(hub.requests), initial);
+      yield* play.expect(Locator.text("2 sessions")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
