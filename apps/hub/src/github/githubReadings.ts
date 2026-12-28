@@ -36,6 +36,7 @@ export interface Readings {
   readonly tokenExpiries: ReadonlyArray<TokenExpiry>;
   readonly checkedAt: DateTime.Utc | null;
   readonly failure: ConnectionFailure | null;
+  readonly misses?: ReadonlyMap<RepositoryKey, number>;
   readonly nearLimit: boolean;
 }
 
