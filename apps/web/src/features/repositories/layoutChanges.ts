@@ -20,6 +20,16 @@ export function setPinned(
   return { ...layout, pinned: pinned ? [...others, repository] : others };
 }
 
+export function setHidden(
+  layout: RepositoryLayout,
+  repository: RepositoryKey,
+  hidden: boolean,
+): RepositoryLayout {
+  const others = (layout.hidden ?? []).filter((key) => key !== repository);
+
+  return { ...layout, hidden: hidden ? [...others, repository] : others };
+}
+
 interface GroupEdit {
   readonly id: RepositoryGroupId;
   readonly name: string;

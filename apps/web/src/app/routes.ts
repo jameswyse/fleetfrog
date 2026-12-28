@@ -177,6 +177,7 @@ export type SessionOrigin = typeof SessionOrigin.Type;
 const gridOptions = {
   search: {
     ...shownRepository,
+    filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync", "hidden"])),
     mode: retired,
     sessions: Schema.optionalKey(Schema.Literal(true)),
     q: Schema.optionalKey(searchText),

@@ -1069,7 +1069,15 @@ test(
               },
             ],
             warnings: [],
-            counts: { all: 6, changes: 5, push: 0, stashes: 1, cleanup: 0, untracked: 0 },
+            counts: {
+              all: 6,
+              changes: 5,
+              push: 0,
+              stashes: 1,
+              cleanup: 0,
+              untracked: 0,
+              hidden: 0,
+            },
           },
         ],
       });

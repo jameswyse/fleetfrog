@@ -37,6 +37,7 @@ export const RepositoryLayout = Schema.Struct({
   sort: RepositorySort,
   groupByOwner: Schema.Boolean,
   pinned: RepositoryKeys,
+  hidden: Schema.optionalKey(RepositoryKeys),
   groups: Schema.Array(RepositoryGroup).check(Schema.isMaxLength(maximumRepositoryGroups)),
   collapsed: Schema.Array(Schema.String.check(Schema.isMaxLength(2048))).check(
     Schema.isMaxLength(maximumGroupedRepositories),

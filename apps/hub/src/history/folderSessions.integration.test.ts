@@ -58,7 +58,7 @@ test(
             { ...row, kind: "parked" },
             { ...row, kind: "stashes" },
           ],
-          counts: { all: 4, changes: 2, push: 1, untracked: 0, stashes: 1, cleanup: 0 },
+          counts: { all: 4, changes: 2, push: 1, untracked: 0, stashes: 1, cleanup: 0, hidden: 0 },
           warnings: [],
         }),
       ).pipe(Effect.provide(database));

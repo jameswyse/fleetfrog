@@ -3,6 +3,8 @@ import {
   ArrowDownToLine,
   ArrowUp,
   CloudDownload,
+  Eye,
+  EyeOff,
   FolderDown,
   FolderPlus,
   FolderSearch,
@@ -32,7 +34,7 @@ import type {
   RepositoryLayout,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import type { GridEdit } from "./gridLayout.ts";
+import type { GridEdit, Placement } from "./gridLayout.ts";
 import type { GroupAction } from "./gridMessages.ts";
 import type { BatchDialog } from "./repositoryBatch.ts";
 import type { RepositoryFleet } from "./repositoryFleet.ts";
@@ -42,7 +44,24 @@ interface RepositoryHandlers<M> {
   readonly onPull: M;
   readonly onClone: M;
   readonly onCreateGroup: M;
-  readonly onPin: (edit: typeof GridEdit.cases.Pin.Type) => M;
+  readonly onPlace: (edit: typeof Placement.Type) => M;
+}
+
+export function visibilityAction<M>(
+  h: Html.H<M>,
+  key: RepositoryKey,
+  layout: RepositoryLayout | null,
+  onChange: (edit: typeof GridEdit.cases.Hide.Type) => M,
+): MenuAction<M> {
+  const hidden = layout?.hidden?.includes(key) ?? false;
+
+  return {
+    kind: "action",
+    label: hidden ? "Unhide" : "Hide",
+    icon: Icon(h, hidden ? Eye : EyeOff),
+    disabled: layout === null,
+    onPick: onChange({ _tag: "Hide", key, hidden: !hidden }),
+  };
 }
 
 export function repositoryActions<M>(
@@ -92,8 +111,9 @@ export function repositoryActions<M>(
       label: pinned ? "Unpin" : "Pin to top",
       icon: Icon(h, pinned ? PinOff : Pin),
       disabled: layout === null,
-      onPick: on.onPin({ _tag: "Pin", key, pinned: !pinned }),
+      onPick: on.onPlace({ _tag: "Pin", key, pinned: !pinned }),
     },
+    visibility: visibilityAction(h, key, layout, on.onPlace),
     createGroup: {
       kind: "action",
       label: "New group…",

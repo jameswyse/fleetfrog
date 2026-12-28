@@ -72,6 +72,10 @@ test("the fleet overview selects a changed checkout and the repository lists the
     .click(button(/shop.*studio/))
     .emitted(PanelEvents.Selected({ ...selection, summarySection: "changed" }));
 
+  overview.props({ ...props, fleet: snapshot, selection: null, hidden: [repository.key] });
+  assert.equal(overview.query(button(/shop.*studio/)), undefined);
+  assert.equal(overview.query(Locator.text("Everything is committed and up to date.")), undefined);
+
   const across = HtmlScene.start(RepositoryPanel, {
     ...props,
     fleet: snapshot,

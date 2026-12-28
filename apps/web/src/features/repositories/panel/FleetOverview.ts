@@ -27,6 +27,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { CellSummary } from "../cellSummary.ts";
 import type { RepositoryFleet } from "../repositoryFleet.ts";
@@ -154,7 +155,8 @@ function MachineRow<M>(
 export function FleetOverview<M>(
   h: Html.H<M>,
   {
-    fleet,
+    fleet: all,
+    hidden,
     onSelect,
     admin,
     expanded,
@@ -163,13 +165,18 @@ export function FleetOverview<M>(
   }: {
     readonly admin: boolean;
     readonly fleet: RepositoryFleet;
+    readonly hidden: ReadonlyArray<RepositoryKey>;
     readonly expanded: ReadonlyArray<string>;
     readonly onSelect: (selection: RepositorySelection, section: string) => M;
     readonly onExpand: (section: string) => M;
     readonly onClose: M | null;
   },
 ) {
-  const { machines, repositories } = fleet;
+  const omitted = new Set(hidden);
+
+  const repositories = all.repositories.filter(({ key }) => !omitted.has(key));
+  const fleet = { ...all, repositories };
+  const { machines } = fleet;
   const cells = fleetCells(fleet);
   const problems = cells.filter(({ cell }) => cell.problem !== null);
 
@@ -216,6 +223,7 @@ export function FleetOverview<M>(
         ],
       }),
       settled &&
+        repositories.length === all.repositories.length &&
         h.p
           .class("flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 text-sm")
           .children(Icon(h, CircleCheck, "text-clean"), "Everything is committed and up to date."),

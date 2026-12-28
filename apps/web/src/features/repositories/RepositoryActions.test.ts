@@ -100,14 +100,14 @@ test(
 );
 
 test(
-  "the repository menu can move a row to a group or pin it without dragging",
+  "the repository menu can move a row to a group, pin it or hide it without dragging",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
 
     return Effect.gen(function* () {
       const play = yield* HtmlPlay.make(RepositoryActions, props);
 
-      for (const name of ["Tools", "Pin to top"]) {
+      for (const name of ["Tools", "Pin to top", "Hide"]) {
         yield* play.click(trigger);
         yield* play.click(HtmlLocator.role("button", { name }));
         yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
@@ -116,6 +116,7 @@ test(
       assert.deepEqual(changes, [
         { ...layout, groups: [{ ...group, repositories: [repository.key] }] },
         { ...layout, pinned: [repository.key] },
+        { ...layout, hidden: [repository.key] },
       ]);
     }).pipe(Effect.provide(layer(changes)));
   }),

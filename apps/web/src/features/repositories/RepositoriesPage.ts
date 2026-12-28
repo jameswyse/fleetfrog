@@ -425,6 +425,7 @@ export const RepositoriesPage = Html.component({
             key: "panel",
             props: {
               fleet,
+              hidden: layout.value.hidden ?? [],
               receivedAt,
               selection,
               path: search.path ?? null,
