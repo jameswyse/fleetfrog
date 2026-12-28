@@ -129,7 +129,7 @@ function listing({
   queries,
 }: {
   readonly model: { readonly viewing: typeof Viewing.Type };
-  readonly props: Parameters<typeof settled>[0];
+  readonly props: Parameters<typeof listArgs>[0];
   readonly queries: Parameters<typeof listArgs>[1] & {
     readonly typed: Parameters<typeof settled>[1];
   };
@@ -203,12 +203,13 @@ export const SessionsOverview = Html.component({
         }
 
         const listed = sessions.value.pages[0]?.listing;
+        const words = sessions.value.pages.at(-1)?.words;
 
         return listed &&
           isSearchable(listed.text) &&
           listed.filter.projects?.length === 1 &&
           listed.filter.projects[0]
-          ? listed
+          ? { ...listed, ...(words && { words }) }
           : undefined;
       },
     },
@@ -365,7 +366,13 @@ export const SessionsOverview = Html.component({
 
       const filters = sessionFilters({
         search,
-        counts: counted,
+        counts:
+          searchable && /\s/u.test(typed)
+            ? describeCounts(null, search, places ?? noPlaces, project, [
+                ...counted.machines.map(({ value }) => value),
+                ...(loadedValue(sessions)?.items.map(({ machine }) => machine) ?? []),
+              ])
+            : counted,
         places: places ?? noPlaces,
         project,
         onChange: (patch) => Message.Filtered({ patch }),
@@ -407,7 +414,9 @@ export const SessionsOverview = Html.component({
 
       const isCounted = !searching && !(searchable && h.queries.counts.waiting);
 
-      const found = counted.found === null || !isCounted ? null : plural(counted.found, "session");
+      const last = list?.pages.at(-1);
+      const total = list && last?.words && last.before === null ? list.items.length : counted.found;
+      const found = total === null || !isCounted ? null : plural(total, "session");
 
       const unmatched =
         paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;

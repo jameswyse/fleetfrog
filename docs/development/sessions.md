@@ -12,7 +12,7 @@ How the agent collects sessions and how the hub stores, matches and titles them.
 
 A machine belongs to the account that created its pairing code, and so do its sessions. When two machines hold the same session, the first to upload it keeps it until that machine is removed. The hub logs the number of sessions it refuses for this reason in each position request or initial upload, with the requesting machine and tool.
 
-When you change how the agent reads or filters sessions, raise `PARSER_VERSION` in [`record.rs`](../../apps/agent/src/history/record.rs) so it reads every file again. It sends only the sessions whose events changed.
+When you change how the agent reads or filters sessions, raise [`parser_version`](../../apps/agent/src/history/transcript.rs) for the affected tools so it reads their files again. It sends only the sessions whose events changed.
 
 When you add an event kind or field that an older hub would refuse, raise `eventVersion` in [`history.ts`](../../packages/protocol/src/agent/history.ts). The hub sends it with the positions it holds, and [`EventForm`](../../apps/agent/src/history/transcript.rs) writes events in a form that hub can read. After the hub is updated, the agent sends the sessions that differ.
 
@@ -40,7 +40,7 @@ The summary a compaction leaves is a `compaction` event, which never counts as a
 
 `insights-show` and `insights-failures` read calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. For Insights, the same pass records call durations and fills in the model, time in tools and usage on each turn in `history_activity`. When either input changes, the answer leaves the session out and counts it in `uncounted` until it's prepared again. During a partial activity reread, call and skill reports keep using the last rows prepared for the same transcript. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. For tool counts, a shell command contributes only the [programs and subcommands in it](../../apps/hub/src/history/activity/shellPrograms.ts) that are in fixed lists, because anything else could be private. `reason` is [why a call didn't succeed](../../apps/hub/src/history/activity/failureReason.ts), or null when nothing in its exit code, error, result or programs says. The same pass records recognised skill loads in `history_skill_loads`, including names from `SKILL.md` paths, character counts and repeat status. It keeps no extra copy of the instructions. When you change the program lists, failure reasons, skill recognition or what a row holds, add a migration that clears `calls_prepared_from`.
 
-When the hub advertises event version 3 or later, the agent uses activity reader 4 for Claude Code. It rereads available logs, including older sessions, and sends sizes without the skill text. Other tools and older hubs stay on reader 3.
+When the hub advertises event version 3 or later, the agent uses activity reader 4 for Claude Code. It rereads available logs, including older sessions, and sends sizes without the skill text. Pi and Kimi Code use reader 4 regardless of the hub version. The remaining tools use reader 3.
 
 A hash of the tool call ID links a size to a successful launch. A slash command needs both a command message and the following skill instructions. Each entry in an `invoked_skills` attachment supplies its own recorded length and counts separately from launches.
 
@@ -50,7 +50,7 @@ Use a session's FleetFrog ID for every read and deletion. It stays the same afte
 
 - Codex keeps its own ID.
 - A Claude Code ID can match a Codex one, so the [hub](../../apps/hub/src/history/historyIngest.ts) hashes `fleetfrog:claude-code:` and the lowercase UUID with SHA-256 and makes a version 8 UUID from the first 16 bytes.
-- A subagent's ID hashes `fleetfrog`, the tool, the parent's original ID and the subagent's ID, separated by colons.
+- When a tool gives a recording a separate subagent key, the hub hashes `fleetfrog`, the tool, the recording ID and the subagent key, separated by colons.
 
 ## Matching a project
 
@@ -66,7 +66,7 @@ Keep private data out of the fleet feed, which everyone on the hub can see.
 
 ## Searching
 
-Search matches literal text with a PostgreSQL trigram index. Wildcards in the phrase count as ordinary characters. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
+Search matches literal text with a PostgreSQL trigram index. Wildcards count as ordinary characters. After a complete search with no results, the hub can try two to eight distinct words in any order in the same entry. At least one word must have a trigram the index can use. That word sets the snippet and link. The next page keeps the same search mode. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
 
 The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. If the first group has no matches, the hub can try the text index across the whole history. If that takes too long, it resumes with the next group. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
 
@@ -113,13 +113,13 @@ Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sess
 
 ## T3 Code threads
 
-`t3 thread show <id> --json` gives a thread's title and its link in T3 Code. The agent runs it on the machine that recorded the session, so FleetFrog holds no T3 sign-in and reads none of T3's files.
+`t3 thread show <id> --json --messages 0` gives a thread's title and its link in T3 Code. The agent runs it on the machine that recorded the session, so FleetFrog holds no T3 sign-in and reads none of T3's files.
 
 1. While the agent is connected, it sends `ReportT3Code` with T3's version, or null when there's no `t3` command. A hub that knows the request says so with `readsT3Threads` in `Configure`.
 2. The hub replies with the [next thread to read](../../apps/hub/src/history/apps/t3CodeThreads.ts), or how long to wait. It chooses from sessions the machine sent, the most recently active first.
 3. The [agent](../../apps/agent/src/t3_code.rs) checks that the ID looks like a thread's, runs the command and sends the title and link with its next `ReportT3Code`. It drops everything else in the output, which can include messages. It reads threads only while it may collect sessions, and checks that again right before each read.
 
-Each read starts T3's command, which takes about a second of processor time, so the agent rests for 40 times as long as the read took. The hub asks again after 15 minutes, or after as long as the thread had been quiet when it last asked, whichever is longer, and at least once every 30 days. A failed read waits an hour, then twice as long each time.
+Each read starts T3's command, which takes about a second of processor time, so the agent rests for 40 times as long as the read took. The hub asks again after 15 minutes, or after as long as the thread had been quiet when it last asked, whichever is longer, and at least once every 30 days. After a failure the hub waits an hour, then doubles the wait up to 256 hours.
 
 `history_threads` holds the threads a session proved it ran in. A session can move to another thread, so [`placeThreads`](../../apps/hub/src/history/currentThreads.ts) marks one as `current`, from the latest call that named the session's own thread. A fork's transcript includes the calls its original made, and those don't count for the fork when the hub also holds the original. Without a current thread, a session has no button and keeps its own title. A [copy](#copies-of-a-conversation) without one takes the thread of another copy, but only when everyone who can read the session can read that copy too.
 
@@ -138,6 +138,12 @@ A wrong link is worse than none, so keep the evidence strict. An ID alone isn't 
 Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
 
 [`sessionSaves.ts`](../../apps/hub/src/history/sessionSaves.ts) reads the same links from the other end, for the **Saved** view of a session. It finds the saves whose keys the session, its earlier copies or its subagents hold, then keeps the ones that `readableSource` links to one of them. So a save is listed only when the save itself links back, and an ambiguous one isn't listed anywhere.
+
+## Reply outcomes and forks
+
+The [outline](../../apps/hub/src/history/readConversation.ts) matches a failed or interrupted turn to the prompt its log names. Codex marks the start of a turn with a notice, so the outline uses the last prompt before the turn ends or the next turn starts. Without the notice, both the turn ID and the recorded time range must match. DeepSeek Harness also ends turns at fork boundaries and token limits. Only explicit errors and interruptions mark a reply. Kimi Code activity before reader 4 combined blocked turns and failures. The agent reads its activity again, and the outline waits for that update before labelling a failure. Turn reports keep the recorded outcomes until the agent refreshes them.
+
+The hub keeps the original session ID when the agent starts or replaces a recording. DeepSeek Harness records this ID for side conversations and some older forks. The outline links to that session only if the reader can open it and it belongs to a different conversation.
 
 ## Copies of a conversation
 

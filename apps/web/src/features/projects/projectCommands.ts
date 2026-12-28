@@ -107,7 +107,11 @@ function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Messa
 
       const next = write.remaining && nextLink(receipt.projectId, write.remaining);
 
-      return next ? save(client, next) : Effect.succeed(Message.Committed({ receipt }));
+      return next
+        ? save(client, next)
+        : Effect.succeed(
+            Message.Committed({ receipt, orderedServices: write.command._tag === "OrderServices" }),
+          );
     }),
   );
 }

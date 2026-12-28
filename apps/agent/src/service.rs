@@ -214,7 +214,7 @@ fn launchd_plist(command: &[String]) -> String {
 
 fn write_file(path: &str, contents: &str) -> Result<(), ServiceError> {
     std::fs::create_dir_all(paths::dirname(path))
-        .and_then(|()| std::fs::write(path, contents))
+        .and_then(|()| crate::files::replace_private(path, contents.as_bytes()))
         .map_err(|error| ServiceError::FileFailed {
             path: path.to_string(),
             message: format!("Error: {error}"),
@@ -299,11 +299,7 @@ pub async fn install() -> Result<String, ServiceError> {
 
     write_file(&unit, &systemd_unit(&command))?;
     run("systemctl", &["--user", "daemon-reload"]).await?;
-    run(
-        "systemctl",
-        &["--user", "enable", "--now", &systemd_unit_name()],
-    )
-    .await?;
+    run("systemctl", &["--user", "enable", &systemd_unit_name()]).await?;
     // Picks up a changed unit when the service was already running.
     run("systemctl", &["--user", "restart", &systemd_unit_name()]).await?;
 

@@ -16,7 +16,9 @@ After you open a breakdown from the totals table, use your browser's Back button
 
 FleetFrog remembers the period, grouping and order you choose, and whether you look at cost or tokens. It doesn't keep filters or a custom range, so nothing recent is hidden when you come back. To keep or share those, copy the page's address.
 
-**Branch** shows what the work on each branch cost, with a link to its pull request if FleetFrog knows of one. Only Claude Code and Codex record a branch:
+**Branch** shows what the work on each branch cost, with a link to its pull request if FleetFrog knows of one. For a fork, FleetFrog checks the fork first, then links to the upstream pull request if it knows of just one open match you can see.
+
+Only Claude Code and Codex record a branch:
 
 - Claude Code records the branch of the folder it's working in, so a session that switches branch counts towards both.
 - Codex records the branch it started on. Once it runs a command to switch branch or add a worktree, the rest of the session has an unknown branch.

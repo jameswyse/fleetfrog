@@ -755,6 +755,8 @@ pub struct MissingWorktree {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInspection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_stamp: Option<String>,
     pub sha: Option<String>,
     pub fingerprint: String,
     pub path: String,
@@ -917,6 +919,8 @@ pub struct BuildFolder {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_ignored_stamp: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_stamp: Option<String>,
     pub repository_key: String,
@@ -1695,6 +1699,8 @@ pub enum AgentRequest {
     ReportUpdateFailure {
         version: String,
         message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rolled_back: Option<bool>,
     },
 }
 

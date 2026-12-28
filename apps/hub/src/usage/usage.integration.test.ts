@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Layer, Logger, Record } from "effect";
+import { Array, Effect, Layer, Logger, Record, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -9,11 +10,13 @@ import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domai
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { execute } from "../client/testInstallation.ts";
+import { testGithub } from "../github/testGithub.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { hubSessionId } from "../history/recordingId.ts";
 import {
@@ -864,6 +867,178 @@ test(
 
 const settings = (at: string, branch: string) =>
   ({ kind: "settings", key: at, at, branch }) as const;
+
+for (const listError of [false, true]) {
+  test(
+    `branch usage links one visible upstream pull request when the renamed fork's list is ${listError ? "unavailable" : "available"}`,
+    liveEffect(() => {
+      const token = "github_pat_seed";
+      const fork = "bee";
+
+      const { fetch } = testGithub(
+        new Map([[token, fork]]),
+        new Map([
+          [
+            "bee/old",
+            {
+              canonical: "bee/pump",
+              listError,
+              private: false,
+              permission: "READ",
+              open: [{ number: 8, branch: "personal", review: true }],
+            },
+          ],
+          [
+            "orchard/pump",
+            {
+              private: false,
+              permission: "READ",
+              open: [
+                { number: 1, branch: "gates", fork, mine: true },
+                { number: 2, branch: "two", fork, mine: true },
+                { number: 3, branch: "restricted", fork },
+                { number: 4, branch: "local", fork, mine: true },
+                { number: 5, branch: "review", fork, review: true },
+                { number: 6, branch: "gates", fork, review: true },
+                { number: 7, branch: "personal", fork, mine: true },
+              ],
+            },
+          ],
+          ["meadow/pump", { private: false, open: [{ number: 2, branch: "two", fork }] }],
+          ["orchard/other", { private: false, open: [{ number: 1, branch: "wrong", fork }] }],
+        ]),
+      );
+
+      return Effect.gen(function* () {
+        const hub = yield* setup;
+        const { machineId, history, reader, owner, editor } = hub;
+        yield* hub.signIn("visitor", "user");
+        const bases = ["orchard/pump", "meadow/pump", "orchard/other"];
+        const remote = (path: string) => ({ _tag: "Remote", host: "github.com", path }) as const;
+        const local = { number: 1, url: "https://github.com/bee/pump/pull/1" };
+        yield* hub.checkouts.replace({
+          machineId,
+          checkouts: [
+            ...bases.map((path) => testCheckout("/work/" + path, remote(path))),
+            testCheckout(folder, remote("bee/old")),
+            {
+              ...testCheckout("/work/bee/pump", remote("bee/pump")),
+              github: {
+                checkedAt: hub.now,
+                defaultBranch: "main",
+                remoteSha: "a",
+                trackingSha: null,
+                pullRequests: [],
+                mergedPullRequests: [{ ...local, branch: "local", sha: "b" }],
+              },
+            },
+          ],
+        });
+        yield* hub.feed.invalidate;
+        yield* Effect.forkScoped(
+          hub.keepReadingGithub.pipe(Effect.provideService(FetchHttpClient.Fetch, fetch)),
+        );
+        const headers = { cookie: owner };
+        yield* Effect.forkScoped(
+          Stream.runDrain(hub.dashboard.StayPresent(undefined, { headers })),
+        );
+        yield* hub.dashboard
+          .ConnectGithub({ owner: null, token }, { headers })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+        yield* hub.feed.watch("admin").pipe(
+          Stream.filter(
+            ({ repositories }) =>
+              repositories.filter((repo) => repo.github).length ===
+              bases.length + (listError ? 0 : 1),
+          ),
+          Stream.runHead,
+        );
+
+        const source = ProjectId.make(randomUUID());
+        const upstream = ProjectId.make(randomUUID());
+        yield* hub.create(source, editor.client, "remote:github.com/bee/old");
+        yield* hub.create(upstream, editor.client, "remote:github.com/orchard/pump");
+        yield* execute(editor.client, {
+          _tag: "AddReference",
+          projectId: hub.project,
+          commandId: randomUUID(),
+          linkId: randomUUID(),
+          target: { _tag: "Folder", machineId, path: folder },
+          label: "Folder",
+          purpose: "Work",
+        });
+
+        const branches = ["gates", "two", "restricted", "local", "wrong", "review", "personal"];
+        const at = (i: number) => `2026-06-03T10:0${i}:00.000Z`;
+        const pieces = [header, ...branches.map((branch, i) => response(branch, at(i), 1))];
+
+        const saved = yield* history.append(machineId, {
+          ...hub.claude,
+          origin: { ...origin, repository: remote("bee/old") },
+          position: hub.position,
+          target: pieces.length,
+          pieces,
+        });
+
+        assert(saved._tag === "Position");
+        yield* history.activity(machineId, {
+          ...hub.claude,
+          transcript: saved.position,
+          rows: branches.map((branch, i) => settings(at(i), branch)),
+        });
+        yield* hub.usageCounter.countStale;
+
+        const links = reader
+          .client("Usage", { ...usageRead, by: "branch" })
+          .pipe(
+            Effect.map(({ groups }) =>
+              Object.fromEntries(
+                groups.map(({ id, pullRequest }) => [id?.split(":").at(-1) ?? "", pullRequest]),
+              ),
+            ),
+          );
+
+        const shared = { number: 7, url: "https://github.com/orchard/pump/pull/7" };
+        assert.deepEqual(yield* links, {
+          personal: shared,
+          gates: { number: 1, url: "https://github.com/orchard/pump/pull/1" },
+          two: undefined,
+          restricted: undefined,
+          review: undefined,
+          local,
+          wrong: undefined,
+        });
+
+        yield* hub.dashboard
+          .LinkGithub({ token }, { headers })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+        assert.match(yield* links, {
+          gates: undefined,
+          restricted: undefined,
+          personal: listError ? shared : { number: 8, url: "https://github.com/bee/pump/pull/8" },
+          review: { number: 5, url: "https://github.com/orchard/pump/pull/5" },
+        });
+
+        for (const [revision, project] of [
+          [2, source],
+          [3, upstream],
+        ] as const) {
+          const limited = yield* hub.rpc(owner, {
+            _tag: "Update",
+            id: reader.id,
+            revision,
+            projects: [hub.project, project],
+            historyRead: true,
+            label: "Planner",
+          });
+
+          assert.equal(limited.outcome, "Success");
+          assert.match(yield* links, { review: undefined, local: undefined });
+        }
+      });
+    }),
+  );
+}
 
 test(
   "each response counts towards the branch recorded when it ran, which can arrive after it was counted",

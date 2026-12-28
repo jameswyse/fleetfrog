@@ -4,7 +4,7 @@ import { logStorageFailure, type StorageError } from "./storageFailure.ts";
 
 const pauseAfterDefect = "30 seconds";
 
-function describeDefect(defect: unknown) {
+export function describeDefect(defect: unknown) {
   return defect instanceof Error
     ? {
         error: defect.name,

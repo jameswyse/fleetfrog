@@ -1,5 +1,4 @@
 use std::io;
-use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -7,11 +6,8 @@ use serde_json::Value;
 
 use super::program::{Home, Program};
 use super::{Reading, WEEK, account_key, decode, spending};
-use crate::paths;
 use crate::protocol::{LimitSpending, LimitWindow};
 use crate::time::Utc;
-
-pub const HOME_VARIABLE: &str = "GROK_HOME";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,12 +40,6 @@ struct Usage {
 struct Spend {
     used_cents: f64,
     limit_cents: Option<f64>,
-}
-
-pub fn home() -> PathBuf {
-    std::env::var_os(HOME_VARIABLE)
-        .filter(|path| !path.is_empty())
-        .map_or_else(|| PathBuf::from(paths::home()).join(".grok"), PathBuf::from)
 }
 
 fn read_spend(reply: Value) -> Option<LimitSpending> {

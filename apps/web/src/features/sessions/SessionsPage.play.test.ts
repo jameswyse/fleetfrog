@@ -1698,7 +1698,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, pass } = yield* openPage(list);
-      yield* play.type(searchBox, "sent. order");
+      yield* play.type(searchBox, "order");
       yield* pass("300 millis");
       yield* play.click(button(/^Filters/));
       yield* play.click(button("Project"));
@@ -1718,7 +1718,7 @@ test(
       yield* play.expect(button(/^Orchard ?2$/)).toExist();
       assert.equal(countsAsked(hub.requests), before + 1);
       const asked = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
-      assert.deepEqual(asked?.payload, { text: "sent. order" });
+      assert.deepEqual(asked?.payload, { text: "order" });
 
       yield* counting.release;
       yield* TestHost.settle;
@@ -2049,6 +2049,82 @@ test(
       yield* play.expect(HtmlLocator.role("region", { name: "Step contents" })).toExist();
       assert(address()?.includes("step=tool-501"));
       assert(!address()?.includes("spare"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filtered word search counts the list without mixing in exact hits elsewhere",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = [MachineId.make(studio)];
+      const { play, pass, hub } = yield* openPage(AppRoute.Sessions({ search: { machines } }));
+      const initial = countsAsked(hub.requests);
+      yield* play.type(searchBox, "order sent.");
+      yield* pass("300 millis");
+      assert.equal(countsAsked(hub.requests), initial);
+      yield* play.expect(Locator.text("2 sessions")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an exact phrase keeps providers available for a narrower word search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Provider"));
+      assert(play.root.query(button("Pi")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "changing an exact hit to separate words uses the new hit's position and length",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "Order");
+      yield* pass("300 millis");
+      yield* follow(link(/Which pump/));
+      yield* Ref.set(hub.matches, [{ ordinal: 502, offset: 15, length: 4 }]);
+      yield* play.type(readerSearch, "from Order");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text("Match 1 of 1")).toExist();
+      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "from");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a title that matched separate words highlights each word",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "orchard pump");
+      yield* pass("300 millis");
+      assert.deepEqual(
+        play.root.all(Locator.tag("mark")).map((mark) => Locator.textOf(mark)),
+        ["pump", "orchard"],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a word search offers machines with matches even after collection stops, without counts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "orchard pump");
+      yield* pass("300 millis");
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Machine"));
+      assert(play.root.query(button("Server")));
+      assert(play.root.query(button("Studio")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

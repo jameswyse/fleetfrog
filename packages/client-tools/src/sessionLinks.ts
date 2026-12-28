@@ -19,9 +19,9 @@ export const eventLink = (
 export const matchLink = (
   origin: string,
   session: string,
-  match: Parameters<typeof eventLink>[2],
+  match: Parameters<typeof eventLink>[2] & { readonly word?: string },
   text: string,
-) => `${eventLink(origin, session, match)}&length=${Array.from(text).length}`;
+) => `${eventLink(origin, session, match)}&length=${Array.from(match.word ?? text).length}`;
 
 export function foundLink(
   origin: string,

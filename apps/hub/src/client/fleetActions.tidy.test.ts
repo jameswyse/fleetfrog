@@ -288,6 +288,33 @@ test(
 );
 
 test(
+  "a report waiting for the batch to commit stops worktree removal from a replacement repo",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* cleanupClient;
+      const { act, copy, inspect, report, reportDuringDispatch, review } = client;
+      const inspectionId = yield* inspect(ofWorktree(), worktreePath);
+      const revision = yield* review("remove-worktree", inspectionId);
+
+      const result = yield* reportDuringDispatch(
+        report({
+          ...copy,
+          identity: { _tag: "Remote", host: "example.test", path: "replacement" },
+          originUrl: "https://example.test/replacement",
+        }),
+        act("RemoveWorktree", { inspectionId }, revision),
+      );
+
+      assert.match((yield* batchOf(client, result)).current, {
+        runs: [
+          { state: { outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } } } },
+        ],
+      });
+    }),
+  ),
+);
+
+test(
   "remove-worktree refuses a nested repo, and work an older agent can't name",
   liveEffect(() =>
     Effect.gen(function* () {

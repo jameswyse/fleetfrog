@@ -80,6 +80,7 @@ pub struct State {
     pub held: Vec<String>,
     pub batches: Vec<Value>,
     pub requests: Vec<String>,
+    pub update_failures: Vec<Value>,
     pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
     pub inspections: Vec<Value>,
@@ -269,6 +270,10 @@ impl State {
         let payload = &request["payload"];
         self.requests.push(tag.to_string());
         match tag {
+            "ReportUpdateFailure" => {
+                self.update_failures.push(payload.clone());
+                Answer::Reply(Value::Null)
+            }
             "TargetVersion" => Answer::Reply(json!({"version": self.target_version})),
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
@@ -450,7 +455,11 @@ impl World {
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fleetfrog"));
+        self.command_at(Path::new(env!("CARGO_BIN_EXE_fleetfrog")), arguments)
+    }
+
+    pub fn command_at(&self, executable: &Path, arguments: &[&str]) -> Command {
+        let mut command = Command::new(executable);
         let inherited = std::env::var_os("PATH").unwrap();
         let paths = std::iter::once(self.path("bin")).chain(std::env::split_paths(&inherited));
         command

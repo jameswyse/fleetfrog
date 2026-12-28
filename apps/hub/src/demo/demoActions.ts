@@ -213,6 +213,7 @@ export function inspect(
 
     return InspectionResult.cases.WorktreeInspected.make({
       inspection: {
+        ...(ignored.length && { ignoredStamp: digest(tree.path, "ignored") }),
         fingerprint: worktreeFingerprintOf(tree),
         path: tree.path,
         missing: null,
@@ -760,7 +761,7 @@ export function planAction(options: {
           stashedFiles: discardChanges ? 0 : files,
           discardedFiles: discardChanges ? files : 0,
           savedCommits: 0,
-          deletedIgnored: 1,
+          deletedIgnored: ignoredOf(repository).length,
         }),
         {
           millis: 900,

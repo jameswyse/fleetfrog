@@ -313,6 +313,11 @@ export const ProjectRpcs = RpcGroup.make(
     success: ProjectReceipt,
     error: EditError,
   }),
+  Rpc.make("OrderServices", {
+    payload: Struct.omit(project.OrderServices.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
   Rpc.make("RemoveReference", {
     payload: Struct.omit(project.RemoveReference.fields, ["_tag"]),
     success: ProjectReceipt,
@@ -370,7 +375,7 @@ export const HistoryRpcs = RpcGroup.make(
     error: SearchTimeout,
   }),
   Rpc.make("LastSuccessfulCommand", {
-    payload: HistoryRead.Sessions,
+    payload: Schema.Struct({ ...HistoryRead.Sessions.fields, words: SessionList.fields.words }),
     success: Schema.NullOr(LastCommand),
     error: SearchTimeout,
   }),

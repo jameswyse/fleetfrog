@@ -170,7 +170,11 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("Heartbeat"),
   Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
   Rpc.make("ReportUpdateFailure", {
-    payload: { version: ReportedText, message: ReportedText },
+    payload: {
+      version: ReportedText,
+      message: ReportedText,
+      rolledBack: Schema.optionalKey(Schema.Boolean),
+    },
   }),
 ).middleware(AgentAuthentication) {}
 

@@ -38,6 +38,9 @@ try {
     process.stdout.write("Press Ctrl+C to stop the fleet and remove the sandbox.\n");
     await once(controller.signal, "abort");
   } else {
+    const { migrateTemplate } = await import("../../apps/hub/src/persistence/testDatabase.ts");
+    await migrateTemplate(environment.database.url);
+    controller.signal.throwIfAborted();
     runner = spawn("e2e", ["run", ...process.argv.slice(2)], {
       env: {
         ...process.env,

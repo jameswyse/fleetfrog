@@ -42,6 +42,7 @@ struct Hit {
     tool: String,
     kind: String,
     snippet: String,
+    word: Option<String>,
     ordinal: u64,
     project_name: Option<String>,
     at: Option<Utc>,
@@ -108,7 +109,7 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.note("Try fewer or different words, or leave out filters.");
         return Some(());
     };
-    let words = typed(input, "text").to_lowercase();
+    let text = typed(input, "text");
     let widest = hits
         .iter()
         .map(|hit| hit.ordinal.to_string().len())
@@ -141,6 +142,7 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         } else {
             one_line(&hit.snippet)
         };
+        let words = hit.word.as_deref().unwrap_or(text).to_lowercase();
         let snippet = around(&snippet, &words, page.screen.width);
         page.line(
             4,
