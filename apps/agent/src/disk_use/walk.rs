@@ -296,7 +296,11 @@ impl Walk {
             found.private_bytes += private_bytes;
 
             if let Part::Candidate(index) = part {
-                (&path, folder.modified_seconds).hash(&mut candidates[index].contents);
+                (
+                    path.strip_prefix(root).expect("folder under the checkout"),
+                    folder.modified_seconds,
+                )
+                    .hash(&mut candidates[index].contents);
                 candidates[index].bytes += bytes;
                 candidates[index].private_bytes += private_bytes;
             }
