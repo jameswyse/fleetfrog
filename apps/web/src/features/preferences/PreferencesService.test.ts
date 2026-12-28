@@ -1,11 +1,13 @@
 import { Context, Effect, Exit, Fiber, Layer, Queue, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { AsyncResult } from "effect/reactivity";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
-import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
+import { SessionService } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { Session } from "@fleetfrog/protocol/dashboard/auth";
 import {
   defaultPreferences,
   PreferencesPatch,
@@ -36,7 +38,23 @@ function memoryStorage() {
 
 const browserPage = Effect.acquireRelease(
   Effect.sync(() => {
-    const root = { dataset: {}, removeAttribute: () => {}, toggleAttribute: () => true };
+    const attributes = new Set<string>();
+
+    const root = {
+      dataset: {},
+      removeAttribute: (name: string) => attributes.delete(name),
+      hasAttribute: (name: string) => attributes.has(name),
+      toggleAttribute: (name: string, force: boolean) => {
+        if (force) {
+          attributes.add(name);
+        } else {
+          attributes.delete(name);
+        }
+
+        return force;
+      },
+    };
+
     Object.assign(globalThis, {
       window: new EventTarget(),
       localStorage: memoryStorage(),
@@ -54,7 +72,7 @@ const browserPage = Effect.acquireRelease(
 const openPreferences = Effect.fnUntraced(function* (saved: Partial<Preferences> = {}) {
   yield* browserPage;
 
-  const session: SessionState = {
+  const session: Session = {
     _tag: "Open",
     preferences: { ...defaultPreferences, ...saved },
     repositoryLayout: unsavedRepositoryLayout,
@@ -62,20 +80,38 @@ const openPreferences = Effect.fnUntraced(function* (saved: Partial<Preferences>
 
   const { hub, requests, write } = yield* testDashboard;
 
+  const body = yield* Schema.encodeEffect(Schema.toCodecJson(Session))(session);
+  let online = true;
+
+  const http = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        online ? Response.json(body) : new Response(null, { status: 503 }),
+      ),
+    ),
+  ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
   const services = yield* Layer.build(
     PreferencesService.layer.pipe(
-      Layer.provide([
+      Layer.provideMerge([
         Layer.mock(Hub, hub),
-        Layer.mock(SessionService, {
-          current: Effect.succeed(session),
-          changes: Stream.make(session),
-          replacePreferences: () => Effect.void,
-        }),
+        SessionService.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http))),
       ]),
     ),
   );
 
-  return { service: Context.get(services, PreferencesService), requests, write };
+  yield* Context.get(services, PreferencesService).loaded.pipe(
+    Stream.filter(({ owner }) => owner === "open"),
+    Stream.runHead,
+  );
+
+  const disconnect = Effect.gen(function* () {
+    online = false;
+    yield* Context.get(services, SessionService).refresh();
+  });
+
+  return { service: Context.get(services, PreferencesService), requests, write, disconnect };
 });
 
 test(
@@ -108,6 +144,45 @@ test(
       yield* Fiber.join(second);
       assert.deepEqual(yield* service.current, both);
     }),
+  ),
+);
+
+test(
+  "a queued theme save cannot reveal personal details while the temperature unit saves",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write } = yield* openPreferences();
+      const theme = yield* service.change(dark).pipe(Effect.forkChild);
+      const first = yield* Queue.take(requests);
+      const blur = yield* service.change({ blurPersonal: true }).pipe(Effect.forkChild);
+      yield* TestHost.settle;
+      const themed = { ...defaultPreferences, ...dark };
+      yield* write({ _tag: "Exit", clientId: 0, requestId: first.id, exit: Exit.succeed(themed) });
+      yield* Fiber.join(theme);
+      const second = yield* Queue.take(requests);
+      const units = yield* service.change({ fahrenheit: true }).pipe(Effect.forkChild);
+      yield* TestHost.settle;
+      const blurred = { ...themed, blurPersonal: true };
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: second.id,
+        exit: Exit.succeed(blurred),
+      });
+      yield* Fiber.join(blur);
+      const third = yield* Queue.take(requests);
+      yield* TestHost.settle;
+      assert(document.documentElement.hasAttribute("data-blur-personal"));
+      assert.equal((yield* service.current).blurPersonal, true);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: third.id,
+        exit: Exit.succeed({ ...blurred, fahrenheit: true }),
+      });
+      yield* Fiber.join(units);
+      assert(document.documentElement.hasAttribute("data-blur-personal"));
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
@@ -247,7 +322,11 @@ test(
   "a change in another tab keeps the scripts setting, and projects opened there show here",
   testEffect(() =>
     Effect.gen(function* () {
-      const { service } = yield* openPreferences({ libraryScripts: true, fahrenheit: true });
+      const { service, disconnect } = yield* openPreferences({
+        libraryScripts: true,
+        fahrenheit: true,
+      });
+
       yield* TestHost.settle;
 
       const changeInAnotherTab = (key: string, value: string | null) => {
@@ -277,6 +356,15 @@ test(
 
       changeInAnotherTab("fleetfrog.libraryScripts", null);
       yield* TestHost.settle;
+      assert.equal((yield* service.current).libraryScripts, false);
+
+      changeInAnotherTab("fleetfrog.blurPersonal", "on");
+      yield* TestHost.settle;
+      assert(document.documentElement.hasAttribute("data-blur-personal"));
+      yield* disconnect;
+      yield* TestHost.settle;
+      assert(document.documentElement.hasAttribute("data-blur-personal"));
+      assert.equal(localStorage.getItem("fleetfrog.blurPersonal"), "on");
       assert.equal((yield* service.current).libraryScripts, false);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

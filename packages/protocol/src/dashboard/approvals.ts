@@ -14,6 +14,7 @@ import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RemoteCheck } from "../domain/trash.ts";
 import { LibraryKindName } from "../library/libraryItem.ts";
 import { Id } from "../projects/projectFields.ts";
+import { PairingDetails } from "./adminSettings.ts";
 import { Changes } from "./changeTopic.ts";
 import { ClientAuthentication } from "./clientRpcs.ts";
 import { ApprovalInput, SettingReview } from "./settingApproval.ts";
@@ -230,6 +231,7 @@ export const Approval = Schema.TaggedUnion({
   Missing: {},
   Waiting: {
     ...asked,
+    providerSetup: Schema.optionalKey(Schema.String),
     reason: Schema.NullOr(Schema.String),
     requestedAt: Schema.DateTimeUtc,
     expiresAt: Schema.DateTimeUtc,
@@ -240,6 +242,7 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    pairing: Schema.optionalKey(PairingDetails),
     tokenCreated: Schema.optionalKey(Schema.Literal(true)),
     ...approved,
     batchId: Schema.NullOr(BatchId),

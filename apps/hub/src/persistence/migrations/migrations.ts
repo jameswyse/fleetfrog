@@ -127,6 +127,8 @@ import { pageStorage } from "./0127_pageStorage.ts";
 import { cleanupBatches } from "./0128_cleanupBatches.ts";
 import { settingApprovals } from "./0129_settingApprovals.ts";
 import { accountApprovals } from "./0130_accountApprovals.ts";
+import { storedInsights } from "./0131_storedInsights.ts";
+import { adminApprovals } from "./0132_adminApprovals.ts";
 import { mergedProblems } from "./0133_mergedProblems.ts";
 
 export const migrations = {
@@ -259,5 +261,7 @@ export const migrations = {
   "0128_cleanupBatches": cleanupBatches,
   "0129_settingApprovals": settingApprovals,
   "0130_accountApprovals": accountApprovals,
+  "0131_storedInsights": storedInsights,
+  "0132_adminApprovals": adminApprovals,
   "0133_mergedProblems": mergedProblems,
 };

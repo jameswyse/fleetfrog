@@ -120,7 +120,10 @@ function details<M>(
         ([label, value, tone, detail]) =>
           [
             label,
-            findings.change._tag === "UnlinkGithub"
+            findings.change._tag === "UnlinkGithub" ||
+            label === "Email" ||
+            label === "Name" ||
+            label === "Tailscale login"
               ? h.span.attr("data-personal", "").children(value)
               : detail
                 ? h.div.children(
