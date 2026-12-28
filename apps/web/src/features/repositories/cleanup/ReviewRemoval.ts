@@ -368,6 +368,7 @@ export const ReviewRemoval = Html.component({
 
       const main = builds ? 0 : remaining.filter(({ item }) => item.main === item.path).length;
       const trees = builds ? 0 : remaining.length - main;
+      const buildFolders = remaining.reduce((sum, { item }) => sum + item.folders.length, 0);
       const bytes = remaining.reduce((sum, { item }) => sum + item.saving, 0);
       const counts = snapshot?._tag === "Ready" ? snapshot.value.batch.counts : null;
 
@@ -378,8 +379,16 @@ export const ReviewRemoval = Html.component({
 
       const failed = counts?.Failed ?? 0;
       const unconfirmed = counts?.Interrupted ?? 0;
-      const treeLabel = main ? "Delete and move to Trash" : "Delete " + plural(trees, "worktree");
-      const label = builds ? "Delete build files" : trees ? treeLabel : "Move to Trash";
+
+      const treeLabel = main
+        ? "Delete " + String(trees) + " and move " + String(main) + " to Trash"
+        : "Delete " + plural(trees, "worktree");
+
+      const label = builds
+        ? "Delete " + plural(buildFolders, "build folder")
+        : trees
+          ? treeLabel
+          : "Move " + plural(main, "main copy", "main copies") + " to Trash";
 
       const done = runs.filter(({ state }) => state._tag === "Finished").length;
       const running = runs.filter(({ state }) => state._tag === "Running").length;
@@ -391,7 +400,9 @@ export const ReviewRemoval = Html.component({
       const summary = [
         builds &&
           remaining.length &&
-          "Deletes the listed build folders permanently" +
+          "Deletes " +
+            plural(buildFolders, "build folder") +
+            " permanently" +
             saving +
             ". You may need to reinstall dependencies or rebuild.",
         trees > 0 &&

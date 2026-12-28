@@ -11,6 +11,7 @@ export const fleetCommands = [
   "rescan",
   "inspect",
   "disk-use",
+  "clear-build-files",
   "update-agent",
   "folders",
   "archive",

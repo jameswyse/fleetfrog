@@ -2,7 +2,6 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -10,20 +9,14 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
-import { agentNames } from "#/ui/agentNames.ts";
-import { notice } from "#/ui/notice.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
-import { CollectedSessions, collectedText } from "./collectedText.ts";
-import { CollectionSwitch } from "./CollectionSwitch.ts";
-
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import { CollectedSessions } from "./collectedText.ts";
+import { MachineCollection } from "./MachineCollection.ts";
 
 class CountCollection extends Query.Service<CountCollection>()("SessionSettings/counts", {
   args: { owner: Schema.String },
@@ -47,54 +40,11 @@ class CountCollection extends Query.Service<CountCollection>()("SessionSettings/
   );
 }
 
-function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
-  if (machine.connection._tag === "Offline") {
-    return null;
-  }
-
-  const { capabilities } = machine.connection;
-
-  if (capabilities.allowedTiers.includes("sessions")) {
-    const supported = supportedHistoryTools(capabilities);
-
-    const missing = machine.sessionCollection
-      .filter(({ tool, enabled }) => enabled && !supported.includes(tool))
-      .map(({ tool }) => agentNames[tool]);
-
-    return missing.length === 0
-      ? null
-      : h.p
-          .class("mt-0.5 text-ink-muted")
-          .children(
-            `Update the FleetFrog agent to collect ${new Intl.ListFormat("en-AU").format(missing)} sessions.`,
-          );
-  }
-
-  const reason = capabilities.policyReadable
-    ? "Stopped on the machine. To allow it, run "
-    : "The policy file on this machine can’t be read. To replace it, run ";
-
-  return h.p
-    .class("mt-0.5 text-ink-muted")
-    .children(
-      ...(agentBehindHub(machine, hubVersion)
-        ? [
-            "Its agent is out of date, or its policy doesn’t allow sessions. Update the agent to see which.",
-          ]
-        : [
-            reason,
-            h.code.children("fleetfrog agent allow sessions"),
-            " there after updating FleetFrog.",
-          ]),
-    );
-}
-
 const searchRef = Html.ref("Machine search", "input");
 
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   Cleared: {},
-  FinishedSaving: { key: Schema.String, failure: Schema.NullOr(Schema.String) },
 });
 
 export const Collection = Html.component({
@@ -102,7 +52,6 @@ export const Collection = Html.component({
   props: Schema.Struct({ owner: Schema.String }),
   model: Schema.String,
   message: Message,
-  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
     counts: { query: CountCollection, args: ({ props }) => ({ owner: props.owner }) },
@@ -111,11 +60,6 @@ export const Collection = Html.component({
   .make({
     init: () => "",
     update: {
-      FinishedSaving: ($, { key, failure }) => {
-        const change = notice(`collection-${key}`);
-
-        return $.send(ToastProvider, failure === null ? change.cleared : change.failed(failure));
-      },
       Searched: ($, { search }) => $.set(search),
       Cleared: ($) => $.set("").run(HtmlCommand.focus(searchRef, () => Component.noop)),
     },
@@ -203,49 +147,15 @@ export const Collection = Html.component({
                 .class("divide-y divide-line text-sm")
                 .children(
                   machines.map((machine) =>
-                    h.li
-                      .key(machine.id)
-                      .attr("hidden", matches.has(machine) ? undefined : "")
-                      .class("px-5 py-3 max-xs:px-3")
-                      .children(
-                        h.h3.class("font-semibold wrap-anywhere").children(machineLabel(machine)),
-                        refusal(h, machine, fleet.hubVersion),
-                        h.ul
-                          .attr("role", "list")
-                          .class(
-                            "mt-1 grid grid-cols-[repeat(auto-fill,minmax(min(9rem,100%),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-4 gap-y-1",
-                          )
-                          .children(
-                            machine.sessionCollection.map(({ tool, enabled }) => {
-                              const key = `${machine.id}:${tool}`;
-                              const label = `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`;
-
-                              return h.li.key(tool).children(
-                                CollectionSwitch(h, {
-                                  key,
-                                  props: {
-                                    machineId: machine.id,
-                                    tool,
-                                    enabled,
-                                    label,
-                                    collected: collectedText(counts, {
-                                      machine: machine.id,
-                                      tool,
-                                    }),
-                                  },
-                                  onEmit: (state) =>
-                                    Message.FinishedSaving({
-                                      key,
-                                      failure:
-                                        state._tag === "Failed" && !matches.has(machine)
-                                          ? `${label}. ${state.message}`
-                                          : null,
-                                    }),
-                                }),
-                              );
-                            }),
-                          ),
-                      ),
+                    MachineCollection(h, {
+                      key: machine.id,
+                      props: {
+                        machine,
+                        counts,
+                        hubVersion: fleet.hubVersion,
+                        visible: matches.has(machine),
+                      },
+                    }),
                   ),
                 ),
         ],

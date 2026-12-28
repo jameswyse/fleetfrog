@@ -50,7 +50,13 @@ export const inspected: InspectionResult = {
 };
 
 export const cleanupClient = Effect.gen(function* () {
-  const client = yield* adminClient({ allowedTiers: ["git", "cleanup"] });
+  const client = yield* adminClient({
+    allowedTiers: ["git", "cleanup"],
+    measuresDiskUse: true,
+    checksCleanup: true,
+    clearsRebuildable: true,
+  });
+
   const { hub, machineId, setRoots, next } = client;
   const { now } = hub;
 

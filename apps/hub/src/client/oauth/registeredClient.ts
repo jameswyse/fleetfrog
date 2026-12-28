@@ -28,7 +28,7 @@ export const RedirectUri = Schema.String.check(
 
 const redirectUris = Schema.NonEmptyArray(RedirectUri).check(Schema.isMaxLength(20));
 
-const RegisteredClient = Schema.Struct({
+export const RegisteredClient = Schema.Struct({
   client_name: ClientLabel.check(
     Schema.makeFilter((name) => name.replace(hiddenCharacters, "") === name),
   ),

@@ -60,7 +60,7 @@ import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
-import { loadedPlaces, noPlaces, noText } from "../sessions/sessionList.ts";
+import { loadedPlaces, noPlaces, noText, settled } from "../sessions/sessionList.ts";
 import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
@@ -101,7 +101,6 @@ import {
   itemsToShow,
   listArgs,
   newestFirst,
-  settled,
   typedArgs,
 } from "./libraryListing.ts";
 import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";

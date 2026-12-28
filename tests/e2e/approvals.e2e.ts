@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect } from "e2e";
@@ -639,6 +639,68 @@ testOwner(
       expect(state.current[0]?.state).toBe("Done");
     } finally {
       await provider.close();
+      await client.close();
+    }
+  },
+);
+
+const testBuildFiles = createOwnerTest((directory) => {
+  const { clean } = fixturePaths(directory);
+  appendFileSync(path.join(clean, ".git/info/exclude"), "\nnode_modules/\n.env\n");
+  mkdirSync(path.join(clean, "node_modules"), { recursive: true });
+  writeFileSync(path.join(clean, "node_modules", "build"), "generated");
+  writeFileSync(path.join(clean, ".env"), "keep");
+});
+
+testBuildFiles(
+  "[deterministic] clearing build files needs approval and keeps the code",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+    const { clean } = fixturePaths(fleet.directory);
+    const modules = path.join(clean, "node_modules");
+
+    try {
+      const all = Schema.decodeUnknownSync(Copies)(
+        await client.call("actions-list", { area: "fetch", target: "all" }),
+      );
+
+      const { machineId } = copyAt(all, clean);
+      const list = (area: string) => client.call("actions-list", { area, target: machineId });
+      const { revision } = Schema.decodeUnknownSync(Page)(await list("disk-use"));
+      await client.call("actions-run", {
+        action: "MeasureDiskUse",
+        revision,
+        input: { machineId, change: "Start" },
+      });
+      await expect
+        .poll(async () => JSON.stringify(await list("clear-build-files")), { timeout: 30000 })
+        .toContain("node_modules");
+      const builds = Schema.decodeUnknownSync(Page)(await list("clear-build-files"));
+
+      const receipt = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "ClearRebuildable",
+          revision: builds.revision,
+          input: { machineId, paths: [clean] },
+        }),
+      );
+
+      await browser.goto(receipt.result.link);
+      await expect(screen.getByText("node_modules", { exact: true })).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(screen.getByText(/Everything in these folders/)).toBeVisible();
+      expect(existsSync(modules)).toBe(true);
+      await expect(button(screen, "Clear build files")).toBeEnabled();
+      await button(screen, "Clear build files").click();
+      await expect(screen.getByText("Build files cleared", { exact: true })).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(screen.getByText(/Everything in these folders/)).toBeHidden();
+      expect(existsSync(modules)).toBe(false);
+      expect(existsSync(path.join(clean, ".env"))).toBe(true);
+      expect(existsSync(path.join(clean, "README.md"))).toBe(true);
+    } finally {
       await client.close();
     }
   },

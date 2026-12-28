@@ -13,6 +13,7 @@ import { DuplicateLink } from "./Project/DuplicateLink.rejection.ts";
 import { EditReference, ReferenceEdited } from "./Project/EditReference.command.ts";
 import { LinkMissing } from "./Project/LinkMissing.rejection.ts";
 import { LinkRepository, RepositoryLinked } from "./Project/LinkRepository.command.ts";
+import { OrderServices, ServicesOrdered } from "./Project/OrderServices.command.ts";
 import { OwnerProjects } from "./Project/OwnerProjects.view.ts";
 import { Project } from "./Project/Project.aggregate.ts";
 import { ProjectMissing } from "./Project/ProjectMissing.rejection.ts";
@@ -232,4 +233,49 @@ test(
       ),
     ),
   ),
+);
+
+test(
+  "service order follows the project revision and preserves folders and individual link revisions",
+  testEffect(() => {
+    const board = {
+      ...account,
+      linkId: "board",
+      target: { _tag: "JiraBoard", site: "garden", boardId: "1" },
+    } as const;
+
+    const order = (...linkIds: string[]) => new OrderServices({ ...id, revision: 4, linkIds });
+
+    return story(
+      Story.given(
+        ref,
+        created,
+        new ReferenceAdded({ ...id, reference: account }),
+        new ReferenceAdded({ ...id, reference }),
+        new ReferenceAdded({ ...id, reference: board }),
+      ),
+      admitted(4),
+      Story.when(order("folder")),
+      Story.rejected(new LinkMissing({ linkId: "folder" })),
+      Story.when(order("board", "board")),
+      Story.rejected(new DuplicateLink({ linkId: "board" })),
+      Story.when(order("board")),
+      events(ref, new ServicesOrdered({ ...id, linkIds: ["board"] })),
+      Story.state(ref, (p) =>
+        assert.match(p, {
+          revision: 5,
+          references: [
+            { linkId: "board", revision: 4 },
+            { linkId: "folder", revision: 3 },
+            { linkId: "account", revision: 2 },
+          ],
+        }),
+      ),
+      admitted(5),
+      Story.when(order("account")),
+      Story.rejected(new RevisionConflict({ expected: 4, actual: 5 })),
+      Story.when(new OrderServices({ ...id, revision: 5, linkIds: ["board", "account"] })),
+      events(ref),
+    );
+  }),
 );

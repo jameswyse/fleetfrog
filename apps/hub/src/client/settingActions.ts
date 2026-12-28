@@ -189,7 +189,7 @@ const help: Record<Area, string> = {
   account:
     "Ask your person to change their password or link or unlink GitHub on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
   preferences:
-    "SetDisplay changes theme or units, turns on blurring or stops scripts directly. Showing personal details or allowing Library scripts needs approval.",
+    "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
   "confirm-result":
     "Give an unconfirmed result's record ID as target. Only your person can confirm the result. Give them the approval link.",
   scanning: "Set only the intervals to change, in seconds.",
@@ -206,7 +206,7 @@ const help: Record<Area, string> = {
   tailscale:
     "Ignore or show a device by node ID directly. Connecting, replacing the credential and disconnecting need approval. Never send a secret. Your person enters it on the approval page.",
   sandboxes:
-    "PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
+    "Each connected provider lists awake, notAwake and ended sandboxes under reading. Check failure before using cached readings. Fly.io costs are estimates. PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
   backups:
     "Every action needs approval. Use target folder to inspect the drive at /backups. For SetBackupFolder give its volume and identity, plus a schedule for the first destination. Only the host selects the path. SetBackupSchedule and encryption affect both destinations. BackUpNow and TurnOffBackups affect only the bucket. BackUpToFolder and DisableBackupFolder affect only the folder. A run request only queues work. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
@@ -217,14 +217,16 @@ const help: Record<Area, string> = {
 
 const inputs = Struct.keys(SettingAction.cases).map((action) => {
   const schema = SettingAction.cases[action];
-  const { schema: input, definitions } = Schema.toJsonSchemaDocument(schema.fields.input);
+
+  const { schema: input, definitions } = Schema.toJsonSchemaDocument(schema.fields.input, {
+    onExcessProperty: "error",
+  });
 
   return {
     action,
     area: areaOf[action],
     input: {
       ...input,
-      additionalProperties: false,
       ...(Object.keys(definitions).length && { $defs: definitions }),
     },
   };

@@ -263,11 +263,6 @@ function* serveInstallation(
   const openPage = Effect.fnUntraced(function* (cookie: string) {
     const heard = yield* SubscriptionRef.make<ReadonlyArray<ChangeTopic>>([]);
 
-    yield* dashboard.WatchChanges(undefined, { headers: { cookie } }).pipe(
-      Stream.runForEach((topics) => SubscriptionRef.update(heard, (all) => [...all, ...topics])),
-      Effect.forkScoped,
-    );
-
     const hears = Effect.fnUntraced(function* <E, R>(
       topic: ChangeTopic,
       change: Effect.Effect<unknown, E, R>,
@@ -282,10 +277,12 @@ function* serveInstallation(
       );
     });
 
-    yield* hears("clients", grant(cookie, "read")).pipe(
-      Effect.timeout("200 millis"),
-      Effect.retry({ times: 20 }),
-      Effect.andThen(Effect.sleep("1200 millis")),
+    yield* hears(
+      "repositoryLayout",
+      dashboard.WatchChanges(undefined, { headers: { cookie } }).pipe(
+        Stream.runForEach((topics) => SubscriptionRef.update(heard, (all) => [...all, ...topics])),
+        Effect.forkScoped,
+      ),
     );
 
     return { hears, heard: SubscriptionRef.get(heard) };

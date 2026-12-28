@@ -24,12 +24,14 @@ You can let people sign in through an OpenID Connect provider, such as Authentik
 2. In your provider, create a confidential client that uses that redirect URI.
 3. Back in FleetFrog, enter the issuer URL, client ID, client secret and a name for the sign-in button, then sign in through the provider with your admin account. FleetFrog saves the settings and turns on OpenID Connect only after you sign in.
 
+Finish signing in within 10 minutes, in the browser where you started.
+
 People get an account the first time they sign in. If they already have one with the same email address, they keep it, as long as the provider sends `email_verified` as `true`. Authentik sends `false` until you [change its email scope mapping](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/). Otherwise, they can sign in as they did before and link the provider in **Settings › Profile**.
 
 You can also set two groups, which FleetFrog reads from the `groups` claim:
 
-- **Admin group**: its members are admins, and everyone else is a user.
-- **Sign-in group**: only its members can sign in.
+- **Admin group**: when people sign in through the provider, members become admins and everyone else becomes a user.
+- **Sign-in group**: only its members can sign in through the provider.
 
 You can change the name and groups without entering the client secret again. If you change the issuer URL or client ID, enter the secret for that client.
 
@@ -54,9 +56,9 @@ FLEETFROG_AUTH_MODE: none
 FLEETFROG_ALLOWED_HOSTS: fleetfrog.example.com
 ```
 
-List the names you open the dashboard with, separated by commas. The hub then refuses any other name, so other websites can't use it through your browser. Its IP address always works.
+List the names you open the dashboard with, separated by commas. The hub then refuses other names so other websites can't use it through your browser. `localhost` and IP addresses always work.
 
-Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them. You also can't set up [automatic backups](backups.md#automatic-backups), so [back up with a command](backups.md#back-up).
+Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it holds plan limits, has collected sessions or someone has written to Projects or the Library through the dashboard. You also can't set up [automatic backups](backups.md#automatic-backups), so [back up with a command](backups.md#back-up).
 
 ## Profile pictures
 

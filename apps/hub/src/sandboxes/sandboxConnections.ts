@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect";
+import { Context, Effect, Latch, Layer, Schema, SubscriptionRef } from "effect";
 
 import {
   BoatKey,
@@ -21,17 +21,29 @@ export interface SandboxReadings {
   readonly failure: ConnectionFailure | null;
 }
 
-export const nothingRead: SandboxReadings = { reading: null, failure: null };
+type Connection = { readonly key: string };
+
+export const snapshot = (
+  connection: Connection | null,
+  { reading, failure }: SandboxReadings = { reading: null, failure: null },
+  freshUntil = 0,
+) => ({
+  reading,
+  failure,
+  freshUntil,
+  requested: Latch.makeUnsafe(),
+  belongsTo: (current: Connection) => current === connection,
+});
 
 export interface SandboxConnection {
-  readonly store: ConnectionStore<{ readonly key: string }>;
-  readonly readings: SubscriptionRef.SubscriptionRef<SandboxReadings>;
+  readonly store: ConnectionStore<Connection>;
+  readonly readings: SubscriptionRef.SubscriptionRef<ReturnType<typeof snapshot>>;
 }
 
 const connect = (column: ConnectionColumn, key: Schema.Codec<string>) =>
   Effect.all({
     store: makeConnectionStore(column, Schema.Struct({ key })),
-    readings: SubscriptionRef.make(nothingRead),
+    readings: SubscriptionRef.make(snapshot(null)),
   });
 
 export class SandboxConnections extends Context.Service<

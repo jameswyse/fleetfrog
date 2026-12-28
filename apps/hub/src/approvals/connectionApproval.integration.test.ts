@@ -1,5 +1,5 @@
 import { NodeFileSystem } from "@effect/platform-node";
-import { DateTime, Effect, Redacted, SubscriptionRef, type Schema } from "effect";
+import { DateTime, Effect, Fiber, Redacted, SubscriptionRef, type Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
@@ -9,11 +9,12 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { prepareBackupFolder } from "../backups/testBackupFolder.ts";
 import { testStorage } from "../backups/testStorage.ts";
 import { installation } from "../client/testInstallation.ts";
+import { connect, reply as mcpReply } from "../client/testMcpClient.ts";
 import { testGithub } from "../github/testGithub.ts";
 import { testBoat } from "../sandboxes/boat/testBoat.ts";
 import { testExeDev } from "../sandboxes/exeDev/testExeDev.ts";
 import { testFly } from "../sandboxes/fly/testFly.ts";
-import { fetchFrom } from "../sandboxes/testSandboxReadings.ts";
+import { fetchFrom, type TestProviders } from "../sandboxes/testSandboxReadings.ts";
 import { clientSecret, testTailscale } from "../tailscale/testTailscale.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
@@ -196,6 +197,16 @@ test(
   ),
 );
 
+const setupSandboxes = Effect.fnUntraced(function* (providers: TestProviders) {
+  const fetch = fetchFrom(providers);
+  const context = yield* setup(fetch);
+  yield* Effect.forkScoped(
+    context.hub.keepReadingSandboxes.pipe(Effect.provideService(FetchHttpClient.Fetch, fetch)),
+  );
+
+  return context;
+});
+
 test(
   "each sandbox provider needs approval, moving the group checks its current position",
   liveEffect(() => {
@@ -206,9 +217,7 @@ test(
     };
 
     return Effect.gen(function* () {
-      const { ask, grant, read, admin, hub, page, checkPrivate } = yield* setup(
-        fetchFrom(providers),
-      );
+      const { ask, grant, read, admin, hub, page, checkPrivate } = yield* setupSandboxes(providers);
 
       const id = MachineGroupId.make(crypto.randomUUID());
       yield* hub.dashboard.SaveMachineGroup(
@@ -400,6 +409,161 @@ test(
         finished: { at, bytes: 100 },
         failed: { at },
       });
+    }),
+  ),
+);
+
+test(
+  "only an admin settings client can request cloud readings without opening Fleet",
+  liveEffect(() => {
+    const boat = testBoat("boat_orchard", [
+      {
+        name: "sprout",
+        awakeSince: "2026-12-05T08:00:00Z",
+        dollars: 1.5,
+        stopsAt: "2026-12-05T10:00:00Z",
+      },
+    ]);
+
+    const fly = testFly("fm2_orchard", [
+      { name: "trellis", status: "asleep", spendLimit: { month_spend_cents: 0 } },
+    ]);
+
+    const exeDev = testExeDev("exe1.orchard", []);
+    const providers = { boat, exeDev, fly };
+
+    return Effect.gen(function* () {
+      const { hub, owner, grant, read } = yield* setupSandboxes(providers);
+
+      for (const provider of ["boat", "exeDev", "fly"] as const) {
+        yield* hub.dashboard.ConnectSandboxes(
+          { provider, key: providers[provider].key },
+          { headers: { cookie: owner } },
+        );
+      }
+
+      exeDev.refuseWith(429);
+      const member = yield* hub.signIn("member", "user");
+      const ordinary = yield* hub.grant(member, "read");
+      assert.equal(
+        (yield* hub.rpc(member, {
+          _tag: "Update",
+          id: ordinary.id,
+          revision: 1,
+          label: "Trellis",
+          historyRead: false,
+          projects: "all",
+          settingsWrite: true,
+        })).outcome,
+        "Success",
+      );
+      const limited = yield* hub.grant(owner, "read");
+      const requests = () => boat.requests.length + fly.requests.length + exeDev.requests.length;
+      const before = requests();
+
+      for (const client of [ordinary, limited]) {
+        assert.equal(
+          (yield* Effect.flip(client.client("Actions", { area: "sandboxes" })))._tag,
+          "Denied",
+        );
+      }
+
+      assert.equal(requests(), before);
+
+      const { call } = yield* connect(grant.env);
+      const answer = mcpReply(yield* call("actions-list", { area: "sandboxes" }));
+      assert.match(answer, {
+        current: {
+          providers: [
+            {
+              provider: "boat",
+              connected: true,
+              read: true,
+              failed: false,
+              reading: {
+                awake: [
+                  {
+                    name: "sprout",
+                    createdBy: "morgan@example.com",
+                    dollarsThisMonth: 1.5,
+                    stops: { _tag: "At", time: "2026-12-05T10:00:00.000Z" },
+                  },
+                ],
+              },
+            },
+            {
+              provider: "exeDev",
+              connected: true,
+              failed: true,
+              read: false,
+              reading: null,
+              failure: /asked the hub to wait/,
+            },
+            {
+              provider: "fly",
+              read: true,
+              reading: { notAwake: [{ name: "trellis", state: "asleep", dollarsThisMonth: 0 }] },
+            },
+          ],
+        },
+      });
+
+      for (const secret of [
+        boat.key,
+        exeDev.key,
+        fly.key,
+        "orchard-secret",
+        "desktop-secret",
+        "secret-process",
+      ]) {
+        assert.notContains(JSON.stringify(answer), secret);
+      }
+
+      const after = requests();
+      assert(after > before);
+      assert.deepEqual((yield* read("sandboxes")).current, answer.current);
+      assert.equal(requests(), after);
+    });
+  }),
+);
+
+test(
+  "a client cannot receive the previous account's rows if it disconnects while another provider is loading",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const boat = testBoat("boat_seed", [
+        { name: "greenhouse", awakeSince: "2026-12-05T08:00:00Z" },
+      ]);
+
+      const fly = testFly("fm2_seed", []);
+      const started = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+
+      const { hub, admin, read } = yield* setupSandboxes({
+        boat,
+        fly: {
+          key: fly.key,
+          fetch: async (input, init) => {
+            if (fly.requests.length > 0) {
+              started.resolve();
+              await finish.promise;
+            }
+
+            return fly.fetch(input, init);
+          },
+        },
+      });
+
+      yield* hub.dashboard.ConnectSandboxes({ provider: "boat", key: boat.key }, admin);
+      assert(JSON.stringify((yield* read("sandboxes")).current).includes("greenhouse"));
+      yield* hub.dashboard.ConnectSandboxes({ provider: "fly", key: fly.key }, admin);
+      const pending = yield* Effect.forkScoped(Effect.result(read("sandboxes")));
+      yield* Effect.promise(() => started.promise);
+      yield* hub.dashboard.DisconnectSandboxes({ provider: "boat" }, admin);
+      finish.resolve();
+      const result = yield* Fiber.join(pending);
+      assert.notContains(JSON.stringify(result), "greenhouse");
+      assert.match(result, { _tag: "Failure", failure: { _tag: "InvalidAction" } });
     }),
   ),
 );

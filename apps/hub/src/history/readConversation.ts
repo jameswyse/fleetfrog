@@ -26,7 +26,13 @@ import {
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { readPromptSenders } from "./promptSenders.ts";
-import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
+import {
+  isoTime,
+  promptBody,
+  recordedAt,
+  sessionHeader,
+  startedSessions,
+} from "./sessionHeader.ts";
 import { readSaves } from "./sessionSaves.ts";
 import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
@@ -263,21 +269,48 @@ export const readOutline = Effect.fnUntraced(function* (
   const [{ moves, original, title: originalTitle }] =
     yield* sql`select h.moves,p.session as original,p.title
     from history_sessions h left join retained_history_sessions p
-      on h.source_tool='pi' and p.tool='pi' and p.session=h.fork_of and ${readableBy(sql, reader, "p")}
+      on p.session=h.fork_of and p.tool=${header.tool} and ${readableBy(sql, reader, "p")}
+      and coalesce(p.copy_of,p.session)<>coalesce(h.copy_of,h.session)
     where h.owner=${owner} and h.session=${session}`.pipe(Effect.flatMap(decodeMoves));
 
   const outcome =
-    header.tool === "pi"
-      ? sql`(select a.details->>'outcome'
-    from history_activity a where a.owner=e.owner and a.session=e.session
-      and a.event=e.ordinal and a.kind='turn' and a.source='log' and a.reader>0
-      and a.details->>'outcome' in ('failed','interrupted') limit 1)`
-      : sql`null`;
+    header.tool === "deepseek"
+      ? sql`case when details->>'outcome'='interrupted' or details->>'error'='interrupted'
+        then 'interrupted' when details->>'error' in ('error','model_error') then 'failed' end`
+      : sql`details->>'outcome'`;
+
+  const turns = sql`from history_activity
+    where owner=${owner} and session=${session} and kind='turn' and source='log' and reader>0`;
+
+  const eligible =
+    header.tool === "kimi-code" ? sql`and (reader>=4 or details->>'outcome'='interrupted')` : sql``;
+
+  const replies =
+    header.tool === "codex"
+      ? sql`select last_prompt.ordinal as event,t.outcome
+        from (select event,lead(event) over (order by event) as next,key,at,until,details->>'outcome' as outcome
+          ${turns}) t
+        cross join lateral (
+          select p.ordinal from history_events p
+          where p.owner=${owner} and p.session=${session} and p.prompt
+            and (p.ordinal>=t.event or (t.event is null and p.details::json->>'turn'=t.key
+              and ${recordedAt(sql, "p")} between t.at and t.until))
+            and (t.next is null or p.ordinal<t.next)
+            and (t.until is null or ${recordedAt(sql, "p")}<=t.until)
+          order by p.ordinal desc limit 1
+        ) last_prompt
+        where t.outcome in ('failed','interrupted')`
+      : sql`select event,${outcome} as outcome
+        ${turns} and event is not null and details->>'outcome' in ('failed','interrupted') ${eligible}`;
 
   const recorded =
-    yield* sql`select ordinal,details::json->>'at' as at,${promptBody(sql)} as body,${outcome} as outcome
-    from history_events e where owner=${owner} and session=${session} and prompt
-    order by ordinal`.pipe(Effect.flatMap(decodePrompts));
+    yield* sql`select e.ordinal,e.details::json->>'at' as at,${promptBody(sql)} as body,t.outcome
+    from history_events e left join (
+      select event,min(outcome) as outcome from (${replies}) failed
+      group by event having count(distinct outcome)=1
+    ) t on t.event=e.ordinal
+    where e.owner=${owner} and e.session=${session} and e.prompt
+    order by e.ordinal`.pipe(Effect.flatMap(decodePrompts));
 
   const isSubagent = about.startedBy?.kind === "subagent";
 

@@ -12,6 +12,8 @@ You don't need to install anything on the agent's computer.
 
 ## Connect a client
 
+If you use an older client or FleetFrog CLI, update it before signing in. Access lasts 15 minutes and your client renews it automatically. After 90 days without renewal, [sign in again](#sign-in-again).
+
 1. In FleetFrog, open **Settings › Clients** and choose **Copy address**. It looks like `https://hub.example.com/mcp`.
 2. Add that address to your client. It opens a FleetFrog page in your browser.
 3. Choose what the client can do, then **Allow access**.
@@ -41,28 +43,47 @@ In [Executor](https://executor.sh), add an app **From an MCP server** and enter 
 
 ### Other clients
 
-Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+Use a client that supports Streamable HTTP and OAuth with refresh tokens. It can register directly with the hub or publish a client ID metadata document. For a metadata document, the hub needs direct HTTPS access to the client's site. If the hub can't reach it, [use a token](#use-a-token-instead).
+
+Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+
+## Sign in again
+
+To reconnect after access expires or you revoke it, use the server name you chose. These examples use `fleetfrog`.
+
+- In **Claude Code**, run `claude mcp login fleetfrog`.
+- In **Codex**, run `codex mcp login fleetfrog`.
+- In **Cursor**, open **Cursor Settings › Tools & MCP**, choose FleetFrog and select **Authenticate**. If you only see **Logout**, select it under **Environments › Local**, quit Cursor and reopen it. Return to **Tools & MCP** and select **Authenticate**.
 
 ## Choose what a client can do
 
-Every client you allow can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
+A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
 
-- **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
-- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
-- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
-- **Allow changing settings** lets it organise Repos, change your theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
+- **Allow reading sessions** lets it read your prompts, tool results, usage and, with **All projects**, plan limits.
+- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items. To grant this access later, sign in again from the client and select this option.
+- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
+- **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
+
+To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` with `{"area":"sandboxes"}`. The client needs an admin's **All projects** and **Allow changing settings** permissions. The hub refreshes readings on demand, even with Fleet closed. Calls share the dashboard's polling and retry limits.
+
+Look in `current.providers` for each connection. Check `failure` first. A failed refresh can leave a previous `reading` with its original `readAt` time, or no reading at all. A successful reading groups sandboxes into `awake`, `notAwake` and `ended`. Usage shares are fractions. Fly.io costs are estimates. A null cost means no amount was reported.
+
+For compact Fleet rows or a different column order in Sessions, call `actions-list` with area `preferences`. It lists your saved settings and the options for Fleet, Projects, Sessions, Library, Local work and Usage. Call `actions-run` with `SetDisplay`, the revision and just the fields to change, such as `{"fleet":{"compact":true}}`.
 
 To clone a GitHub repo even when no machine has a copy, call `actions-list` with area `clone` and target `github:owner/repo`. Use the returned revision, repo key and machine IDs with `actions-run` for `Clone`. Give the same target and a new destination folder for each machine.
 
+To clear build files and keep the code, measure the machine with `disk-use`. Call `actions-list` with area `clear-build-files` and the machine ID as `target`. Choose copies or worktrees from the list. Call `actions-run` with action `ClearRebuildable`, the returned revision and `machineId` and `paths` in `input`. Use the absolute paths of the copies, not the build folders. Give the person the [approval link](#approve-a-request) for the whole selection.
+
 Some changes need your [approval](#approve-a-request), even when a client has access. Only you can confirm a result or mark a problem as not worth fixing.
 
-In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Its access doesn't expire.
+In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Tokens you create there stay valid until you revoke them.
 
 ## Approve a request
 
 When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If that changes after you open the page, you review it again.
 
 - **Discarding changes** in a repo puts them in the Trash. A new folder is one entry in the list, and everything in it goes. Editing a listed file again doesn't need another review.
+- **Clearing build files** permanently deletes everything in the listed build folders, including files you saved there. The code stays.
 - **Deleting a copy for good** skips the Trash. FleetFrog checks the folder when you open the page and names what you'd lose, such as unpushed branches, stashes, and changed and ignored files.
 - **Removing a worktree** needs your approval when it holds changes, ignored files or a lock. Its changes go to a new stash or the Trash, and its branch stays. Its ignored files are deleted for good.
 - **Deleting items in the Trash** deletes only the ones listed. FleetFrog can't look inside a copy that's already in the Trash, so restore it first if you aren't sure.
@@ -75,7 +96,7 @@ Only admins can approve the actions above. Clients need **All projects** and **A
 
 With **Allow changing settings**, a client can ask you to change your password, link or unlink GitHub, show personal details, enable Library scripts or manage your clients. Check the client that asked and the access the other client will have. Only you can approve a sign-in or copy a new token. For OpenID Connect and Tailscale, follow the link to **Profile** and link the account there.
 
-Admins can also let a client with **All projects** and **Allow changing settings** ask to manage users, configure sign-in, pair machines or start or stop session collection. Enter passwords and client secrets on the approval page. Copy pairing commands there too. To enable OpenID Connect or change who can sign in, the admin signs in through the provider from the approval page. To grant admin access or change an admin's email, use **Settings** yourself.
+Admins can also let a client with **All projects** and **Allow changing settings** ask to manage users, configure sign-in, pair machines or start or stop session collection. The client can turn off Gravatar or choose a sign-in provider's icon without approval. Turning Gravatar back on needs approval. Enter passwords and client secrets on the approval page. Copy pairing commands there too. To enable OpenID Connect or change who can sign in, the admin signs in through the provider from the approval page. To grant admin access or change an admin's email, use **Settings** yourself.
 
 With **Allow editing projects and saving to the Library**, a client can ask you to confirm a result. Check the claim before you approve it.
 
@@ -125,6 +146,7 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 | `projects-list`, `projects-show`                                                 | List projects, and read one                                       |
 | `projects-create`, `projects-rename`                                             | Create and rename projects                                        |
 | `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
+| `projects-order-services`                                                        | Put services first by link ID at the project revision             |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
 | `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
@@ -179,7 +201,7 @@ codex mcp add fleetfrog --url https://hub.example.com/mcp \
   --bearer-token-env-var FLEETFROG_TOKEN
 ```
 
-If a client can only start a local program, use [the command line's MCP server](cli.md#start-a-local-mcp-server).
+If a client can only start a local program, use [the command line's MCP server](cli.md#local-mcp-clients).
 
 ## If it doesn't connect
 

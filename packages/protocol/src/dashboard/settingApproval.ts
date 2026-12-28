@@ -1,7 +1,7 @@
 import { Schema, SchemaTransformation, Struct } from "effect";
 
 import { BackupPolicy, BackupVolume, BackupSummary } from "../domain/backup.ts";
-import { ColorScheme } from "../domain/preferences.ts";
+import { PreferencesPatch } from "../domain/preferences.ts";
 import { SandboxProvider } from "../domain/sandbox.ts";
 import { Id } from "../projects/projectFields.ts";
 import { adminSettings, AdminReview } from "./adminSettings.ts";
@@ -50,12 +50,21 @@ export const personalSettings = {
 export const PersonalSetting = Schema.TaggedUnion(personalSettings);
 export type PersonalSetting = typeof PersonalSetting.Type;
 
+const preference = Struct.map(PreferencesPatch.fields, Schema.toType);
+const nonEmpty = Schema.isMinProperties(1);
+
 export const DisplayChange = Schema.Struct({
-  colorScheme: Schema.optionalKey(ColorScheme),
-  fahrenheit: Schema.optionalKey(Schema.Boolean),
+  colorScheme: preference.colorScheme,
+  fahrenheit: preference.fahrenheit,
   blurPersonal: Schema.optionalKey(yes),
   libraryScripts: Schema.optionalKey(Schema.Literal(false)),
-}).check(Schema.makeFilter((patch) => Object.keys(patch).length > 0));
+  fleet: preference.fleet.check(nonEmpty),
+  projects: preference.projects.check(nonEmpty),
+  sessions: preference.sessions.check(nonEmpty),
+  library: preference.library.check(nonEmpty),
+  localWork: preference.localWork.check(nonEmpty),
+  usage: preference.usage.check(nonEmpty),
+}).check(nonEmpty);
 
 export const ClientAccess = ClientGrant.mapFields(Struct.omit(["lastUsedAt"]));
 

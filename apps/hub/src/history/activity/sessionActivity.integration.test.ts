@@ -866,3 +866,182 @@ test(
     }),
   ),
 );
+
+const forkOutline = Effect.fnUntraced(function* (
+  hub: Effect.Success<typeof setup>,
+  tool: HistoryTool,
+  entries: readonly string[],
+  rows: readonly SessionActivity[],
+  version: 3 | 4 = 4,
+) {
+  const { history, machineId, key, position, reader } = hub;
+  const source = randomUUID();
+
+  const id = (native: string) =>
+    hubSessionId(tool, { session: NativeSessionId.make(native), subagent: null });
+
+  const recording = { ...key, tool, session: randomUUID() };
+  yield* history.append(machineId, {
+    ...recording,
+    session: source,
+    position,
+    target: 2,
+    pieces: [header, said("user", "The original")],
+  });
+
+  const saved = yield* history.append(machineId, {
+    ...recording,
+    position,
+    target: entries.length,
+    pieces: entries,
+    origin: { ...origin, forkedFrom: source },
+  });
+
+  assert(saved._tag === "Position");
+
+  const activity = yield* history.activity(machineId, {
+    ...recording,
+    transcript: saved.position,
+    rows,
+    from: { reader: version, events: 0, rows: 0, chain: "" },
+  });
+
+  assert(activity._tag === "Position");
+  const outline = yield* reader.client("Outline", { session: id(recording.session) });
+  assert.equal(outline.forkedFrom?.session, id(source));
+
+  return outline.prompts;
+});
+
+test(
+  "the outline marks only prompts with a recorded failed or interrupted reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const activity = yield* Schema.decodeUnknownEffect(
+        Schema.Record(HistoryTool, Schema.NonEmptyArray(SessionActivity)),
+      )(recorded);
+
+      const older = yield* forkOutline(
+        hub,
+        "kimi-code",
+        transcripts["kimi-code"].map(line),
+        activity["kimi-code"],
+        3,
+      );
+
+      assert.deepEqual(
+        older.flatMap(({ replyOutcome }) => replyOutcome ?? []),
+        ["interrupted"],
+      );
+
+      for (const tool of ["antigravity", "kimi-code", "opencode"] as const) {
+        const prompts = yield* forkOutline(hub, tool, transcripts[tool].map(line), activity[tool]);
+
+        const marked = Object.fromEntries(
+          prompts.flatMap(({ ordinal, replyOutcome }) =>
+            replyOutcome ? [[ordinal, replyOutcome]] : [],
+          ),
+        );
+
+        assert.deepEqual(
+          marked,
+          (
+            {
+              antigravity: { 39: "failed" },
+              "kimi-code": { 46: "interrupted", 52: "failed" },
+              opencode: { 31: "failed", 32: "interrupted", 36: "interrupted" },
+            } as const
+          )[tool],
+        );
+      }
+    }),
+  ),
+);
+
+test(
+  "a Codex turn outcome belongs to the last prompt in that turn, even when the turn began on a notice",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const event = (turn: string | null, body?: string, time = at) =>
+        line(
+          body
+            ? { ...common, at: time, kind: "user", body, turn }
+            : { ...common, at, kind: "notice", turn },
+        );
+
+      const prompts = yield* forkOutline(
+        yield* setup,
+        "codex",
+        [
+          header,
+          event("a"),
+          event("a", "Start"),
+          event("a", "Steer"),
+          event("b"),
+          event("a", "Try again"),
+          event("c"),
+          event(null, "Continue"),
+          event("d"),
+          event(null, "Start again"),
+          event("e", "Without a start marker", "2026-09-01T10:00:02.000Z"),
+          event("e", "Later prompt", "2026-09-01T10:00:10.000Z"),
+        ],
+        [
+          { kind: "turn", key: "a", event: 1, outcome: "interrupted" },
+          { kind: "turn", key: "b", event: 4, outcome: "failed" },
+          { kind: "turn", key: "c", event: 6, outcome: "finished" },
+          { kind: "turn", key: "d", event: 8, outcome: "interrupted", until: at },
+          {
+            kind: "turn",
+            key: "e",
+            at: "2026-09-01T10:00:01.000Z",
+            until: "2026-09-01T10:00:05.000Z",
+            outcome: "failed",
+          },
+        ],
+      );
+
+      assert.deepEqual(
+        prompts.map((prompt) => prompt.replyOutcome),
+        [undefined, "interrupted", "failed", undefined, "interrupted", "failed", undefined],
+      );
+    }),
+  ),
+);
+
+test(
+  "a tool error or a fork boundary doesn't mark the reply as failed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const entries = [
+        header,
+        ...["Check", "Retry", "Resume", "Continue"].map((text) => said("user", text)),
+      ];
+
+      for (const tool of ["claude-code", "deepseek", "zcode"] as const) {
+        const rows: SessionActivity[] = [
+          { kind: "turn", key: "1", event: 1, outcome: "failed", error: "model_error" },
+          { kind: "turn", key: "2", event: 2, outcome: "interrupted" },
+          { kind: "tool", key: "3", event: 3, outcome: "failed" },
+        ];
+
+        if (tool === "deepseek") {
+          rows.push(
+            { kind: "turn", key: "4", event: 3, outcome: "failed", error: "forked" },
+            { kind: "turn", key: "5", event: 4, outcome: "failed", error: "interrupted" },
+          );
+        }
+
+        const prompts = yield* forkOutline(hub, tool, entries, rows);
+        assert.deepEqual(
+          prompts.map((prompt) => prompt.replyOutcome),
+          ["failed", "interrupted", undefined, tool === "deepseek" ? "interrupted" : undefined],
+        );
+      }
+    }),
+  ),
+);

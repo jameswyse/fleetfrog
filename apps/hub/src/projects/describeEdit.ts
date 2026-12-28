@@ -14,6 +14,7 @@ const changes = {
   AddReference: "ReferenceAdded",
   EditReference: "ReferenceChanged",
   RemoveReference: "ReferenceRemoved",
+  OrderServices: "ServicesOrdered",
 } satisfies Record<Exclude<ProjectCommand["_tag"], "Create" | "Rename" | "Delete">, ProjectChange>;
 
 export function describeEdit(

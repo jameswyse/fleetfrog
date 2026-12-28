@@ -26,7 +26,7 @@ const saved = {
 };
 
 const upgrade = upgradedTestDatabase(
-  "9000_backupFolder",
+  "0141_backupFolder",
   SqlClient.SqlClient.use((sql) =>
     Effect.gen(function* () {
       yield* sql`insert into settings(id,backup_json) values (1,${JSON.stringify(saved)})`;

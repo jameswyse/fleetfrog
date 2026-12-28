@@ -42,6 +42,49 @@ const review = (destination: { _tag: "Site" | "ThisDevice"; host: string }) =>
     .resolve(focusHeading, { found: true })
     .given((model) => model, { review: { _tag: "Ready", name: "Notebook", destination, refusal } });
 
+test("a client metadata URL shows the publishing site separately from the return address", () => {
+  const request = { ...search, client_id: "https://publisher.example.test/client.json" };
+
+  const scene = HtmlScene.start(ClientSignInPage, {
+    route: AppRoute.ClientSignIn({ search: request }),
+    user: admin,
+  })
+    .resolve(focusHeading, { found: true })
+    .given((model) => model, {
+      review: {
+        _tag: "Ready",
+        name: "Notebook",
+        destination: { _tag: "Site", host: "client.example.test" },
+        refusal,
+      },
+    });
+
+  assert(scene.query(Locator.text("publisher.example.test")));
+  assert(scene.query(Locator.text("client.example.test")));
+  scene.click(button("Allow access")).expectExact(
+    ApproveSignIn.make({
+      owner: admin.id,
+      approval: { request, reviewedName: "Notebook", access: "read", historyRead: false },
+    }),
+  );
+});
+
+test("a publisher the hub cannot verify offers another try or a token", () => {
+  const request = { ...search, client_id: "https://publisher.example.test/client.json" };
+
+  const scene = HtmlScene.start(ClientSignInPage, {
+    route: AppRoute.ClientSignIn({ search: request }),
+    user: admin,
+  })
+    .resolve(focusHeading, { found: true })
+    .given((model) => model, { review: { _tag: "Invalid" } });
+
+  assert(scene.query(Locator.text("direct HTTPS connection")));
+  assert(scene.query(Locator.text("create a token")));
+  assert(!scene.query(button("Allow access")));
+  scene.click(button("Try again"));
+});
+
 const site = { _tag: "Site", host: "client.example.test" } as const;
 
 const approval = (access: "read" | "edit", historyRead: boolean) =>
