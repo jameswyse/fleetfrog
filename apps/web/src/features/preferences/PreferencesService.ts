@@ -2,7 +2,7 @@ import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } fr
 import { Query } from "effect/ui";
 
 import { Hub, WriteRejected } from "#/rpc/Hub.ts";
-import { SessionService, viewer } from "#/rpc/SessionService.ts";
+import { SessionService, type SessionState, viewer } from "#/rpc/SessionService.ts";
 import { changePreferences, Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 import { apply, loadCopy, preferenceKey, saveCopy } from "./preferenceCopy.ts";
@@ -18,6 +18,12 @@ interface State {
 
 function shown({ saved, unsaved }: State) {
   return unsaved.reduce(changePreferences, saved);
+}
+
+function savedPreferences(session: SessionState) {
+  return session._tag === "Open" || session._tag === "SignedIn"
+    ? { owner: viewer(session), saved: session.preferences }
+    : null;
 }
 
 const makePreferences = Effect.gen(function* () {
@@ -41,21 +47,20 @@ const makePreferences = Effect.gen(function* () {
   const load = (saved: Preferences) => update((previous) => ({ ...previous, saved }));
 
   apply(yield* current);
+
+  const loadSession = Effect.gen(function* () {
+    const latest = savedPreferences(yield* session.current);
+
+    if (latest) {
+      saveCopy(latest.saved);
+      yield* update((previous) => ({ ...previous, ...latest }));
+    }
+  }).pipe(lock.withPermits(1));
+
   yield* session.changes.pipe(
-    Stream.map((s) =>
-      s._tag === "Open" || s._tag === "SignedIn"
-        ? { owner: viewer(s), saved: s.preferences }
-        : null,
-    ),
+    Stream.map(savedPreferences),
     Stream.changes,
-    Stream.runForEach((loaded) =>
-      loaded === null
-        ? Effect.void
-        : Effect.sync(() => saveCopy(loaded.saved)).pipe(
-            Effect.andThen(update((previous) => ({ ...previous, ...loaded }))),
-            lock.withPermits(1),
-          ),
-    ),
+    Stream.runForEach(() => loadSession),
     Effect.forkScoped,
   );
   yield* Stream.fromEventListener<StorageEvent>(window, "storage").pipe(

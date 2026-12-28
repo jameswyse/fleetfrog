@@ -20,7 +20,14 @@ export const ProjectsAnswer = Schema.Struct({
   ),
 });
 
-export const locatedProblem = ["problemId", "title", "workaround", "reports", "status"] as const;
+export const locatedProblem = [
+  "problemId",
+  "title",
+  "workaround",
+  "reports",
+  "status",
+  "merged",
+] as const;
 
 const known = {
   records: Schema.Array(ProjectRecord),

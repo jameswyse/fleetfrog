@@ -15,6 +15,7 @@ export const ProjectCommand = Schema.TaggedUnion({
   AddReference: { ...command, ...reference },
   EditReference: { ...command, ...reference, revision: Revision },
   RemoveReference: { ...command, linkId: Id, revision: Revision },
+  OrderServices: { ...command, linkIds: Schema.Array(Id), revision: Revision },
   Link: { ...command, ...link },
   Correct: { ...command, ...link, revision: Revision },
   Unlink: { ...command, linkId: Id, revision: Revision },

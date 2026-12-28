@@ -78,6 +78,7 @@ import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import {
   OpenProblems,
   ProblemClosing,
+  ProblemMerge,
   ProblemReport,
   ProjectProblem,
   RankedProblems,
@@ -217,7 +218,10 @@ export const ProjectRpcs = RpcGroup.make(
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("DeleteRecord", {
-    payload: RecordTarget.fields,
+    payload: {
+      ...RecordTarget.fields,
+      merged: Schema.optionalKey(Schema.Array(RecordTarget.fields.recordId)),
+    },
     success: RecordTarget,
     error: changeError,
   }).annotate(Changes, ["saves"]),
@@ -229,6 +233,16 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("CloseProblem", {
     payload: ProblemClosing,
     success: RecordReceipt,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("MergeProblems", {
+    payload: ProblemMerge,
+    success: ProblemMerge,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("SeparateProblem", {
+    payload: ProblemMerge,
+    success: ProblemMerge,
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("ReadProblems", {
@@ -296,6 +310,11 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("EditReference", {
     payload: Struct.omit(project.EditReference.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("OrderServices", {
+    payload: Struct.omit(project.OrderServices.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
   }),

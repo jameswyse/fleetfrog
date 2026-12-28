@@ -558,6 +558,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
+      MergeProblems: answer("MergeProblems", Effect.succeed),
+      SeparateProblem: answer("SeparateProblem", Effect.succeed),
       CloseProblem: answer(
         "CloseProblem",
         Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
@@ -623,6 +625,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       AddReference: unexpected,
       EditReference: unexpected,
       RemoveReference: unexpected,
+      OrderServices: unexpected,
       SaveGroup: unexpected,
       SaveGroups: unexpected,
       ArrangeGroups: unexpected,

@@ -11,6 +11,9 @@ use serde_json::{Map, Value};
 
 fn about(area: &str) -> &'static str {
     match area {
+        "users" => "Users and roles",
+        "sign-in" => "Sign-in methods, OpenID Connect and Gravatar",
+        "pairing" => "Pair a new machine",
         "account" => "Sign-in methods and linked accounts",
         "clients" => "Clients and their permissions",
         "preferences" => "Display and Library scripts",
@@ -129,6 +132,19 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     let target = input["target"].as_str().map(shell_word);
     match (area, &target) {
+        ("users", _) => {
+            for user in current["users"].as_array()? {
+                page.title(one_line(typed(user, "displayName")));
+                values(page, user.as_object()?, &["displayName"]);
+                page.gap();
+            }
+            values(page, current.as_object()?, &["users"]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+        }
+        ("pairing" | "sign-in", _) => {
+            values(page, current.as_object()?, &[]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+        }
         ("clients", _) => {
             for client in current["clients"].as_array()? {
                 page.title(one_line(
@@ -787,7 +803,13 @@ pub fn review(
     let needs_approval = match area {
         "github" | "tailscale" => change.get("ignored").is_none(),
         "sandboxes" => change.get("before").is_none(),
-        "backups" | "clients" | "account" => true,
+        "backups" | "clients" | "account" | "users" | "pairing" => true,
+        "sign-in" => {
+            change.get("disableGravatar").is_none() && change.get("providerIcon").is_none()
+        }
+        "machines" => ["sessions", "tool", "reconnect"]
+            .iter()
+            .any(|key| change.get(key).is_some()),
         "preferences" => change.get("enable").is_some() || change.get("show").is_some(),
         _ => false,
     };

@@ -931,6 +931,48 @@ test(
         { status: "Unchanged" },
       );
       assert.deepEqual((yield* reader.client("ReadProjects", {})).projects[0]?.references, []);
+
+      const services = [crypto.randomUUID(), crypto.randomUUID()];
+
+      for (const [index, service] of services.entries()) {
+        yield* execute(client, {
+          ...duplicate,
+          commandId: crypto.randomUUID(),
+          linkId: service,
+          label: `Board ${index}`,
+          target: { _tag: "JiraBoard", site: "orchard.example.test", boardId: String(index + 1) },
+        });
+      }
+
+      const reversed = services.toReversed();
+
+      const ordered = yield* spawner.string(
+        cliProcess(["projects", "order-services", projectId, reversed.join(",")], { env }),
+      );
+
+      assert.match(JSON.parse(ordered), { status: "Saved" });
+      const [changed] = (yield* reader.client("ReadProjects", {})).projects;
+      assert(changed);
+      assert.deepEqual(
+        changed.references.map((ref) => ref.linkId),
+        reversed,
+      );
+
+      const order = {
+        project: projectId,
+        revision: changed.revision,
+        commandId: crypto.randomUUID(),
+        linkIds: services,
+      };
+
+      assert.match((yield* call("projects-order-services", order)).structuredContent, {
+        status: "Saved",
+      });
+      assert.deepEqual(
+        (yield* reader.client("ReadProjects", {})).projects[0]?.references.map((ref) => ref.linkId),
+        services,
+      );
+
       yield* rpc(owner, { _tag: "Revoke", revision: 1, id });
       assert.contains(JSON.stringify(yield* update), "Denied");
     }).pipe(Effect.provide(NodeServices.layer)),

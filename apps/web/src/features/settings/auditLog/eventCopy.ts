@@ -74,10 +74,13 @@ const projectChanges = {
   ReferenceAdded: (project) => `Added a reference to the project ${project}`,
   ReferenceChanged: (project) => `Changed a reference in the project ${project}`,
   ReferenceRemoved: (project) => `Removed a reference from the project ${project}`,
+  ServicesOrdered: (project) => `Changed the service order in the project ${project}`,
   RecordAdded: (project) => `Added a record to the project ${project}`,
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
   ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemsMerged: (project) => `Merged duplicate problems in the project ${project}`,
+  ProblemSeparated: (project) => `Separated a merged problem in the project ${project}`,
   ProblemEdited: (project) => `Edited a problem in the project ${project}`,
   ProblemFixed: (project) => `Marked a problem as fixed in the project ${project}`,
   ProblemDismissed: (project) => `Marked a problem as not worth fixing in the project ${project}`,
@@ -103,6 +106,8 @@ const askedToDo = {
 const revocations = {
   Owner: (client) => `Revoked access for ${client}`,
   SignedOut: (client) => `Signed out ${client}`,
+  RefreshTokenReused: (client) =>
+    `Disconnected ${client} because an old refresh token was used again`,
   CodeReused: (client) => `Disconnected ${client} because its sign-in code was used twice`,
 } satisfies Record<
   Extract<HubEvent, { _tag: "ClientRevoked" }>["reason"],
@@ -380,6 +385,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         groups: "Changed machine groups",
         repos: "Changed the Repos layout",
         preferences: "Changed personal preferences",
+        gravatar: "Turned off Gravatar",
+        providerIcon: "Changed the sign-in provider icon",
         tailscale: "Changed which Tailscale devices to ignore",
       })[setting],
     ActionRequested: ({ action }) => `Asked for approval to ${asked(action)}`,

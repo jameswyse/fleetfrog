@@ -89,12 +89,13 @@ const BearerOnly = HttpRouter.middleware(
           return yield* unauthorized;
         }
 
-        yield* authenticateClient(authorization, mcpResource(request)).pipe(
+        const caller = yield* authenticateClient(authorization, mcpResource(request)).pipe(
           Effect.provideContext(context),
           rpcStorage,
         );
 
-        const session = sealed === undefined ? undefined : open(sealed, authorization);
+        const binding = caller.rotating ? JSON.stringify([caller.owner, caller.id]) : authorization;
+        const session = sealed === undefined ? undefined : open(sealed, binding);
 
         if (session === null) {
           return unknownSession;
@@ -115,7 +116,7 @@ const BearerOnly = HttpRouter.middleware(
           return Effect.succeed(
             HttpServerResponse.setHeaders(sent, {
               "cache-control": "no-store",
-              ...(started && { [sessionHeader]: seal(started, authorization) }),
+              ...(started && { [sessionHeader]: seal(started, binding) }),
             }),
           );
         });
