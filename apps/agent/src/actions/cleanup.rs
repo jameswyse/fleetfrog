@@ -352,7 +352,7 @@ pub(super) async fn clear_rebuildable(
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
     let current = target.verify_location(path, common).await?;
-    check_idle(&current).await?;
+    check_idle(&current, Some(&scan)).await?;
     for folder in folders {
         let dir = Path::new(path).join(&folder.path);
         if !scan.unchanged(path, std::slice::from_ref(folder)).await
@@ -389,7 +389,7 @@ impl CleanupTarget {
             None
         };
         let (location, ignored) = self.verify(path, common).await?;
-        check_idle(&location).await?;
+        check_idle(&location, scan.as_ref()).await?;
         if let Some(scan) = scan {
             for folder in ignored {
                 if scan
@@ -412,7 +412,15 @@ impl CleanupTarget {
     }
 }
 
-async fn check_idle(location: &CheckoutLocation) -> Result<(), GitError> {
+async fn check_idle(
+    location: &CheckoutLocation,
+    scan: Option<&crate::disk_use::BuildScan>,
+) -> Result<(), GitError> {
+    if scan.is_some_and(|scan| scan.has_writable_mapping) {
+        return Err(refuse(
+            "A process is using build files. Close it before trying again.",
+        ));
+    }
     let path = &location.path;
     if super::worktree::operation_in_progress(path, &location.git_directory)
         .await

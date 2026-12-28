@@ -413,3 +413,43 @@ async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
             .is_some_and(|private| (LARGE_BYTES / 2..LARGE_BYTES).contains(&private))
     );
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_final_check_reads_mapped_files_again_even_when_timestamps_match() {
+    use std::os::fd::AsRawFd;
+    for linked in [false, true] {
+        let home = Sandbox::new();
+        let root = home.path("Projects/plum");
+        repository(&root, "target/\n").await;
+        let path = home.path("Projects/plum/target/report");
+        write(&path, 1);
+        if linked {
+            fs::hard_link(&path, home.path("Projects/plum/target/alias")).unwrap();
+        }
+        let file = File::options().read(true).write(true).open(&path).unwrap();
+        let address = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                1,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            )
+        };
+        assert_ne!(address, libc::MAP_FAILED);
+        drop(file);
+        let byte = address.cast::<u8>();
+        unsafe { byte.write_volatile(1) };
+        let scan = build_folders(&root, HashSet::new()).await.unwrap();
+        assert!(scan.has_writable_mapping);
+        assert_eq!(scan.folders.len(), 1);
+        assert!(scan.unchanged(&root, &scan.folders).await);
+        unsafe {
+            byte.write_volatile(2);
+            assert_eq!(libc::munmap(address, 1), 0);
+        }
+        assert!(!scan.unchanged(&root, &scan.folders).await);
+    }
+}

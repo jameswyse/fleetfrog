@@ -5,6 +5,7 @@ use std::io::{ErrorKind, Read};
 use std::ops::ControlFlow;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::listing::{Entry, FileSize, Folder};
 use crate::inspect::cache_folder_name;
@@ -128,7 +129,7 @@ struct SharedFile {
 }
 
 #[derive(Default)]
-pub(super) struct SharedFiles(HashMap<(u64, u64), SharedFile>);
+struct SharedFiles(HashMap<(u64, u64), SharedFile>);
 
 impl SharedFiles {
     fn digest(
@@ -195,22 +196,71 @@ fn read_shared_file(path: &Path, device: u64, size: &FileSize, stop: &Cancel) ->
     None
 }
 
+#[cfg(target_os = "linux")]
+fn writable_mappings() -> HashSet<(u64, u64)> {
+    fn file(line: &[u8]) -> Option<(u64, u64)> {
+        let mut fields = line.split(|b| *b == b' ');
+        let mode = fields.nth(1)?;
+        if mode.get(1) != Some(&b'w') || mode.get(3) != Some(&b's') {
+            return None;
+        }
+        let (major, minor) = std::str::from_utf8(fields.nth(1)?).ok()?.split_once(':')?;
+        let inode = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
+        let device = libc::makedev(
+            u32::from_str_radix(major, 16).ok()?,
+            u32::from_str_radix(minor, 16).ok()?,
+        );
+        (inode != 0).then_some((device, inode))
+    }
+
+    let mut mapped = HashSet::new();
+    if let Ok(processes) = std::fs::read_dir("/proc") {
+        for entry in processes.flatten() {
+            if entry
+                .file_name()
+                .as_encoded_bytes()
+                .iter()
+                .all(u8::is_ascii_digit)
+                && let Ok(maps) = std::fs::read(entry.path().join("maps"))
+            {
+                mapped.extend(maps.split(|b| *b == b'\n').filter_map(file));
+            }
+        }
+    }
+    mapped
+}
+
+#[cfg(not(target_os = "linux"))]
+fn writable_mappings() -> HashSet<(u64, u64)> {
+    HashSet::new()
+}
+
 pub struct Walk {
     stop: Cancel,
     started_seconds: i64,
     claimed: HashSet<PathBuf>,
     counted_by_device: HashMap<u64, HashSet<u64>>,
     shared_files: SharedFiles,
+    hash_contents: Arc<HashSet<(u64, u64)>>,
 }
 
 impl Walk {
     pub fn new(stop: Cancel, claimed: HashSet<PathBuf>) -> Walk {
+        Self::with_shared_files(stop, claimed, Arc::new(writable_mappings()))
+    }
+
+    fn with_shared_files(
+        stop: Cancel,
+        claimed: HashSet<PathBuf>,
+        hash_contents: Arc<HashSet<(u64, u64)>>,
+    ) -> Walk {
         Walk {
             stop,
             started_seconds: Utc::now().millis() / 1000,
             claimed,
             counted_by_device: HashMap::new(),
             shared_files: SharedFiles::default(),
+            hash_contents,
         }
     }
 
@@ -229,8 +279,7 @@ impl Walk {
 
     fn measure(&mut self, start: &Path, part: Part) -> Result<CheckoutUse, Stopped> {
         let mut candidates = Vec::new();
-        let mut found =
-            self.measure_from(start, start, part, &mut candidates, &SharedFiles::default())?;
+        let mut found = self.measure_from(start, start, part, &mut candidates)?;
         count_rebuildable(start, candidates, &self.stop, &mut found);
         found.build_folders.sort();
         if self.stop.is_cancelled() {
@@ -240,16 +289,23 @@ impl Walk {
         }
     }
 
-    pub fn shared_files(self) -> SharedFiles {
+    pub fn has_writable_mapping(&self) -> bool {
         self.shared_files
+            .0
+            .keys()
+            .any(|key| self.hash_contents.contains(key))
+    }
+
+    pub fn shared_inodes(self) -> HashSet<(u64, u64)> {
+        self.shared_files.0.into_keys().collect()
     }
 
     pub fn unchanged(
-        &mut self,
         root: &Path,
         folders: &[BuildFolder],
-        linked: &SharedFiles,
+        shared: Arc<HashSet<(u64, u64)>>,
     ) -> bool {
+        let mut walk = Self::with_shared_files(Cancel::new(), HashSet::new(), shared);
         for batch in folders.chunks(PATHS_PER_CHECK) {
             let paths: Vec<_> = batch.iter().map(|folder| Path::new(&folder.path)).collect();
             let Some(ignored) = ignored_by_git(root, &paths) else {
@@ -261,15 +317,15 @@ impl Walk {
         }
         folders.iter().all(|folder| {
             let path = root.join(&folder.path);
-            self.recheck(root, &path, linked).as_ref() == Some(folder)
+            walk.recheck(root, &path).as_ref() == Some(folder)
         })
     }
 
-    fn recheck(&mut self, root: &Path, path: &Path, linked: &SharedFiles) -> Option<BuildFolder> {
+    fn recheck(&mut self, root: &Path, path: &Path) -> Option<BuildFolder> {
         let name = cache_folder_name(path.file_name()?.to_str()?)?;
         let mut candidates = vec![Candidate::new(path.to_owned(), name)];
         let found = self
-            .measure_from(root, path, Part::Candidate(0), &mut candidates, linked)
+            .measure_from(root, path, Part::Candidate(0), &mut candidates)
             .ok()?;
         if found.incomplete {
             return None;
@@ -283,7 +339,6 @@ impl Walk {
         start: &Path,
         part: Part,
         candidates: &mut Vec<Candidate>,
-        linked: &SharedFiles,
     ) -> Result<CheckoutUse, Stopped> {
         let mut found = CheckoutUse::default();
         let mut pending = vec![(start.to_path_buf(), part)];
@@ -344,10 +399,8 @@ impl Walk {
                                 size.inode,
                             )
                                 .hash(contents);
-                            let prior = linked.0.get(&(folder.device, size.inode));
-                            if let Some(file) = prior.filter(|file| file.changed == size.changed) {
-                                file.digest.as_ref().hash(contents);
-                            } else if size.linked || prior.is_some() {
+                            let key = (folder.device, size.inode);
+                            if size.linked || self.hash_contents.contains(&key) {
                                 match self.shared_files.digest(
                                     &path.join(&name),
                                     folder.device,
