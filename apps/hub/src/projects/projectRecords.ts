@@ -1,4 +1,4 @@
-import { Effect, Schema, Struct } from "effect";
+import { Effect, Equal, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Conflict, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -231,6 +231,8 @@ const decodeStates = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       kind: Schema.Literals(Struct.keys(deletions)),
+      merged: Schema.Array(Schema.String),
+      duplicate: Schema.Boolean,
       deleted: Schema.Boolean,
       confirmed: Schema.Boolean,
     }),
@@ -239,7 +241,7 @@ const decodeStates = Schema.decodeUnknownEffect(
 
 export const manageRecord = Effect.fn("Records.manage")(function* (
   action: "confirm" | "delete",
-  target: Target,
+  target: Target & { readonly merged?: ReadonlyArray<string> },
 ) {
   const caller = yield* requireOwner;
   const { owner } = caller;
@@ -248,9 +250,21 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const [before] =
-    yield* sql`select kind,title is null as deleted,confirmed_at is not null as confirmed
-    from project_records where owner=${owner} and project_id=${projectId} and record_id=${recordId}
+    yield* sql`select kind,title is null as deleted,confirmed_at is not null as confirmed,
+    merged_into is not null as duplicate,
+    array(select d.record_id from project_records d where d.owner=r.owner and d.project_id=r.project_id
+      and d.merged_into=r.series and d.replaces is null and d.title is not null order by d.record_id) as merged
+    from project_records r where owner=${owner} and project_id=${projectId} and record_id=${recordId}
     for update`.pipe(Effect.flatMap(decodeStates));
+
+  if (
+    before &&
+    !before.deleted &&
+    (before.duplicate ||
+      (before.kind === "problem" && !Equal.equals(before.merged, (target.merged ?? []).toSorted())))
+  ) {
+    return yield* new Conflict();
+  }
 
   const [updated] = yield* sql`update project_records r set
     ${
@@ -267,7 +281,7 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
         : sql`and (record_id=${recordId} and (title is null or kind<>'fixed' or not exists (
               select 1 from project_records newer where newer.owner=r.owner and newer.project_id=r.project_id
                 and newer.series=r.series and newer.sequence>r.sequence and ${isReport(sql, "newer")}))
-            or series=(select series from project_records
+            or coalesce(merged_into,series)=(select series from project_records
             where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind='problem'))`
     }
     returning record_id`;
@@ -284,5 +298,5 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     );
   }
 
-  return target;
+  return { projectId, recordId };
 }, write);

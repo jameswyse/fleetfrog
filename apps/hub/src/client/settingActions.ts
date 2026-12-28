@@ -72,6 +72,14 @@ const AutomationChange = Schema.Struct({
 
 export const SettingAction = Schema.TaggedUnion({
   ...requestedSettings,
+  DisableGravatar: { input: Schema.Struct({ disableGravatar: Schema.Literal(true) }) },
+  SetProviderIcon: {
+    input: Schema.Struct({
+      providerIcon: Schema.NullOr(
+        Schema.String.check(Schema.isMaxLength(349528), Schema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/)),
+      ),
+    }),
+  },
   SetDisplay: { input: DisplayChange },
   PlaceSandboxes: { input: Schema.Struct({ before: Schema.NullOr(MachineGroupId) }) },
   UpdatePolling: { input: PollingPatch },
@@ -104,6 +112,23 @@ export const SettingAction = Schema.TaggedUnion({
 export type SettingAction = typeof SettingAction.Type;
 
 export const areaOf = {
+  CreateUser: "users",
+  UpdateUser: "users",
+  DemoteUser: "users",
+  SetUserPassword: "users",
+  UnlinkTailscale: "users",
+  DeleteUser: "users",
+  EnableTailscale: "sign-in",
+  EnablePasswords: "sign-in",
+  DisableSignIn: "sign-in",
+  SetOidcSettings: "sign-in",
+  SetProviderIcon: "sign-in",
+  EnableGravatar: "sign-in",
+  DisableGravatar: "sign-in",
+  PairMachine: "pairing",
+  ReconnectMachine: "machines",
+  SetMachineSessions: "machines",
+  SetSessionCollection: "machines",
   CreateToken: "clients",
   UpdateClient: "clients",
   RevokeClient: "clients",
@@ -153,6 +178,12 @@ export type Area = (typeof areaOf)[SettingAction["_tag"]];
 export const areas = [...new Set(Object.values(areaOf))];
 
 const help: Record<Area, string> = {
+  users:
+    "Use a userId from users. UpdateUser preserves the role. To change an admin’s email or grant admin access, give the person the manage link. Keep the current displayName when displayNameFromProvider is true. For CreateUser, set setPassword to true when passwords is true. A person enters passwords on the approval page. Never send a password.",
+  "sign-in":
+    "Use SetOidcSettings with all public fields. Replace the secret when the issuer or client ID changes. The admin enters it on the approval page. Never send a secret. For OpenID Connect, the admin signs in through the provider from the approval page before access changes take effect. For EnableTailscale, open the approval link through Tailscale Serve. Only people can set an admin group. Use base64 for providerIcon, or null to reset it.",
+  pairing:
+    "Give a purpose or null and the repositories and sessions switches. Only the person approving gets the command. To reconnect a machine, use machines with its ID.",
   clients:
     "Use current.clients[].id as clientId. current.requester is your ID. Supply the complete permissions. Omit label unless creating or renaming a client. You cannot change whether a client can edit projects. Project editors, settings and fleet access require all projects. A new token is read-only and cannot read sessions until edited. Only your person can approve access, copy a token or finish a client sign-in in the browser. Never send tokens or sign-in codes.",
   account:
@@ -179,7 +210,7 @@ const help: Record<Area, string> = {
   backups:
     "Every action needs approval. BackUpNow only requests a run. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
-    "Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
+    "Use folders to change scan roots. Pairing again and changing session collection for the machine or one tool require approval. Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
   "machine-groups":
     "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };

@@ -103,6 +103,51 @@ pub(crate) fn parse_mounts(mountinfo: &str) -> Vec<Mount> {
     mountinfo.lines().filter_map(parse_mount).collect()
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn checkout_aliases(path: &Path) -> Option<impl Fn(&str) -> bool> {
+    let mounts = std::fs::read("/proc/self/mountinfo").ok()?;
+    checkout_aliases_in(path, &String::from_utf8_lossy(&mounts))
+}
+
+#[cfg(target_os = "linux")]
+fn checkout_aliases_in(path: &Path, mounts: &str) -> Option<impl Fn(&str) -> bool + use<>> {
+    let owner = parse_mounts(mounts)
+        .into_iter()
+        .filter(|mount| path.starts_with(&mount.point))
+        .max_by_key(|mount| mount.point.len())?;
+    let checkout = Path::new(&owner.subtree).join(path.strip_prefix(&owner.point).ok()?);
+    let path = path.to_owned();
+    Some(move |table: &str| {
+        table.lines().any(|line| {
+            let mut fields = line.split(' ');
+            if fields.nth(2) != Some(owner.device_number.as_str()) {
+                return false;
+            }
+            let (Some(root), Some(point), Some(options)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return false;
+            };
+            if !options.split(',').any(|option| option == "rw") {
+                return false;
+            }
+            let root = unescape(root);
+            let point = unescape(point);
+            if root == owner.subtree && point == owner.point {
+                return false;
+            }
+            if matches!(point.as_str(), "/home" | "/tmp" | "/var/tmp")
+                && let Ok(relative) = checkout.strip_prefix(&root)
+                && !relative.as_os_str().is_empty()
+                && Path::new(&point).join(relative) == path
+            {
+                return false;
+            }
+            checkout.starts_with(&root) || Path::new(&root).starts_with(&checkout)
+        })
+    })
+}
+
 fn is_within(path: &str, folder: &str) -> bool {
     folder == "/"
         || path
@@ -452,6 +497,32 @@ pub async fn read_disks_with(home: &HomeDisk) -> Vec<Disk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn same_path_home_mounts_keep_the_normal_checkout_path_but_project_aliases_do_not() {
+        let aliases = checkout_aliases_in(
+            Path::new("/home/sam/projects/tree"),
+            "22 1 8:2 /@ / rw - btrfs /dev/sda2 rw",
+        )
+        .unwrap();
+        assert!(!aliases("30 1 8:2 /@/home /home rw - btrfs /dev/sda2 rw"));
+        assert!(aliases(
+            "34 1 8:2 /@/home/sam/projects /home/sam/projects rw - btrfs /dev/sda2 rw"
+        ));
+        assert!(aliases(
+            "35 1 8:2 /@/home/sam /home/sam rw - btrfs /dev/sda2 rw"
+        ));
+        assert!(aliases(
+            "31 1 8:2 /@/home/sam/projects /workspace rw - btrfs /dev/sda2 rw"
+        ));
+        assert!(aliases(
+            "32 1 8:2 /@/home/sam/projects/tree /src rw - btrfs /dev/sda2 rw"
+        ));
+        assert!(aliases(
+            "33 1 8:2 /@/home/sam/projects/tree/src /src rw - btrfs /dev/sda2 rw"
+        ));
+    }
 
     fn filesystem(id: &str, name: &str, point: &str) -> Filesystem {
         Filesystem {

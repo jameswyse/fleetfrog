@@ -558,6 +558,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
+      MergeProblems: answer("MergeProblems", Effect.succeed),
+      SeparateProblem: answer("SeparateProblem", Effect.succeed),
       CloseProblem: answer(
         "CloseProblem",
         Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
