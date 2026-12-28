@@ -103,6 +103,8 @@ const askedToDo = {
 const revocations = {
   Owner: (client) => `Revoked access for ${client}`,
   SignedOut: (client) => `Signed out ${client}`,
+  RefreshTokenReused: (client) =>
+    `Disconnected ${client} because an old refresh token was used again`,
   CodeReused: (client) => `Disconnected ${client} because its sign-in code was used twice`,
 } satisfies Record<
   Extract<HubEvent, { _tag: "ClientRevoked" }>["reason"],

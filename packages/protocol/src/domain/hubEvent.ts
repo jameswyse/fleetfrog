@@ -180,7 +180,9 @@ export const HubEvent = Schema.TaggedUnion({
   ClientSettingChanged: {
     setting: Schema.Literals(["icon", "disk", "groups", "repos", "tailscale", "preferences"]),
   },
-  ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
+  ClientRevoked: {
+    reason: Schema.Literals(["Owner", "SignedOut", "CodeReused", "RefreshTokenReused"]),
+  },
   ActionRequested: { action: ApprovalAction },
   ActionApproved: { action: ApprovalAction },
   ActionDeclined: { action: ApprovalAction },

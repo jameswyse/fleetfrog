@@ -41,7 +41,7 @@ In [Executor](https://executor.sh), add an app **From an MCP server** and enter 
 
 ### Other clients
 
-Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+Use a client that supports Streamable HTTP, OAuth with dynamic client registration and refresh tokens. Access lasts 15 minutes. Your client renews it automatically. After 90 days without a renewal, sign in again. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
 
 ## Choose what a client can do
 
