@@ -131,11 +131,13 @@ const signInAtProvider = Effect.fnUntraced(function* (
   assert(callback);
   assert(callback.startsWith("https://127.0.0.1:7420/auth/oidc/callback?"));
 
-  return (cookie?: string) =>
+  return (cookie?: string, includeState = true) =>
     Effect.provideService(
       HttpServerRequest.HttpServerRequest,
       HttpServerRequest.fromWeb(
-        new Request(callback, { headers: { cookie: cookie ? `${cookie}; ${state}` : state } }),
+        new Request(callback, {
+          headers: { cookie: [cookie, includeState && state].filter(Boolean).join("; ") },
+        }),
       ),
     );
 });
@@ -750,7 +752,20 @@ test(
       );
       assert.equal((yield* auth.methods).provider, false);
       assert.equal((yield* users.find(account.id)).oidc, null);
-      assert.equal(yield* activate(owner, owner), "/settings/authentication");
+
+      const verified = yield* handler.pipe(
+        post("oidc/activate", {}, owner),
+        Effect.flatMap(returnFromProvider),
+      );
+
+      assert.equal(
+        (yield* handler.pipe(verified(owner))).headers.location,
+        "/settings/authentication",
+      );
+      assert.equal(
+        (yield* handler.pipe(verified(owner, false))).headers.location,
+        "/login?failure=OtherBrowser",
+      );
       assert.equal((yield* auth.methods).provider, true);
       assert.equal((yield* users.find(account.id)).oidc?.issuer, provider.issuer);
     }).pipe(Effect.provide(services)),
@@ -1702,3 +1717,121 @@ for (const { fits, bytes } of [
     ),
   );
 }
+
+test(
+  "a sign-in survives a restart and only its own live session can revisit the callback",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler } = yield* providerSignIn({ email_verified: true });
+      const sessions = yield* DashboardSessions;
+      const sql = yield* SqlClient.SqlClient;
+      const page = "/projects?view=mine";
+      const started = yield* handler.pipe(startProviderSignInTo(page));
+      const returned = yield* returnFromProvider(started);
+      const secondCode = yield* returnFromProvider(started);
+      assert.deepEqual(yield* sql`select * from oidc_callbacks`, []);
+      const restarted = handler.pipe(Effect.provide(Layer.fresh(OidcSignIn.layer)));
+      const first = HttpServerResponse.toWeb(yield* restarted.pipe(returned()));
+      assert.equal(first.headers.get("location"), page);
+
+      const session = first.headers
+        .getSetCookie()
+        .find((value) => value.startsWith(sessions.cookie))
+        ?.split(";")[0];
+
+      assert(session);
+      const again = HttpServerResponse.toWeb(yield* restarted.pipe(returned(session, false)));
+      assert.equal(again.headers.get("location"), page);
+      assert(!again.headers.getSetCookie().some((value) => value.startsWith(sessions.cookie)));
+      assert.equal((yield* restarted.pipe(returned(session))).headers.location, page);
+      const newer = yield* handler.pipe(startProviderSignInTo("/settings"));
+      const pending = HttpServerResponse.toWeb(newer).headers.get("set-cookie")?.split(";")[0];
+      assert(pending);
+
+      const duplicate = HttpServerResponse.toWeb(
+        yield* restarted.pipe(returned(session + "; " + pending, false)),
+      );
+
+      assert.equal(duplicate.headers.get("location"), page);
+      assert.deepEqual(duplicate.headers.getSetCookie(), []);
+      const reused = yield* restarted.pipe(secondCode());
+      assert.match(reused.headers.location, /failure=Expired/);
+      const elsewhere = yield* restarted.pipe(returned(undefined, false));
+      assert.equal(elsewhere.headers.location, "/login?failure=OtherBrowser");
+      const replay = yield* restarted.pipe(returned());
+      assert.match(replay.headers.location, /failure=/);
+      assert.equal((yield* sql`select 1 from dashboard_sessions`).length, 1);
+      const receipts = yield* sql`select * from oidc_callbacks`;
+      assert.equal(receipts.length, 1);
+      assert(!JSON.stringify(receipts).includes(page));
+      const viewer = yield* sessions.viewer(Headers.fromInput({ cookie: session }));
+      assert(viewer._tag === "SignedIn");
+      const other = sessions.cookie + "=" + (yield* sessions.start(viewer.userId));
+      assert.equal(
+        (yield* restarted.pipe(returned(other, false))).headers.location,
+        "/login?failure=OtherBrowser",
+      );
+      const finishNewer = yield* returnFromProvider(newer);
+      assert.equal((yield* restarted.pipe(finishNewer(session))).headers.location, "/settings");
+      yield* sessions.end(viewer.sessionHash);
+      assert.equal(
+        (yield* restarted.pipe(returned(session, false))).headers.location,
+        "/login?failure=OtherBrowser",
+      );
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a restart does not extend the ten minutes for a pending sign-in or its return page",
+  testEffect(() => {
+    const run = Effect.gen(function* () {
+      const { handler } = yield* providerSignIn({ email_verified: true });
+      const sessions = yield* DashboardSessions;
+      const sql = yield* SqlClient.SqlClient;
+      const start = handler.pipe(startProviderSignIn, Effect.flatMap(returnFromProvider));
+      const first = yield* start;
+      const pending = yield* start;
+      yield* TestClock.adjust("9 minutes");
+      const restarted = handler.pipe(Effect.provide(Layer.fresh(OidcSignIn.layer)));
+      const response = HttpServerResponse.toWeb(yield* restarted.pipe(first()));
+
+      const session = response.headers
+        .getSetCookie()
+        .find((value) => value.startsWith(sessions.cookie))
+        ?.split(";")[0];
+
+      assert(session);
+      yield* TestClock.adjust("1 minute");
+      assert.match((yield* restarted.pipe(pending())).headers.location, /failure=Expired/);
+      assert.equal(
+        (yield* restarted.pipe(first(session, false))).headers.location,
+        "/login?failure=OtherBrowser",
+      );
+      const next = yield* start;
+      assert.equal((yield* restarted.pipe(next())).headers.location, "/");
+      assert.equal((yield* sql`select 1 from oidc_callbacks`).length, 1);
+    });
+
+    return TestClock.withLive(Layer.build(services)).pipe(
+      Effect.flatMap((context) => Effect.provideContext(run, context)),
+    );
+  }),
+);
+
+test(
+  "a return path too long even without its query falls back to the dashboard",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler } = yield* providerSignIn({ email_verified: true });
+
+      const started = yield* handler.pipe(
+        startProviderSignInTo("/" + "x".repeat(5000) + "?view=mine"),
+      );
+
+      assert((HttpServerResponse.toWeb(started).headers.get("set-cookie")?.length ?? 0) < 4096);
+      const returned = yield* returnFromProvider(started);
+      assert.equal((yield* handler.pipe(returned())).headers.location, "/");
+    }).pipe(Effect.provide(services)),
+  ),
+);

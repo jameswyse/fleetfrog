@@ -134,6 +134,7 @@ import { oauthTokens } from "./0134_oauthTokens.ts";
 import { servicesOrdered } from "./0135_servicesOrdered.ts";
 import { insightVisits } from "./0136_insightVisits.ts";
 import { upgradeClone } from "./0137_upgradeClone.ts";
+import { oidcCallbacks } from "./0138_oidcCallbacks.ts";
 import { buildClearance } from "./0139_buildClearance.ts";
 
 export const migrations = {
@@ -273,5 +274,6 @@ export const migrations = {
   "0135_servicesOrdered": servicesOrdered,
   "0136_insightVisits": insightVisits,
   "0137_upgradeClone": upgradeClone,
+  "0138_oidcCallbacks": oidcCallbacks,
   "0139_buildClearance": buildClearance,
 };
