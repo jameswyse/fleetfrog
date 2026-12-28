@@ -86,7 +86,8 @@ export function localWork(
   const names = new Map(machines.map((machine) => [machine.id, machineLabel(machine)]));
   const selected = input.repositories && new Set(input.repositories);
   const query = input.query.trim().toLowerCase();
-  const counts = { all: 0, changes: 0, push: 0, untracked: 0, stashes: 0, cleanup: 0 };
+  const hidden = new Set(input.hidden);
+  const counts = { hidden: 0, all: 0, changes: 0, push: 0, untracked: 0, stashes: 0, cleanup: 0 };
   const matches: Array<{ row: LocalWorkRow; time: number }> = [];
 
   const duplicates = new Set<LocalWorkRow>();
@@ -102,32 +103,42 @@ export function localWork(
     }
 
     const cleanup = row.kind === "cleanup";
+    const isHidden = !cleanup && hidden.has(row.repository);
 
-    if (cleanup) {
-      counts.cleanup++;
-    } else {
-      counts.all++;
+    if (isHidden) {
+      counts.hidden++;
     }
 
-    if (row.changes) {
-      counts.changes++;
-    }
+    const visible = !isHidden || query !== "";
 
-    if (row.ahead) {
-      counts.push++;
-    }
+    if (visible) {
+      if (cleanup) {
+        counts.cleanup++;
+      } else {
+        counts.all++;
+      }
 
-    if (row.upstream) {
-      counts.untracked++;
-    }
+      if (row.changes) {
+        counts.changes++;
+      }
 
-    if (row.stashes) {
-      counts.stashes++;
+      if (row.ahead) {
+        counts.push++;
+      }
+
+      if (row.upstream) {
+        counts.untracked++;
+      }
+
+      if (row.stashes) {
+        counts.stashes++;
+      }
     }
 
     const { filter } = input;
 
     if (
+      (filter === "hidden" ? !isHidden : !visible) ||
       cleanup !== (filter === "cleanup") ||
       (filter === "changes" && !row.changes) ||
       (filter === "push" && !row.ahead) ||

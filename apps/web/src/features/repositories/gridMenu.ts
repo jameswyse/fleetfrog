@@ -42,7 +42,7 @@ function repositoryMenu(
 ): GridMenu {
   const { key } = repository;
 
-  const { fetch, pull, clone, pin, createGroup } = repositoryActions(
+  const { fetch, pull, clone, pin, visibility, createGroup } = repositoryActions(
     h,
     { fleet, repository, layout },
     {
@@ -52,7 +52,7 @@ function repositoryMenu(
       onPull: Message.OpenedDialog({ dialog: { action: "Pull", repository: key } }),
       onClone: Message.OpenedDialog({ dialog: { action: "Clone", repository: key } }),
       onCreateGroup: Message.RequestedGroup({ repository: key }),
-      onPin: onPlaceRepository,
+      onPlace: onPlaceRepository,
     },
   );
 
@@ -62,6 +62,7 @@ function repositoryMenu(
       [fetch, pull, clone],
       [
         pin,
+        visibility,
         ...moveToGroup(h, {
           groups: layout.groups,
           groupId: groupOf(layout, repository)?.id ?? null,

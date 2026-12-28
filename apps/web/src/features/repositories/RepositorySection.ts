@@ -100,7 +100,7 @@ export function SectionHeader(
                   "aria-controls": id,
                   title: searching ? "Sections stay open while you search" : undefined,
                 })
-                .disabled(searching)
+                .disabled(searching || props.filter === "hidden")
                 .on(
                   "click",
                   Message.ChangedLayout({ edit: { _tag: "Collapse", id, collapsed: !collapsed } }),

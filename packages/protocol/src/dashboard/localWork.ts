@@ -6,12 +6,21 @@ import { MachineId } from "../domain/machine.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 
 export const localWorkPageSize = 50;
-export const WorkFilter = Schema.Literals(["changes", "push", "untracked", "stashes", "cleanup"]);
+
+export const WorkFilter = Schema.Literals([
+  "changes",
+  "push",
+  "untracked",
+  "stashes",
+  "cleanup",
+  "hidden",
+]);
 export type WorkFilter = typeof WorkFilter.Type;
 
 export const LocalWorkQuery = Schema.Struct({
   query: Schema.String,
   machine: Schema.NullOr(MachineId),
+  hidden: Schema.optionalKey(Schema.Array(RepositoryKey)),
   repositories: Schema.NullOr(Schema.Array(RepositoryKey)),
   filter: Schema.NullOr(WorkFilter),
   page: Count,
@@ -60,6 +69,7 @@ export const LocalWorkPage = Schema.Struct({
     untracked: Count,
     stashes: Count,
     cleanup: Count,
+    hidden: Count,
   }),
   warnings: Schema.Array(
     Schema.Struct({

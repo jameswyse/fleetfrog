@@ -148,6 +148,20 @@ test("arrows skip collapsed sections and move focus without opening details", ()
   assert.match(scene.pending[0]?.command.args, { ref: { key: /aaaaaaaa/ } });
 });
 
+test("hiding a pinned repo leaves its pin intact for Hidden and search", () => {
+  const saved = { ...layout, pinned: [repository.key], hidden: [repository.key] };
+  const scene = startGrid({ ...props, layout: saved });
+  assert.equal(scene.query(shop), undefined);
+  scene.props({ ...props, layout: saved, filter: "hidden" });
+  assert(scene.query(shop));
+  scene.expect(button(/^Pinned/)).toBeDisabled();
+  scene.props({ ...props, layout: saved, query: "shop" });
+  assert(scene.query(shop));
+  scene.props(props);
+  scene.props({ ...props, filter: "hidden" });
+  assert.equal(scene.query(shop), undefined);
+});
+
 test("search reveals a collapsed group, disables collapse and distinguishes no matches", () => {
   const grouped = {
     ...layout,

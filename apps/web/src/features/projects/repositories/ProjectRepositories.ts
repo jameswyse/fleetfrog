@@ -31,7 +31,11 @@ import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
 import { repositoryMatches } from "../../repositories/repositoryFilter.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
-import { repositoryBar, repositorySearch } from "../../repositories/RepositoryToolbar.ts";
+import {
+  repositoryBar,
+  repositorySearch,
+  repositoryStates,
+} from "../../repositories/RepositoryToolbar.ts";
 import { RepositoryView, repositoryViewOptions } from "../../repositories/ViewControls.ts";
 import { addTo } from "../addTo.ts";
 import { icon } from "../directoryIcons.ts";
@@ -319,6 +323,7 @@ export const ProjectRepositories = Html.component({
       return h.section.class("@container space-y-3").children(
         heading,
         repositoryBar(h, {
+          states: repositoryStates,
           query,
           filter: chosen,
           shown: true,

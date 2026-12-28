@@ -18,6 +18,7 @@ import {
   placeGroup,
   setCollapsed,
   setPinned,
+  setHidden,
 } from "./layoutChanges.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
@@ -32,11 +33,13 @@ import type { ArrangedSection } from "./repositoryLayout.ts";
 
 export const Filter = Schema.Literals(["all", "changes", "out-of-sync"]);
 
+export const GridFilter = Schema.Literals([...Filter.literals, "hidden"]);
+
 export const GridOptions = Schema.Struct({
   fleet: RepositoryFleet,
   layout: RepositoryLayout,
   live: Schema.Boolean,
-  filter: Filter,
+  filter: GridFilter,
   query: Schema.String,
 });
 
@@ -66,6 +69,7 @@ export const GridEdit = Schema.TaggedUnion({
     sort: Schema.optionalKey(RepositorySort),
     groupByOwner: Schema.optionalKey(Schema.Boolean),
   },
+  Hide: { key: RepositoryKey, hidden: Schema.Boolean },
   Pin: { key: RepositoryKey, pinned: Schema.Boolean },
   Move: { key: RepositoryKey, groupId: Schema.NullOr(RepositoryGroupId) },
   Collapse: { id: Schema.String, collapsed: Schema.Boolean },
@@ -86,7 +90,11 @@ export const GridEdit = Schema.TaggedUnion({
   },
 });
 
-export const Placement = Schema.Union([GridEdit.cases.Pin, GridEdit.cases.Move]);
+export const Placement = Schema.Union([
+  GridEdit.cases.Pin,
+  GridEdit.cases.Move,
+  GridEdit.cases.Hide,
+]);
 
 type DropTarget = Pick<ArrangedSection, "id" | "section">;
 
@@ -118,14 +126,15 @@ function dropEdit(
 export function gridLayout(options: typeof GridOptions.Type, drag: GroupDrag | null) {
   const { fleet, layout, filter, query } = options;
   const searching = query.trim() !== "";
+  const hidden = new Set(layout.hidden);
   const dragged = findDragged(options, drag);
 
   const arrangement = arrangeRepositories({
     repositories: fleet.repositories,
     layout,
-    matches: (repository) => repositoryMatches({ repository, filter, query }),
+    matches: (repository) => repositoryMatches({ repository, filter, query, hidden }),
     filtering: searching || filter !== "all",
-    searching,
+    searching: searching || filter === "hidden",
     dragging: dragged?._tag === "Repository" ? dragged.repository : null,
   });
 
@@ -206,6 +215,7 @@ export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
 
                 return groups ? applyGroups(updated, groups) : updated;
               },
+              Hide: ({ key, hidden }) => setHidden(layout, key, hidden),
               Pin: ({ key, pinned }) => setPinned(layout, key, pinned),
               Move: ({ key, groupId }) => moveToGroup(layout, key, groupId),
               Collapse: ({ id, collapsed }) => setCollapsed(layout, id, collapsed),

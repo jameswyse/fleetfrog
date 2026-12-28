@@ -1,12 +1,14 @@
 import { summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 export type RepositoryFilter = "all" | "changes" | "out-of-sync";
 
 export function repositoryMatches(options: {
   readonly repository: Repository;
-  readonly filter: RepositoryFilter;
+  readonly filter: RepositoryFilter | "hidden";
+  readonly hidden?: ReadonlySet<RepositoryKey>;
   readonly query: string;
 }): boolean {
   const query = options.query.trim().toLowerCase();
@@ -17,6 +19,16 @@ export function repositoryMatches(options: {
       name.toLowerCase().includes(query),
     )
   ) {
+    return false;
+  }
+
+  const hidden = options.hidden?.has(options.repository.key) ?? false;
+
+  if (options.filter === "hidden") {
+    return hidden;
+  }
+
+  if (hidden && !query) {
     return false;
   }
 
