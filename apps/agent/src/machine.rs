@@ -73,7 +73,7 @@ fn assignment(text: &str, key: &str) -> Option<String> {
 }
 
 /// The name the user gave the machine: systemd's pretty hostname on Linux, the computer name on macOS.
-async fn read_pretty_name() -> Option<String> {
+pub async fn read_pretty_name() -> Option<String> {
     if is_mac() {
         let name = run_tool("scutil", &paths::home(), &["--get", "ComputerName"])
             .await

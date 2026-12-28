@@ -1,0 +1,276 @@
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSAccessibility, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSColor,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightRegular,
+    NSFontWeightSemibold, NSImageView, NSLineBreakMode, NSSegmentedControl, NSSwitch, NSTextField,
+    NSTitlePosition, NSView, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{NSPoint, NSSize, NSString, ns_string};
+
+use super::drawing::{Mood, colour_icon, draw_colour_frog, image, mono_icon, rect};
+use super::messages::Snapshot;
+use super::settings::IconStyle;
+use crate::machine::agent_build;
+use crate::process_memory::footprint;
+
+const WIDTH: f64 = 440.0;
+const HEIGHT: f64 = 356.0;
+const EDGE: f64 = 20.0;
+const PAD: f64 = 14.0;
+const FROG: NSSize = NSSize::new(64.0, 49.0);
+
+pub struct SettingsWindow {
+    window: Retained<NSWindow>,
+    visible: Retained<NSSwitch>,
+    icon: Retained<NSSegmentedControl>,
+    hub: Retained<NSTextField>,
+    agent_memory: Retained<NSTextField>,
+    menu_bar_memory: Retained<NSTextField>,
+}
+
+pub struct Actions {
+    pub target: Retained<AnyObject>,
+    pub visible: Sel,
+    pub icon: Sel,
+}
+
+struct Sheet {
+    root: Retained<NSView>,
+    mtm: MainThreadMarker,
+}
+
+impl Sheet {
+    fn label(&self, text: &str, size: f64, bold: bool, quiet: bool) -> Retained<NSTextField> {
+        let label = NSTextField::labelWithString(&NSString::from_str(text), self.mtm);
+        let weight = unsafe {
+            if bold {
+                NSFontWeightSemibold
+            } else {
+                NSFontWeightRegular
+            }
+        };
+
+        label.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
+            size, weight,
+        )));
+
+        if quiet {
+            label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        }
+
+        label.sizeToFit();
+        label
+    }
+
+    fn left(&self, view: &NSView, x: f64, top: f64) {
+        let height = view.frame().size.height;
+
+        view.setFrameOrigin(NSPoint::new(x, HEIGHT - top - height));
+        self.root.addSubview(view);
+    }
+
+    fn right(&self, view: &NSView, middle: f64) {
+        let size = view.frame().size;
+
+        self.left(
+            view,
+            WIDTH - EDGE - PAD - size.width,
+            middle - size.height / 2.0,
+        );
+    }
+
+    fn group(&self, top: f64, height: f64, lines: &[f64]) {
+        let area = rect(EDGE, HEIGHT - top - height, WIDTH - 2.0 * EDGE, height);
+        let group = NSBox::initWithFrame(NSBox::alloc(self.mtm), area);
+
+        group.setBoxType(NSBoxType::Custom);
+        group.setTitlePosition(NSTitlePosition::NoTitle);
+        group.setCornerRadius(12.0);
+        group.setBorderWidth(0.0);
+        group.setFillColor(&NSColor::quaternarySystemFillColor());
+        self.root.addSubview(&group);
+
+        for line in lines {
+            let area = rect(
+                EDGE + PAD,
+                HEIGHT - top - line,
+                WIDTH - 2.0 * (EDGE + PAD),
+                1.0,
+            );
+            let line = NSBox::initWithFrame(NSBox::alloc(self.mtm), area);
+
+            line.setBoxType(NSBoxType::Separator);
+            self.root.addSubview(&line);
+        }
+    }
+
+    fn name(&self, name: &str, middle: f64) {
+        let name = self.label(name, 13.0, false, false);
+
+        self.left(&name, EDGE + PAD, middle - name.frame().size.height / 2.0);
+    }
+
+    fn value(&self, name: &str, middle: f64) -> Retained<NSTextField> {
+        let value = self.label(" ", 13.0, false, true);
+        let height = value.frame().size.height;
+
+        value.setFrameSize(NSSize::new(250.0, height));
+        value.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+        value.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        value.setSelectable(true);
+        value.setAccessibilityLabel(Some(&NSString::from_str(name)));
+        self.name(name, middle);
+        self.right(&value, middle);
+        value
+    }
+}
+
+impl SettingsWindow {
+    pub fn new(mtm: MainThreadMarker, actions: &Actions) -> Self {
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                rect(0.0, 0.0, WIDTH, HEIGHT),
+                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        let sheet = Sheet {
+            root: NSView::new(mtm),
+            mtm,
+        };
+
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setTitle(ns_string!("FleetFrog Settings"));
+        window.setContentView(Some(&sheet.root));
+
+        let frog = NSImageView::imageViewWithImage(
+            &image(FROG, |area| draw_colour_frog(area, 8.5, Mood::Well)),
+            mtm,
+        );
+        let version = sheet.label(&format!("Version {}", agent_build()), 12.0, false, true);
+
+        frog.setFrameSize(FROG);
+        frog.setAccessibilityElement(false);
+        version.setSelectable(true);
+        sheet.left(&frog, EDGE + 4.0, 16.0);
+        sheet.left(
+            &sheet.label("FleetFrog", 17.0, true, false),
+            EDGE + 82.0,
+            20.0,
+        );
+        sheet.left(&version, EDGE + 82.0, 43.0);
+
+        sheet.group(84.0, 108.0, &[63.0]);
+
+        let visible = NSSwitch::new(mtm);
+        let help = sheet.label(
+            "You can turn it back on in this Mac's settings in the hub.",
+            11.0,
+            false,
+            true,
+        );
+
+        visible.sizeToFit();
+        visible.setAccessibilityLabel(Some(ns_string!("Show in menu bar")));
+        visible.setAccessibilityHelp(Some(&help.stringValue()));
+        sheet.name("Show in menu bar", 105.0);
+        sheet.left(&help, EDGE + PAD, 115.0);
+        sheet.right(&visible, 105.0);
+
+        let icon = NSSegmentedControl::new(mtm);
+
+        icon.setSegmentCount(2);
+
+        for (index, name, image) in [
+            (0, "Colour", colour_icon(Mood::Well)),
+            (1, "Mono", mono_icon()),
+        ] {
+            icon.setLabel_forSegment(&NSString::from_str(name), index);
+            icon.setImage_forSegment(Some(&image), index);
+        }
+
+        icon.sizeToFit();
+        icon.setAccessibilityLabel(Some(ns_string!("Icon")));
+        sheet.name("Icon", 169.5);
+        sheet.right(&icon, 169.5);
+
+        unsafe {
+            visible.setTarget(Some(&actions.target));
+            visible.setAction(Some(actions.visible));
+            icon.setTarget(Some(&actions.target));
+            icon.setAction(Some(actions.icon));
+        }
+
+        sheet.group(208.0, 126.0, &[42.0, 84.0]);
+
+        let hub = sheet.value("Hub", 229.0);
+        let agent_memory = sheet.value("Agent memory", 271.0);
+        let menu_bar_memory = sheet.value("Menu bar memory", 313.0);
+
+        window.center();
+
+        Self {
+            window,
+            visible,
+            icon,
+            hub,
+            agent_memory,
+            menu_bar_memory,
+        }
+    }
+
+    pub fn window(&self) -> &NSWindow {
+        &self.window
+    }
+
+    pub fn bring_forward(&self, mtm: MainThreadMarker) {
+        #[allow(
+            deprecated,
+            reason = "activate() can't bring a menu bar app's first window forward"
+        )]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        self.window.makeKeyAndOrderFront(None);
+    }
+
+    pub fn chosen_visible(&self) -> bool {
+        self.visible.state() == NSControlStateValueOn
+    }
+
+    pub fn chosen_icon(&self) -> IconStyle {
+        if self.icon.selectedSegment() == 1 {
+            IconStyle::Mono
+        } else {
+            IconStyle::Colour
+        }
+    }
+
+    pub fn show(&self, snapshot: &Snapshot) {
+        self.visible.setState(if snapshot.visible {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        self.icon
+            .setSelectedSegment(isize::from(snapshot.icon == IconStyle::Mono));
+        self.hub
+            .setStringValue(&NSString::from_str(&snapshot.hub_name));
+        self.measure();
+    }
+
+    pub fn measure(&self) {
+        for (field, process) in [
+            (&self.agent_memory, std::os::unix::process::parent_id()),
+            (&self.menu_bar_memory, std::process::id()),
+        ] {
+            let text = footprint(process).map_or("Unknown".into(), |bytes| {
+                format!("{:.0} MB", bytes as f64 / 1_048_576.0)
+            });
+
+            field.setStringValue(&NSString::from_str(&text));
+        }
+    }
+}

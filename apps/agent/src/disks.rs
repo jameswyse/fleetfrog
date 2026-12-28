@@ -449,7 +449,7 @@ async fn read_linux_disks(
     disks
 }
 
-async fn read_mac_home() -> Vec<Disk> {
+pub async fn read_mac_home() -> Vec<Disk> {
     let home = paths::home();
     let volume_folder = home.clone();
     let (space, volume) = tokio::join!(

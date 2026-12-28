@@ -26,6 +26,7 @@ use crate::limits::{self, FailingHomes};
 use crate::live_usage;
 use crate::log;
 use crate::machine::{UsageReader, read_machine_info};
+use crate::menu_bar::MenuBar;
 use crate::process::Cancel;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, FolderOutcome,
@@ -62,7 +63,7 @@ pub enum AgentStopped {
     },
 }
 
-fn read_capabilities() -> AgentCapabilities {
+fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
     let policy = load_policy();
 
     AgentCapabilities {
@@ -81,7 +82,7 @@ fn read_capabilities() -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
-        menu_bar_visible: None,
+        menu_bar_visible: menu_bar.visible(),
     }
 }
 
@@ -163,6 +164,7 @@ struct Session {
     program_readers: Mutex<Vec<JoinHandle<()>>>,
     program_readers_stop: crate::process::Cancel,
     recovery: Arc<update::Recovery>,
+    menu_bar: MenuBar,
     restart: watch::Sender<Option<PathBuf>>,
 }
 
@@ -372,6 +374,7 @@ impl Session {
                     if collection_changed {
                         self.collected_tools
                             .send_replace(next.collect_sessions.clone());
+                        self.menu_bar.forget_readings();
                         self.limit_tools.send_replace(next.tools_with_limits());
                     }
 
@@ -473,8 +476,7 @@ impl Session {
             } => self.measure_disk_use(request_id, repositories_only.unwrap_or(false)),
             HubCommand::StopMeasuringDiskUse {} => self.disk_use.lock().unwrap().cancel(),
             HubCommand::Update { version } => self.update(version),
-            #[cfg(test)]
-            HubCommand::SetMenuBar { .. } => {}
+            HubCommand::SetMenuBar { visible } => self.menu_bar.set_visible(visible),
         }
     }
 
@@ -526,6 +528,7 @@ impl Session {
 
         log::info(&format!("Updating the agent to {version}"));
         self.track(tokio::spawn(async move {
+            let _shown = session.menu_bar.show_update(&version);
             let installed = if load_policy().is_ok_and(|policy| policy.allows(Tier::Update)) {
                 update::install(&version, update::Source::Agent(session.recovery.installed.clone())).await
             } else {
@@ -603,6 +606,7 @@ impl Session {
 struct Pending {
     reports: PendingReports,
     recovery: Arc<update::Recovery>,
+    menu_bar: MenuBar,
 }
 
 /// One connection to the hub: follows its commands until the connection ends.
@@ -652,6 +656,7 @@ async fn run_session(
         folders.clone(),
         default_trash_directory(),
         pending.reports.clone(),
+        pending.menu_bar.clone(),
     );
     let session = Arc::new(Session {
         client: client.clone(),
@@ -679,6 +684,7 @@ async fn run_session(
         program_readers: Mutex::new(Vec::new()),
         program_readers_stop: crate::process::Cancel::new(),
         recovery: pending.recovery.clone(),
+        menu_bar: pending.menu_bar.clone(),
         restart: watch::channel(None).0,
     });
     let mut restart = session.restart.subscribe();
@@ -687,7 +693,7 @@ async fn run_session(
     session.track(tokio::spawn(
         async move { recovery.report(&reporting).await },
     ));
-    let capabilities = read_capabilities();
+    let capabilities = read_capabilities(&pending.menu_bar);
 
     warn_if_unreadable(&capabilities);
     session.track(tokio::spawn(Collector::start(
@@ -702,6 +708,9 @@ async fn run_session(
         client.clone(),
         session.live_usage_seconds.subscribe(),
     )));
+    session.track(tokio::spawn(
+        pending.menu_bar.clone().read_from_hub(client.clone()),
+    ));
 
     session.program_readers.lock().unwrap().extend([
         tokio::spawn(t3_code::report(
@@ -760,11 +769,14 @@ async fn run_session(
         let schedule = session.schedule.clone();
         let mut advertised = capabilities.clone();
         let recovery = pending.recovery.clone();
+        let menu_bar = pending.menu_bar.clone();
 
         tokio::spawn(async move {
             loop {
                 match client.call(AgentRequest::Heartbeat(())).await {
                     Ok(_) => {
+                        menu_bar.heard_from_hub();
+
                         let connected = schedule
                             .lock()
                             .unwrap()
@@ -778,11 +790,9 @@ async fn run_session(
                     Err(error) => log::warning("Could not send a heartbeat", error),
                 }
 
-                let current = read_capabilities();
+                let current = read_capabilities(&menu_bar);
 
-                if current.policy_readable != advertised.policy_readable
-                    || current.allowed_tiers != advertised.allowed_tiers
-                {
+                if current != advertised {
                     warn_if_unreadable(&current);
 
                     match client
@@ -792,11 +802,16 @@ async fn run_session(
                         .await
                     {
                         Ok(_) => advertised = current,
-                        Err(error) => log::warning("Could not advertise the policy", error),
+                        Err(error) => {
+                            log::warning("Could not tell the hub what this machine allows", error)
+                        }
                     }
                 }
 
-                tokio::time::sleep(HEARTBEAT).await;
+                tokio::select! {
+                    () = tokio::time::sleep(HEARTBEAT) => {}
+                    () = menu_bar.visibility_changed() => {}
+                }
             }
         })
     };
@@ -829,6 +844,11 @@ async fn run_session(
 
     usage.abort();
     heartbeat.abort();
+
+    if matches!(end, SessionEnd::Disconnected(_)) {
+        session.menu_bar.lost_hub();
+    }
+
     session.shut_down().await;
 
     match session.restart.borrow().clone() {
@@ -881,21 +901,33 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
 
     let pending = Pending {
         reports: PendingReports::default(),
+        menu_bar: MenuBar::start(&config.agent_url, recovery.installed.clone()),
         recovery,
     };
+    let stopped = keep_connecting(&config, &stopping, &pending).await;
+
+    pending.menu_bar.stop().await;
+    stopped
+}
+
+async fn keep_connecting(
+    config: &AgentConfig,
+    stopping: &Cancel,
+    pending: &Pending,
+) -> AgentStopped {
     let usage_reader = UsageReader::default();
     let failing_limits = FailingHomes::default();
     let agent_versions = AnsweredVersions::default();
-    let collected = Progress::load(&config).await;
+    let collected = Progress::load(config).await;
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
         let started = Instant::now();
 
         match run_session(
-            &config,
-            &stopping,
-            &pending,
+            config,
+            stopping,
+            pending,
             &usage_reader,
             &failing_limits,
             &agent_versions,
@@ -909,6 +941,8 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
             SessionEnd::Closed => log::info("The hub closed the connection"),
             SessionEnd::Disconnected(reason) => log::warning("Disconnected from hub", reason),
         }
+
+        pending.menu_bar.lost_hub();
 
         if started.elapsed() > HEALTHY_CONNECTION {
             delay = FIRST_RETRY_DELAY;

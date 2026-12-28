@@ -13,7 +13,7 @@ mod ssh;
 pub mod terminal;
 pub mod this_machine;
 mod values;
-mod views;
+pub mod views;
 
 use crate::{config, runtime, service};
 use page::Page;

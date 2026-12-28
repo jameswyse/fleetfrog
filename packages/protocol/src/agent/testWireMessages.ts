@@ -672,7 +672,7 @@ const ahead = {
 
 const behind = {
   name: "5 hours",
-  usedPercent: 10,
+  usedPercent: 10.5,
   resetsAt: at,
   pace: { passed: 0.5, difference: -40, runsOutAt: null },
 };
@@ -958,7 +958,7 @@ export const wireMessages = {
           tool,
           plan: null,
           readAt: at,
-          windows: [{ name: "Limit", usedPercent: 100, resetsAt: null, pace: null }],
+          windows: [{ name: "Limit", usedPercent: 99.5, resetsAt: null, pace: null }],
         })),
       },
       {
