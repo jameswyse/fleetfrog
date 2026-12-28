@@ -47,6 +47,7 @@ export class AgentUpdates extends Context.Service<
       readonly machineId: MachineId;
       readonly version: string;
       readonly message: string;
+      readonly rolledBack?: boolean;
     }) => Effect.Effect<void, StorageError>;
     readonly connected: (agent: {
       readonly machineId: MachineId;
@@ -152,7 +153,12 @@ export class AgentUpdates extends Context.Service<
             version: targetVersion,
           });
         }),
-        fail: Effect.fn("AgentUpdates.fail")(function* ({ machineId, version, message }) {
+        fail: Effect.fn("AgentUpdates.fail")(function* ({
+          machineId,
+          version,
+          message,
+          rolledBack,
+        }) {
           yield* Effect.logWarning("The agent couldn't update.").pipe(
             Effect.annotateLogs({ machineId }),
           );
@@ -160,11 +166,16 @@ export class AgentUpdates extends Context.Service<
           const at = yield* DateTime.now;
 
           yield* machines.changeAgentUpdate(machineId, ({ update }) => {
-            if (update?._tag !== "Failed" || update.version !== version) {
-              return failed({ version, failures: update?.failures ?? 0 }, { message, at });
+            const failure =
+              update?._tag === "Failed" && update.version === version
+                ? update
+                : failed({ version, failures: update?.failures ?? 0 }, { message, at });
+
+            if (rolledBack) {
+              return { ...failure, message, rolledBack: true };
             }
 
-            return update.message === message ? update : { ...update, message };
+            return failure.message === message ? failure : { ...failure, message };
           });
         }),
         connected: Effect.fn("AgentUpdates.connected")(function* ({ machineId, agentVersion }) {

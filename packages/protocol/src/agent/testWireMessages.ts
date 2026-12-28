@@ -933,5 +933,8 @@ export const wireMessages = {
   ),
   Heartbeat: rpc([null]),
   TargetVersion: rpc([null], [{ version }]),
-  ReportUpdateFailure: rpc([{ version, message }]),
+  ReportUpdateFailure: rpc([
+    { version, message },
+    { version, message, rolledBack: true },
+  ]),
 };
