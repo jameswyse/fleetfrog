@@ -12,11 +12,6 @@ export const CollectedSessions = Schema.Struct({
   held: SessionCounts,
 });
 
-export const CollectedText = Schema.Struct({
-  sessions: Schema.String,
-  days: Schema.NullOr(Schema.String),
-});
-
 function describeDays(held: ReadonlyArray<{ startedAt: string | null; activeAt: string | null }>) {
   const times = held
     .flatMap(({ startedAt, activeAt }) => [startedAt, activeAt])
@@ -27,15 +22,10 @@ function describeDays(held: ReadonlyArray<{ startedAt: string | null; activeAt: 
 
 const countSessions = (sessions: number) => `${sessions.toLocaleString()} collected`;
 
-export const longCollectedText: typeof CollectedText.Type = {
-  sessions: countSessions(10_000),
-  days: dateOnly.formatRange(new Date(2025, 8, 28), new Date(2026, 8, 28)),
-};
-
 export function collectedText(
   counts: typeof CollectedSessions.Type | null,
   { machine, tool }: { readonly machine: MachineId; readonly tool: HistoryTool },
-): typeof CollectedText.Type | null {
+) {
   const reported = counts?.reported
     .find((report) => report.machine === machine)
     ?.counts.some((count) => count.tool === tool);

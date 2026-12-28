@@ -1688,3 +1688,127 @@ async fn guarded_stash_respects_the_archive_folder_even_with_a_matching_head() {
     );
     world.stop().await;
 }
+
+async fn request_clone(world: &World, url: &str, destination: &str) -> Value {
+    let index = world.state().outcomes.len();
+    world.send(json!({
+        "_tag":"RunAction","runId":format!("clone-{index}"),
+        "request":{"_tag":"Clone","url":url,"destination":destination}
+    }));
+    world
+        .until("the clone decision", |s| s.outcomes.len() > index)
+        .await;
+    world.state().outcomes[index].clone()
+}
+
+#[tokio::test]
+async fn local_clone_rules_limit_hosts_and_resolved_destinations() {
+    let mut world = World::new().await;
+    world.repository("Projects/existing", None);
+    std::fs::create_dir(world.path("Projects/team")).unwrap();
+    std::os::unix::fs::symlink("../existing", world.path("Projects/team/link")).unwrap();
+    world.write("config/policy.json", r#"{"allowedTiers":["git"]}"#, 0);
+    world.program(
+        "git",
+        r#"#!/bin/sh
+case " $* " in
+  *" clone "*) printf '%s\n' "$@" > "$HOME/clone-args"; exit 0 ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+    );
+    world.start();
+    world
+        .until("a scan", |state| !state.reports.is_empty())
+        .await;
+
+    let old = request_clone(
+        &world,
+        "git@other.example.test:org/repo",
+        "~/Projects/other",
+    )
+    .await;
+    assert_eq!(old["result"]["_tag"], "Cloned", "{old}");
+    let clone_args = || std::fs::read_to_string(world.path("clone-args")).unwrap();
+    let original = clone_args();
+    assert!(!original.contains("followRedirects"));
+    assert!(!original.contains("--template="));
+    let url = "https://code.example.test/org/repo.git";
+    let target = "~/Projects/team/repo";
+    let refuses = async |remote: &str, folder: &str, rule: &str| {
+        let outcome = request_clone(&world, remote, folder).await;
+        assert!(
+            outcome["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(rule)),
+            "{outcome}"
+        );
+    };
+    let file = "config/clone.json";
+    world.write(file, r#"{"host":[]}"#, 0);
+    world.write("config/policy.json", "broken policy", 0);
+    let change = world
+        .command(&["agent", "allow", "git"])
+        .status()
+        .await
+        .unwrap();
+    assert!(change.success());
+    refuses(url, target, "clone.json").await;
+    for invalid in [
+        r#"{"hosts":null}"#,
+        r#"{"destinations":"~/Projects"}"#,
+        "null",
+        "[]",
+        "{",
+    ] {
+        world.write(file, invalid, 0);
+        refuses(url, target, "clone.json").await;
+    }
+    world.write(
+        file,
+        r#"{"hosts":["Code.example.test"],"destinations":["~/Projects/team"]}"#,
+        0,
+    );
+    for remote in [
+        "git@other.example.test:org/repo",
+        "https://code.example.test.other.test/org/repo",
+        "other.example.test:org@code.example.test:repo",
+        "git@code.example.test:org/[repo]",
+        "ssh://git@code.example.test/org/%5Brepo%5D",
+    ] {
+        refuses(remote, target, "clone.hosts").await;
+    }
+    refuses(url, "~/Projects/teamwork/repo", "clone.destinations").await;
+    refuses(url, "~/Projects/team/link/repo", "clone.destinations").await;
+
+    for config in [
+        "[includeIf \"gitdir:~/Projects/team/\"]\npath = ~/team-config\n",
+        "[url \"https://other.example.test/\"]\ninsteadOf = https://code.example.test/\n",
+        "[http \"https://code.example.test/\"]\nfollowRedirects = true\n",
+    ] {
+        world.write("gitconfig", config, 0);
+        refuses(url, target, "clone.hosts").await;
+    }
+    assert_eq!(clone_args(), original);
+
+    world.write("gitconfig", "", 0);
+    let approved = request_clone(&world, url, target).await;
+    assert_eq!(approved["result"]["_tag"], "Cloned", "{approved}");
+    let args = clone_args();
+    assert!(args.contains("http.followRedirects=false"), "{args}");
+    assert!(args.contains("clone\n--template=\n"), "{args}");
+    for ssh in [
+        "git@code.example.test:org/repo",
+        "ssh://git@code.example.test/org/repo",
+    ] {
+        let approved = request_clone(&world, ssh, target).await;
+        assert_eq!(approved["result"]["_tag"], "Cloned", "{approved}");
+    }
+
+    world.write(file, r#"{"hosts":[]}"#, 0);
+    refuses(url, target, "clone.hosts").await;
+    world.write(file, r#"{"destinations":[]}"#, 0);
+    refuses(url, target, "clone.destinations").await;
+
+    world.stop().await;
+}

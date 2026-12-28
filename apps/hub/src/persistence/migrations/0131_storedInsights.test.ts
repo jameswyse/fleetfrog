@@ -40,7 +40,7 @@ test(
       yield* save(other);
       yield* save(owner);
       yield* sql`update history_sessions set events=2,target=2`;
-      assert.equal((yield* sql`select 1 from insight_reports`).length, 2);
+      assert.equal((yield* sql`select 1 from insight_reports where report is not null`).length, 2);
 
       for (const change of [
         sql`update history_sessions set assigned_project='orchard'`,
@@ -50,8 +50,13 @@ test(
         sql`delete from history_sessions`,
       ]) {
         yield* change;
-        assert.deepEqual(yield* sql`select owner from insight_reports`, [{ owner: other }]);
-        yield* save(owner);
+        assert.deepEqual(yield* sql`select owner from insight_reports where report is not null`, [
+          { owner: other },
+        ]);
+        assert.deepEqual(yield* sql`select report from insight_reports where owner=${owner}`, [
+          { report: null },
+        ]);
+        yield* sql`update insight_reports set report='{}',version='1' where owner=${owner}`;
       }
 
       yield* sql`delete from users where id=${owner}`;

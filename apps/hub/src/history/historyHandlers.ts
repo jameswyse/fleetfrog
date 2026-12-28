@@ -1,4 +1,4 @@
-import { Cache, Effect } from "effect";
+import { Cache, DateTime, Effect, Option, Stream, SubscriptionRef } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
@@ -6,8 +6,11 @@ import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboar
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { githubAccount, GithubReadings, readingsFrom } from "../github/githubReadings.ts";
+import { GithubStore } from "../github/githubStore.ts";
 import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { listProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
@@ -26,7 +29,11 @@ import {
   insightsReport,
 } from "./insights/readInsights.ts";
 import { readSkillInsights } from "./insights/readSkillInsights.ts";
-import { makeInsightRefresh, readStoredInsights } from "./insights/storedInsights.ts";
+import {
+  keepPreparingInsights,
+  makeInsightRefresh,
+  readStoredInsights,
+} from "./insights/storedInsights.ts";
 import {
   readLastSuccessfulCommand,
   readRecentSessions,
@@ -57,6 +64,9 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
     const feed = yield* FleetFeed;
+    const github = yield* GithubReadings;
+    const users = yield* UserStore;
+    const { connection } = yield* GithubStore;
     const timeZones = yield* databaseTimeZones;
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
@@ -134,6 +144,14 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const skills = yield* makeInsightRefresh(readSkillInsights);
     const sectionReport = yield* makeInsightRefresh(readInsightSection);
 
+    yield* keepPreparingInsights({
+      overview,
+      skills,
+      tools: sectionReport,
+      turns: sectionReport,
+      filters: sectionReport,
+    });
+
     return HistoryRpcs.of({
       Sessions: (input) => read((reader) => readSessions(reader, input)),
       LastSuccessfulCommand: (input) => read((reader) => readLastSuccessfulCommand(reader, input)),
@@ -155,7 +173,29 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           return report;
         }
 
-        return withPullRequests(report, yield* readableRepositories);
+        const readable = yield* readableRepositories;
+        const settings = yield* SubscriptionRef.get(connection);
+        const readings = readingsFrom(settings, yield* SubscriptionRef.get(github));
+
+        const restricted = readable.some(
+          ({ key }) => readings.repositories.get(key)?.details?.restricted.length,
+        );
+
+        if (!settings || !restricted) {
+          return withPullRequests(report, readable, readings);
+        }
+
+        const { owner } = yield* CurrentCaller;
+        const viewer = yield* Stream.runHead(users.githubViewer(owner)).pipe(rpcStorage);
+
+        const account = githubAccount(
+          Option.getOrNull(viewer),
+          settings.connections,
+          readings,
+          yield* DateTime.now,
+        );
+
+        return withPullRequests(report, readable, readings, account);
       }),
       StoredInsights: Effect.fnUntraced(function* ({ tab, ...input }) {
         const timeZone = yield* knownTimeZone(input.timeZone);
@@ -167,7 +207,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       InsightOverview: Effect.fnUntraced(function* (input) {
         const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
 
-        return yield* overview(
+        return yield* overview.read(
           scope,
           "overview",
           readSnapshot((reader) => readInsightOverview(reader, scope)),
@@ -188,7 +228,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
 
         const part = section === "skills" ? "filters" : section;
 
-        return yield* sectionReport(
+        return yield* sectionReport.read(
           scope,
           part,
           read((reader) => readInsightSection(reader, scope, part)),
@@ -197,7 +237,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       SkillInsights: Effect.fnUntraced(function* (input) {
         const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
 
-        return yield* skills(
+        return yield* skills.read(
           scope,
           "skills",
           read((reader) => readSkillInsights(reader, scope)),

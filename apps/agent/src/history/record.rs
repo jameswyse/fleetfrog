@@ -11,7 +11,6 @@ use crate::files::replace_private;
 use crate::protocol::{HistoryPosition, HistoryTool, Recording};
 use crate::{instance, paths};
 
-const PARSER_VERSION: u32 = 3;
 const LAST_PARSER_OF_ORIGINAL_EVENTS: u32 = 2;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -143,7 +142,7 @@ impl Record {
         let is_settled =
             form == EventForm::Original && entry.parser == LAST_PARSER_OF_ORIGINAL_EVENTS;
 
-        (entry.parser == PARSER_VERSION || is_settled) && entry.end.is_in(form)
+        (entry.parser == entry.end.parser_version() || is_settled) && entry.end.is_in(form)
     }
 
     fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
@@ -285,7 +284,7 @@ impl Record {
         self.files.insert(
             file.path.clone(),
             Entry {
-                parser: PARSER_VERSION,
+                parser: scan.end.parser_version(),
                 size: file.size,
                 modified: file.modified,
                 inode: file.inode,

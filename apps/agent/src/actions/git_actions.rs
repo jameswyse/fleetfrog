@@ -2,12 +2,16 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use crate::git::{self, CheckoutLocation, remote::cloneable_url};
+use crate::config::load_clone_rules;
+use crate::git::{
+    self, CheckoutLocation,
+    remote::{cloneable_url, remote_identity},
+};
 use crate::paths::{self, DestinationCheck};
 use crate::process::{Cancel, CommandFailed, GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
     ActionOutcome, ActionResult, BranchAtCommit, Count, DELETED_BRANCH_PREFIX, GitStatus, Head,
-    SkipReason, SkippedBranch, failed, parse_deleted_ref, skipped, succeeded,
+    RepositoryIdentity, SkipReason, SkippedBranch, failed, parse_deleted_ref, skipped, succeeded,
 };
 use crate::silent_drives::ask;
 use crate::time::{Utc, stash_date};
@@ -633,6 +637,84 @@ pub fn destination_problem(check: &DestinationCheck) -> Option<&'static str> {
     }
 }
 
+fn allowed_clone_host(hosts: &[String], url: &str) -> bool {
+    if !url.starts_with("https://") && url.contains(['[', ']', '%']) {
+        return false;
+    }
+    let allowed = |host: &str| {
+        hosts
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(host))
+    };
+    if url.contains("://") {
+        return matches!(remote_identity(url), Some(RepositoryIdentity::Remote { host, .. }) if allowed(&host));
+    }
+    let Some((authority, path)) = url.split_once(':') else {
+        return false;
+    };
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    !path.starts_with(':') && !host.is_empty() && allowed(host)
+}
+
+async fn restrict_clone_host(
+    action: &mut GitAction<'_>,
+    hosts: &[String],
+    url: &str,
+) -> Result<(), GitError> {
+    if !allowed_clone_host(hosts, url) {
+        return Err(GitError::Failed(
+            "This machine's clone.hosts rule doesn't allow that remote host.".into(),
+        ));
+    }
+    let keys = run_git(action.cwd, &["config", "--list", "--name-only", "--null"]).await?;
+    if keys.split('\0').any(|key| key.starts_with("includeif.")) {
+        return Err(GitError::Failed(
+            "This machine's clone.hosts rule can't verify conditional Git settings.".into(),
+        ));
+    }
+    let rewritten = run_git(action.cwd, &["ls-remote", "--get-url", "--", url]).await?;
+    let remote = rewritten.trim_end();
+    if cloneable_url(remote).as_deref() != Some(remote) || !allowed_clone_host(hosts, remote) {
+        return Err(GitError::Failed(
+            "This machine's clone.hosts rule doesn't allow the remote Git would use.".into(),
+        ));
+    }
+    if remote.starts_with("https://") {
+        let setting = "http.followRedirects=false";
+        let redirects = run_git(
+            action.cwd,
+            &[
+                "-c",
+                setting,
+                "config",
+                "--get-urlmatch",
+                "http.followRedirects",
+                remote,
+            ],
+        )
+        .await?;
+        if redirects.trim() != "false" {
+            return Err(GitError::Failed(
+                "This machine's clone.hosts rule doesn't allow Git to follow redirects.".into(),
+            ));
+        }
+        action.args.splice(0..0, ["-c".into(), setting.into()]);
+    }
+    Ok(())
+}
+
+fn allowed_clone_destination(folders: &[String], target: &str, resolved: &str, home: &str) -> bool {
+    folders.iter().any(|folder| {
+        let paths::FolderPathCheck::Valid(folder) = paths::check_folder_path(folder, home) else {
+            return false;
+        };
+        paths::is_below(target, &folder)
+            && paths::resolve_existing(&folder).is_ok_and(|root| paths::is_below(resolved, &root))
+    })
+}
+
 /// Why a destination that passed the path checks still can't be cloned into, or None when it can.
 /// Its discovery folder must exist, it must not, and with symbolic links resolved it must still
 /// pass the path checks, so a link can't lead the clone elsewhere.
@@ -641,6 +723,7 @@ fn clone_destination_problem(
     root: &str,
     home: &str,
     archive: Option<&str>,
+    destinations: Option<&[String]>,
 ) -> std::io::Result<Option<String>> {
     if !std::fs::metadata(root).is_ok_and(|found| found.is_dir()) {
         return Ok(Some(format!(
@@ -653,12 +736,15 @@ fn clone_destination_problem(
     }
 
     let resolved_root = std::fs::canonicalize(root)?.to_string_lossy().into_owned();
-    let check = paths::check_clone_destination(
-        &paths::resolve_existing(target)?,
-        home,
-        &[resolved_root],
-        archive,
-    );
+    let resolved = paths::resolve_existing(target)?;
+    if let Some(folders) = destinations
+        && !allowed_clone_destination(folders, target, &resolved, home)
+    {
+        return Ok(Some(
+            "This machine's clone.destinations rule doesn't allow that folder.".into(),
+        ));
+    }
+    let check = paths::check_clone_destination(&resolved, home, &[resolved_root], archive);
 
     Ok(destination_problem(&check).map(String::from))
 }
@@ -680,13 +766,35 @@ pub async fn clone_repository(
         ));
     }
 
+    let rules = match load_clone_rules() {
+        Ok(rules) => rules,
+        Err(reason) => return Ok(failed(reason)),
+    };
+    let mut action = GitAction::new(
+        home,
+        &["clone", "--progress", "--", url, target],
+        context.output,
+    );
+
+    if let Some(hosts) = &rules.hosts {
+        action.args.insert(1, "--template=".into());
+        restrict_clone_host(&mut action, hosts, url).await?;
+    }
+
     let root = paths::expand_home(root, home);
     let problem = {
+        let destinations = rules.destinations;
         let [target, root, home] = [target, &root, home].map(String::from);
         let archive = archive.map(String::from);
 
         ask(&root.clone(), move || {
-            clone_destination_problem(&target, &root, &home, archive.as_deref())
+            clone_destination_problem(
+                &target,
+                &root,
+                &home,
+                archive.as_deref(),
+                destinations.as_deref(),
+            )
         })
         .await
         .map_err(CommandFailed::from)?
@@ -700,12 +808,6 @@ pub async fn clone_repository(
     if !crate::checkout_disks::destinations_available(&[target]).await {
         return Ok(failed(crate::silent_drives::NOT_ANSWERING));
     }
-
-    let mut action = GitAction::new(
-        home,
-        &["clone", "--progress", "--", url, target],
-        context.output,
-    );
 
     // Only the transports the URL check allows, including for anything the clone fetches.
     action.environment = &[("GIT_ALLOW_PROTOCOL", "https:ssh")];

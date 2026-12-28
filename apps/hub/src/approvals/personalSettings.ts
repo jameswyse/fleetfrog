@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { ResultClaim } from "@fleetfrog/protocol/dashboard/settingApproval";
+import { DisplayChange, ResultClaim } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -52,12 +52,7 @@ export const personalSettings = Effect.gen(function* () {
   const { demo } = yield* HubConfig;
 
   const display = Effect.fnUntraced(function* (owner: UserId) {
-    return Struct.pick(yield* preferences.get(owner), [
-      "colorScheme",
-      "fahrenheit",
-      "blurPersonal",
-      "libraryScripts",
-    ]);
+    return Struct.pick(yield* preferences.get(owner), Struct.keys(DisplayChange.fields));
   });
 
   const account = Effect.fnUntraced(function* (owner: UserId) {
@@ -224,6 +219,10 @@ export const personalSettings = Effect.gen(function* () {
           name: scripts ? "Run scripts in Library pages" : "Show emails and usernames",
           target: "preferences",
           revision: revision("preferences", current),
+          identity: revision(
+            "preferences",
+            Struct.pick(current, ["colorScheme", "fahrenheit", "blurPersonal", "libraryScripts"]),
+          ),
           values: {},
           problem: (scripts ? current.libraryScripts : !current.blurPersonal)
             ? "This preference is already set."

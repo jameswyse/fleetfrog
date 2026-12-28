@@ -135,6 +135,10 @@ function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
 }
 
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "ClearRebuildable") {
+    return "Build folders";
+  }
+
   if (findings._tag === "ChangeSettings") {
     return phase === "Waiting" ? "What will change" : "What you approved";
   }
@@ -220,7 +224,13 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   return count === 0 ? "No changes to discard" : `${loss} ${verb} ${done}`;
 }
 
-export function howItIsLost(findings: ApprovalFindings) {
+export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "ClearRebuildable") {
+    return phase === "Waiting"
+      ? "Everything in these folders will be deleted for good, including any files you saved there."
+      : null;
+  }
+
   if (findings._tag === "ChangeSettings") {
     return null;
   }
@@ -350,6 +360,7 @@ const nothingTitles = {
   DeleteRecord: "Nothing was deleted",
   DeleteSession: "Nothing was deleted",
   DeleteLibraryVersion: "Nothing was deleted",
+  ClearRebuildable: "No build files were cleared",
   DeleteCopy: "Nothing was deleted",
   RemoveWorktree: "Nothing was removed",
   EmptyTrash: "Nothing was deleted",
@@ -365,6 +376,7 @@ const mayBePartDone = {
   DeleteRecord: "Check whether it was deleted.",
   DeleteSession: "Check whether it was deleted.",
   DeleteLibraryVersion: "Check whether it was deleted.",
+  ClearRebuildable: "Some build files may already be gone.",
   DeleteCopy: "Some files may already be gone.",
   RemoveWorktree: "It may be partly removed.",
   EmptyTrash: "Some files may already be gone.",
@@ -380,6 +392,10 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
 
   if (action === "Discard") {
     return "The changes are in the Trash.";
+  }
+
+  if (action === "ClearRebuildable") {
+    return "The code is still there. You may need to reinstall dependencies or rebuild.";
   }
 
   if (result._tag === "WorktreeRemoved" && result.stashedFiles > 0) {
@@ -452,6 +468,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   if (done > 0 && kept > 0) {
     const { summary, detail } = describeOutcome(outcome);
 
+    if (action === "ClearRebuildable") {
+      return {
+        title: `Cleared build files in ${done} of ${plural(done + kept, "copy", "copies")}`,
+        lead: approved,
+        text: detail ?? summary,
+        trash: false,
+      };
+    }
+
     return {
       title: `${done.toLocaleString()} of ${plural(done + kept, "item")} deleted`,
       lead: approved,
@@ -503,6 +528,7 @@ const untouched = {
   DeleteLibraryVersion: () => "This request didn't delete the version",
   Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,
   DeleteLibraryItem: ({ name }) => `${name} is still in the Library`,
+  ClearRebuildable: () => "No build files were cleared",
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
   RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,
   EmptyTrash: () => "Nothing was deleted from the Trash",

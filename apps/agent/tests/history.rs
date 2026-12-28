@@ -4989,7 +4989,7 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
         update message set data=json_set(data,'$.anchor.boundaryMessageId',id) where id='copy-answer';
         update message set data=json_set(data,'$.reasoningLevel','low') where id in ('step','answer');
         insert into model_usage values
-          ('answer-request','orchard','answer','main_turn','zai-api','glm-5.3',1780480807000,500,40,10,300,0,null,'first');
+          ('answer-request','orchard','answer','main_turn','zai-api','glm-5.3',1780480807000,500,40,10,300,0,null,'first',null,540);
         insert into message values
           ('after-reply','copy',1780480808100,1780480808100,'{"role":"user","time":{"created":1780480808100},"metadata":{"turnSteerDelivery":"guide"}}',4),
           ('file','copy',1780480809000,1780480809000,'{"role":"user","time":{"created":1780480809000}}',5),
@@ -5161,8 +5161,8 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
         insert into message values
           ('retry','orchard',1780480800300,1780480800600,'{"role":"assistant","time":{"created":1780480800300,"completed":1780480800600},"error":{"data":{"message":"Context exceeded"}},"tokens":{"input":0,"output":0}}',0);
         insert into model_usage values
-          ('retry-request','orchard','retry','main_turn','zai-api','glm-5.3',1780480800300,37,9,0,0,0,null,'first'),
-          ('discarded','orchard','gone-reply','main_turn','zai-api','glm-5.3',1780480800400,26,4,0,0,0,null,'first');
+          ('retry-request','orchard','retry','main_turn','zai-api','glm-5.3',1780480800300,37,9,0,0,0,null,'first',null,46),
+          ('discarded','orchard','gone-reply','main_turn','zai-api','glm-5.3',1780480800400,26,4,0,0,0,null,'first',null,30);
         insert into turn_usage values
           ('orchard','first','ask','completed',1780480808100,null),
           ('orchard','last','custom','cancelled',1780480817100,null);
@@ -5249,7 +5249,7 @@ async fn zcode_collects_sampling_usage_on_a_quiet_session_without_a_new_message(
     world.start();
     world.until_collected(std::slice::from_ref(&id)).await;
     db.execute_batch("insert into model_usage values
-        ('sampling','orchard',null,'mcp_app_sampling','zai-api','glm-5.3',1780481817100,100,73,0,0,0,null,null)").unwrap();
+        ('sampling','orchard',null,'mcp_app_sampling','zai-api','glm-5.3',1780481817100,100,73,0,0,0,null,null,null,173)").unwrap();
     world.check_again();
     world
         .until("the late sample reaches usage", |state| {
@@ -5260,4 +5260,60 @@ async fn zcode_collects_sampling_usage_on_a_quiet_session_without_a_new_message(
                     .any(|e| e["response"]["output"] == 73)
         })
         .await;
+}
+
+#[tokio::test]
+async fn zcode_counts_cached_input_once_when_a_request_has_no_message() {
+    let mut world = World::new().await;
+    world.collect(&["zcode"]);
+    let db = zcode_database(&world);
+    db.execute_batch("
+        delete from model_usage;
+        insert into model_usage values
+          ('inclusive','orchard',null,'compact','zai-api','glm-5.3',1780480808500,100,7,0,20,10,null,null,107,137),
+          ('exclusive','orchard',null,'compact','zai-api','glm-5.3',1780480808600,100,8,0,20,10,null,null,null,108),
+          ('cached','orchard',null,'compact','zai-api','glm-5.3',1780480808700,0,0,0,20,10,null,null,null,30);
+    ").unwrap();
+    let id = key("zcode", ZCODE_SESSION, None);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let record = saved_record(&world, ZCODE_SESSION).await;
+    world.stop().await;
+
+    let mut earlier: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    for entry in earlier["files"].as_object_mut().unwrap().values_mut() {
+        entry["parser"] = json!(3);
+    }
+    fs::write(&record, earlier.to_string()).unwrap();
+    db.execute(
+        "update model_usage set computed_total_tokens=138 where id='exclusive'",
+        [],
+    )
+    .unwrap();
+    world.start();
+    world
+        .until(
+            "the agent corrects usage from the previous reader",
+            |state| {
+                state.stored[&id]
+                    .events()
+                    .iter()
+                    .any(|e| e["response"]["output"] == 8 && e["response"]["uncached"] == 100)
+            },
+        )
+        .await;
+    let stored = world.stored(&id);
+    let counts = stored
+        .events()
+        .into_iter()
+        .map(|event| event["response"].clone())
+        .filter(|response| response["cached"] == 20 && response["cacheWrite"] == 10)
+        .map(|response| {
+            (
+                response["uncached"].as_u64().unwrap(),
+                response["output"].as_u64().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(counts, [(70, 7), (100, 8), (0, 0)]);
 }

@@ -139,6 +139,37 @@ pub fn save_agent_config(config: &AgentConfig) -> Result<(), ConfigUnavailable> 
     replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloneRules {
+    #[serde(default, deserialize_with = "restriction")]
+    pub hosts: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "restriction")]
+    pub destinations: Option<Vec<String>>,
+}
+
+fn restriction<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    Vec::deserialize(input).map(Some)
+}
+
+pub fn load_clone_rules() -> Result<CloneRules, &'static str> {
+    let path = paths::join(&config_directory(), "clone.json");
+    let unreadable = "This machine's clone.json policy can't be read.";
+    let invalid = "Check the hosts and destinations lists in this machine's clone.json policy.";
+    if std::fs::symlink_metadata(&path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(CloneRules::default());
+    }
+    let text = std::fs::read_to_string(path).map_err(|_| unreadable)?;
+    if !text.trim_start().starts_with('{') {
+        return Err(invalid);
+    }
+    serde_json::from_str(&text).map_err(|_| invalid)
+}
+
 /// Which tiers of actions the machine's owner allows, with every tier this agent knows decided. It
 /// lives in its own file so that pairing again keeps it, and only a command run on this machine
 /// changes it.

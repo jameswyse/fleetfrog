@@ -7,6 +7,7 @@ import type { DateTime } from "effect";
 import type { GithubOwner, PullRequestReading } from "@fleetfrog/protocol/domain/github";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import type { GithubViewer } from "../auth/userStore.ts";
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { PullRequestDetails } from "./githubApi.ts";
 import type { GithubConnection, GithubSettings } from "./githubStore.ts";
@@ -90,6 +91,52 @@ export function readingsFrom(
     failure: null,
     nearLimit: false,
   };
+}
+
+export function githubAccount(
+  viewer: GithubViewer | null,
+  connections: ReadonlyArray<GithubConnection>,
+  { rejected, accounts, tokenExpiries }: Readings,
+  now: DateTime.Utc,
+) {
+  const expired = new Set(
+    tokenExpiries
+      .filter(({ expiresAt }) => expiresAt && expiresAt.epochMilliseconds <= now.epochMilliseconds)
+      .map(({ token }) => token),
+  );
+
+  const working = connections.filter(
+    (connection) => !rejected.includes(connection) && !expired.has(connection.token),
+  );
+
+  const owners = new Set(
+    working.map(({ token, verified }) => verified?.id ?? accounts?.get(token)?.id),
+  );
+
+  const [candidate] = owners;
+
+  const automatic =
+    viewer?.sole &&
+    owners.size === 1 &&
+    candidate &&
+    !connections.some(
+      ({ verified }) => verified?.id === candidate && verified.user !== viewer.user,
+    );
+
+  return viewer?.id ?? (automatic ? candidate : undefined);
+}
+
+export function personalPullRequests(
+  details: PullRequestDetails | undefined,
+  id: string | undefined,
+) {
+  return id && details
+    ? details.restricted.filter(({ number }) => {
+        const detail = details.byNumber.get(number);
+
+        return detail?.authorId === id || detail?.reviewers.includes(id);
+      })
+    : [];
 }
 
 export class GithubReadings extends Context.Service<

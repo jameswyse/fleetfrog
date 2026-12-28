@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 import { Option } from "effect";
 
@@ -6,8 +6,8 @@ const algorithm = "aes-256-gcm";
 const ivBytes = 12;
 const tagBytes = 16;
 
-export function sealedText() {
-  const key = randomBytes(32);
+export function sealedText(secret: string, purpose: string) {
+  const key = Buffer.from(hkdfSync("sha256", secret, "", purpose, 32));
 
   return {
     seal: (text: string) => {

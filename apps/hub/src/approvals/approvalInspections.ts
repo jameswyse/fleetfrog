@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, PubSub, Stream } from "effect";
+import { Clock, Duration, Effect, PubSub, type Semaphore, Stream } from "effect";
 
 import { inspectInBackground } from "../agents/inspectCheckout.ts";
 
@@ -30,6 +30,7 @@ export const approvalInspections = Effect.gen(function* () {
     request: string,
     { scan, selection }: FolderCheck,
     opened: boolean,
+    limit?: Semaphore.Semaphore,
   ) {
     const now = yield* Clock.currentTimeMillis;
 
@@ -57,12 +58,15 @@ export const approvalInspections = Effect.gen(function* () {
     const check = { scan, startedAt: now };
     held.set(request, { ...check, running: true, result: last?.result ?? null });
 
-    yield* inspect(selection, (result) =>
-      Effect.suspend(() => {
-        held.set(request, { ...check, running: false, result });
+    yield* inspect(
+      selection,
+      (result) =>
+        Effect.suspend(() => {
+          held.set(request, { ...check, running: false, result });
 
-        return PubSub.publish(finished, undefined);
-      }),
+          return PubSub.publish(finished, undefined);
+        }),
+      limit,
     );
   });
 

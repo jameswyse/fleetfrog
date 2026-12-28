@@ -6,7 +6,7 @@ import { expect } from "e2e";
 
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot } from "./testFleet.ts";
+import { actionResult, fleetSnapshot } from "./testFleet.ts";
 
 test("[deterministic] clean up worktrees created after the daily disk measurement", async ({
   app,
@@ -69,26 +69,44 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
   await screen.getByText(changed, { exact: true }).click();
   await repo.click();
   await expect(repo).toContainText("2 selected");
-  await repo.click();
+  const search = screen.getByRole("searchbox", { name: "Search repos and folders" });
+  await search.fill("later-edits");
+  await expect(screen.getByText("1 hidden by filters")).toBeVisible();
+  await expect(screen.getByText(tree, { exact: true })).toBeHidden();
+  writeFileSync(path.join(tree, ".env"), "Reviewed");
+  writeFileSync(path.join(changed, ".env"), "Reviewed");
+  await screen.getByRole("button", { name: "Review 2 folders", exact: true }).click();
+  await expect(screen.getByText(tree, { exact: true })).toBeVisible();
+  await expect(screen.getByText(changed, { exact: true })).toBeVisible();
+  await expect(
+    screen.getByText("Also deletes the ignored file .env.", { exact: true }),
+  ).toHaveCount(2);
   writeFileSync(path.join(changed, ".env"), "Keep this file");
-  await screen.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(screen.getByText("Keep", { exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Delete 1 worktree" }).click();
+  await screen.getByRole("button", { name: "Delete 2 worktrees" }).click();
   await expect(screen.getByText("Removed", { exact: true })).toBeVisible();
   await expect(screen.getByText("Removed the worktree", { exact: true })).toBeHidden();
-  await expect(screen.getByText("Kept", { exact: true })).toBeVisible();
-  await expect(screen.getByText("Move .env somewhere safe first", { exact: true })).toBeVisible();
+  await expect(screen.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(screen.getByText(/Ignored files changed after review/)).toBeVisible();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();
+  await search.fill("");
+  await expect(repo).toHaveAttribute("aria-expanded", "false");
+  await repo.click();
   await expect(screen.getByText(tree, { exact: true })).toBeHidden();
   await expect(screen.getByText(changed, { exact: true })).toBeVisible();
   expect(existsSync(tree)).toBe(false);
-  expect(existsSync(path.join(changed, ".env"))).toBe(true);
+  expect(readFileSync(path.join(changed, ".env"), "utf8")).toBe("Keep this file");
   expect(git(main, "branch", "--list", "later")).toContain("later");
 
   await screen.getByRole("button", { name: "Clear build files" }).click();
   await screen.getByText(main, { exact: true }).click();
-  await screen.getByRole("button", { name: "Review", exact: true }).click();
-  await screen.getByRole("button", { name: "Delete build files", exact: true }).click();
+  const result = actionResult(screen, "Clean up folders on E2E machine");
+
+  if (await result.isVisible()) {
+    await result.getByRole("button", { name: "Dismiss", exact: true }).click();
+  }
+
+  await screen.getByRole("button", { name: "Review 1 folder", exact: true }).click();
+  await screen.getByRole("button", { name: "Delete 1 build folder", exact: true }).click();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();
   expect(existsSync(builds)).toBe(false);
   expect(readFileSync(fetchHead, "utf8")).toBe("");

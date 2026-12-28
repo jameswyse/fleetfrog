@@ -97,14 +97,18 @@ export const sessionLibrary = Effect.gen(function* () {
       };
     });
 
-    yield* sql`insert into history_sessions ${sql.insert(Array.map(saved, ({ header }) => header))}`;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`insert into history_sessions ${sql.insert(Array.map(saved, ({ header }) => header))}`;
 
-    for (const rows of Array.chunksOf(
-      saved.flatMap(({ events }) => events),
-      2000,
-    )) {
-      yield* sql`insert into history_events ${sql.insert(rows)}`;
-    }
+        for (const rows of Array.chunksOf(
+          saved.flatMap(({ events }) => events),
+          2000,
+        )) {
+          yield* sql`insert into history_events ${sql.insert(rows)}`;
+        }
+      }),
+    );
 
     yield* hub.describer.describeUnread;
 

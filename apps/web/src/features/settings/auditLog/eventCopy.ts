@@ -75,6 +75,7 @@ const projectChanges = {
   ReferenceAdded: (project) => `Added a reference to the project ${project}`,
   ReferenceChanged: (project) => `Changed a reference in the project ${project}`,
   ReferenceRemoved: (project) => `Removed a reference from the project ${project}`,
+  ServicesOrdered: (project) => `Changed the service order in the project ${project}`,
   RecordAdded: (project) => `Added a record to the project ${project}`,
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
@@ -95,6 +96,7 @@ const askedToDo = {
   DeleteLibraryVersion: (name) => `permanently delete “${name}”`,
   Discard: (name) => `discard changes in ${name}`,
   DeleteLibraryItem: (name) => `permanently delete “${name}”`,
+  ClearRebuildable: () => "permanently clear build files",
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
@@ -106,6 +108,8 @@ const askedToDo = {
 const revocations = {
   Owner: (client) => `Revoked access for ${client}`,
   SignedOut: (client) => `Signed out ${client}`,
+  RefreshTokenReused: (client) =>
+    `Disconnected ${client} because an old refresh token was used again`,
   CodeReused: (client) => `Disconnected ${client} because its sign-in code was used twice`,
 } satisfies Record<
   Extract<HubEvent, { _tag: "ClientRevoked" }>["reason"],

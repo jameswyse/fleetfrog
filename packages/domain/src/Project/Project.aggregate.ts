@@ -10,6 +10,7 @@ import { DuplicateLink } from "./DuplicateLink.rejection.ts";
 import { EditReference, ReferenceEdited } from "./EditReference.command.ts";
 import { LinkMissing } from "./LinkMissing.rejection.ts";
 import { LinkRepository, RepositoryLinked } from "./LinkRepository.command.ts";
+import { OrderServices, ServicesOrdered } from "./OrderServices.command.ts";
 import { projectKey } from "./Project.id.ts";
 import { ProjectMissing } from "./ProjectMissing.rejection.ts";
 import { ProjectNotVisible } from "./ProjectNotVisible.rejection.ts";
@@ -30,7 +31,8 @@ type Fact =
   | RepositoryUnlinked
   | ReferenceAdded
   | ReferenceEdited
-  | ReferenceRemoved;
+  | ReferenceRemoved
+  | ServicesOrdered;
 
 function used(project: SavedProject, id: string) {
   return (
@@ -138,6 +140,26 @@ export function evolveProject(
       };
     }
 
+    case "ServicesOrdered": {
+      const positions = new Map(event.linkIds.map((linkId, index) => [linkId, index]));
+
+      const rank = (reference: typeof Reference.Type) =>
+        positions.get(reference.linkId) ?? positions.size;
+
+      const services = project.references
+        .filter((ref) => ref.target._tag !== "Folder")
+        .toSorted((a, b) => rank(a) - rank(b));
+
+      let index = 0;
+
+      return {
+        ...next,
+        references: project.references.map((ref) =>
+          ref.target._tag === "Folder" ? ref : (services[index++] ?? ref),
+        ),
+      };
+    }
+
     case "ReferenceRemoved":
       return {
         ...next,
@@ -167,6 +189,7 @@ export class Project extends Domain.Aggregate("Project", {
     AddReference,
     EditReference,
     RemoveReference,
+    OrderServices,
   ],
   keyOf: ({ owner, projectId }) => projectKey(owner, projectId),
   decide: {
@@ -269,6 +292,35 @@ export class Project extends Domain.Aggregate("Project", {
 
       return [new RepositoryUnlinked({ owner, projectId, linkId })];
     }),
+    OrderServices: Effect.fnUntraced(function* (project, { owner, projectId, revision, linkIds }) {
+      if (!project || project === "deleted") {
+        return yield* new ProjectMissing({ projectId });
+      }
+
+      yield* requireAdmission(project);
+
+      if (project.revision !== revision) {
+        return yield* new RevisionConflict({ expected: revision, actual: project.revision });
+      }
+
+      const services = project.references
+        .filter((ref) => ref.target._tag !== "Folder")
+        .map((ref) => ref.linkId);
+
+      const remaining = new Set(services);
+
+      for (const linkId of linkIds) {
+        if (!remaining.delete(linkId)) {
+          return yield* services.includes(linkId)
+            ? new DuplicateLink({ linkId })
+            : new LinkMissing({ linkId });
+        }
+      }
+
+      return linkIds.every((id, index) => services[index] === id)
+        ? []
+        : [new ServicesOrdered({ owner, projectId, linkIds })];
+    }),
     RemoveReference: Effect.fnUntraced(function* (project, { owner, projectId, linkId, revision }) {
       if (!project || project === "deleted") {
         return yield* new ProjectMissing({ projectId });
@@ -340,6 +392,7 @@ export class Project extends Domain.Aggregate("Project", {
     ReferenceAdded: evolveProject,
     ReferenceEdited: evolveProject,
     ReferenceRemoved: evolveProject,
+    ServicesOrdered: evolveProject,
   },
   invariants: {
     UniqueRepositoryKeys: (project) =>

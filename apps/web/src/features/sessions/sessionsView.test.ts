@@ -3,7 +3,7 @@ import { assert, test } from "ubqtest";
 
 import { ungrouped } from "../overview/overviewSections.ts";
 import { describeCounts, sessionFilter, sessionPlaces } from "./sessionsView.ts";
-import { orchard, snapshot, studio, workshop } from "./testSessions.ts";
+import { orchard, server, snapshot, studio, workshop } from "./testSessions.ts";
 
 const garden = "7d8f6a3a-1f7e-4b0e-8a57-b2a1c43c4c01";
 const laptop = "f5e72945-9dfe-4537-9617-cd0af1b41e7d";
@@ -53,18 +53,8 @@ test("only providers with sessions are offered, and one already chosen can be cl
 });
 
 test("until sessions load, only machines that collect them are offered, then every machine that has some", () => {
-  const server = "4fb1a9b0-0000-4000-8000-3f1c5a0a7d11";
-
-  const withServer = sessionPlaces({
-    ...snapshot,
-    machines: [
-      ...snapshot.machines,
-      { machineId: server, label: "Server", features: { repositories: true, sessions: false } },
-    ],
-  });
-
   const offered = (loaded: Parameters<typeof describeCounts>[0]) =>
-    describeCounts(loaded, {}, withServer, null).machines.map(({ label }) => label);
+    describeCounts(loaded, {}, places, null).machines.map(({ label }) => label);
 
   assert.deepEqual(offered(null), ["Studio"]);
   assert.deepEqual(offered([{ project: orchard, machine: server, tool: "codex", sessions: 1 }]), [

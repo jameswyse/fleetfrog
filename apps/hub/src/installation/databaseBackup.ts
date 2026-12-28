@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-import { DateTime, Effect, FileSystem, Redacted, Schema } from "effect";
+import { DateTime, Effect, FileSystem, Redacted, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { databaseLogin } from "../persistence/databaseLogin.ts";
@@ -23,11 +24,16 @@ const decodeDetails = Schema.decodeUnknownEffect(DetailsFile);
 export const detailsFile = "backup.json";
 export const dumpFile = "database.dump";
 
-const connection = Effect.gen(function* () {
+export const connection = Effect.fnUntraced(function* (database?: string) {
   const { url, password } = yield* databaseLogin;
   const address = new URL(Redacted.value(url));
   const inAddress = Redacted.make(decodeURIComponent(address.password));
   address.password = "";
+
+  if (database !== undefined) {
+    address.searchParams.delete("dbname");
+    address.pathname = "/" + database;
+  }
 
   return { address: address.href, environment: { PGPASSWORD: password ?? inAddress } };
 });
@@ -38,34 +44,93 @@ export const runTool = Effect.fnUntraced(function* (command: ChildProcess.Comman
   return yield* spawner.exitCode(command);
 });
 
+export const syncPath = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* (yield* fs.open(file)).sync;
+}, Effect.scoped);
+
+export const publishFile = Effect.fnUntraced(function* (file: string, content: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.writeFileString(file + ".partial", content);
+  yield* syncPath(file + ".partial");
+  yield* fs.rename(file + ".partial", file);
+  yield* syncPath(path.dirname(file));
+});
+
+export const writeDetails = Effect.fnUntraced(function* (
+  directory: string,
+  details: BackupDetails,
+) {
+  yield* publishFile(path.join(directory, detailsFile), yield* encodeDetails(details));
+});
+
+export const dumpDatabase = Effect.fn("Installation.dumpDatabase")(function* (
+  directory: string,
+  options: { readonly clone?: string; readonly upgrade: boolean },
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const { address, environment } = yield* connection(options.clone);
+  const file = path.join(directory, dumpFile);
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const partial = options.clone ? file + ".partial-" + randomUUID() : file + ".partial";
+
+  if (options.clone) {
+    for (const name of yield* fs.readDirectory(directory)) {
+      if (name.startsWith(dumpFile + ".partial-")) {
+        yield* fs.remove(path.join(directory, name), { force: true });
+      }
+    }
+  }
+
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(partial, { force: true })));
+
+  const dump = yield* spawner.spawn(
+    ChildProcess.make(
+      options.clone ? "nice" : "pg_dump",
+      [
+        ...(options.clone ? ["-n", "19", "pg_dump"] : []),
+        "--format=custom",
+        options.upgrade ? "--compress=zstd:1" : "--compress=zstd",
+        "--schema=hub",
+        "--schema=runner",
+        `--file=${partial}`,
+        `--dbname=${address}`,
+      ],
+      {
+        env: { ...environment, LC_ALL: "C" },
+        extendEnv: true,
+        stdout: "ignore",
+        stderr: options.upgrade ? "pipe" : "inherit",
+      },
+    ),
+  );
+
+  const errors = options.upgrade
+    ? yield* dump.stderr.pipe(Stream.decodeText, Stream.mkString)
+    : undefined;
+
+  if ((yield* dump.exitCode) !== 0) {
+    return yield* new InstallationFailure({
+      message: "Couldn't save a copy of the database.",
+      cause: errors,
+    });
+  }
+
+  if (options.upgrade) {
+    yield* syncPath(partial);
+  }
+
+  return yield* fs.rename(partial, file);
+}, Effect.scoped);
+
 export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
   directory: string,
   details: Omit<BackupDetails, "takenAt">,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const { address, environment } = yield* connection;
   const takenAt = yield* DateTime.now;
-
-  const dumped = yield* runTool(
-    ChildProcess.make(
-      "pg_dump",
-      [
-        "--format=custom",
-        "--compress=zstd",
-        "--schema=hub",
-        "--schema=runner",
-        `--file=${path.join(directory, dumpFile)}`,
-        `--dbname=${address}`,
-      ],
-      { env: environment, extendEnv: true, stdout: "ignore", stderr: "inherit" },
-    ),
-  );
-
-  if (dumped !== 0) {
-    return yield* new InstallationFailure({ message: "Couldn't save a copy of the database." });
-  }
-
-  return yield* fs.writeFileString(
+  yield* dumpDatabase(directory, { upgrade: false });
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.writeFileString(
     path.join(directory, detailsFile),
     yield* encodeDetails({ ...details, takenAt }),
   );
@@ -134,7 +199,7 @@ const restoreInOneTransaction = `restored() {
 export const restoreDatabase = Effect.fn("Installation.restoreDatabase")(function* (
   directory: string,
 ) {
-  const { address, environment } = yield* connection;
+  const { address, environment } = yield* connection();
 
   return yield* runTool(
     ChildProcess.make("bash", ["-o", "pipefail", "-c", restoreInOneTransaction], {

@@ -13,6 +13,7 @@ mod machines;
 mod problems;
 mod projects;
 mod repos;
+mod sandboxes;
 mod sessions;
 pub mod settings;
 mod tidy;
@@ -108,6 +109,7 @@ fn view(command: &str) -> Option<View> {
         "projects-show" => projects::show,
         "projects-create" => projects::created,
         "projects-rename" => projects::renamed,
+        "projects-order-services" => projects::ordered,
         "projects-record" => projects::recorded,
         "projects-link" | "projects-add-reference" => projects::added,
         "projects-edit-link" | "projects-edit-reference" => projects::changed,

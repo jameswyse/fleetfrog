@@ -519,6 +519,13 @@ impl ActionRunner {
         context: &Context<'_>,
     ) -> Result<ActionOutcome, Interrupted> {
         if let Some(target) = context.cleanup {
+            if target.reviewed_ignored_stamp.is_some()
+                && !matches!(work, Work::RemoveWorktree { .. })
+            {
+                return Ok(failed(
+                    "Only worktree removal can include reviewed ignored files.",
+                ));
+            }
             let (location, path) = match work {
                 Work::RemoveWorktree {
                     repository,
