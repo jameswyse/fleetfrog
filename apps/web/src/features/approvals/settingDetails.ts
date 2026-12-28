@@ -4,6 +4,7 @@ import { TextField } from "#/ui/TextField.ts";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { purposeLabels } from "../fleet/PurposeSelect.ts";
+import { limits, retention, schedule } from "../settings/backups/backupSummary.ts";
 import {
   githubGuide,
   tailscaleGuide,
@@ -35,17 +36,6 @@ const changeTo = (before: string | number, after: string | number) => `${before}
 const destination = ({ endpoint, bucket, folder }: BackupPlan) =>
   `${new URL(endpoint).origin}/${bucket}${folder ? "/" + folder : ""}`;
 
-const schedule = ({ every, hour, timeZone }: BackupPolicy) =>
-  `Every ${every} at ${String(hour).padStart(2, "0")}:00 (${timeZone})`;
-
-const limits = [
-  ["keep", "Latest"],
-  ["keepDaily", "Daily"],
-  ["keepWeekly", "Weekly"],
-  ["keepMonthly", "Monthly"],
-  ["keepYearly", "Yearly"],
-] as const;
-
 const dangerLabels: Partial<Record<RequestedSetting["_tag"], string>> = {
   DeleteUser: "Delete user",
   RevokeClient: "Revoke access",
@@ -76,25 +66,27 @@ export function destructiveLabel({ change, backups }: Review) {
   return dangerLabels[change._tag] ?? null;
 }
 
-function retention(plan: BackupPolicy) {
-  return limits
-    .flatMap(([key, label]) => (plan[key] > 0 ? [`${plan[key]} ${label.toLowerCase()}`] : []))
-    .join(" · ");
-}
-
 function backupChanges(
   current: BackupPlan | null,
   next: BackupPlan & { readonly replaceKeys: boolean },
+  previous: BackupPolicy | undefined,
 ): Row[] {
   if (!current) {
+    const value = (display: (policy: BackupPolicy) => string) => {
+      const before = previous && display(previous);
+      const after = display(next);
+
+      return before && before !== after ? changeTo(before, after) : after;
+    };
+
     return [
-      ["Backups", changeTo("Off", "On")],
+      ["Bucket backups", changeTo("Off", "On")],
       ["Endpoint", new URL(next.endpoint).origin],
       ["Bucket", next.bucket],
       ...(next.folder ? [["Folder", next.folder] as const] : []),
       ["Region", next.region],
-      ["Schedule", schedule(next)],
-      ["Keep", retention(next)],
+      ["Schedule", value(schedule)],
+      ["Keep", value(retention)],
     ];
   }
 
@@ -513,7 +505,7 @@ export function settingDetails(review: Review) {
       );
 
     case "SetBackupFolder": {
-      const plan = backups ?? mounted?.policy ?? change.input;
+      const plan = backups ?? mounted?.policy ?? review.savedPolicy ?? change.input;
 
       return details(
         [
@@ -562,17 +554,23 @@ export function settingDetails(review: Review) {
       );
     }
 
-    case "SetBackups":
+    case "SetBackups": {
+      const previous = backups ?? mounted?.policy ?? review.savedPolicy;
+      const reduces = previous && limits.some(([key]) => change.input[key] < previous[key]);
+
       return details(
         [
-          ...backupChanges(backups, change.input),
+          ...backupChanges(backups, change.input, previous),
           ...(mounted
             ? [["Shared schedule and retention", "Also apply to /backups"] as const]
             : []),
           encryption,
         ],
+        ...(reduces ? ["Older backups outside these limits are deleted."] : []),
         ...backupWarnings,
       );
+    }
+
     case "TurnOffBackups":
       if (!backups) {
         return details([["Backups", "Off"]]);

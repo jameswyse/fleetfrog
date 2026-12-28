@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import {
+  Clock,
   DateTime,
   Duration,
   Effect,
@@ -115,16 +116,27 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
       const archive = yield* archiveOf(directory, recipient);
       const sending = fingerprinted(archive.content);
 
-      const bytes = yield* folder.write(sending.content, (sent) =>
-        SubscriptionRef.update(progress, (status) => ({
+      let nextUpdate = yield* Clock.monotonicTimeNanos;
+
+      const report = Effect.fnUntraced(function* (sent: number) {
+        const tick = yield* Clock.monotonicTimeNanos;
+
+        if (tick < nextUpdate) {
+          return;
+        }
+
+        nextUpdate = tick + Duration.toNanosUnsafe(Duration.millis(250));
+        yield* SubscriptionRef.update(progress, (status) => ({
           ...status,
           running: status.running && { ...status.running, sent },
-        })),
-      );
+        }));
+      });
+
+      const bytes = yield* folder.write(sending.content, report);
 
       yield* SubscriptionRef.update(progress, (status) => ({
         ...status,
-        running: status.running && { ...status.running, checking: true },
+        running: status.running && { ...status.running, sent: bytes, checking: true },
       }));
 
       const secret =

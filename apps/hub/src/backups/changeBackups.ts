@@ -43,7 +43,8 @@ export const changeBackups = Effect.gen(function* () {
         });
       }
 
-      const policy = current ? policyOf(current) : mounted?.policy;
+      const savedPolicy = yield* SubscriptionRef.get(store.savedPolicy);
+      const policy = current ? policyOf(current) : (mounted?.policy ?? savedPolicy);
 
       const settings = {
         ...input,
@@ -62,7 +63,8 @@ export const changeBackups = Effect.gen(function* () {
           Effect.fnUntraced(function* (previous) {
             if (
               !Equal.equals(previous, current) ||
-              !Equal.equals(yield* store.readFolder, mounted)
+              !Equal.equals(yield* store.readFolder, mounted) ||
+              !Equal.equals(yield* store.readSavedPolicy, savedPolicy)
             ) {
               return yield* new BucketRejected({
                 message:

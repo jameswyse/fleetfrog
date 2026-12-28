@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 export const backupFolder = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`alter table settings add column backup_folder_json text`;
+  yield* sql`alter table settings add column backup_folder_json text, add column backup_policy_json text`;
   yield* sql`create table folder_backups (
     destination text not null,
     key text not null,

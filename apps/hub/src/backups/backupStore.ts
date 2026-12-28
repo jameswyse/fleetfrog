@@ -33,6 +33,13 @@ export const policyOf = (settings: BackupPolicy) =>
 const FolderJson = JsonColumn(FolderSettings);
 const encodeFolder = Schema.encodeSync(FolderJson);
 
+const PolicyJson = JsonColumn(BackupPolicy);
+const encodePolicy = Schema.encodeSync(PolicyJson);
+
+const decodePolicy = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ backup_policy_json: Schema.NullOr(PolicyJson) })),
+);
+
 const decodeFolder = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ backup_folder_json: Schema.NullOr(FolderJson) })),
 );
@@ -89,6 +96,8 @@ export class BackupStore extends Context.Service<
     ) => Effect.Effect<void, StorageError>;
     readonly folder: SubscriptionRef.SubscriptionRef<FolderSettings | null>;
     readonly readFolder: Effect.Effect<FolderSettings | null, StorageError>;
+    readonly savedPolicy: SubscriptionRef.SubscriptionRef<BackupPolicy | null>;
+    readonly readSavedPolicy: Effect.Effect<BackupPolicy | null, StorageError>;
     readonly setFolder: <E, R>(
       next: FolderSettings | null,
       report: Effect.Effect<void, E, R>,
@@ -143,6 +152,19 @@ export class BackupStore extends Context.Service<
 
       const folder = yield* SubscriptionRef.make(yield* readFolder);
 
+      const readSavedPolicy =
+        sql`select backup_policy_json from settings where id=1 for update`.pipe(
+          Effect.flatMap(decodePolicy),
+          Effect.map(([stored]) => stored?.backup_policy_json ?? null),
+        );
+
+      const savedPolicy = yield* SubscriptionRef.make(yield* readSavedPolicy);
+
+      const remember = Effect.fnUntraced(function* (policy: BackupPolicy) {
+        yield* sql`update settings set backup_policy_json=${encodePolicy(policy)} where id=1`;
+        yield* sql.afterCommit(reloadSettings(savedPolicy, readSavedPolicy));
+      });
+
       const writeFolder = Effect.fnUntraced(function* (next: FolderSettings | null) {
         yield* sql`update settings set backup_folder_json=${next && encodeFolder(next)} where id=1`;
         yield* sql.afterCommit(reloadSettings(folder, readFolder));
@@ -160,7 +182,13 @@ export class BackupStore extends Context.Service<
         function* <E, R>(next: FolderSettings | null, report: Effect.Effect<void, E, R>) {
           yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
           const bucket = yield* read;
-          const policy = bucket ? policyOf(bucket) : (yield* readFolder)?.policy;
+          const mounted = yield* readFolder;
+
+          if (!next && !bucket && mounted) {
+            yield* remember(mounted.policy);
+          }
+
+          const policy = bucket ? policyOf(bucket) : (mounted?.policy ?? (yield* readSavedPolicy));
           yield* writeFolder(next && policy ? { ...next, policy } : next);
           yield* report;
         },
@@ -198,6 +226,8 @@ export class BackupStore extends Context.Service<
 
             if (next) {
               yield* shareSchedule(policyOf(next));
+            } else if (previous && !(yield* readFolder)) {
+              yield* remember(policyOf(previous));
             }
 
             if (!holdsSameBackups(previous, next)) {
@@ -213,6 +243,8 @@ export class BackupStore extends Context.Service<
         record,
         folder,
         readFolder,
+        savedPolicy,
+        readSavedPolicy,
         setFolder,
         schedule,
         readForUpdate: read,

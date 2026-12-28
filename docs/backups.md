@@ -16,7 +16,7 @@ Keep the file on another machine, with copies of `compose.yaml` and `.env`. It h
 
 A signed-in admin can set up a mounted folder, an S3-compatible bucket or both in **Settings › Backups**. Each destination gets its own copy and keeps its own history. They share a schedule, retention limits and encryption. The hub makes the copies separately, so they can capture slightly different moments. A failed folder backup doesn't stop the bucket backup.
 
-After each successful backup, the hub removes older copies from that destination. **Latest** keeps the newest backups. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. A copy can count towards several limits. Turning off a destination leaves its files in place.
+After each successful backup, the hub removes older copies from that destination. **Latest** keeps the newest backups. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. A copy can count towards several limits. Turning off a destination leaves its files in place. If you turn off both destinations, the hub remembers the schedule, limits and encryption setting for next time.
 
 Keep the backup key, Compose files and `.env` somewhere else. Try [a restore](#restore) on a clean host occasionally. Checking a database dump doesn't load it into a database.
 

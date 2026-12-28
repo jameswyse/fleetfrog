@@ -90,7 +90,7 @@ export function mountedFolder(
         }
       }).pipe(
         Effect.timeoutOrElse({
-          duration: "250 millis",
+          duration: Math.min(patience, 2_000),
           orElse: () =>
             Effect.sync(() => {
               if (active === worker) {

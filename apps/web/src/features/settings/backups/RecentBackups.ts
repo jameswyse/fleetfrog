@@ -20,6 +20,7 @@ import {
   type BackupProgress,
 } from "@fleetfrog/protocol/domain/backup";
 
+import { policySummary } from "./backupSummary.ts";
 import { BucketForm, defaultPolicy } from "./BucketForm.ts";
 import { TurnOffBackups } from "./TurnOffBackups.ts";
 
@@ -104,10 +105,10 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
 });
 
-const schedule = ({ settings, mounted }: BackupStatus) =>
+const schedule = ({ settings, mounted, savedPolicy }: BackupStatus) =>
   settings
     ? Struct.pick(settings, Struct.keys(BackupPolicy.fields))
-    : (mounted?.policy ?? defaultPolicy());
+    : (mounted?.policy ?? savedPolicy ?? defaultPolicy());
 
 export const RecentBackups = Html.component({
   name: "RecentBackups",
@@ -325,11 +326,7 @@ export const RecentBackups = Html.component({
                           .children("Drive ID " + drive.volume),
                         dialog === "Folder" &&
                           h.p.class("pt-2").children("Existing backups stay on the drive."),
-                        !settings &&
-                          !mounted &&
-                          h.p
-                            .class("pt-2")
-                            .children("Every day at 03:00 · " + schedule(status).timeZone),
+                        dialog === "Inspect" && policySummary(h, schedule(status)),
                       )
                   : inspection._tag === "Missing"
                     ? h.div

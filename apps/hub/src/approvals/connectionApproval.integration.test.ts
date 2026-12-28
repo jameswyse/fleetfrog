@@ -307,6 +307,11 @@ test(
       assert.equal((yield* run.approve())._tag, "Finished");
       const disable = yield* ask("backups", "DisableBackupFolder", { disableFolder: true });
       assert.equal((yield* disable.approve())._tag, "Finished");
+      const savedPolicy = { ...policy, hour: 7 };
+      assert.match((yield* read("backups")).current, { savedPolicy });
+      const reconnected = yield* ask("backups", "SetBackupFolder", { volume, identity, ...policy });
+      assert.equal((yield* reconnected.approve())._tag, "Finished");
+      assert.match((yield* read("backups")).current, { mounted: { policy: savedPolicy } });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   ),
 );

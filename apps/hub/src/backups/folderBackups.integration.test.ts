@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import {
+  Clock,
+  Deferred,
   ConfigProvider,
   Config,
   Fiber,
@@ -19,6 +21,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installation } from "../client/testInstallation.ts";
+import { certificateFolder } from "../pairing/agentCertificate.ts";
 import { mountedFolder } from "./mountedFolder.ts";
 import { prepareBackupFolder } from "./testBackupFolder.ts";
 
@@ -74,6 +77,135 @@ const setup = Effect.fnUntraced(function* (keep: number) {
 
   return { fs, mount, headers, backups, sql, directory, mounts, status, dashboard, run };
 });
+
+test(
+  "reconnecting the only folder keeps the saved schedule and encrypted restore points",
+  clientTools,
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { fs, directory, dashboard, headers, backups, status } = yield* setup(30);
+      yield* Effect.forkScoped(backups.keepBackingUp);
+
+      const finished = status.pipe(
+        Stream.filter((s) => !s.running && (s.failed !== null || s.finished !== null)),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      const first = yield* finished;
+      assert(first.finished);
+      const saved = yield* fs.readDirectory(directory);
+      yield* dashboard.DisableBackupFolder(undefined, { headers });
+
+      const off = yield* dashboard
+        .WatchBackups(undefined, { headers })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.equal(off.mounted, undefined);
+      assert.equal(off.encrypted, true);
+      yield* dashboard.SetBackupFolder({ drive: first.drive, policy }, { headers });
+      yield* status.pipe(
+        Stream.filter((s) => s.running !== null),
+        Stream.runHead,
+      );
+      const latest = yield* finished;
+      assert.equal(latest.failed, null);
+      const after = yield* fs.readDirectory(directory);
+      assert.deepEqual(after.filter((file) => saved.includes(file)).toSorted(), saved.toSorted());
+      assert.equal(after.filter((file) => file.endsWith(".age")).length, 2);
+      assert.deepEqual(latest.policy, first.policy);
+      assert.deepEqual(off.savedPolicy, first.policy);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("30 seconds")),
+  ),
+);
+
+test(
+  "disconnecting while the worker seals an archive removes the unfinished copy",
+  { skip: process.platform !== "linux" && "Requires Linux mount information." },
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const directory = path.join(root, "drive");
+      const mounts = path.join(root, "mountinfo");
+      const { mount } = yield* prepareBackupFolder({ directory, mounts });
+      const drive = mountedFolder({ directory, mounts });
+      const pin = yield* drive.inspect;
+      const written = yield* Deferred.make<void>();
+
+      const copy = yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          const folder = yield* drive.connect(pin.identity);
+          yield* folder.write(Stream.make(new Uint8Array(1024)), () =>
+            Effect.gen(function* () {
+              yield* fs.rename(mounts, mounts + ".saved");
+              execFileSync("mkfifo", [mounts]);
+              yield* Deferred.succeed(written, undefined);
+            }).pipe(Effect.orDie),
+          );
+        }).pipe(Effect.scoped),
+      );
+
+      yield* Deferred.await(written);
+
+      const stopping = yield* Effect.gen(function* () {
+        const pipe = yield* fs.open(mounts, { flag: "w" });
+        yield* fs.rename(mounts + ".saved", mounts);
+
+        const interrupt = yield* Effect.forkChild(Fiber.interrupt(copy), {
+          startImmediately: true,
+        });
+
+        yield* pipe.writeAll(new TextEncoder().encode(mount));
+
+        return interrupt;
+      }).pipe(Effect.scoped);
+
+      yield* Fiber.join(stopping);
+      assert.deepEqual(yield* fs.readDirectory(directory), [".fleetfrog-volume"]);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("10 seconds")),
+  ),
+);
+
+test(
+  "a slow dashboard sees the full byte count at verification without replaying every write",
+  clientTools,
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { fs, directory, status, backups } = yield* setup(1);
+      const certificates = path.resolve(directory, "..", certificateFolder);
+      yield* fs.makeDirectory(certificates, { recursive: true });
+      const size = 8 * 1024 * 1024;
+      yield* fs.writeFile(path.join(certificates, "payload"), new Uint8Array(size));
+
+      const started = yield* Clock.currentTimeMillis;
+      yield* Effect.forkScoped(backups.keepBackingUp);
+      let updates = 0;
+      let checked = 0;
+
+      const result = yield* status.pipe(
+        Stream.tap(({ running }) => {
+          if (running?.checking) {
+            checked = running.sent;
+          } else if (running && running.sent > 0) {
+            updates++;
+          }
+
+          return Effect.sleep("12 millis");
+        }),
+        Stream.filter((s) => s.finished !== null || s.failed !== null),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert(result.finished);
+      assert(result.finished.bytes >= size);
+      assert.equal(checked, result.finished.bytes);
+      const elapsed = (yield* Clock.currentTimeMillis) - started;
+      assert.lessThan(updates, 2 + elapsed / 250);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.timeout("30 seconds")),
+  ),
+);
 
 test(
   "losing a key publishes no unchecked file and a schedule change restarts the interrupted copy",

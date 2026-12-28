@@ -378,8 +378,10 @@ export class BucketBackups extends Context.Service<
           SubscriptionRef.changes(store.settings),
           SubscriptionRef.changes(progress),
           SubscriptionRef.changes(currentRecipient),
+          SubscriptionRef.changes(store.savedPolicy),
         ).pipe(
-          Stream.map(([folder, folderProgress, settings, latest, recipient]) => ({
+          Stream.map(([folder, folderProgress, settings, latest, recipient, savedPolicy]) => ({
+            ...(!folder && !settings && savedPolicy && { savedPolicy }),
             mounted: folder ? { ...folder, ...folderProgress } : undefined,
             ...latest,
             encrypted: recipient !== null,

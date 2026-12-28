@@ -134,6 +134,7 @@ export type BackupProgress = typeof BackupProgress.Type;
 export const BackupStatus = Schema.Struct({
   ...BackupProgress.fields,
   settings: Schema.NullOr(BackupSummary),
+  savedPolicy: Schema.optionalKey(BackupPolicy),
   encrypted: Schema.Boolean,
   mounted: Schema.optional(
     Schema.Struct({ ...BackupProgress.fields, drive: BackupVolume, policy: BackupPolicy }),

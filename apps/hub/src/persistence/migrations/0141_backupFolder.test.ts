@@ -39,10 +39,11 @@ const upgrade = upgradedTestDatabase(
 test(
   "adding folder backups leaves bucket settings and runs intact",
   liveEffect(() =>
-    BackupStore.use(({ settings, runs, folder }) =>
+    BackupStore.use(({ settings, runs, folder, savedPolicy }) =>
       Effect.gen(function* () {
         assert.deepEqual<unknown>(yield* SubscriptionRef.get(settings), saved);
         assert.equal(yield* SubscriptionRef.get(folder), null);
+        assert.equal(yield* SubscriptionRef.get(savedPolicy), null);
         assert.deepEqual((yield* runs).map((run) => run.key).toSorted(), [
           "failed.tar",
           "good.tar",

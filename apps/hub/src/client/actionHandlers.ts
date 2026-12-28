@@ -404,6 +404,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
             area,
             {
               settings: publicPlan(state.settings),
+              ...(state.savedPolicy && { savedPolicy: state.savedPolicy }),
               ...(drive && { drive }),
               ...(state.folder && {
                 mounted: {

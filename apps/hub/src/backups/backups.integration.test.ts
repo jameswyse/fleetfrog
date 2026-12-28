@@ -71,6 +71,22 @@ const setup = Effect.gen(function* () {
 });
 
 test(
+  "reconnecting a bucket starts from the schedule saved before turning it off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, settings, save, status } = yield* setup;
+      yield* save({ keep: 30, hour: 9 });
+      yield* dashboard.TurnOffBackups(undefined, { headers });
+      const off = yield* status;
+      assert.equal(off.settings, null);
+      yield* dashboard.SetBackups({ settings, preserveSchedule: true }, { headers });
+      assert.match((yield* status).settings, { keep: 30, hour: 9 });
+      assert.match(off.savedPolicy, { keep: 30, hour: 9 });
+    }),
+  ),
+);
+
+test(
   "the secret stays on the hub, and is needed again when it would go somewhere new",
   liveEffect(() =>
     Effect.gen(function* () {

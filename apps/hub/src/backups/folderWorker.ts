@@ -42,7 +42,7 @@ function identify(directory: string, mounts: string, fd: number) {
   requireMatch(line !== undefined);
   const [fields = "", filesystem = ""] = line.split(" - ");
   const [, , , root, point] = fields.split(" ");
-  const [type, source] = filesystem.split(" ");
+  const [type = "", source] = filesystem.split(" ");
   const stat = fstatSync(fd, { bigint: true });
   const current = lstatSync(directory, { bigint: true });
   requireMatch(
@@ -89,9 +89,25 @@ function openFolder(directory: string, mounts: string, expected: string | null) 
   let stagedInode: bigint | undefined;
   let publishedFile: { path: string; stamp: string } | undefined;
 
+  const closeArchive = () => {
+    const file = writer ?? reader;
+    writer = undefined;
+    reader = undefined;
+
+    if (file !== undefined) {
+      closeSync(file);
+    }
+  };
+
   const discard = () => {
     if (work === undefined) {
       return;
+    }
+
+    try {
+      closeArchive();
+    } catch {
+      process.exitCode = 1;
     }
 
     check();
@@ -172,8 +188,7 @@ function openFolder(directory: string, mounts: string, expected: string | null) 
       case "seal": {
         requireMatch(writer !== undefined);
         fsyncSync(writer);
-        closeSync(writer);
-        writer = undefined;
+        closeArchive();
         check();
         reader = openSync(temporary, readOnly);
         const file = fstatSync(reader, { bigint: true });
@@ -209,8 +224,7 @@ function openFolder(directory: string, mounts: string, expected: string | null) 
         const size = readSync(reader, bytes);
 
         if (size === 0) {
-          closeSync(reader);
-          reader = undefined;
+          closeArchive();
         }
 
         return { bytes: bytes.subarray(0, size) };
@@ -263,6 +277,14 @@ function openFolder(directory: string, mounts: string, expected: string | null) 
 
 function listen() {
   let session: ReturnType<typeof openFolder> | undefined;
+
+  const reply = (message: FolderReply) =>
+    process.send?.(message, (error: Error | null) => {
+      if (error && process.connected) {
+        process.disconnect?.();
+      }
+    });
+
   process.once("disconnect", () => {
     try {
       session?.discard();
@@ -274,10 +296,10 @@ function listen() {
     try {
       if (command.kind === "open") {
         session = openFolder(command.directory, command.mounts, command.expected);
-        process.send?.({ pin: session.pin });
+        reply({ pin: session.pin });
       } else {
         requireMatch(session !== undefined);
-        process.send?.(session.run(command));
+        reply(session.run(command));
       }
     } catch (error) {
       const full =
@@ -285,7 +307,7 @@ function listen() {
         "code" in error &&
         (error.code === "ENOSPC" || error.code === "EDQUOT");
 
-      process.send?.({
+      reply({
         error: full
           ? "The backup folder is full. Free up space, then try again."
           : "Check the drive and its permissions, then try again.",

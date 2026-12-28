@@ -20,6 +20,7 @@ import {
   weekdays,
 } from "@fleetfrog/protocol/domain/backup";
 
+import { limits, policySummary } from "./backupSummary.ts";
 import { describeRetention } from "./describeRetention.ts";
 
 type Period = keyof typeof backupsKept;
@@ -89,14 +90,6 @@ const frequencies = [
   { every: "12 hours", label: "Every 12 hours" },
   { every: "day", label: "Every day" },
   ...weekdays.map((every) => ({ every, label: `Every ${every}` })),
-] as const;
-
-const periods = [
-  { period: "keep", label: "Latest" },
-  { period: "keepDaily", label: "Daily" },
-  { period: "keepWeekly", label: "Weekly" },
-  { period: "keepMonthly", label: "Monthly" },
-  { period: "keepYearly", label: "Yearly" },
 ] as const;
 
 const initial = {
@@ -171,9 +164,7 @@ function submit(
       return Message.Scheduled({ policy: planned.value });
     }
 
-    const invalid = periods.flatMap(({ period }) =>
-      accepts(period, input[period]) ? [] : [period],
-    );
+    const invalid = limits.flatMap(([period]) => (accepts(period, input[period]) ? [] : [period]));
 
     return Array.isArrayNonEmpty(invalid) ? Message.Refused({ fields: invalid }) : undefined;
   }
@@ -316,7 +307,7 @@ export const BucketForm = Html.component({
       const planned = Schema.decodeUnknownOption(PlannedBackups)({
         every,
         ...Object.fromEntries(
-          periods.map(({ period }) => [period, numberTyped(draft[period], current[period])]),
+          limits.map(([period]) => [period, numberTyped(draft[period], current[period])]),
         ),
       });
 
@@ -377,6 +368,7 @@ export const BucketForm = Html.component({
         .on("submit", (payload) => submit(payload, saved, part, h.props.policy))
         .children(
           part === "Bucket" && bucketFields,
+          part === "Bucket" && policySummary(h, saved ?? h.props.policy ?? defaultPolicy()),
           part === "Schedule" &&
             SettingsSection(h, {
               title: "Schedule",
@@ -438,7 +430,7 @@ export const BucketForm = Html.component({
                     .children(
                       h.legend.class("text-sm font-medium").children("Backups to keep"),
                       h.div.class("mt-1.5 grid grid-cols-3 gap-3 sm:grid-cols-5").children(
-                        periods.map(({ period, label }) =>
+                        limits.map(([period, label]) =>
                           TextField(h, {
                             ...text(period),
                             label,

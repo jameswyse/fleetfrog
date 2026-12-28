@@ -118,6 +118,7 @@ export const SettingReview = {
   login: Schema.NullOr(Schema.String),
   ignored: Schema.Int,
   backups: Schema.NullOr(BackupPlan),
+  savedPolicy: Schema.optionalKey(BackupPolicy),
   mounted: Schema.optionalKey(Schema.Struct({ drive: BackupVolume, policy: BackupPolicy })),
   encrypted: Schema.Boolean,
   requesterHint: Schema.optionalKey(Schema.String),

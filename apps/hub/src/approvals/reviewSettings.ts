@@ -83,7 +83,16 @@ export const reviewSettings = Effect.gen(function* () {
 
       const folder = yield* lock ? store.readFolder : SubscriptionRef.get(store.folder);
 
-      return { settings, recipient, folder };
+      const savedPolicy = yield* lock
+        ? store.readSavedPolicy
+        : SubscriptionRef.get(store.savedPolicy);
+
+      return {
+        settings,
+        recipient,
+        folder,
+        ...(!settings && !folder && savedPolicy && { savedPolicy }),
+      };
     });
 
   const inspect = Effect.fnUntraced(function* (
@@ -246,6 +255,7 @@ export const reviewSettings = Effect.gen(function* () {
         privateRevision("backups", state),
         {
           backups: publicPlan(settings),
+          ...(state.savedPolicy && { savedPolicy: state.savedPolicy }),
           encrypted,
           ...(state.folder && { mounted: state.folder }),
         },

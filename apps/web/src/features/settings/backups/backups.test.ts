@@ -141,7 +141,16 @@ test(
       );
       assert(!shows("Enter the bucket's name."));
 
-      yield* play.fire(form, "submit", submitted({ secretAccessKey: "seed" }));
+      yield* play.fire(form, "submit", {
+        fields: {
+          endpoint: typed.endpoint,
+          region: typed.region,
+          bucket: typed.bucket,
+          accessKeyId: typed.accessKeyId,
+          secretAccessKey: "seed",
+        },
+        entries: [],
+      });
       assert(shows(`Not saved. ${refusal}`));
       assert(!shows("Enter the secret access key."));
     }).pipe(
@@ -253,7 +262,7 @@ test(
 );
 
 test(
-  "adding a bucket closes its dialog and shows the shared schedule",
+  "adding either destination shows and submits the last schedule and limits",
   testEffect(() =>
     Effect.gen(function* () {
       const { requests, hub, write } = yield* testDashboard;
@@ -268,6 +277,16 @@ test(
 
       const status = {
         settings: null,
+        savedPolicy: {
+          every: "day" as const,
+          hour: 9,
+          timeZone: "Australia/Brisbane",
+          keep: 30,
+          keepDaily: 0,
+          keepWeekly: 0,
+          keepMonthly: 0,
+          keepYearly: 0,
+        },
         encrypted: false,
         running: null,
         checked: null,
@@ -279,10 +298,43 @@ test(
       const { id: watching } = yield* Queue.take(requests);
       yield* write({ _tag: "Chunk", clientId: 0, requestId: watching, values: [status] });
 
+      yield* play.click(button("Add folder"));
+      const inspection = yield* Queue.take(requests);
+
+      const drive = {
+        volume: "98f4f224-b378-47d6-83b0-657bc7be9b36",
+        type: "nfs",
+        identity: "drive",
+      };
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: inspection.id,
+        exit: Exit.succeed(drive),
+      });
+      yield* play.expect(Locator.text("Every day at 09:00 (Australia/Brisbane)")).toExist();
+      yield* play.expect(Locator.text("Keep 30 latest")).toExist();
+      yield* play.click(button("Save and back up now"));
+      const folder = yield* Queue.take(requests);
+      assert.deepEqual<unknown>(folder.payload, { drive, policy: status.savedPolicy });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: folder.id, exit: Exit.void });
       yield* play.click(button("Add bucket"));
+      yield* play.expect(Locator.text("Every day at 09:00 (Australia/Brisbane)")).toExist();
+      yield* play.expect(Locator.text("Keep 30 latest")).toExist();
       yield* play.focus(HtmlLocator.label("Secret access key"));
-      yield* play.fire(form, "submit", submitted({ secretAccessKey: "seed" }));
-      const { id: saving } = yield* Queue.take(requests);
+      yield* play.fire(form, "submit", {
+        fields: {
+          endpoint: typed.endpoint,
+          region: typed.region,
+          bucket: typed.bucket,
+          accessKeyId: typed.accessKeyId,
+          secretAccessKey: "seed",
+        },
+        entries: [],
+      });
+      const { id: saving, payload } = yield* Queue.take(requests);
+      assert.match(payload, { settings: status.savedPolicy });
 
       yield* write({
         _tag: "Chunk",

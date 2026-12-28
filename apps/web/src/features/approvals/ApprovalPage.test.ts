@@ -997,6 +997,49 @@ test("the approval button is red when older backups or saved credentials could b
   }
 });
 
+test("reconnecting a folder shows the retained limits that the hub will use", () => {
+  const scene = reviewSettings(
+    {
+      _tag: "SetBackupFolder",
+      input: {
+        ...backups,
+        identity: "a".repeat(64),
+        volume: "98f4f224-b378-47d6-83b0-657bc7be9b36",
+      },
+    },
+    { backups: null, savedPolicy: { ...backups, keep: 30, hour: 9 } },
+  );
+
+  assert(seen(scene, "Every day at 09:00 (Australia/Brisbane)"));
+  assert(seen(scene, "30 latest · 7 daily"));
+});
+
+test("adding a bucket shows reductions to the folder or saved limits", () => {
+  const policy = { ...backups, keep: 30, hour: 9 };
+
+  const drive = {
+    identity: "a".repeat(64),
+    volume: "98f4f224-b378-47d6-83b0-657bc7be9b36",
+    type: "nfs",
+  };
+
+  for (const previous of [{ mounted: { policy, drive } }, { savedPolicy: policy }]) {
+    const scene = reviewSettings(
+      { _tag: "SetBackups", input: { ...backups, replaceKeys: true } },
+      { backups: null, ...previous },
+    );
+
+    assert(seen(scene, "30 latest · 7 daily → 7 latest · 7 daily"));
+    assert(
+      seen(
+        scene,
+        "Every day at 09:00 (Australia/Brisbane) → Every day at 04:00 (Australia/Brisbane)",
+      ),
+    );
+    assert(seen(scene, "Older backups outside these limits are deleted."));
+  }
+});
+
 test("removing daily retention shows how many recent backups still survive", () => {
   for (const keep of [1, 7]) {
     const current = { ...backups, keep };
