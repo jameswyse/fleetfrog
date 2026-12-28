@@ -19,6 +19,7 @@ interface TestPullRequest {
 
 interface TestRepository {
   readonly canonical?: string;
+  readonly listError?: boolean;
   readonly fieldError?: boolean;
   readonly commitError?: "node" | "nodes";
   readonly permission?: "READ" | "WRITE" | "ADMIN";
@@ -218,11 +219,13 @@ export function testGithub(
             asked.map((path, index) => {
               const repository = readable(path);
 
+              const answer = repository
+                ? answerFor(path, repository, Number(variables[`after${index}`] ?? 0))
+                : null;
+
               return [
                 `repository${index}`,
-                repository
-                  ? answerFor(path, repository, Number(variables[`after${index}`] ?? 0))
-                  : null,
+                repository?.listError ? { ...answer, pullRequests: null } : answer,
               ];
             }),
           ),
