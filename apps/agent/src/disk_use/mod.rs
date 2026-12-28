@@ -255,15 +255,24 @@ async fn measure_folders(
     folders: MeasuredFolders,
     disk: HomeDisk,
     stop: &Cancel,
+    repositories_only: bool,
 ) -> Option<Result<Measured, Stopped>> {
     let (sender, measured) = tokio::sync::oneshot::channel();
     let stop = stop.clone();
 
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
-        priority::run_in_background();
+        if !repositories_only {
+            priority::run_in_background();
+        }
 
-        let (starts, claimed) = Starts::claim(folders, &disk);
+        let (mut starts, claimed) = Starts::claim(folders, &disk);
+        if repositories_only {
+            starts.package_caches.clear();
+            starts.sessions.clear();
+            starts.archive.clear();
+            starts.trash.clear();
+        }
         let _ =
             sender.send(runtime.block_on(measure_starts(starts, &mut Walk::new(stop, claimed))));
     });
@@ -295,7 +304,11 @@ pub async fn build_folders(
     .ok()?
 }
 
-pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseResult> {
+pub async fn measure(
+    folders: MeasuredFolders,
+    stop: &Cancel,
+    repositories_only: bool,
+) -> Option<DiskUseResult> {
     let failed = |message: &str| {
         Some(DiskUseResult::Failed {
             message: message.into(),
@@ -310,9 +323,17 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
         return failed("The agent couldn't read this disk's size.");
     };
     let shares_blocks = disk.shares_blocks();
-    let containers = containers::measure(&folders.home, &disk).await;
+    let containers = if repositories_only {
+        None
+    } else {
+        containers::measure(&folders.home, &disk).await
+    };
     let limit = stop.child();
-    let walked = tokio::time::timeout(TIME_LIMIT, measure_folders(folders, disk, &limit)).await;
+    let walked = tokio::time::timeout(
+        TIME_LIMIT,
+        measure_folders(folders, disk, &limit, repositories_only),
+    )
+    .await;
 
     limit.cancel();
 

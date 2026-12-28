@@ -1,0 +1,260 @@
+import { Effect, Schema } from "effect";
+import { Command } from "effect/ui";
+
+import { Hub } from "#/rpc/Hub.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
+import { plural } from "#/ui/plural.ts";
+import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { machineBlocker } from "../../actions/actionAvailability.ts";
+import { fileSize } from "../folderSize.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import type { Completed } from "./ReviewRemoval.ts";
+
+export class MeasureCopies extends Command.Service<MeasureCopies>()("web/MeasureCopies", {
+  args: { machineId: MachineId },
+  success: CopyScan,
+  group: ["machineId"],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) => (input) =>
+        hub
+          .request((client) => client.MeasureCopies(input))
+          .pipe(
+            Effect.orElseSucceed(() =>
+              CopyScan.cases.Failed.make({ message: "Couldn't reach the machine. Try again." }),
+            ),
+          ),
+    ),
+  );
+}
+
+export const Scan = Schema.Struct({
+  machineId: MachineId,
+  elapsed: Schema.Int,
+  result: Schema.NullOr(CopyScan),
+  skipped: Schema.Array(Schema.String),
+});
+export type Scan = typeof Scan.Type;
+
+export function finishedScan(scan: Scan, result: CopyScan, fleet: Fleet | null): Scan {
+  if (result._tag === "Failed" || !fleet) {
+    return { ...scan, result };
+  }
+
+  const paths = new Set(result.checkouts.map((use) => use.path));
+  const skipped: string[] = [];
+
+  for (const { checkouts } of fleet.repositories) {
+    for (const { machineId, checkout } of checkouts) {
+      if (
+        machineId === result.machineId &&
+        checkout.placement._tag === "Repositories" &&
+        !paths.has(checkout.path)
+      ) {
+        skipped.push(
+          checkout.path + (checkout.unavailable ? " · Unavailable" : " · Outside this scan"),
+        );
+      }
+    }
+  }
+
+  return { ...scan, result, skipped };
+}
+
+export function afterCleanup(scans: readonly Scan[], completed: readonly Completed[]) {
+  const byMachine = Map.groupBy(completed, (item) => item.machineId);
+
+  return scans.map((scan) => {
+    const { result } = scan;
+    const removed = byMachine.get(scan.machineId);
+
+    if (result?._tag !== "Measured" || !removed) {
+      return scan;
+    }
+
+    const paths = new Map(removed.map((item) => [item.path, item]));
+
+    const checkouts = result.checkouts.flatMap((use) => {
+      const done = paths.get(use.path);
+
+      if (!done) {
+        return [use];
+      }
+
+      if (!done.builds) {
+        return [];
+      }
+
+      const cleared = {
+        ...use,
+        bytes: Math.max(0, use.bytes - use.rebuildableBytes),
+        privateBytes: Math.max(
+          0,
+          (use.privateBytes ?? use.bytes) - (use.privateRebuildableBytes ?? use.rebuildableBytes),
+        ),
+        rebuildableBytes: 0,
+        privateRebuildableBytes: 0,
+        rebuildableFolders: [],
+      };
+
+      if (use.cleanup?.buildStamp) {
+        delete cleared.cleanup;
+      }
+
+      return [cleared];
+    });
+
+    return { ...scan, result: { ...result, checkouts } };
+  });
+}
+
+function blocker(machine: Machine) {
+  if (machine.connection._tag !== "Online") {
+    return "Offline";
+  }
+
+  const { capabilities } = machine.connection;
+
+  if (
+    !capabilities.measuresDiskUse ||
+    !capabilities.checksCleanup ||
+    !capabilities.clearsRebuildable
+  ) {
+    return "Update the agent";
+  }
+
+  return machineBlocker(machine, "Trash");
+}
+
+export function pickMachines<M>(
+  h: Html.H<M>,
+  machines: readonly Machine[],
+  selected: readonly MachineId[],
+  toggle: (id: MachineId) => M,
+  measure: (ids: MachineId[]) => M,
+) {
+  const ids = machines.flatMap((machine) =>
+    selected.includes(machine.id) && !blocker(machine) ? [machine.id] : [],
+  );
+
+  return h.div.class("mx-auto w-full max-w-2xl space-y-4").children(
+    h.h2.class("text-lg font-semibold").children("Measure repo folders"),
+    h.div
+      .class("overflow-hidden divide-y divide-line rounded-xl border border-line bg-surface")
+      .children(
+        machines.map((machine) => {
+          const reason = blocker(machine);
+          const disk = machine.usage?.disks.find((entry) => entry.holdsHome);
+
+          return h.label
+            .key(machine.id)
+            .class(
+              "flex items-center gap-3 px-4 py-4 text-sm",
+              !reason && "cursor-pointer hover:bg-fill-hover",
+            )
+            .children(
+              h.input
+                .attr("type", "checkbox")
+                .class("size-4 shrink-0 accent-accent enabled:cursor-pointer")
+                .checked(ids.includes(machine.id))
+                .disabled(Boolean(reason))
+                .on("change", () => toggle(machine.id)),
+              MachineGlyph(h, { key: machine.id, machine, className: "size-5 shrink-0" }),
+              h.span
+                .class("flex grow flex-wrap justify-between gap-x-4 gap-y-1")
+                .children(
+                  h.span.class("font-medium wrap-anywhere").children(machineLabel(machine)),
+                  h.span
+                    .class("tabular-nums text-ink-muted")
+                    .children(
+                      reason ??
+                        (disk &&
+                          fileSize(disk.freeBytes) + " free of " + fileSize(disk.totalBytes)),
+                    ),
+                ),
+            );
+        }),
+        !machines.length &&
+          h.p.class("p-4 text-sm").children("No machines have repositories turned on."),
+      ),
+    h.div
+      .class("flex justify-end")
+      .children(
+        Button(h, { tone: "primary", disabled: !ids.length, onPress: measure(ids) }).children(
+          ids.length ? "Measure " + plural(ids.length, "machine") : "Measure folders",
+        ),
+      ),
+  );
+}
+
+export function scanStatus<M>(
+  h: Html.H<M>,
+  scans: readonly Scan[],
+  machines: readonly Machine[],
+  retry: (id: MachineId) => M,
+  stop: (id: MachineId) => M,
+) {
+  return scans.map(({ machineId, elapsed, result, skipped }) => {
+    const machine = machines.find(({ id }) => id === machineId);
+    const name = machine ? machineLabel(machine) : "Removed machine";
+    const problem = result?._tag === "Failed" ? result.message : null;
+    const count = result?._tag === "Measured" ? result.checkouts.length : 0;
+
+    const incomplete =
+      result?._tag === "Measured" &&
+      (result.incomplete || result.checkouts.some((use) => use.incomplete));
+
+    const status = incomplete
+      ? "Scan incomplete"
+      : count || !skipped.length
+        ? plural(count, "folder")
+        : null;
+
+    return h.div
+      .key(machineId)
+      .class("flex flex-wrap items-center gap-x-3 text-sm")
+      .children(
+        h.span.class("font-medium").children(name),
+        !result && Spinner(h),
+        h.span
+          .class("tabular-nums", problem || incomplete ? "text-changes" : "text-ink-muted")
+          .children(result ? (problem ?? status) : "Measuring · " + String(elapsed) + "s"),
+        incomplete && count > 0 && h.span.class("text-ink-muted").children(plural(count, "folder")),
+        skipped.length > 0 &&
+          h.details
+            .class("min-w-0 wrap-anywhere")
+            .children(
+              h.summary
+                .class("cursor-pointer text-ink-muted underline underline-offset-4")
+                .children(String(skipped.length) + " skipped"),
+              h.ul
+                .class("space-y-1 py-2 font-mono text-xs")
+                .children(skipped.map((path) => h.li.key(path).children(path))),
+            ),
+        result
+          ? machine &&
+              Button(h, {
+                tone: "quiet",
+                size: "compact",
+                className: "pointer-coarse:min-h-11",
+                onPress: retry(machineId),
+                disabled: Boolean(blocker(machine)),
+              }).children(problem || incomplete ? "Try again" : "Rescan")
+          : Button(h, {
+              size: "compact",
+              className: "pointer-coarse:min-h-11",
+              onPress: stop(machineId),
+            }).children("Stop"),
+      );
+  });
+}

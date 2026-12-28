@@ -1,5 +1,15 @@
 # @fleetfrog/client-tools
 
+## 1.4.0
+
+### Patch Changes
+
+- Fast-forward parked branches from Repos, the CLI, or MCP. ([#627](https://github.com/jameswyse/fleetfrog/pull/627))
+- Tell agents whether scripts are on and what works in a saved web page. ([#673](https://github.com/jameswyse/fleetfrog/pull/673))
+- Remember a saved web page's ticks and other localStorage values across versions and devices. ([#674](https://github.com/jameswyse/fleetfrog/pull/674))
+- Updated dependencies [[`e7b0e67`](https://github.com/jameswyse/fleetfrog/commit/e7b0e67b2f871ac766264ff4d6c8394b43945993), [`ee368d1`](https://github.com/jameswyse/fleetfrog/commit/ee368d17d4fcfa6a0f68ec664542fd83f3f6ee63), [`491a67d`](https://github.com/jameswyse/fleetfrog/commit/491a67d4182f08ac4ac3453d23bc02f8e600de85), [`366b9fe`](https://github.com/jameswyse/fleetfrog/commit/366b9feae1363913190df36bebbc15c84d281f54)]:
+  - @fleetfrog/protocol@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

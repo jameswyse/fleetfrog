@@ -12,7 +12,7 @@ import { StartBatch } from "../../actions/StartBatch.ts";
 import { machine, repository } from "../../actions/testActionTargets.ts";
 import { batchId, button } from "../../cleanup/testCleanupDialog.ts";
 import { clean, inspected, removal, worktree } from "../../cleanup/testInspections.ts";
-import { checkFolders, CheckFolders, ReviewRemoval } from "./ReviewRemoval.ts";
+import { completedRow, checkFolders, CheckFolders, ReviewRemoval } from "./ReviewRemoval.ts";
 import { reviewRun, type Choice } from "./selection.ts";
 
 const tree: Choice = {
@@ -55,7 +55,7 @@ test("only inspected worktrees can be submitted and a lost reply leaves an audit
   scene
     .keepPending("detail")
     .click(Locator.text("Close"))
-    .emitted({ _tag: "Closed", submitted: true, cleared: [] });
+    .emitted({ _tag: "Closed", submitted: true, completed: [] });
 });
 
 test("reviewing 120 copies across three machines shows the last path and clears only measured folders", () => {
@@ -73,12 +73,18 @@ test("reviewing 120 copies across three machines shows the last path and clears 
   assert(last);
   assert(scene.query(Locator.text(last.path)));
   assert(scene.query(Locator.text("packages/119/dist/")));
-  assert.deepEqual(reviewRun(last), {
+
+  const results = items.map(
+    ({ path }) => ({ _tag: "WorktreeInspected", inspection: { ...inspected, path } }) as const,
+  );
+
+  scene.resolve(CheckFolders, results);
+  assert.deepEqual(reviewRun(last, results[119]), {
     machineId: last.machineId,
     target: last.target,
     request: { _tag: "ClearRebuildable", path: last.path, folders: last.folders },
   });
-  scene.click(button("Delete rebuildable files")).resolve(StartBatch, batchId);
+  scene.click(button("Delete build files")).resolve(StartBatch, batchId);
   assert(scene.query(Locator.text("View in the audit log")));
 });
 
@@ -111,3 +117,16 @@ test(
     }),
   ),
 );
+
+test("an interrupted deletion can still finish after the agent reconnects", () => {
+  const finished = { _tag: "Finished", startedAt: null, finishedAt: machine.pairedAt } as const;
+  assert.equal(
+    completedRow({ ...finished, outcome: { _tag: "Interrupted" } }).status,
+    "Unconfirmed",
+  );
+  assert.equal(completedRow({ ...finished, outcome: { _tag: "Cancelled" } }).status, "Kept");
+  assert.deepEqual(
+    completedRow({ ...finished, outcome: { _tag: "Failed", message: "Disk is read-only" } }),
+    { status: "Failed", reason: "Disk is read-only" },
+  );
+});

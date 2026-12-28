@@ -19,6 +19,7 @@ export class InspectionRequests extends Context.Service<
       readonly machineId: MachineId;
       readonly path: string;
       readonly worktree: string | null;
+      readonly localOnly?: boolean;
     }) => Effect.Effect<InspectionResult>;
     readonly answer: (answer: {
       readonly machineId: MachineId;
@@ -37,9 +38,22 @@ export class InspectionRequests extends Context.Service<
       });
 
       return {
-        inspect: Effect.fn("InspectionRequests.inspect")(function* ({ machineId, path, worktree }) {
+        inspect: Effect.fn("InspectionRequests.inspect")(function* ({
+          machineId,
+          path,
+          worktree,
+          localOnly,
+        }) {
           const result = yield* queries.ask(machineId, (requestId) =>
-            sessions.send(machineId, HubCommand.cases.Inspect.make({ requestId, path, worktree })),
+            sessions.send(
+              machineId,
+              HubCommand.cases.Inspect.make({
+                requestId,
+                path,
+                worktree,
+                ...(localOnly && { localOnly }),
+              }),
+            ),
           );
 
           if (

@@ -444,26 +444,72 @@ test(
 );
 
 test(
-  "the copies view follows saved measurements and leaves out other disk groups",
+  "cleanup returns only its own scan and leaves the full measurement on the Disk tab",
   testEffect(() =>
     Effect.gen(function* () {
       const measurements = yield* DiskUseMeasurements;
       const commands = yield* connectPump;
-
-      const copies = yield* measurements.watchCopies.pipe(
-        Stream.toQueue({ capacity: "unbounded" }),
-      );
-
-      assert.deepEqual(yield* Queue.take(copies), []);
-      yield* measurements.measure(machineId);
-      const cancelled = yield* nextMeasuring(commands);
-      yield* measurements.stop(machineId);
-      yield* Queue.take(commands);
-      yield* report(cancelled, 70);
       yield* measurements.measure(machineId);
       yield* report(yield* nextMeasuring(commands), 40);
-      const { measuredAt, checkouts } = diskUse(40);
-      assert.deepEqual(yield* Queue.take(copies), [{ machineId, measuredAt, checkouts }]);
+
+      const stopped = yield* measurements.measureCopies(machineId).pipe(Effect.forkScoped);
+      const cancelled = yield* nextMeasuring(commands);
+      yield* Fiber.interrupt(stopped);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+
+      const pending = yield* measurements.measureCopies(machineId).pipe(Effect.forkScoped);
+      const command = yield* Queue.take(commands);
+      assert(command._tag === "MeasureDiskUse" && command.repositoriesOnly);
+      assert.equal((yield* measurements.measureCopies(machineId))._tag, "Failed");
+      yield* report(cancelled, 70);
+      yield* report(command.requestId, 90);
+      const { measuredAt, checkouts } = diskUse(90);
+      assert.deepEqual(yield* Fiber.join(pending), {
+        _tag: "Measured",
+        machineId,
+        measuredAt,
+        checkouts,
+        incomplete: false,
+      });
+      const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(state?.latest?.groups[0]?.bytes, 40);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "a cleanup scan preserves the retry count of a paused daily measurement",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const commands = yield* connectPump;
+      yield* measurements.updateReadiness(machineId, true);
+      yield* nextMeasuring(commands);
+
+      for (let i = 0; i < 2; i++) {
+        yield* measurements.updateReadiness(machineId, false);
+        assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+        const pending = yield* measurements.measureCopies(machineId).pipe(Effect.forkScoped);
+        const request = yield* nextMeasuring(commands);
+
+        if (i === 0) {
+          yield* report(request, 90);
+          yield* Fiber.join(pending);
+        } else {
+          yield* Fiber.interrupt(pending);
+          assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+        }
+
+        yield* measurements.updateReadiness(machineId, true);
+        yield* sessions.refresh([machineId]);
+        assert.equal((yield* Queue.take(commands))._tag, "MeasureDiskUse");
+        assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      }
+
+      yield* measurements.updateReadiness(machineId, false);
+      const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(state?.measurement._tag, "Failed");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );

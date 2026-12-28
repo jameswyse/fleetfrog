@@ -231,38 +231,29 @@ export const PullRequestsPage = Html.component({
 
       const warning = page && (!page.connected || page.limited || page.failed || page.unavailable);
 
+      const pending = page?.failed ? 0 : (page?.pending ?? 0);
+
       const noResults =
-        warning || page?.partial || page?.stale ? "No matches in the available readings." : empty;
+        warning || pending || page?.partial || page?.stale
+          ? "No matches in the available readings."
+          : empty;
 
       const readings =
         page &&
-        (page.latestReadAt || page.partial > 0 || page.stale > 0) &&
+        (page.latestReadAt || pending > 0 || page.stale > 0) &&
         h.div
           .class(
             "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted",
           )
           .children(
-            page.latestReadAt &&
-              h.span.children(
-                "Last read ",
-                RelativeTime(h, { key: "latest", props: { at: page.latestReadAt } }),
-              ),
+            pending > 0
+              ? h.span.children(`Reading ${plural(pending, "repo")}…`)
+              : page.latestReadAt &&
+                  h.span.children(
+                    "Last read ",
+                    RelativeTime(h, { key: "latest", props: { at: page.latestReadAt } }),
+                  ),
             page.stale > 0 && h.span.children("Old readings for " + plural(page.stale, "repo")),
-            page.partial > 0 &&
-              h.details
-                .class("min-w-0")
-                .children(
-                  h.summary
-                    .class("cursor-pointer underline decoration-dotted underline-offset-4")
-                    .children(
-                      "Some pull requests in " + plural(page.partial, "repo") + " may be missing",
-                    ),
-                  h.p
-                    .class("mt-1 max-w-prose")
-                    .children(
-                      "GitHub can hide pull requests or details such as reviews and checks. FleetFrog stops fetching pull requests near GitHub's rate limit. It checks up to 20 review requests per pull request.",
-                    ),
-                ),
           );
 
       return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
@@ -378,15 +369,21 @@ export const PullRequestsPage = Html.component({
                   ),
                 page.limited &&
                   h.p.children("GitHub is limiting requests. Some readings may be old."),
-                page.failed &&
-                  h.p.children(
-                    "GitHub couldn't refresh some repos. Check access in GitHub settings.",
-                  ),
                 page.connected &&
-                  page.unavailable > 0 &&
+                  (page.failed || page.unavailable > 0) &&
                   h.p.children(
-                    plural(page.unavailable, "repo") +
-                      " without a current GitHub reading. See GitHub settings.",
+                    page.failed && "GitHub couldn't refresh some repos.",
+                    page.unavailable > 0 && [
+                      page.failed && " ",
+                      `GitHub refused ${plural(page.unavailable, "repo")}.`,
+                    ],
+                    isAdmin(session) && [
+                      " ",
+                      h.a
+                        .class("underline")
+                        .attr("href", AppRoute.GithubSettings.href())
+                        .children("GitHub settings"),
+                    ],
                   ),
               ),
           !page.identified &&

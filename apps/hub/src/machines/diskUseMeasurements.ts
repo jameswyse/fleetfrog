@@ -5,6 +5,7 @@ import {
   Context,
   Data,
   DateTime,
+  Deferred,
   Effect,
   Layer,
   Schema,
@@ -15,13 +16,18 @@ import {
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { DiskMeasurement, DiskUse, DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import {
+  CopyScan,
+  DiskMeasurement,
+  DiskUse,
+  DiskUseResult,
+} from "@fleetfrog/protocol/domain/diskUse";
 
 import { AgentSessions, type OnlineAgent } from "../agents/agentSessions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
-import type { CopySizes, DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
+import type { DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -35,6 +41,8 @@ type Attempt = Data.TaggedEnum<{
     readonly startedAt: DateTime.Utc;
     readonly restarts: number;
     readonly automatic: boolean;
+    readonly scan?: Deferred.Deferred<CopyScan>;
+    readonly previous?: Attempt;
   };
   WaitingForIdle: { readonly restarts: number };
   Failed: { readonly message: string };
@@ -66,7 +74,7 @@ function without(attempts: Attempts, machineId: MachineId): Attempts {
 export class DiskUseMeasurements extends Context.Service<
   DiskUseMeasurements,
   {
-    readonly watchCopies: Stream.Stream<ReadonlyArray<CopySizes>, StorageError>;
+    readonly measureCopies: (machineId: MachineId) => Effect.Effect<CopyScan>;
     readonly watch: (machineId: MachineId) => Stream.Stream<DiskUseState, StorageError>;
     readonly measure: (machineId: MachineId) => Effect.Effect<void>;
     readonly updateReadiness: (
@@ -87,7 +95,6 @@ export class DiskUseMeasurements extends Context.Service<
       const sessions = yield* AgentSessions;
       const attempts = yield* SubscriptionRef.make<Attempts>(new Map());
 
-      const saved = yield* SubscriptionRef.make(0);
       const commands = yield* Semaphore.make(1);
       const nextDaily = new Map<MachineId, number>();
 
@@ -103,6 +110,10 @@ export class DiskUseMeasurements extends Context.Service<
 
           if (attempt?._tag !== "Running" || attempt.requestId !== requestId) {
             return current;
+          }
+
+          if (attempt.previous) {
+            return new Map(current).set(machineId, attempt.previous);
           }
 
           return problem === null
@@ -121,6 +132,7 @@ export class DiskUseMeasurements extends Context.Service<
         machineId: MachineId,
         session: OnlineAgent,
         { automatic, restarts }: { automatic: boolean; restarts: number },
+        scan?: Deferred.Deferred<CopyScan>,
       ) {
         if (!session.capabilities.measuresDiskUse) {
           yield* record(
@@ -135,20 +147,30 @@ export class DiskUseMeasurements extends Context.Service<
 
         const requestId = randomUUID();
         const startedAt = yield* DateTime.now;
-        nextDaily.set(machineId, DateTime.toEpochMillis(startedAt) + day);
+
+        if (!scan) {
+          nextDaily.set(machineId, DateTime.toEpochMillis(startedAt) + day);
+        }
+
+        const previous = scan && (yield* SubscriptionRef.get(attempts)).get(machineId);
         yield* record(
           machineId,
           Attempt.Running({
+            ...(previous && { previous }),
             requestId,
             sessionId: session.sessionId,
             restarts,
             startedAt,
             automatic,
+            ...(scan && { scan }),
           }),
         );
         yield* sessions.send(
           machineId,
-          HubCommand.cases.MeasureDiskUse.make({ requestId }),
+          HubCommand.cases.MeasureDiskUse.make({
+            requestId,
+            ...(scan && { repositoriesOnly: true }),
+          }),
           session.since,
         );
       });
@@ -214,7 +236,13 @@ export class DiskUseMeasurements extends Context.Service<
             continue;
           }
 
-          if (attempt.restarts >= maxRestarts) {
+          if (attempt.scan) {
+            yield* finish({ machineId, requestId: attempt.requestId }, null);
+            yield* Deferred.succeed(
+              attempt.scan,
+              CopyScan.cases.Failed.make({ message: "The machine disconnected. Try again." }),
+            );
+          } else if (attempt.restarts >= maxRestarts) {
             yield* finish(
               { machineId, requestId: attempt.requestId },
               "Measurement stopped after two restarts. Try again when the connection is stable.",
@@ -232,26 +260,90 @@ export class DiskUseMeasurements extends Context.Service<
         Effect.forkScoped,
       );
 
-      const decodeCopies = Schema.decodeUnknownEffect(
-        Schema.Array(Schema.Struct({ machineId: MachineId, measurement: JsonColumn(DiskUse) })),
+      const stop = Effect.fn("DiskUseMeasurements.stop")(
+        function* (machineId: MachineId, scan?: Deferred.Deferred<CopyScan>) {
+          const attempt = (yield* SubscriptionRef.get(attempts)).get(machineId);
+
+          if (scan && (attempt?._tag !== "Running" || attempt.scan !== scan)) {
+            return;
+          }
+
+          if (attempt?._tag !== "Running") {
+            yield* SubscriptionRef.update(attempts, (current) => without(current, machineId));
+
+            return;
+          }
+
+          yield* finish({ machineId, requestId: attempt.requestId }, null);
+
+          if (attempt.scan) {
+            yield* Deferred.succeed(
+              attempt.scan,
+              CopyScan.cases.Failed.make({ message: "Stopped" }),
+            );
+          }
+
+          const session = (yield* sessions.online).get(machineId);
+
+          if (session?.sessionId === attempt.sessionId) {
+            yield* sessions.send(
+              machineId,
+              HubCommand.cases.StopMeasuringDiskUse.make({}),
+              session.since,
+            );
+          }
+        },
+        Semaphore.withPermits(commands, 1),
+      );
+
+      const startScan = Effect.fnUntraced(
+        function* (machineId: MachineId) {
+          const session = (yield* sessions.online).get(machineId);
+
+          if (!session || !session.capabilities.measuresDiskUse) {
+            return yield* Effect.fail(
+              CopyScan.cases.Failed.make({ message: session ? "Update the agent" : "Offline" }),
+            );
+          }
+
+          if ((yield* SubscriptionRef.get(attempts)).get(machineId)?._tag === "Running") {
+            return yield* Effect.fail(
+              CopyScan.cases.Failed.make({
+                message:
+                  "A measurement is running. Wait for it to finish or stop it on the Disk tab.",
+              }),
+            );
+          }
+
+          const scan = yield* Deferred.make<CopyScan>();
+          yield* start(machineId, session, { automatic: false, restarts: 0 }, scan);
+
+          return scan;
+        },
+        Semaphore.withPermits(commands, 1),
       );
 
       return {
-        watchCopies: SubscriptionRef.changes(saved).pipe(
-          Stream.mapEffect(() =>
-            sql`select machine_id as "machineId", measurement_json as measurement from disk_use`.pipe(
-              Effect.flatMap(decodeCopies),
-              Effect.map((rows) =>
-                rows.map(({ machineId, measurement: { measuredAt, checkouts } }) => ({
-                  machineId,
-                  measuredAt,
-                  checkouts,
-                })),
+        measureCopies: (machineId) =>
+          Effect.acquireUseRelease(
+            startScan(machineId),
+            (scan) =>
+              Deferred.await(scan).pipe(
+                Effect.timeoutOrElse({
+                  duration: "10 minutes",
+                  orElse: () =>
+                    Effect.succeed(
+                      CopyScan.cases.Failed.make({
+                        message: "The measurement took too long. Try again.",
+                      }),
+                    ),
+                }),
               ),
-            ),
+            (scan) => stop(machineId, scan),
+          ).pipe(
+            Effect.catch(Effect.succeed),
+            Effect.withSpan("DiskUseMeasurements.measureCopies"),
           ),
-          Stream.withSpan("DiskUseMeasurements.watchCopies"),
-        ),
         watch: (machineId) =>
           SubscriptionRef.changes(attempts).pipe(
             Stream.map((current) => current.get(machineId) ?? null),
@@ -312,25 +404,7 @@ export class DiskUseMeasurements extends Context.Service<
             yield* applyReadiness(machineId, session, ready);
           },
         ),
-        stop: Effect.fn("DiskUseMeasurements.stop")(
-          function* (machineId) {
-            const previous = yield* SubscriptionRef.getAndUpdate(attempts, (current) =>
-              without(current, machineId),
-            );
-
-            const attempt = previous.get(machineId);
-            const session = (yield* sessions.online).get(machineId);
-
-            if (attempt?._tag === "Running" && session?.sessionId === attempt.sessionId) {
-              yield* sessions.send(
-                machineId,
-                HubCommand.cases.StopMeasuringDiskUse.make({}),
-                session.since,
-              );
-            }
-          },
-          Semaphore.withPermits(commands, 1),
-        ),
+        stop,
         receive: Effect.fn("DiskUseMeasurements.receive")(function* ({
           machineId,
           requestId,
@@ -348,6 +422,26 @@ export class DiskUseMeasurements extends Context.Service<
 
           const request = { machineId, requestId };
 
+          if (attempt.scan) {
+            yield* finish(request, null);
+
+            const answer =
+              result._tag === "Failed"
+                ? result
+                : CopyScan.cases.Measured.make({
+                    machineId,
+                    measuredAt: result.use.measuredAt,
+                    checkouts: result.use.checkouts,
+                    incomplete: result.use.groups.some(
+                      (group) => group.kind === "repositories" && group.incomplete,
+                    ),
+                  });
+
+            yield* Deferred.succeed(attempt.scan, answer);
+
+            return;
+          }
+
           yield* DiskUseResult.match(result, {
             Failed: ({ message }) => finish(request, message),
             Measured: ({ use }) =>
@@ -361,7 +455,6 @@ export class DiskUseMeasurements extends Context.Service<
                   () => ({ _tag: "Superseded" as const }),
                 ),
                 sql.withTransaction,
-                Effect.tap(() => SubscriptionRef.update(saved, (n) => n + 1)),
                 Effect.catchTag("Superseded", () => Effect.void),
                 Effect.tapError(() =>
                   finish(request, "The hub couldn't save the measurement. Try again."),
