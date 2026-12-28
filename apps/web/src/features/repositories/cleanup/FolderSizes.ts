@@ -1,4 +1,5 @@
 import { DateTime, Predicate } from "effect";
+import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
 import { dateOnly } from "#/ui/dateFormats.ts";
@@ -9,10 +10,15 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { fileSize, folderSize } from "../folderSize.ts";
 
-import type { Html } from "effect/ui/html";
-
 import type { Copy, Search } from "./copies.ts";
 import type { Choice } from "./selection.ts";
+
+const checkbox = Html.ref("Cleanup folder", "input");
+
+export const folderRef = (machineId: string, path: string) =>
+  checkbox.at(JSON.stringify([machineId, path]));
+
+export const repoRef = Html.ref("Cleanup repository", "button");
 
 const dayMonth = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
@@ -169,6 +175,7 @@ function folderTrees<M>(
                     .attr("aria-hidden", "true")
                     .class("absolute start-5 top-0 h-full border-s-2 border-ink-muted sm:start-6"),
                 h.input
+                  .ref(folderRef(machine.id, checkout.path))
                   .attrs({
                     type: "checkbox",
                     "aria-label": "Select " + checkout.path + " on " + machineLabel(machine),
@@ -258,6 +265,7 @@ export function folderList<M>(
 
         return h.div.key(key).children(
           h.button
+            .ref(repoRef.at(key))
             .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
             .class(
               "grid min-h-12 w-full scroll-mb-40 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-2 text-start hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset sm:gap-x-3 sm:px-4 lg:grid-cols-[1rem_minmax(0,1fr)_minmax(0,1.4fr)_9rem_7rem_6rem]",

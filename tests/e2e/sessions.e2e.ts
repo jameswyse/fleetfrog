@@ -192,7 +192,7 @@ for (const input of ["pointer", "keyboard"] as const) {
       const listed = browser.waitForResponse(
         async (response) =>
           response.request.postData?.includes('"Sessions"') === true &&
-          (await response.text()).includes(title),
+          (await response.text().catch(() => "")).includes(title),
         { timeout: 45_000 },
       );
 

@@ -469,10 +469,17 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     const { summary, detail } = describeOutcome(outcome);
 
     if (action === "ClearRebuildable") {
+      const reason = detail ?? summary;
+
       return {
         title: `Cleared build files in ${done} of ${plural(done + kept, "copy", "copies")}`,
         lead: approved,
-        text: detail ?? summary,
+        text:
+          outcome._tag === "Interrupted" ||
+          outcome._tag === "Failed" ||
+          outcome._tag === "Cancelled"
+            ? `${mayBePartDone[action]} ${reason}`
+            : reason,
         trash: false,
       };
     }
