@@ -12,6 +12,8 @@ You don't need to install anything on the agent's computer.
 
 ## Connect a client
 
+If you use an older client or FleetFrog CLI, update it before signing in. Access lasts 15 minutes and your client renews it automatically. After 90 days without renewal, [sign in again](#sign-in-again).
+
 1. In FleetFrog, open **Settings › Clients** and choose **Copy address**. It looks like `https://hub.example.com/mcp`.
 2. Add that address to your client. It opens a FleetFrog page in your browser.
 3. Choose what the client can do, then **Allow access**.
@@ -41,7 +43,17 @@ In [Executor](https://executor.sh), add an app **From an MCP server** and enter 
 
 ### Other clients
 
-Use a client that supports Streamable HTTP, OAuth with dynamic client registration and refresh tokens. Access lasts 15 minutes. Your client renews it automatically. After 90 days without a renewal, sign in again. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+Use a client that supports Streamable HTTP and OAuth with refresh tokens. It can register directly with the hub or publish a client ID metadata document. For a metadata document, the hub needs direct HTTPS access to the client's site. If the hub can't reach it, [use a token](#use-a-token-instead).
+
+Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+
+## Sign in again
+
+To reconnect after access expires or you revoke it, use the server name you chose. These examples use `fleetfrog`.
+
+- In **Claude Code**, run `claude mcp login fleetfrog`.
+- In **Codex**, run `codex mcp login fleetfrog`.
+- In **Cursor**, open **Cursor Settings › Tools & MCP**, choose FleetFrog and select **Authenticate**. If you only see **Logout**, select it under **Environments › Local**, quit Cursor and reopen it. Return to **Tools & MCP** and select **Authenticate**.
 
 ## Choose what a client can do
 
@@ -51,6 +63,10 @@ A client you connect through the sign-in page can read all your projects, everyt
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items. To grant this access later, sign in again from the client and select this option.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
+
+To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` with `{"area":"sandboxes"}`. The client needs an admin's **All projects** and **Allow changing settings** permissions. The hub refreshes readings on demand, even with Fleet closed. Calls share the dashboard's polling and retry limits.
+
+Look in `current.providers` for each connection. Check `failure` first. A failed refresh can leave a previous `reading` with its original `readAt` time, or no reading at all. A successful reading groups sandboxes into `awake`, `notAwake` and `ended`. Usage shares are fractions. Fly.io costs are estimates. A null cost means no amount was reported.
 
 For compact Fleet rows or a different column order in Sessions, call `actions-list` with area `preferences`. It lists your saved settings and the options for Fleet, Projects, Sessions, Library, Local work and Usage. Call `actions-run` with `SetDisplay`, the revision and just the fields to change, such as `{"fleet":{"compact":true}}`.
 

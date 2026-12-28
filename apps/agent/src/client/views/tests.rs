@@ -1840,3 +1840,47 @@ fn revoke_prompt_identifies_the_client_and_the_action() {
         "{shown}"
     );
 }
+
+#[test]
+fn sandbox_readings_show_their_age_cost_and_stops_without_hiding_failures() {
+    let answer = json!({"current":{"groups":[], "before":null, "providers":[
+        {"provider":"boat","connected":true,"read":true,"failed":false,
+        "reading":{"readAt":"2026-06-10T01:20:00.000Z","awake":[
+            {"name":"greenhouse","createdBy":"Morgan Lee","vcpus":2,"memoryBytes":4294967296_u64,
+            "usage":{"cpuShare":0.25,"memoryShare":0.5},"disk":{"share":0.2,"totalBytes":10000000000_u64},
+            "awakeSince":"2026-06-10T01:00:00.000Z","stops":{"_tag":"OnlyWhenAsked"},"dollarsThisMonth":1.25},
+            {"name":"orchard","stops":{"_tag":"At","time":"2026-06-10T03:30:00.000Z"}}
+        ],"notAwake":[],"ended":[{"name":"sprout","endedAt":"2026-06-10T01:00:00.000Z","lifetime":{"ranSeconds":60}}]}},
+        {"provider":"fly","connected":true,"read":true,"failed":true,"failure":"Fly.io asked the hub to wait.",
+        "reading":{"readAt":"2026-06-10T01:00:00.000Z","awake":[],"notAwake":[
+            {"name":"nursery","state":"asleep","dollarsThisMonth":0}],"ended":[]}},
+        {"provider":"exeDev","connected":true,"read":false,"failed":true,"failure":"Could not reach exe.dev."}
+    ]},"help":"Review this on the hub."});
+    let shown = at(80, "settings-list", &answer, json!({"area":"sandboxes"}));
+    let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    for detail in [
+        "greenhouse",
+        "Morgan Lee",
+        "2 vCPUs",
+        "4.0 GB RAM",
+        "CPU 25%",
+        "Memory 50%",
+        "Disk 20%",
+        "Up 20m",
+        "No auto-stop",
+        "$1.25",
+        "Stops",
+        "13:30",
+        "sprout",
+        "Ran 1m",
+        "nursery",
+        "asleep",
+        "$0.00 estimated",
+        "Fly.io asked the hub to wait.",
+        "Last read",
+        "Could not reach exe.dev.",
+    ] {
+        assert!(shown.contains(detail), "{detail:?} missing from {shown}");
+    }
+    assert!(!shown.contains("No sandboxes"), "{shown}");
+}

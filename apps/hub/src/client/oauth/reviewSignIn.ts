@@ -1,8 +1,9 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { SignInDestination } from "@fleetfrog/protocol/dashboard/clientSignIn";
 
+import { readMetadata } from "./clientMetadata.ts";
 import { acceptsRedirect, ClientId, isLoopback, RedirectUri } from "./registeredClient.ts";
 
 import type { ClientSignIn, ClientSignInReview } from "@fleetfrog/protocol/dashboard/clientSignIn";
@@ -21,18 +22,29 @@ const decodeRequest = Schema.decodeUnknownOption(
 
 const decodeClient = Schema.decodeOption(ClientId);
 
-export function checkSignIn(input: ClientSignIn) {
-  return decodeRequest(input).pipe(
-    Option.flatMap((request) =>
-      decodeClient(request.client_id).pipe(
-        Option.filter((client) => acceptsRedirect(client, request.redirect_uri)),
-        Option.map(({ client_name }) => ({ ...request, name: client_name })),
-      ),
-    ),
-  );
-}
+export const checkSignIn = Effect.fnUntraced(function* (
+  input: ClientSignIn,
+  approval?: { readonly reviewedName: string | undefined },
+) {
+  const request = Option.getOrNull(decodeRequest(input));
 
-type CheckedSignIn = Option.Option.Value<ReturnType<typeof checkSignIn>>;
+  if (!request) {
+    return null;
+  }
+
+  const registered = Option.getOrNull(decodeClient(request.client_id));
+  const client = registered ?? Option.getOrNull(yield* readMetadata(request.client_id));
+
+  if (!registered && approval && approval.reviewedName !== client?.client_name) {
+    return null;
+  }
+
+  return client && acceptsRedirect(client, request.redirect_uri)
+    ? { ...request, name: client.client_name }
+    : null;
+});
+
+type CheckedSignIn = NonNullable<Effect.Success<ReturnType<typeof checkSignIn>>>;
 
 export function answer(
   { redirect_uri, state }: CheckedSignIn,
@@ -50,15 +62,15 @@ export function answer(
   return url.href;
 }
 
-export function reviewSignIn(input: ClientSignIn, origin: string): ClientSignInReview {
-  const request = Option.getOrNull(checkSignIn(input));
+export const reviewSignIn = Effect.fnUntraced(function* (input: ClientSignIn, origin: string) {
+  const request = yield* checkSignIn(input);
 
   if (request === null) {
-    return { _tag: "Invalid" };
+    return { _tag: "Invalid" } as const;
   }
 
   if (request.resource !== origin + mcpPath) {
-    return { _tag: "OtherAddress", address: origin + mcpPath };
+    return { _tag: "OtherAddress", address: origin + mcpPath } as const;
   }
 
   const url = new URL(request.redirect_uri);
@@ -70,5 +82,5 @@ export function reviewSignIn(input: ClientSignIn, origin: string): ClientSignInR
       ? SignInDestination.cases.ThisDevice.make({ host: url.host })
       : SignInDestination.cases.Site.make({ host: url.host }),
     refusal: answer(request, origin, { error: "access_denied" }),
-  };
-}
+  } satisfies ClientSignInReview;
+});

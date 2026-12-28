@@ -725,6 +725,7 @@ test(
         "actions-run",
         "target",
         "revision",
+        "failure",
         ...settingsAreas,
         ...fleetAreas,
         ...deletionAreas,

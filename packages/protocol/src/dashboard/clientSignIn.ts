@@ -36,6 +36,7 @@ export type ClientSignInReview = typeof ClientSignInReview.Type;
 
 export const ClientSignInApproval = Schema.Struct({
   request: ClientSignIn,
+  reviewedName: Schema.optionalKey(Schema.String),
   access: ClientGrant.fields.access,
   historyRead: ClientGrant.fields.historyRead,
   settingsWrite: ClientGrant.fields.settingsWrite,

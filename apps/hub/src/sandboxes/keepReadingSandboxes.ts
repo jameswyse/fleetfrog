@@ -1,4 +1,4 @@
-import { Duration, Effect, Result, SubscriptionRef } from "effect";
+import { Clock, Duration, Effect, Result, SubscriptionRef } from "effect";
 
 import {
   SandboxProvider,
@@ -6,11 +6,11 @@ import {
   type SandboxReading,
 } from "@fleetfrog/protocol/domain/sandbox";
 
-import { followConnection } from "../connections/followConnection.ts";
+import { followConnection, retryDelay } from "../connections/followConnection.ts";
 import { readBoat } from "./boat/readBoat.ts";
 import { exeDevReader } from "./exeDev/readExeDev.ts";
 import { readFly } from "./fly/readFly.ts";
-import { nothingRead, SandboxConnections, type SandboxReadings } from "./sandboxConnections.ts";
+import { snapshot, SandboxConnections, type SandboxReadings } from "./sandboxConnections.ts";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
@@ -29,15 +29,21 @@ const keepReading = Effect.fnUntraced(function* (provider: SandboxProvider, read
   return yield* followConnection({
     connection: store.connection,
     readings,
-    readingsFrom: () => nothingRead,
-    read: Effect.fnUntraced(function* ({ key }) {
+    readingsFrom: (connection) => snapshot(connection),
+    requested: SubscriptionRef.get(readings).pipe(
+      Effect.flatMap(({ requested }) => requested.await),
+    ),
+    read: Effect.fnUntraced(function* (connection) {
       const { reading } = yield* SubscriptionRef.get(readings);
-      const outcome = yield* Effect.result(read(key, reading));
+      const outcome = yield* Effect.result(read(connection.key, reading));
 
-      yield* SubscriptionRef.set(
-        readings,
-        Result.isSuccess(outcome) ? outcome.success : { reading, failure: outcome.failure },
-      );
+      const answer = Result.isSuccess(outcome)
+        ? outcome.success
+        : { reading, failure: outcome.failure };
+
+      const delay = answer.failure ? retryDelay(answer.failure) : readInterval;
+      const freshUntil = (yield* Clock.currentTimeMillis) + Duration.toMillis(delay);
+      yield* SubscriptionRef.set(readings, snapshot(connection, answer, freshUntil));
     }),
     interval: Effect.succeed(readInterval),
     freshFor: Effect.succeed(readInterval),

@@ -26,7 +26,7 @@ fn about(area: &str) -> &'static str {
         "repos" => "Repo groups, pins and order",
         "github" => "Connections and ignored owners",
         "tailscale" => "Connection and ignored devices",
-        "sandboxes" => "Cloud providers and group position",
+        "sandboxes" => "Cloud sandbox readings and connections",
         "backups" => "Destination, schedule, retention and recent runs",
         "machines" => "A machine's name, purpose, Archive folder and repos",
         "machine-groups" => "How machines are grouped",
@@ -235,8 +235,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         ("sandboxes", _) => {
             for provider in current["providers"].as_array()? {
-                page.title(provider["provider"].as_str()?);
-                values(page, provider.as_object()?, &["provider"]);
+                super::sandboxes::show(page, provider)?;
             }
             page.title("Cloud sandboxes");
             values(page, current.as_object()?, &["providers", "groups"]);

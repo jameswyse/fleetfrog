@@ -13,6 +13,7 @@ mod machines;
 mod problems;
 mod projects;
 mod repos;
+mod sandboxes;
 mod sessions;
 pub mod settings;
 mod tidy;

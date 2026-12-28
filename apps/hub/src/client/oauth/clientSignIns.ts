@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -24,6 +24,7 @@ export const approveSignIn = Effect.fnUntraced(function* (
   { owner, write }: Owner,
   {
     request,
+    reviewedName,
     access,
     historyRead,
     settingsWrite = false,
@@ -31,7 +32,7 @@ export const approveSignIn = Effect.fnUntraced(function* (
   }: ClientSignInApproval,
   origin: string,
 ) {
-  const checked = Option.getOrNull(checkSignIn(request));
+  const checked = yield* checkSignIn(request, { reviewedName });
 
   if (checked === null || checked.resource !== origin + mcpPath) {
     return yield* new Denied();

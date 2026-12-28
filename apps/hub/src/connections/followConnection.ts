@@ -20,6 +20,7 @@ export const followConnection = Effect.fnUntraced(function* <
   read,
   interval,
   freshFor,
+  requested,
   task,
 }: {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
@@ -28,6 +29,7 @@ export const followConnection = Effect.fnUntraced(function* <
   readonly read: (connection: Connection) => Effect.Effect<void, StorageError, R>;
   readonly interval: Effect.Effect<Duration.Duration>;
   readonly freshFor: Effect.Effect<Duration.Duration>;
+  readonly requested?: Effect.Effect<void>;
   readonly task: string;
 }) {
   const presence = yield* DashboardPresence;
@@ -45,7 +47,7 @@ export const followConnection = Effect.fnUntraced(function* <
 
   const follow = (connection: Connection) =>
     Effect.gen(function* () {
-      yield* dashboardOpen;
+      yield* requested ? Effect.raceFirst(dashboardOpen, requested) : dashboardOpen;
       yield* outliveFailures(read(connection), task);
       const { failure } = yield* SubscriptionRef.get(readings);
 

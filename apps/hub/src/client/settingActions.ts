@@ -202,7 +202,7 @@ const help: Record<Area, string> = {
   tailscale:
     "Ignore or show a device by node ID directly. Connecting, replacing the credential and disconnecting need approval. Never send a secret. Your person enters it on the approval page.",
   sandboxes:
-    "PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
+    "Each connected provider lists awake, notAwake and ended sandboxes under reading. Check failure before using cached readings. Fly.io costs are estimates. PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
   backups:
     "Every action needs approval. BackUpNow only requests a run. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:

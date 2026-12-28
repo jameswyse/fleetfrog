@@ -187,14 +187,22 @@ for (const input of ["pointer", "keyboard"] as const) {
         );
       }
 
+      const title = "Check the apple trees";
+
+      const listed = browser.waitForResponse(
+        async (response) =>
+          response.request.postData?.includes('"Sessions"') === true &&
+          (await response.text()).includes(title),
+        { timeout: 45_000 },
+      );
+
       recordCodexSession(fleet.directory, {
         startedAt: "2026-12-21T01:00",
-        prompt: "Check the apple trees.",
+        prompt: title + ".",
       });
-      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible({
-        timeout: 45_000,
-      });
-      const added = screen.getByRole("link", { name: "Check the apple trees" });
+      await listed;
+      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible();
+      const added = screen.getByRole("link", { name: title });
       await browser.clock.runFor(6_000);
       await expect(added).toHaveCount(0);
       await browser.keyboard.press("Escape");
