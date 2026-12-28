@@ -15,6 +15,16 @@ export interface StoredSettings<A, Change> {
   ) => Effect.Effect<void, StorageError | E, R>;
 }
 
+export const reloadSettings = <A>(
+  settings: SubscriptionRef.SubscriptionRef<A>,
+  read: Effect.Effect<A, StorageError>,
+) =>
+  SubscriptionRef.updateEffect(settings, () => read).pipe(
+    Effect.tapError(logStorageFailure),
+    Effect.retry({ schedule: Schedule.spaced("1 second"), while: isStorageError }),
+    Effect.orDie,
+  );
+
 export const storedSettings = Effect.fnUntraced(function* <A, Change>(
   column:
     | "polling_json"
@@ -42,11 +52,7 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
 
   const settings = yield* SubscriptionRef.make(yield* read);
 
-  const showSaved = SubscriptionRef.updateEffect(settings, () => read).pipe(
-    Effect.tapError(logStorageFailure),
-    Effect.retry({ schedule: Schedule.spaced("1 second"), while: isStorageError }),
-    Effect.orDie,
-  );
+  const showSaved = reloadSettings(settings, read);
 
   const update = Effect.fn("StoredSettings.update")(
     function* <R = never, E = never>(

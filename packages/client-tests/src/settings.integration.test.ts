@@ -42,6 +42,17 @@ test(
 
       const run = (...args: string[]) => spawner.string(cliProcess(args, { env }));
 
+      for (const [area, field] of [
+        ["github", "owner=null"],
+        ["tailscale", "connect=true"],
+        ["sandboxes", "provider=boat"],
+        ["backups", "encrypted=true"],
+      ] as const) {
+        const result = yield* run("settings", "set", area, field, "--yes");
+        assert(result.includes("ApprovalRequested"));
+        assert(result.includes("/approve/"));
+      }
+
       const typo = yield* cliProcess(["settings", "list", "scannning"], { env });
       assert.equal<number>(yield* typo.exitCode, 2);
 

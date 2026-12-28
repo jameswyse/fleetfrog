@@ -125,6 +125,7 @@ import { parkedBranchFastForward } from "./0125_parkedBranchFastForward.ts";
 import { codexResponseIds } from "./0126_codexResponseIds.ts";
 import { pageStorage } from "./0127_pageStorage.ts";
 import { cleanupBatches } from "./0128_cleanupBatches.ts";
+import { settingApprovals } from "./0129_settingApprovals.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -254,4 +255,5 @@ export const migrations = {
   "0126_codexResponseIds": codexResponseIds,
   "0127_pageStorage": pageStorage,
   "0128_cleanupBatches": cleanupBatches,
+  "0129_settingApprovals": settingApprovals,
 };

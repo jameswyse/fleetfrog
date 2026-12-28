@@ -14,7 +14,9 @@ import type { PollingPatch } from "@fleetfrog/protocol/domain/polling";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
-export type RecordChange<R> = (event: SharedEvent) => Effect.Effect<void, StorageError, R>;
+export type RecordChange<R, E = never> = (
+  event: SharedEvent,
+) => Effect.Effect<void, StorageError | E, R>;
 
 type Check<A, E> = (current: A) => Effect.Effect<void, E>;
 

@@ -4,10 +4,12 @@ import { Schema, Struct } from "effect";
 
 import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { requestedSettings } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import {
   PriceChange,
   listedPrice,
@@ -65,6 +67,8 @@ const AutomationChange = Schema.Struct({
 );
 
 export const SettingAction = Schema.TaggedUnion({
+  ...requestedSettings,
+  PlaceSandboxes: { input: Schema.Struct({ before: Schema.NullOr(MachineGroupId) }) },
   UpdatePolling: { input: PollingPatch },
   UpdatePrice: { input: PriceChange },
   UpdateRunnerPrice: { input: RunnerPriceChange },
@@ -95,6 +99,18 @@ export const SettingAction = Schema.TaggedUnion({
 export type SettingAction = typeof SettingAction.Type;
 
 export const areaOf = {
+  ConnectGithub: "github",
+  DisconnectGithub: "github",
+  ConnectTailscale: "tailscale",
+  DisconnectTailscale: "tailscale",
+  ConnectSandboxes: "sandboxes",
+  DisconnectSandboxes: "sandboxes",
+  PlaceSandboxes: "sandboxes",
+  SetBackups: "backups",
+  TurnOffBackups: "backups",
+  BackUpNow: "backups",
+  SetBackupEncryption: "backups",
+  ShowBackupKey: "backups",
   UpdatePolling: "scanning",
   UpdatePrice: "prices",
   UpdateRunnerPrice: "prices",
@@ -131,10 +147,16 @@ const help: Record<Area, string> = {
   library: "Set the maximum upload size in bytes.",
   repos:
     "Send the whole layout with your changes. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",
-  github: "Ignore or show an unconnected GitHub owner. Manage tokens in Settings > GitHub.",
-  tailscale: "Ignore or show a device by node ID. Manage credentials in Settings > Tailscale.",
+  github:
+    "Ignore or show an unconnected GitHub owner directly. ConnectGithub (also replaces a token) and DisconnectGithub need approval. Use null for the first token's own account, otherwise give the owner. Never send a token. Your person enters it on the approval page.",
+  tailscale:
+    "Ignore or show a device by node ID directly. Connecting, replacing the credential and disconnecting need approval. Never send a secret. Your person enters it on the approval page.",
+  sandboxes:
+    "PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
+  backups:
+    "Every action needs approval. BackUpNow only requests a run. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
-    "Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
+    "Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
   "machine-groups":
     "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };

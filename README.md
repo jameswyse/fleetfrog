@@ -32,6 +32,7 @@ And they can look after things for you:
 - fetch, pull and clone repos across your machines
 - find what fills a disk, and remove worktrees you've finished with
 - change FleetFrog's settings
+- ask you to approve connecting other services, scheduling backups or running one now
 
 You choose what each agent can do. Reading sessions and making changes are off until you allow them. An agent can't permanently delete your projects, sessions or Library files unless you review the request and approve it.
 

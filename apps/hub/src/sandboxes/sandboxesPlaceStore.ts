@@ -3,6 +3,8 @@ import { SqlClient } from "effect/sql";
 
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
+import { reloadSettings } from "../settings/storedSettings.ts";
+
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const decodeRows = Schema.decodeUnknownEffect(
@@ -12,35 +14,46 @@ const decodeRows = Schema.decodeUnknownEffect(
 export class SandboxesPlaceStore extends Context.Service<
   SandboxesPlaceStore,
   {
+    readonly reload: Effect.Effect<void>;
     readonly before: SubscriptionRef.SubscriptionRef<MachineGroupId | null>;
-    readonly place: (before: MachineGroupId | null) => Effect.Effect<void, StorageError>;
+    readonly readForUpdate: Effect.Effect<MachineGroupId | null, StorageError>;
+    readonly place: <E = never>(
+      before: MachineGroupId | null,
+      check?: () => Effect.Effect<void, E>,
+    ) => Effect.Effect<void, StorageError | E>;
   }
 >()("fleetfrog/SandboxesPlaceStore") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      const saved = yield* sql`select sandboxes_before as before from settings where id = 1`.pipe(
+      const read = sql`select sandboxes_before as before from settings where id=1 for update`.pipe(
         Effect.flatMap(decodeRows),
+        Effect.map(([row]) => row?.before ?? null),
       );
 
-      const before = yield* SubscriptionRef.make(saved[0]?.before ?? null);
+      const before = yield* SubscriptionRef.make(yield* read);
+
+      const reload = reloadSettings(before, read);
 
       const place = Effect.fn("SandboxesPlaceStore.place")(
-        (next: MachineGroupId | null) =>
-          SubscriptionRef.updateEffect(before, () =>
-            sql`insert into settings (id, sandboxes_before)
+        function* <E = never>(next: MachineGroupId | null, check?: () => Effect.Effect<void, E>) {
+          if (check) {
+            yield* sql`lock table settings in row exclusive mode`;
+            yield* sql`lock table machine_groups in share mode`;
+            yield* check();
+          }
+
+          yield* sql`insert into settings (id, sandboxes_before)
               values (1, (select id from machine_groups where id = ${next}))
-              on conflict (id) do update set sandboxes_before = excluded.sandboxes_before
-              returning sandboxes_before as before`.pipe(
-              Effect.flatMap(decodeRows),
-              Effect.map(([row]) => row?.before ?? null),
-            ),
-          ),
+              on conflict (id) do update set sandboxes_before = excluded.sandboxes_before`;
+          yield* sql.afterCommit(reload);
+        },
+        sql.withTransaction,
         Effect.uninterruptible,
       );
 
-      return { before, place };
+      return { before, readForUpdate: read, place, reload };
     }),
   );
 }

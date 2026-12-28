@@ -10,6 +10,7 @@ import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
 import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
+import { settingDetails } from "./settingDetails.ts";
 
 import type { View } from "effect/ui";
 
@@ -103,6 +104,12 @@ function details<M>(
   phase: Phase,
 ): ReadonlyArray<Child<M>> {
   switch (findings._tag) {
+    case "ChangeSettings": {
+      const { rows, warnings } = settingDetails(findings);
+
+      return [facts(h, rows), ...warnings.map((warning) => h.p.children(warning))];
+    }
+
     case "Discard":
       return [
         findings.files.length > 0 &&
@@ -195,15 +202,17 @@ export function whatIsLost<M>(
   const how = howItIsLost(findings);
 
   return [
-    h.div.children(
-      h.h2
-        .ref(lossHeading)
-        .attr("tabindex", "-1")
-        .class("text-base font-semibold outline-none")
-        .children(whatGoes(findings, phase)),
-      how !== null &&
-        h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
-    ),
+    h.div
+      .class(findings._tag === "ChangeSettings" && phase === "Waiting" ? "sr-only" : "")
+      .children(
+        h.h2
+          .ref(lossHeading)
+          .attr("tabindex", "-1")
+          .class("text-base font-semibold outline-none")
+          .children(whatGoes(findings, phase)),
+        how !== null &&
+          h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
+      ),
     ...details(h, findings, revision, phase),
   ];
 }
@@ -218,6 +227,10 @@ export function whereItIs<M>(
     phase === "Waiting"
       ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
       : label;
+
+  if (findings._tag === "ChangeSettings") {
+    return [];
+  }
 
   if (findings._tag === "DeleteSession") {
     return [
