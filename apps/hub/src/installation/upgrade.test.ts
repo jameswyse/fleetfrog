@@ -11,7 +11,10 @@ import { TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { refuseNewerDatabase } from "./upgrade.ts";
 
-const refusalWithDetails = Effect.fnUntraced(function* (details: string | null) {
+const refusalWithDetails = Effect.fnUntraced(function* (
+  details: string | null,
+  dump: string = "database.dump",
+) {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
   const dataDirectory = yield* fs.makeTempDirectoryScoped();
@@ -20,6 +23,7 @@ const refusalWithDetails = Effect.fnUntraced(function* (details: string | null) 
     const copy = path.join(dataDirectory, "before-upgrade");
     yield* fs.makeDirectory(copy);
     yield* fs.writeFileString(path.join(copy, "backup.json"), details);
+    yield* fs.writeFileString(path.join(copy, dump), "dump");
   }
 
   yield* sql`insert into effect_sql_migrations(migration_id,name) values(9999,'fromTheFuture')
@@ -46,6 +50,11 @@ test(
 
       const offered = yield* refusalWithDetails(copyFrom(1));
       assert.match(offered, /2026-12-20 03:04 UTC[^]*fleetfrog-hub undo-upgrade/);
+
+      assert.match(
+        yield* refusalWithDetails(copyFrom(1), "database.dump.partial"),
+        /restore a backup/,
+      );
 
       for (const unusable of [null, copyFrom(9998), copyFrom(1).slice(0, 20)]) {
         assert.match(yield* refusalWithDetails(unusable), /restore a backup/);
