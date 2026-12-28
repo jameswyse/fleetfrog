@@ -4,6 +4,7 @@ import { BackupSummary } from "../domain/backup.ts";
 import { ColorScheme } from "../domain/preferences.ts";
 import { SandboxProvider } from "../domain/sandbox.ts";
 import { Id } from "../projects/projectFields.ts";
+import { adminSettings, AdminReview } from "./adminSettings.ts";
 import { ClientGrant, ClientLabel, ProjectSelection } from "./clientGrants.ts";
 
 const owner = Schema.String.check(
@@ -69,6 +70,7 @@ export const ResultClaim = Schema.Struct({
 
 export const requestedSettings = {
   ...personalSettings,
+  ...adminSettings,
   ConnectGithub: { input: Schema.Struct({ owner: Schema.NullOr(owner) }) },
   DisconnectGithub: { input: Schema.Struct({ disconnectOwner: owner }) },
   ConnectTailscale: { input: Schema.Struct({ connect: yes }) },
@@ -91,6 +93,7 @@ export const RequestedSetting = Schema.TaggedUnion(requestedSettings);
 export type RequestedSetting = typeof RequestedSetting.Type;
 
 export const SettingReview = {
+  ...AdminReview,
   change: RequestedSetting,
   connected: Schema.Boolean,
   login: Schema.NullOr(Schema.String),

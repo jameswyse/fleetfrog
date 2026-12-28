@@ -33,9 +33,10 @@ And they can look after things for you:
 - find what fills a disk, and remove worktrees you've finished with
 - change FleetFrog's settings
 - ask you to review client permissions, change your password or confirm a project result
+- ask an admin to manage users, configure sign-in, pair machines or change session collection
 - ask you to approve connecting other services, scheduling backups or running one now
 
-You choose what each agent can do. Reading sessions and making changes are off until you allow them. An agent can't permanently delete your projects, sessions or Library files unless you review the request and approve it.
+You choose what each agent can do. Reading sessions and making changes are off until you allow them. An agent needs your approval to delete a project, session or Library file for good. An admin can also approve deleting a user account and all its data.
 
 Prefer a terminal? The [`fleetfrog` command](docs/cli.md) does the same things.
 

@@ -102,6 +102,10 @@ const show = (scene: Scene, value: Approval) => scene.loaded("approval", { _tag:
 const open = (value: Approval) => show(page(), value);
 
 const button = (name: string) => HtmlLocator.role("button", { name });
+
+const dangerButton = (label: string) =>
+  Locator.and(button(label), Locator.className("bg-danger-soft"));
+
 const title = (name: string) => HtmlLocator.role("heading", { name, level: 1 });
 const approve = button("Approve and discard");
 const seen = (scene: Scene, text: string) => scene.query(Locator.text(text)) !== undefined;
@@ -342,7 +346,7 @@ test("deleting a Library item lists every version and says it can't be undone", 
   }
 
   scene
-    .click(button("Approve and delete"))
+    .click(button("Delete Library item"))
     .expectExact(approval())
     .resolve(
       Decide,
@@ -420,7 +424,7 @@ test("deleting a copy leads with everything only it has, by name", () => {
     assert(seen(scene, text), text);
   }
 
-  scene.click(button("Approve and delete")).expectExact(approval());
+  scene.click(button("Delete copy")).expectExact(approval());
 
   const caches = found("Cache", [{ name: "node_modules/", sizeBytes: 40_000_000 }], 150);
   const many = open(waiting({ action: "DeleteCopy", findings: copy({ caches }) }));
@@ -468,7 +472,7 @@ test("a folder is checked before it can be approved, and the page says when it c
 
   const scene = open(unchecked);
   assert(seen(scene, "Checking what this folder holds now."));
-  assert.equal(scene.query(button("Approve and delete")), undefined);
+  assert.equal(scene.query(button("Delete copy")), undefined);
 
   show(
     scene,
@@ -490,7 +494,7 @@ test("a folder is checked before it can be approved, and the page says when it c
       "This folder has changed since Notebook asked, so what it told you may be out of date. New items are marked.",
     ),
   );
-  scene.click(button("Approve and delete")).expectExact(approval("second"));
+  scene.click(button("Delete copy")).expectExact(approval("second"));
 });
 
 test("removing a worktree keeps what goes for good apart from what can be put back", () => {
@@ -520,7 +524,7 @@ test("removing a worktree keeps what goes for good apart from what can be put ba
     assert(seen(scene, text), text);
   }
 
-  scene.click(button("Approve and remove")).expectExact(approval());
+  scene.click(button("Remove worktree")).expectExact(approval());
 });
 
 test("emptying the Trash lists each item, and says how many went if some stayed", () => {
@@ -610,7 +614,7 @@ test("what to do before deciding on the Trash goes once it's approved", () => {
   assert(seen(scene, "decline this and restore it first"));
 
   scene
-    .click(button("Approve and delete"))
+    .click(button("Delete permanently"))
     .resolve(Decide, ApprovalMessage.Answered({ approval: { ...running, ...about } }))
     .resolve(focusOutcome, { found: true });
 
@@ -680,7 +684,7 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
   });
 
   scene
-    .click(button("Approve and save"))
+    .click(button("Set 30-day retention"))
     .resolve(Decide, ApprovalMessage.Answered({ approval: saved }))
     .resolve(focusOutcome, { found: true });
 
@@ -753,7 +757,7 @@ test("removing a machine says what FleetFrog forgets, what stays and how to get 
     assert(seen(scene, text), text);
   }
 
-  assert(scene.query(button("Approve and remove")));
+  assert(scene.query(button("Remove machine")));
 
   const declined = open(Approval.cases.Declined.make({ ...decided, ...about }));
   assert(seen(declined, "workshop is still in FleetFrog"));
@@ -796,6 +800,7 @@ test("the four personal deletion requests distinguish what goes from what stays"
   });
 
   project.get(title("Permanently delete the project “Orchard”?"));
+  assert(project.query(dangerButton("Delete project")));
   assert(seen(project, "Pressure drops"));
   assert(seen(project, "example.test/pond"));
 
@@ -807,11 +812,15 @@ test("the four personal deletion requests distinguish what goes from what stays"
     kind: "problem",
     confirmed: false,
     reports: 3,
+    mergedTitles: ["Low pressure", "Check the valves"],
     previous: null,
     recordedAt,
   });
 
+  assert(problem.query(dangerButton("Delete record")));
   assert(seen(problem, "The problem and 3 reports will be lost for good"));
+  assert(seen(problem, "Low pressure"));
+  assert(seen(problem, "Check the valves"));
 
   const session = review(id, {
     _tag: "DeleteSession",
@@ -823,6 +832,7 @@ test("the four personal deletion requests distinguish what goes from what stays"
     events: 18,
   });
 
+  assert(session.query(dangerButton("Delete session")));
   session.get(title("Permanently delete the session “Check the valves”?"));
   assert(
     seen(
@@ -839,6 +849,8 @@ test("the four personal deletion requests distinguish what goes from what stays"
     remaining: [1],
     records: [{ title: "Pump tested", kind: "result" }],
   });
+
+  assert(version.query(dangerButton("Delete version")));
 
   assert(seen(version, "Pump tested"));
   assert(seen(version, "valve.svg"));
@@ -890,17 +902,74 @@ const reviewSettings = (
 const retentionWarning =
   "Backups can count towards multiple limits. Older backups may be deleted now.";
 
+test("deleting a user and revoking a grant have distinct red buttons", () => {
+  const deletion = reviewSettings(
+    Schema.decodeSync(RequestedSetting)({
+      _tag: "DeleteUser",
+      input: { userId: id, deleteUser: true },
+    }),
+  );
+
+  assert(deletion.query(dangerButton("Delete user")));
+  deletion.click(button("Delete user")).expectExact(approval());
+  const revoke = reviewSettings({ _tag: "RevokeClient", input: { clientId: id } });
+  assert(revoke.query(dangerButton("Revoke access")));
+});
+
+test("adding a user shows a password row only when no password will be set", () => {
+  const add = (setPassword: boolean) =>
+    reviewSettings(
+      Schema.decodeSync(RequestedSetting)({
+        _tag: "CreateUser",
+        input: { displayName: "Ivy", email: "ivy@example.test", setPassword },
+      }),
+    );
+
+  const withPassword = add(true);
+  assert(!seen(withPassword, "Set now"));
+  assert(seen(withPassword, "New password"));
+  assert(seen(withPassword, "Confirm new password"));
+  assert(seen(add(false), "None"));
+});
+
+test("enabling or replacing the provider names the sign-in step", () => {
+  const change = Schema.decodeSync(RequestedSetting)({
+    _tag: "SetOidcSettings",
+    input: {
+      issuerUrl: "https://id.example.test",
+      providerName: "Garden",
+      clientId: "orchard",
+      replaceSecret: true,
+      requiredGroup: null,
+    },
+  });
+
+  for (const providerSignIn of ["Enable", "Replace"] as const) {
+    assert(reviewSettings(change, { providerSignIn }).query(button("Approve and sign in")));
+  }
+
+  assert(reviewSettings(change).query(button("Approve")));
+});
+
 test("the approval button is red when older backups or saved credentials could be deleted", () => {
-  const red = Locator.and(button("Approve"), Locator.className("bg-danger-soft"));
+  const red = dangerButton("Save backup settings");
   const run = reviewSettings({ _tag: "BackUpNow", input: { runNow: true } });
 
-  assert(run.query(red));
+  assert(run.query(dangerButton("Back up now")));
   const set = { _tag: "SetBackups", input: { ...backups, replaceKeys: true } } as const;
   assert(reviewSettings(set, { backups: null }).query(red));
   assert(reviewSettings(set, { backups: { ...backups, folder: "previous" } }).query(red));
   assert(reviewSettings(set, { backups: { ...backups, hour: 5 } }).query(red));
-  assert(reviewSettings({ _tag: "TurnOffBackups", input: { turnOff: true } }).query(red));
-  assert(!reviewSettings({ _tag: "ShowBackupKey", input: { showKey: true } }).query(red));
+  assert(
+    reviewSettings({ _tag: "TurnOffBackups", input: { turnOff: true } }).query(
+      dangerButton("Turn off backups"),
+    ),
+  );
+  assert(
+    !reviewSettings({ _tag: "ShowBackupKey", input: { showKey: true } }).query(
+      Locator.className("bg-danger-soft"),
+    ),
+  );
 
   for (const keep of [1, 7, 9]) {
     const scene = reviewSettings({
@@ -956,6 +1025,8 @@ test("the GitHub disconnect receipt distinguishes the organisation from the toke
     { connected: true, login: "alice" },
     name,
   );
+
+  assert(scene.query(dangerButton("Disconnect GitHub")));
 
   const receipt = show(
     scene,
@@ -1023,6 +1094,9 @@ test("a request that is already satisfied reports the actual state", () => {
     { backups: null },
   );
 
+  const signIn = reviewSettings({ _tag: "DisableSignIn", input: { disable: "tailscale" } });
+  assert(!seen(signIn, "On → Off"));
+  assert(!seen(signIn, "Everyone except this session will be signed out."));
   assert(!seen(off, "Saved → Removed"));
   const encrypted = reviewSettings({ _tag: "SetBackupEncryption", input: { encrypted: true } });
   assert(!seen(encrypted, "Off → On"));
