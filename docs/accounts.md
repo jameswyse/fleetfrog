@@ -22,8 +22,7 @@ You can let people sign in through an OpenID Connect provider, such as Authentik
 
 1. In FleetFrog, open **Settings › OpenID Connect** and copy the redirect URI.
 2. In your provider, create a confidential client that uses that redirect URI.
-3. Back in FleetFrog, enter the issuer URL, client ID, client secret and a name for the sign-in button, then save.
-4. In **Settings › Sign-in**, turn on **OpenID Connect** and sign in through the provider with your admin account.
+3. Back in FleetFrog, enter the issuer URL, client ID, client secret and a name for the sign-in button, then sign in through the provider with your admin account. FleetFrog saves the settings and turns on OpenID Connect only after you sign in.
 
 People get an account the first time they sign in. If they already have one with the same email address, they keep it, as long as the provider sends `email_verified` as `true`. Authentik sends `false` until you [change its email scope mapping](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/). Otherwise, they can sign in as they did before and link the provider in **Settings › Profile**.
 
@@ -34,7 +33,7 @@ You can also set two groups, which FleetFrog reads from the `groups` claim:
 
 You can change the name and groups without entering the client secret again. If you change the issuer URL or client ID, enter the secret for that client.
 
-Keep **Email and password** on too, so you can still sign in when the provider isn't working.
+Keep **Email and password** on too, so you can still sign in when the provider isn't working. To change the client or groups, you need another way to sign in. After you confirm the changes by signing in through the provider, everyone else is signed out.
 
 ## If nobody can sign in
 

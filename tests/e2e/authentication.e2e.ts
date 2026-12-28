@@ -33,12 +33,8 @@ async function enterProvider(
   return secret;
 }
 
-async function turnOnProvider(screen: Screen) {
-  const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
-  await expect(providerSwitch).not.toBeChecked();
-  await providerSwitch.press("Enter");
-  await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
-  await expect(providerSwitch).toBeChecked();
+async function expectProviderOn(screen: Screen) {
+  await expect(screen.getByRole("switch", { name: "OpenID Connect", exact: true })).toBeChecked();
 }
 
 testOwner(
@@ -264,7 +260,7 @@ testOwner(
 
     try {
       await browser.goto(`${fleet.url}/settings/authentication/oidc`);
-      await screen.getByRole("button", { name: "Save", exact: true }).click();
+      await screen.getByRole("button", { name: "Sign in and save" }).click();
       await expect(screen.getByRole("textbox", { name: "Name", exact: true })).toHaveAttribute(
         "aria-invalid",
         "true",
@@ -277,22 +273,13 @@ testOwner(
         screen.getByText(new URL("/auth/oidc/callback", fleet.url).href, { exact: true }),
       ).toBeVisible();
       await secret.press("Enter");
-      await expect(
-        screen.getByRole("status").filter({ hasText: "Saved. Connected to the provider." }),
-      ).toBeVisible();
-      await expect(secret).toBeFocused();
-      await browser.goto(`${fleet.url}/settings/authentication`);
-      await turnOnProvider(screen);
+      await expectProviderOn(screen);
       await browser.goto(`${fleet.url}/settings/authentication/oidc`);
       await screen
         .getByRole("textbox", { name: "Admin group (optional)", exact: true })
         .fill("fleetfrog-users");
       await screen.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(
-        screen.getByRole("status").filter({ hasText: "OpenID Connect is off" }),
-      ).toBeVisible();
-      await browser.goto(`${fleet.url}/settings/authentication`);
-      await turnOnProvider(screen);
+      await expectProviderOn(screen);
       await app.clearState();
       await browser.goto(`${fleet.url}/login`);
       await screen.getByRole("link", { name: /E2E provider/ }).click();
@@ -328,9 +315,7 @@ testOwner(
       await browser.goto(`${fleet.url}/settings/authentication/oidc`);
       const secret = await enterProvider(screen, provider);
       await secret.press("Enter");
-      await expect(screen.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-      await browser.goto(`${fleet.url}/settings/authentication`);
-      await turnOnProvider(screen);
+      await expectProviderOn(screen);
 
       await browser.goto(`${fleet.url}/settings/authentication/users`);
       await screen.getByRole("button", { name: "Add user", exact: true }).click();

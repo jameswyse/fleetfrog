@@ -25,7 +25,10 @@ import { ChangeNotices } from "./changeNotices.ts";
 
 const services = Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers).pipe(
   Layer.provideMerge(
-    Layer.mock(OidcSignIn, { discoverIssuer: ({ issuerUrl }) => Effect.succeed(issuerUrl) }),
+    Layer.mock(OidcSignIn, {
+      prepare: () => Effect.succeed("pending"),
+      discoverIssuer: ({ issuerUrl }) => Effect.succeed(issuerUrl),
+    }),
   ),
   Layer.provideMerge(ProviderIconStore.layer),
   Layer.provideMerge(Layer.merge(DashboardSessions.layer, ChangeNotices.layer)),
@@ -76,6 +79,31 @@ const setup = Effect.gen(function* () {
 });
 
 test(
+  "leaving before signing in leaves the provider unconfigured",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { auth, client, headers, credentials, oidc } = yield* setup;
+      yield* auth.update((current) => ({
+        ...current,
+        passwords: true,
+        provider: false,
+        oidc: null,
+      }));
+      const before = yield* auth.current;
+      const { clientSecret: _, ...details } = oidc;
+
+      const result = yield* client.SetOidcSettings(
+        { patch: { ...details, credentials } },
+        { headers },
+      );
+
+      assert.equal(result.setup, "pending");
+      assert.deepEqual(yield* auth.current, before);
+    }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
+  ),
+);
+
+test(
   "editing the only sign-in provider cannot lock out admins",
   testEffect(() =>
     Effect.gen(function* () {
@@ -93,7 +121,7 @@ test(
 );
 
 test(
-  "changing provider access turns it off and ends every other session, unlike renaming it",
+  "renaming a provider saves immediately but access changes wait for sign-in",
   testEffect(() =>
     Effect.gen(function* () {
       const { auth, sessions, client, oidc, headers, admin, credentials } = yield* setup;
@@ -109,28 +137,15 @@ test(
       yield* save({ providerName: "New name" });
       assert((yield* auth.methods).provider);
       yield* sessions.viewer(other);
-      yield* save({ adminGroup: "ops" });
-      assert.deepEqual((yield* auth.current).oidc, {
-        ...oidc,
-        providerName: "New name",
-        adminGroup: "ops",
-      });
-      assert.equal((yield* auth.methods).provider, false);
-      assert.equal((yield* auth.current).oidc?.adminGroup, "ops");
-      assert.equal((yield* sessions.viewer(headers))._tag, "SignedIn");
-      assert.equal((yield* Effect.flip(sessions.viewer(other)))._tag, "NotSignedIn");
-
-      yield* save({ credentials });
-      yield* save({ credentials });
+      assert.equal((yield* save({ adminGroup: "ops" })).setup, "pending");
+      assert.equal((yield* save({ credentials })).setup, "pending");
+      assert.deepEqual((yield* auth.current).oidc, { ...oidc, providerName: "New name" });
+      assert((yield* auth.methods).provider);
+      yield* sessions.viewer(other);
       const entries = yield* recordedEntries(yield* SqlClient.SqlClient);
       assert.deepEqual(
         entries.map(({ event }) => event),
-        [
-          { _tag: "OidcSettingsChanged", fields: ["providerName"] },
-          { _tag: "OidcSettingsChanged", fields: ["adminGroup"] },
-          { _tag: "SignInMethodChanged", method: "provider", enabled: false },
-          { _tag: "OidcSettingsChanged", fields: ["clientSecret"] },
-        ],
+        [{ _tag: "OidcSettingsChanged", fields: ["providerName"] }],
       );
       assert.notContains(JSON.stringify(entries), Redacted.value(credentials.clientSecret));
     }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
@@ -205,27 +220,25 @@ test(
 );
 
 test(
-  "an automatic icon refresh failure still confirms the provider was turned off",
+  "an automatic icon refresh failure still confirms a saved name",
   testEffect(() =>
     Effect.gen(function* () {
-      const { auth, client, headers, credentials } = yield* setup;
+      const { auth, client, headers } = yield* setup;
       const sql = yield* SqlClient.SqlClient;
-      yield* auth.update((current) => ({ ...current, passwords: true }));
+      yield* auth.update((current) => ({
+        ...current,
+        oidc: current.oidc && { ...current.oidc, issuerUrl: "http://127.0.0.1:1" },
+      }));
       yield* ProviderIconStore.use((icons) => icons.replace(null));
       yield* sql`alter table provider_icon rename to unavailable_icon`;
 
       const saved = yield* client.SetOidcSettings(
-        {
-          patch: {
-            issuerUrl: "http://127.0.0.1:1",
-            credentials: { ...credentials, issuerUrl: "http://127.0.0.1:1" },
-          },
-        },
+        { patch: { providerName: "Renamed" } },
         { headers },
       );
 
-      assert.equal(saved.turnedOff, true);
-      assert.equal((yield* auth.methods).provider, false);
+      assert.equal(saved.setup, null);
+      assert.equal((yield* auth.current).oidc?.providerName, "Renamed");
       assert.equal(
         (yield* Effect.flip(client.SetProviderIcon({ icon: null }, { headers })))._tag,
         "StorageUnavailable",

@@ -119,7 +119,12 @@ export const AuthenticationSettings = Html.component({
               .class(
                 "rounded-xl border border-danger/30 bg-danger-soft px-5 py-4 max-xs:px-3 text-sm text-danger",
               )
-              .children("OpenID Connect is still off. ", failure),
+              .children(
+                provider
+                  ? "Your OpenID Connect changes weren't saved. "
+                  : "OpenID Connect is still off. ",
+                failure,
+              ),
           SettingsSection(h, {
             title: "Sign-in methods",
             children: [
@@ -164,7 +169,7 @@ export const AuthenticationSettings = Html.component({
                       .children(
                         h.p("OpenID Connect needs setting up before it can turn on."),
                         h.a
-                          .attr("href", AppRoute.Oidc.href({ search: { enable: true } }))
+                          .attr("href", AppRoute.Oidc.href())
                           .class(
                             "inline-flex min-h-8 items-center rounded-md bg-accent px-3 font-medium text-accent-ink hover:bg-accent-hover",
                           )
