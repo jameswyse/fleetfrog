@@ -657,12 +657,6 @@ export const fleetActions = Effect.gen(function* () {
     (effect, caller) => effect.pipe(Effect.tap(() => caller.fleetActions)),
   );
 
-  const lockedFleet = Effect.fnUntraced(function* (caller: Grant) {
-    yield* sql`select id from machines order by id for share`;
-
-    return yield* feed.git(caller.role, true);
-  });
-
   const planFetch = Effect.fnUntraced(function* (
     fleet: GitFleet,
     action: Extract<FleetAction, { _tag: "Fetch" }>,
@@ -899,7 +893,7 @@ export const fleetActions = Effect.gen(function* () {
 
         yield* caller.fleetActions;
         const by = yield* requester;
-        const fleet = yield* lockedFleet(caller);
+        const fleet = yield* feed.git(caller.role, "plan");
 
         const target =
           "inspectionId" in action.input ? action.input.inspectionId : action.input.target;
@@ -958,7 +952,7 @@ export const fleetActions = Effect.gen(function* () {
                 return () => changed;
               }
 
-              return plan.check(yield* lockedFleet(caller));
+              return plan.check(yield* feed.git(caller.role, "dispatch"));
             }),
           },
         );
