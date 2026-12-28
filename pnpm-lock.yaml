@@ -389,6 +389,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@noble/hashes':
+        specifier: 2.5.1
+        version: 2.5.1
       '@speed-highlight/core':
         specifier: 2.2.3
         version: 2.2.3

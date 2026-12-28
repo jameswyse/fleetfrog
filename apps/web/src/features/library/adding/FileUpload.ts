@@ -53,32 +53,72 @@ const startingOffset = ({ address, file }: FileToSend) =>
     catch: (cause) => new UploadInterrupted({ cause }),
   });
 
-const put = (toSend: FileToSend, offset: number) =>
-  Effect.callback<"sent" | "restart", FileUnreadable | LibraryUploadError | UploadInterrupted>(
-    (resume) => {
-      const { address, file, onProgress } = toSend;
-      const request = new XMLHttpRequest();
-      request.open("PUT", address);
+const prefixChecksum = ({ file, path }: Pick<FileToSend, "file" | "path">, offset: number) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const { sha256 } = await import("@noble/hashes/sha2.js");
+      const hash = sha256.create();
+      const chunkSize = 1024 * 1024;
 
-      if (offset > 0) {
-        request.setRequestHeader("Upload-Offset", String(offset));
-        onProgress(offset);
+      for (let start = 0; start < offset; start += chunkSize) {
+        signal.throwIfAborted();
+        const chunk = file.slice(start, Math.min(start + chunkSize, offset));
+        hash.update(new Uint8Array(await chunk.arrayBuffer()));
       }
 
-      request.upload.addEventListener("progress", ({ loaded }) => onProgress(offset + loaded));
-      request.addEventListener("load", () => {
-        if (offset > 0 && request.status === 412) {
-          resume(Effect.succeed("restart"));
-        } else {
-          resume(request.status === 200 ? Effect.succeed("sent") : refusal(request));
-        }
-      });
-      request.addEventListener("error", () => resume(whyFailed(toSend)));
-      request.send(offset > 0 ? file.slice(offset) : file);
+      const { bytesToHex } = await import("@noble/hashes/utils.js");
 
-      return Effect.sync(() => request.abort());
+      return bytesToHex(hash.digest());
     },
-  );
+    catch: () => new FileUnreadable({ path }),
+  });
+
+export const uploadPart = Effect.fnUntraced(function* (
+  source: Pick<FileToSend, "file" | "path">,
+  offset: number,
+) {
+  const { file } = source;
+  const headers = new Headers();
+
+  if (offset > 0) {
+    headers.set("Upload-Offset", String(offset));
+    headers.set("Upload-Prefix-SHA256", yield* prefixChecksum(source, offset));
+  }
+
+  return { headers, body: offset > 0 ? file.slice(offset) : file };
+});
+
+const put = Effect.fnUntraced(function* (toSend: FileToSend, offset: number) {
+  const { headers, body } = yield* uploadPart(toSend, offset);
+
+  return yield* Effect.callback<
+    "sent" | "restart",
+    FileUnreadable | LibraryUploadError | UploadInterrupted
+  >((resume) => {
+    const { address, onProgress } = toSend;
+    const request = new XMLHttpRequest();
+    request.open("PUT", address);
+
+    headers.forEach((value, key) => request.setRequestHeader(key, value));
+
+    if (offset > 0) {
+      onProgress(offset);
+    }
+
+    request.upload.addEventListener("progress", ({ loaded }) => onProgress(offset + loaded));
+    request.addEventListener("load", () => {
+      if (offset > 0 && request.status === 412) {
+        resume(Effect.succeed("restart"));
+      } else {
+        resume(request.status === 200 ? Effect.succeed("sent") : refusal(request));
+      }
+    });
+    request.addEventListener("error", () => resume(whyFailed(toSend)));
+    request.send(body);
+
+    return Effect.sync(() => request.abort());
+  });
+});
 
 const send = Effect.fn("FileUpload.send")(function* (toSend: FileToSend) {
   const offset = toSend.file.size >= resumableFileBytes ? yield* startingOffset(toSend) : 0;

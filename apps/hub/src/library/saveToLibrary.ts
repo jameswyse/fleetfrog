@@ -254,15 +254,33 @@ const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
 
-  const [reserved] = yield* sql`select coalesce(sum(f.size),0)::float8 as bytes
+  const [reserved] = yield* sql`select coalesce(sum(f.size),0)::float8 as bytes,
+    coalesce(json_agg(json_build_object('folder',v.folder,'path',f.path,'size',f.size))
+      filter (where f.size>=${resumableFileBytes}), '[]') as large
     from library_files f join library_versions v using(save_id)
     where v.number is null and not f.received`.pipe(
     Effect.flatMap(
-      Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ bytes: Schema.Finite })])),
+      Schema.decodeUnknownEffect(
+        Schema.Tuple([
+          Schema.Struct({
+            bytes: Schema.Finite,
+            large: Schema.Array(
+              Schema.Struct({ folder: Schema.String, path: Schema.String, size: Schema.Finite }),
+            ),
+          }),
+        ]),
+      ),
     ),
   );
 
-  return yield* checkFreeSpace(files.reduce((sum, { size }) => sum + size, reserved.bytes));
+  const storage = yield* LibraryStorage;
+  let needed = files.reduce((sum, { size }) => sum + size, reserved.bytes);
+
+  for (const { folder, path, size } of reserved.large) {
+    needed -= Math.min(size, yield* storage.offset(folder, path, "reserve"));
+  }
+
+  return yield* checkFreeSpace(needed);
 });
 
 const deleteSave = Effect.fnUntraced(function* (save: string) {
@@ -557,7 +575,7 @@ export const uploadOffset = Effect.fn("Library.uploadOffset")(function* (
     return 0;
   }
 
-  const size = yield* LibraryStorage.use((storage) => storage.offset(folder, path));
+  const size = yield* LibraryStorage.use((storage) => storage.offset(folder, path, "resume"));
 
   return size < file.size ? size : 0;
 });
@@ -567,7 +585,13 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
     token,
     path,
     offset,
-  }: { readonly token: string; readonly path: string; readonly offset: number },
+    prefix,
+  }: {
+    readonly token: string;
+    readonly path: string;
+    readonly offset: number;
+    readonly prefix?: string;
+  },
   content: Stream.Stream<Uint8Array, E, R>,
 ) {
   const upload = yield* openUpload(token, path);
@@ -586,14 +610,7 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
   }
 
   if (large) {
-    const { settings } = yield* LibrarySettingsStore;
-    const { maximumFileBytes: limit } = yield* SubscriptionRef.get(settings);
-
-    if (file.size > limit) {
-      return yield* new LibraryFileTooLarge({ path, size: file.size, limit });
-    }
-
-    const held = yield* storage.offset(folder, path);
+    const held = yield* storage.offset(folder, path, "reserve");
     yield* checkFreeSpace(file.size - Math.min(held, file.size));
   }
 
@@ -601,7 +618,12 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
   const keep = keepsBody({ path, size: file.size });
 
   const received = yield* storage.receive(
-    { path, size: file.size, sha256: file.sha256, ...(large && { partial: { folder, offset } }) },
+    {
+      path,
+      size: file.size,
+      sha256: file.sha256,
+      ...(large && { partial: { folder, offset, ...(prefix && { prefix }) } }),
+    },
     content.pipe(
       Stream.timeoutOrElse({
         duration: idleUpload,

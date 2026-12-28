@@ -455,7 +455,6 @@ export class LibraryFileUnexpected extends Schema.TaggedError<
 >()("LibraryFileUnexpected", {}) {}
 
 export const LibraryUploadError = Schema.Union([
-  LibraryFileTooLarge,
   LibraryFileUnexpected,
   LibraryFull,
   LibraryItemMissing,

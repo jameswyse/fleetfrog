@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -79,21 +81,115 @@ test(
 );
 
 test(
-  "a pending file has one writer and a lower limit applies before the next byte",
+  "a retry takes over a stalled upload without losing the prefix, including for older clients",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, editor, request, beginPut, librarySettings } = yield* librarySetup;
-      const { address } = yield* start(editor.client, input());
-      const url = `${address}/${path}`;
-      const pending = yield* beginPut(address, path, "partial");
-      const retry = () => request(url, { method: "PUT", body: "later" });
-      assert.equal((yield* retry()).status, 422);
-      assert.equal((yield* pending.finish)._tag, "LibraryUploadDamaged");
-      const check = () => request(url, { method: "HEAD" });
-      assert.equal((yield* check()).headers.get("upload-offset"), "7");
-      yield* librarySettings.update({ maximumFileBytes: 1_000_000 });
-      assert.equal((yield* retry()).status, 413);
-      assert.equal((yield* check()).headers.get("upload-offset"), "7");
+      const { start, editor, request, beginPut, put, libraryDirectory } = yield* librarySetup;
+
+      for (const resume of [true, false]) {
+        const { address } = yield* start(editor.client, input());
+        const url = `${address}/${path}`;
+        yield* beginPut(address, path, String.fromCharCode(23));
+        const incoming = join(libraryDirectory, "incoming");
+        yield* Effect.promise(async () => {
+          const [draft] = await fs.readdir(incoming);
+
+          return draft && (await fs.stat(join(incoming, draft))).size;
+        }).pipe(
+          Effect.repeat({ schedule: Schedule.spaced("10 millis"), until: (held) => held === 1 }),
+        );
+
+        if (resume) {
+          assert.equal((yield* request(url, { method: "HEAD" })).headers.get("upload-offset"), "1");
+          assert.equal(
+            (yield* request(url, {
+              method: "PUT",
+              headers: { "Upload-Offset": "1" },
+              body: contents.slice(1),
+            })).status,
+            200,
+          );
+        } else {
+          assert.equal((yield* put(address, path, contents))._tag, "Saved");
+        }
+      }
+    }),
+  ),
+);
+
+test(
+  "a dashboard retry must prove the bytes on disk match the chosen file",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, dashboard, request, download } = yield* librarySetup;
+
+      for (const proof of [
+        undefined,
+        sha256(contents.slice(0, offset).fill(10)),
+        sha256(contents.slice(0, offset)),
+      ]) {
+        const { address, item } = yield* start(dashboard, { ...input(), files: [{ path, size }] });
+        const url = `${address}/${path}`;
+        yield* request(url, { method: "PUT", body: contents.slice(0, offset) });
+
+        const reply = yield* request(url, {
+          method: "PUT",
+          headers: {
+            "Upload-Offset": String(offset),
+            ...(proof && { "Upload-Prefix-SHA256": proof }),
+          },
+          body: contents.slice(offset),
+        });
+
+        if (proof === sha256(contents.slice(0, offset))) {
+          assert.equal(reply.status, 200);
+          const response = yield* download({ item, version: 1 }, path);
+          assert.equal(
+            sha256(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))),
+            sha256(contents),
+          );
+        } else {
+          assert.equal(reply.status, 412);
+          assert.equal((yield* request(url, { method: "HEAD" })).headers.get("upload-offset"), "0");
+        }
+      }
+    }),
+  ),
+);
+
+test(
+  "cancelling, expiring or failing the checksum frees the partial file",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, editor, request, libraryUpkeep, libraryDirectory, sql } = yield* librarySetup;
+
+      for (const reason of ["cancel", "expire", "checksum"]) {
+        const save = input();
+        const { address } = yield* start(editor.client, save);
+        const url = `${address}/${path}`;
+        yield* request(url, { method: "PUT", body: contents.slice(0, offset) });
+
+        if (reason === "cancel") {
+          yield* editor.client("CancelLibrarySave", { save: save.save });
+        } else if (reason === "expire") {
+          yield* sql`update library_versions set expires_at=clock_timestamp()-interval '1 minute' where save_id=${save.save}`;
+        } else {
+          assert.equal(
+            (yield* request(url, {
+              method: "PUT",
+              headers: { "Upload-Offset": String(offset) },
+              body: new Uint8Array(size - offset),
+            })).status,
+            412,
+          );
+        }
+
+        yield* libraryUpkeep.sweep;
+        assert.deepEqual(
+          yield* Effect.promise(() => fs.readdir(join(libraryDirectory, "incoming"))),
+          [],
+        );
+      }
     }),
   ),
 );

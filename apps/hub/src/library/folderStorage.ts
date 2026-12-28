@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 
-import { Clock, Duration, Effect, Layer, Stream } from "effect";
+import { Clock, Deferred, Duration, Effect, Layer, Stream } from "effect";
 
 import {
   LibraryFull,
@@ -93,13 +93,44 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       }
     });
 
-    const writing = new Set<string>();
+    const writing = new Map<
+      string,
+      { stop: Deferred.Deferred<void>; closed: Deferred.Deferred<void> }
+    >();
+
+    const stopWriter = Effect.fnUntraced(function* (draft: string) {
+      const writer = writing.get(draft);
+
+      if (writer) {
+        yield* Deferred.succeed(writer.stop, undefined);
+        yield* Deferred.await(writer.closed);
+      }
+    });
+
+    const takeOver = (draft: string) =>
+      Effect.acquireRelease(
+        Effect.gen(function* () {
+          const writer = {
+            stop: yield* Deferred.make<void>(),
+            closed: yield* Deferred.make<void>(),
+          };
+
+          while (writing.has(draft)) {
+            yield* stopWriter(draft);
+          }
+
+          writing.set(draft, writer);
+
+          return writer;
+        }),
+        (writer) =>
+          Effect.sync(() => {
+            writing.delete(draft);
+          }).pipe(Effect.andThen(Deferred.succeed(writer.closed, undefined))),
+      );
 
     const partialFile = (folder: string, name: string) =>
-      path.join(
-        incoming,
-        createHash("sha256").update(folder).update("/").update(name).digest("hex"),
-      );
+      path.join(incoming, `${folder}.${createHash("sha256").update(name).digest("hex")}`);
 
     const offset = (folder: string, name: string) =>
       attempt(() => fs.lstat(partialFile(folder, name))).pipe(
@@ -108,6 +139,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         unavailable,
       );
 
+    const prepareIncoming = attemptUnless("EEXIST", () => fs.mkdir(incoming));
+
     const makeDraft = Effect.gen(function* () {
       const draft = path.join(incoming, randomUUID());
 
@@ -115,7 +148,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         attempt(() => fs.rm(draft, { force: true })).pipe(Effect.ignore),
       );
 
-      yield* attemptUnless("EEXIST", () => fs.mkdir(incoming));
+      yield* prepareIncoming;
 
       return draft;
     });
@@ -157,8 +190,17 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       );
 
     const abandoned = Effect.fnUntraced(
-      function* (name: string) {
+      function* (name: string, removed: ReadonlySet<string>) {
         const file = path.join(incoming, name);
+        const [folder] = name.split(".", 1);
+
+        if (folder && removed.has(folder)) {
+          yield* stopWriter(file);
+
+          yield* attempt(() => fs.rm(file, { force: true }));
+
+          return;
+        }
 
         if (writing.has(file)) {
           return;
@@ -200,7 +242,13 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         Effect.withSpan("LibraryStorage.space"),
       ),
 
-      offset: Effect.fn("LibraryStorage.offset")(offset),
+      offset: Effect.fn("LibraryStorage.offset")(function* (folder, name, purpose) {
+        if (purpose === "resume") {
+          yield* stopWriter(partialFile(folder, name));
+        }
+
+        return yield* offset(folder, name);
+      }),
       receive: Effect.fn("LibraryStorage.receive")(function* <E, R>(
         expected: ExpectedContent,
         content: Stream.Stream<Uint8Array, E, R>,
@@ -214,20 +262,17 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         const damaged = new LibraryUploadDamaged({ path: expected.path });
         const start = partial?.offset ?? 0;
 
-        if (partial) {
-          yield* Effect.acquireRelease(
-            Effect.suspend(() =>
-              writing.has(draft) ? Effect.fail(damaged) : Effect.succeed(writing.add(draft)),
-            ),
-            () => Effect.sync(() => writing.delete(draft)),
-          );
+        const writer = partial ? yield* takeOver(draft) : null;
 
-          if (start === 0) {
-            yield* attempt(() => fs.rm(draft, { force: true })).pipe(unwritable);
-          } else if ((yield* offset(partial.folder, expected.path)) !== start) {
+        if (partial) {
+          yield* prepareIncoming.pipe(unwritable);
+
+          if (start > 0 && (yield* offset(partial.folder, expected.path)) !== start) {
             return yield* damaged;
           }
         }
+
+        const discard = attempt(() => fs.rm(draft, { force: true })).pipe(unwritable);
 
         const sha256 = yield* Effect.scoped(
           Effect.gen(function* () {
@@ -235,7 +280,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
             const handle = yield* openFile(
               draft,
-              start === 0 ? "wx" : flags.O_RDWR | flags.O_NOFOLLOW,
+              partial ? flags.O_RDWR | flags.O_NOFOLLOW | (start === 0 ? flags.O_CREAT : 0) : "wx",
             ).pipe(unwritable);
 
             const hash = createHash("sha256");
@@ -258,14 +303,22 @@ export const folderStorage = Layer.effect(LibraryStorage)(
                 hash.update(buffer.subarray(0, bytesRead));
                 size += bytesRead;
               }
+
+              if (expected.sha256 === null && hash.copy().digest("hex") !== partial?.prefix) {
+                yield* discard;
+
+                return yield* damaged;
+              }
             }
 
-            yield* Stream.runForEach(
+            const append = Stream.runForEach(
               content,
               Effect.fnUntraced(function* (chunk) {
                 size += chunk.byteLength;
 
                 if (size > expected.size) {
+                  yield* discard;
+
                   return yield* damaged;
                 }
 
@@ -278,13 +331,26 @@ export const folderStorage = Layer.effect(LibraryStorage)(
               }),
             );
 
+            yield* writer
+              ? Effect.raceFirst(
+                  append,
+                  Deferred.await(writer.stop).pipe(Effect.andThen(Effect.interrupt)),
+                )
+              : append;
             const checksum = hash.digest("hex");
 
-            if (
-              size !== expected.size ||
-              (expected.sha256 !== null && checksum !== expected.sha256)
-            ) {
+            if (size !== expected.size) {
               return yield* damaged;
+            }
+
+            if (expected.sha256 !== null && checksum !== expected.sha256) {
+              yield* discard;
+
+              return yield* damaged;
+            }
+
+            if (partial && start === 0) {
+              yield* attempt(() => handle.truncate(size)).pipe(unwritable);
             }
 
             yield* flush(handle).pipe(unwritable);
@@ -369,12 +435,15 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         ),
       ),
 
-      clearAbandoned: attempt(() => fs.readdir(incoming)).pipe(
-        Effect.catchTag("FileMissing", () => Effect.succeed([])),
-        Effect.flatMap(Effect.forEach(abandoned, { discard: true })),
-        unavailable,
-        Effect.withSpan("LibraryStorage.clearAbandoned"),
-      ),
+      clearAbandoned: (removed) =>
+        attempt(() => fs.readdir(incoming)).pipe(
+          Effect.catchTag("FileMissing", () => Effect.succeed([])),
+          Effect.flatMap(
+            Effect.forEach((name: string) => abandoned(name, removed), { discard: true }),
+          ),
+          unavailable,
+          Effect.withSpan("LibraryStorage.clearAbandoned"),
+        ),
     });
   }),
 );

@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@speed-highlight/core": "2.2.3",
     "effect": "catalog:",
     "lucide": "1.94.0",

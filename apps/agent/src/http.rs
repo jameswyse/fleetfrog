@@ -202,7 +202,16 @@ async fn upload_from(
         let count = left.min(buffer.len() as u64) as usize;
         file.read_exact(&mut buffer[..count])
             .map_err(|_| "Could not read the whole file.")?;
-        in_time(reader.get_mut().write_all(&buffer[..count])).await?;
+        if let Err(error) = in_time(reader.get_mut().write_all(&buffer[..count])).await {
+            if offset > 0 && matches!(read_head(&mut reader).await, Ok(Head { status: 412, .. })) {
+                return Ok(Response {
+                    status: 412,
+                    session: None,
+                    body: Vec::new(),
+                });
+            }
+            return Err(error);
+        }
         left -= count as u64;
     }
     in_time(reader.get_mut().flush()).await?;
@@ -482,7 +491,11 @@ mod tests {
         data.extend_from_slice(b"tail");
         std::fs::write(&path, &data).unwrap();
 
-        for probe in ["200 OK\r\nUpload-Offset: 8388608", "404 Not Found"] {
+        for probe in [
+            "200 OK\r\nUpload-Offset: 8388608",
+            "200 OK\r\nUpload-Offset: 1",
+            "404 Not Found",
+        ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url =
                 Url::parse(&format!("http://{}/file", listener.local_addr().unwrap())).unwrap();
@@ -511,6 +524,9 @@ mod tests {
                     let head = Head { status: 0, headers };
                     let status = if method == "HEAD" {
                         probe
+                    } else if partial && probe.ends_with(": 1") {
+                        assert_eq!(head.header("Upload-Offset"), Some("1"));
+                        "412 Precondition Failed"
                     } else {
                         let expected = if partial { &data[8388608..] } else { &data[..] };
                         assert_eq!(head.header("Upload-Offset"), partial.then_some("8388608"));
@@ -539,9 +555,10 @@ mod tests {
                         partial = false;
                     }
                 }
+                Ok::<_, String>(())
             };
-            let (result, ()) = tokio::join!(client, server);
-            assert_eq!(result.unwrap().status, 200);
+            let (result, ()) = tokio::try_join!(client, server).unwrap();
+            assert_eq!(result.status, 200);
         }
     }
 

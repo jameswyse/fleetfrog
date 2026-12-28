@@ -344,7 +344,6 @@ const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServe
   );
 
 const uploadStatus: Readonly<Record<LibraryUploadError["_tag"], number>> = {
-  LibraryFileTooLarge: 413,
   LibraryFileUnexpected: 404,
   LibraryFull: 507,
   LibraryItemMissing: 404,
@@ -394,10 +393,14 @@ const receiveUpload = Effect.gen(function* () {
     return HttpServerResponse.empty({ status: 412 });
   }
 
-  return yield* receiveFile({ token, path: path.value, offset }, request.stream).pipe(
+  const prefix = request.headers["upload-prefix-sha256"];
+
+  return yield* receiveFile(
+    { token, path: path.value, offset, ...(prefix && { prefix }) },
+    request.stream,
+  ).pipe(
     Effect.flatMap(encodeProgress),
     Effect.catchTags({
-      LibraryFileTooLarge: refuseUpload,
       LibraryFileUnexpected: refuseUpload,
       LibraryFull: refuseUpload,
       LibraryItemMissing: refuseUpload,
