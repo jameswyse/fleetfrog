@@ -177,7 +177,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "remote") => "Git address, such as github.com/acme/shop",
         (_, "worktrees") => "Include linked worktrees",
         (_, "jira") => "Project or issue key",
-        ("projects-find", "only") => "Show only project names and IDs",
+        ("projects-find", "only") => "Show only project names",
         ("library-show", "only") => "Leave out the contents",
         ("actions-list" | "actions-run", "target") => "Repo, machine, ID or all",
         ("settings-list" | "settings-set", "target") => "Which machine, model or result to change",
