@@ -41,15 +41,15 @@ export const BackupsPage = Html.component({
         content: [
           unreadSettings(h, read, h.queries.fleet),
           read?._tag === "Ready" &&
-            read.value.settings !== null &&
             RecentBackups(h, { key: "recent", props: { status: read.value } }),
           read?._tag === "Ready" &&
+            (read.value.settings !== null || read.value.mounted !== undefined) &&
             BucketForm(h, {
               key: "settings",
               props: {
                 saved: read.value.settings,
-                part: read.value.settings === null ? "All" : "Schedule",
-                lastBytes: read.value.finished?.bytes ?? null,
+                part: "Schedule",
+                ...(read.value.mounted && { policy: read.value.mounted.policy }),
               },
             }),
           read?._tag === "Ready" &&

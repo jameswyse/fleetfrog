@@ -1,6 +1,6 @@
 import { Schema, SchemaTransformation, Struct } from "effect";
 
-import { BackupSummary } from "../domain/backup.ts";
+import { BackupPolicy, BackupVolume, BackupSummary } from "../domain/backup.ts";
 import { PreferencesPatch } from "../domain/preferences.ts";
 import { SandboxProvider } from "../domain/sandbox.ts";
 import { Id } from "../projects/projectFields.ts";
@@ -92,6 +92,16 @@ export const requestedSettings = {
       replaceKeys: Schema.Boolean,
     }),
   },
+  SetBackupFolder: {
+    input: Schema.Struct({
+      ...BackupPolicy.fields,
+      volume: BackupVolume.fields.volume,
+      identity: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+    }),
+  },
+  DisableBackupFolder: { input: Schema.Struct({ disableFolder: yes }) },
+  BackUpToFolder: { input: Schema.Struct({ runFolder: yes }) },
+  SetBackupSchedule: { input: BackupPolicy },
   TurnOffBackups: { input: Schema.Struct({ turnOff: yes }) },
   BackUpNow: { input: Schema.Struct({ runNow: yes }) },
   ShowBackupKey: { input: Schema.Struct({ showKey: yes }) },
@@ -108,6 +118,8 @@ export const SettingReview = {
   login: Schema.NullOr(Schema.String),
   ignored: Schema.Int,
   backups: Schema.NullOr(BackupPlan),
+  savedPolicy: Schema.optionalKey(BackupPolicy),
+  mounted: Schema.optionalKey(Schema.Struct({ drive: BackupVolume, policy: BackupPolicy })),
   encrypted: Schema.Boolean,
   requesterHint: Schema.optionalKey(Schema.String),
   clientHint: Schema.optionalKey(Schema.String),

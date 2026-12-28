@@ -69,6 +69,8 @@ A project editor can ask you to confirm a result with `fleetfrog settings set co
 
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.
 
+Use `fleetfrog settings list backups --target folder` to check the [drive mounted at /backups](backups.md#mounted-folder). Use `fleetfrog settings set backups run-folder=true` for the folder or `run-now=true` for the bucket. Check each destination for a new successful backup.
+
 Run `fleetfrog settings list sandboxes` to see [cloud sandboxes](fleet.md#see-cloud-sandboxes) without opening Fleet. Add `--json` for the full readings. The hub refreshes missing or old readings within each provider's polling limits. If a refresh fails, check when the hub last read the list before relying on it. Fly.io costs are estimates. A missing cost means the provider did not report one.
 
 To [restore a backup](backups.md#restore), use the hub host. Change [machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine.

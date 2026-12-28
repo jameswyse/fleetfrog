@@ -61,8 +61,8 @@ export const BackupEncryption = Html.component({
             SettingsRow(h, {
               title: encrypted ? "New backups are encrypted" : "Backups aren't encrypted",
               description: encrypted
-                ? "You need the backup key to restore them on another machine."
-                : "Anyone who can read the bucket can read everything in them.",
+                ? "Keep the backup key somewhere safe."
+                : "Anyone with the files can read their contents.",
               control: encrypted
                 ? h.div
                     .class("flex flex-wrap gap-2")

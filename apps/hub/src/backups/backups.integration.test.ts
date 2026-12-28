@@ -23,6 +23,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { ageKeyIn, createAgeKey } from "./ageFiles.ts";
 import { BackupEncryption } from "./backupEncryption.ts";
 import { openBucket } from "./bucket.ts";
+import { prepareBackupFolder } from "./testBackupFolder.ts";
 import { testStorage, unreliableRoute } from "./testStorage.ts";
 
 const setup = Effect.gen(function* () {
@@ -68,6 +69,22 @@ const setup = Effect.gen(function* () {
     save,
   };
 });
+
+test(
+  "reconnecting a bucket starts from the schedule saved before turning it off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, settings, save, status } = yield* setup;
+      yield* save({ keep: 30, hour: 9 });
+      yield* dashboard.TurnOffBackups(undefined, { headers });
+      const off = yield* status;
+      assert.equal(off.settings, null);
+      yield* dashboard.SetBackups({ settings, preserveSchedule: true }, { headers });
+      assert.match((yield* status).settings, { keep: 30, hour: 9 });
+      assert.match(off.savedPolicy, { keep: 30, hour: 9 });
+    }),
+  ),
+);
 
 test(
   "the secret stays on the hub, and is needed again when it would go somewhere new",
@@ -126,6 +143,49 @@ test(
       assert.equal((yield* Fiber.join(saving))._tag, "BucketRejected");
       assert.equal((yield* status).settings, null);
     }),
+  ),
+);
+
+test(
+  "a pending bucket check cannot roll back newer folder retention",
+  { skip: process.platform !== "linux" && "Requires Linux mount information." },
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, backupFolder, holdNextRequest, save, status, settings } =
+        yield* setup;
+
+      yield* prepareBackupFolder(backupFolder);
+      const drive = yield* dashboard.InspectBackupFolder(undefined, { headers });
+
+      const policy = {
+        every: "day",
+        hour: 3,
+        timeZone: "Australia/Brisbane",
+        keep: 7,
+        keepDaily: 0,
+        keepWeekly: 4,
+        keepMonthly: 6,
+        keepYearly: 0,
+      } as const;
+
+      yield* dashboard.SetBackupFolder({ drive, policy }, { headers });
+      const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+      const saving = yield* Effect.forkChild(Effect.flip(save()));
+      const forward = yield* Fiber.join(held);
+      yield* dashboard.SetBackupSchedule({ policy: { ...policy, keep: 30 } }, { headers });
+      forward();
+      assert.equal((yield* Fiber.join(saving))._tag, "BucketRejected");
+      assert.equal((yield* status).mounted?.policy.keep, 30);
+      assert.equal((yield* status).settings, null);
+
+      yield* dashboard.SetBackupFolder({ drive, policy }, { headers });
+      assert.equal((yield* status).mounted?.policy.keep, 30);
+
+      yield* dashboard.SetBackups({ settings, preserveSchedule: true }, { headers });
+      const after = yield* status;
+      assert.equal(after.settings?.keep, 30);
+      assert.equal(after.mounted?.policy.keep, 30);
+    }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
 

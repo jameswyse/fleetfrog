@@ -11,7 +11,7 @@ import {
   RunsSnapshot,
 } from "../domain/activity.ts";
 import { AutomationPatch } from "../domain/automation.ts";
-import { BackupInput, BackupStatus } from "../domain/backup.ts";
+import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -581,7 +581,18 @@ export class BackupKeyLost extends Schema.TaggedError<
 
 export const BackupRpcs = RpcGroup.make(
   Rpc.make("WatchBackups", { success: BackupStatus, stream: true }),
-  Rpc.make("SetBackups", { payload: { settings: BackupInput }, error: BucketRejected }),
+  Rpc.make("SetBackups", {
+    payload: { settings: BackupInput, preserveSchedule: Schema.optionalKey(Schema.Boolean) },
+    error: BucketRejected,
+  }),
+  Rpc.make("InspectBackupFolder", { success: BackupVolume, error: BucketRejected }),
+  Rpc.make("SetBackupFolder", {
+    payload: { drive: BackupVolume, policy: BackupPolicy },
+    error: BucketRejected,
+  }),
+  Rpc.make("DisableBackupFolder"),
+  Rpc.make("BackUpToFolder"),
+  Rpc.make("SetBackupSchedule", { payload: { policy: BackupPolicy } }),
   Rpc.make("TurnOffBackups"),
   Rpc.make("BackUpNow"),
   Rpc.make("ShowBackupKey", {

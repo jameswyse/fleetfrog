@@ -58,7 +58,7 @@ FLEETFROG_ALLOWED_HOSTS: fleetfrog.example.com
 
 List the names you open the dashboard with, separated by commas. The hub then refuses other names so other websites can't use it through your browser. `localhost` and IP addresses always work.
 
-Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it holds plan limits, has collected sessions or someone has written to Projects or the Library through the dashboard. You also can't set up [automatic bucket backups](backups.md#back-up-to-a-bucket-automatically), so [back up with a command](backups.md#back-up).
+Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it holds plan limits, has collected sessions or someone has written to Projects or the Library through the dashboard. You also can't set up [automatic backups](backups.md#automatic-backups), so [back up with a command](backups.md#back-up).
 
 ## Profile pictures
 

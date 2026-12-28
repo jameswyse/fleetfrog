@@ -44,15 +44,13 @@ export const TurnOffBackups = Html.component({
 
       return Dialog(h, {
         key: "turn-off-backups",
-        title: "Turn off backups?",
+        title: "Turn off bucket backups?",
         open: true,
         onClose: Message.Closed(),
         dismissible: !pending,
         content: [
           h.div.class("space-y-4 text-sm").children(
-            h.p(
-              "The hub forgets the bucket and its access key. Backups already in the bucket stay there.",
-            ),
+            h.p("The hub forgets the access key. Existing backups stay in the bucket."),
             h.p
               .attr("role", "status")
               .class("text-danger empty:hidden")
@@ -63,7 +61,7 @@ export const TurnOffBackups = Html.component({
                 tone: "danger",
                 onPress: Message.Confirmed(),
                 disabled: pending,
-              }).children(pending ? "Turning off…" : "Turn off backups"),
+              }).children(pending ? "Turning off…" : "Turn off bucket"),
             ),
           ),
         ],

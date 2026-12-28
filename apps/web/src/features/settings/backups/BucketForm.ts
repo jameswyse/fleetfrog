@@ -11,6 +11,7 @@ import { Select } from "#/ui/Select.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { TextField } from "#/ui/TextField.ts";
 import {
+  BackupPolicy,
   BackupFrequency,
   BackupInput,
   BackupRetention,
@@ -18,8 +19,8 @@ import {
   BackupSummary,
   weekdays,
 } from "@fleetfrog/protocol/domain/backup";
-import { Count } from "@fleetfrog/protocol/domain/count";
 
+import { limits, policySummary } from "./backupSummary.ts";
 import { describeRetention } from "./describeRetention.ts";
 
 type Period = keyof typeof backupsKept;
@@ -61,22 +62,22 @@ const refs = {
   keepYearly: Html.ref("KeepYearly", "input"),
 };
 
-const saveButton = Html.ref("SaveBackups", "button");
-
 const Settings = Schema.Struct({
   ...BackupInput.fields,
   secretAccessKey: Schema.NullOr(Schema.Redacted(BackupInput.fields.secretAccessKey.members[0])),
 });
 
-const Events = UiSchema.TaggedEnum({ Done: {} });
+const Events = UiSchema.TaggedEnum({ Done: {}, Disable: {} });
 
 const Message = UiSchema.TaggedEnum({
   Typed: { field: Changed, value: Schema.String },
   Refused: { fields: Schema.NonEmptyArray(Typed) },
+  Scheduled: { policy: BackupPolicy },
   Submitted: { settings: Settings },
   Finished: { state: SaveState },
-  SetUp: {},
+
   Closed: {},
+  Disable: {},
 });
 
 const hours = Array.makeBy(24, (hour) => ({
@@ -89,14 +90,6 @@ const frequencies = [
   { every: "12 hours", label: "Every 12 hours" },
   { every: "day", label: "Every day" },
   ...weekdays.map((every) => ({ every, label: `Every ${every}` })),
-] as const;
-
-const periods = [
-  { period: "keep", label: "Latest" },
-  { period: "keepDaily", label: "Daily" },
-  { period: "keepWeekly", label: "Weekly" },
-  { period: "keepMonthly", label: "Monthly" },
-  { period: "keepYearly", label: "Yearly" },
 ] as const;
 
 const initial = {
@@ -119,7 +112,14 @@ const accepts = (field: Typed, value: unknown) =>
 
 const PlannedBackups = Schema.Struct({ every: BackupFrequency, ...BackupRetention.fields });
 
-function scheduleZone(saved: BackupSummary | null) {
+export const defaultPolicy = (): BackupPolicy => ({
+  ...Struct.pick(initial, Struct.keys(BackupRetention.fields)),
+  hour: initial.hour,
+  every: "day",
+  timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
+
+function scheduleZone(saved: BackupPolicy | null) {
   return saved?.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
@@ -131,9 +131,14 @@ const numberTyped = (typed: string | undefined, saved: number) => {
   return typed.trim() === "" ? Number.NaN : Number(typed);
 };
 
-function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
+function submit(
+  { fields }: Html.SubmitPayload,
+  saved: BackupSummary | null,
+  part: "Schedule" | "Bucket",
+  policy?: BackupPolicy,
+) {
   const secret = fields.secretAccessKey ?? "";
-  const current = saved ?? initial;
+  const current = saved ?? { ...initial, ...policy };
 
   const input = {
     endpoint: fields.endpoint ?? current.endpoint,
@@ -144,13 +149,25 @@ function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
     secretAccessKey: secret === "" && saved !== null ? null : secret,
     every: fields.every ?? current.every,
     hour: Number(fields.hour ?? current.hour),
-    timeZone: scheduleZone(saved),
+    timeZone: scheduleZone(saved ?? policy ?? null),
     keep: numberTyped(fields.keep, current.keep),
     keepDaily: numberTyped(fields.keepDaily, current.keepDaily),
     keepWeekly: numberTyped(fields.keepWeekly, current.keepWeekly),
     keepMonthly: numberTyped(fields.keepMonthly, current.keepMonthly),
     keepYearly: numberTyped(fields.keepYearly, current.keepYearly),
   };
+
+  if (part === "Schedule") {
+    const planned = Schema.decodeUnknownOption(BackupPolicy)(input);
+
+    if (Option.isSome(planned)) {
+      return Message.Scheduled({ policy: planned.value });
+    }
+
+    const invalid = limits.flatMap(([period]) => (accepts(period, input[period]) ? [] : [period]));
+
+    return Array.isArrayNonEmpty(invalid) ? Message.Refused({ fields: invalid }) : undefined;
+  }
 
   const decoded = Schema.decodeUnknownOption(BackupInput)(input);
 
@@ -182,6 +199,7 @@ export class SaveBucket extends Command.Service<SaveBucket>()("web/SaveBucket", 
           save(
             hub.write((client) =>
               client.SetBackups({
+                preserveSchedule: true,
                 settings: {
                   ...settings,
                   secretAccessKey:
@@ -190,6 +208,20 @@ export class SaveBucket extends Command.Service<SaveBucket>()("web/SaveBucket", 
               }),
             ),
           ),
+    ),
+  );
+}
+
+export class SaveSchedule extends Command.Service<SaveSchedule>()("web/SaveSchedule", {
+  args: { policy: BackupPolicy },
+  success: SaveState,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) =>
+        ({ policy }) =>
+          save(hub.write((client) => client.SetBackupSchedule({ policy }))),
     ),
   );
 }
@@ -209,8 +241,8 @@ export const BucketForm = Html.component({
   name: "BucketForm",
   props: Schema.Struct({
     saved: Schema.NullOr(BackupSummary),
-    part: Schema.Literals(["All", "Bucket", "Schedule"]),
-    lastBytes: Schema.NullOr(Count),
+    policy: Schema.optionalKey(BackupPolicy),
+    part: Schema.Literals(["Bucket", "Schedule"]),
   }),
   model: Schema.Struct({
     draft: Schema.Record(Changed, Schema.optionalKey(Schema.String)),
@@ -223,15 +255,17 @@ export const BucketForm = Html.component({
 })
   .make({
     init: () => ({ draft: {}, refused: [], state: SaveState.Idle(), saves: 0 }),
-    onPropsChange: ({ saved }, previous) =>
-      previous.saved === null && saved !== null ? Message.SetUp() : undefined,
     update: {
       Closed: ($) => $.emit(Events.Done()),
-      SetUp: ($) => $.run(HtmlCommand.focus(saveButton, () => Component.noop)),
       Typed: ($, { field, value }) => $.evolve({ draft: { ...$.model.draft, [field]: value } }),
       Refused: ($, { fields }) =>
         $.evolve({ refused: fields, state: SaveState.Idle() }).run(
           HtmlCommand.focus(refs[fields[0]], () => Component.noop),
+        ),
+      Disable: ($) => $.emit(Events.Disable()),
+      Scheduled: ($, { policy }) =>
+        $.evolve({ refused: [], state: SaveState.Saving() }).run(
+          SaveSchedule.make({ policy }).pipe(Command.map((state) => Message.Finished({ state }))),
         ),
       Submitted: ($, { settings }) =>
         $.model.state._tag === "Saving"
@@ -249,7 +283,7 @@ export const BucketForm = Html.component({
     view: (h, { draft, refused, state, saves }) => {
       const { saved, part } = h.props;
       const saving = state._tag === "Saving";
-      const current = saved ?? initial;
+      const current = saved ?? { ...initial, ...h.props.policy };
 
       const input = (field: Typed) =>
         h.input.ref(refs[field]).attrs({
@@ -273,7 +307,7 @@ export const BucketForm = Html.component({
       const planned = Schema.decodeUnknownOption(PlannedBackups)({
         every,
         ...Object.fromEntries(
-          periods.map(({ period }) => [period, numberTyped(draft[period], current[period])]),
+          limits.map(([period]) => [period, numberTyped(draft[period], current[period])]),
         ),
       });
 
@@ -317,26 +351,25 @@ export const BucketForm = Html.component({
             element: input("secretAccessKey")
               .onMount(ClearSecret({ saves }))
               .attrs({ type: "password", placeholder: saved === null ? "" : "Saved" }),
-            hint:
-              saved === null
-                ? undefined
-                : "Leave blank to keep the saved one, unless you change the endpoint or access key ID.",
+            hint: saved === null ? undefined : "Leave blank to keep the saved key.",
           }),
         ),
       );
 
+      const saveBucketLabel = saving
+        ? "Checking the bucket…"
+        : saved === null
+          ? "Save and back up now"
+          : "Save";
+
       const form = h.form
         .attrs({ novalidate: "", method: "post" })
         .class("space-y-8")
-        .on("submit", (payload) => submit(payload, saved))
+        .on("submit", (payload) => submit(payload, saved, part, h.props.policy))
         .children(
           part === "Bucket" && bucketFields,
-          part === "All" &&
-            SettingsSection(h, {
-              title: "Bucket",
-              children: [h.div.class("px-5 py-4 max-xs:px-3").children(bucketFields)],
-            }),
-          part !== "Bucket" &&
+          part === "Bucket" && policySummary(h, saved ?? h.props.policy ?? defaultPolicy()),
+          part === "Schedule" &&
             SettingsSection(h, {
               title: "Schedule",
               children: [
@@ -386,7 +419,9 @@ export const BucketForm = Html.component({
                       h.p
                         .attr("id", "backup-hour-zone")
                         .class("text-sm text-ink-muted max-xs:wrap-break-word")
-                        .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
+                        .children(
+                          `${scheduleZone(saved ?? h.props.policy ?? null).replaceAll("_", " ")} time`,
+                        ),
                     ),
                   ),
                   h.fieldset
@@ -395,7 +430,7 @@ export const BucketForm = Html.component({
                     .children(
                       h.legend.class("text-sm font-medium").children("Backups to keep"),
                       h.div.class("mt-1.5 grid grid-cols-3 gap-3 sm:grid-cols-5").children(
-                        periods.map(({ period, label }) =>
+                        limits.map(([period, label]) =>
                           TextField(h, {
                             ...text(period),
                             label,
@@ -411,15 +446,17 @@ export const BucketForm = Html.component({
                       h.p
                         .attr("id", "backups-kept")
                         .class("mt-3 min-h-10 text-sm text-ink-muted sm:min-h-5")
-                        .children(
-                          Option.isSome(planned) &&
-                            describeRetention(planned.value, h.props.lastBytes),
-                        ),
+                        .children(Option.isSome(planned) && describeRetention(planned.value)),
                     ),
                 ),
               ],
             }),
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+            part === "Bucket" &&
+              saved !== null &&
+              Button(h, { tone: "danger", onPress: Message.Disable(), disabled: saving }).children(
+                "Turn off bucket",
+              ),
             SaveStatus(h, { state: saving ? SaveState.Idle() : state }),
             Button(h, {
               tone: "primary",
@@ -427,18 +464,14 @@ export const BucketForm = Html.component({
               disabled: saving,
               focusableWhenDisabled: true,
               className: "ms-auto",
-            })
-              .ref(saveButton)
-              .children(
-                saving ? "Checking the bucket…" : saved === null ? "Save and back up now" : "Save",
-              ),
+            }).children(part === "Schedule" ? "Save schedule" : saveBucketLabel),
           ),
         );
 
       return part === "Bucket"
         ? Dialog(h, {
             key: "dialog",
-            title: "Change the bucket",
+            title: saved ? "Manage bucket" : "Add bucket",
             open: true,
             onClose: Message.Closed(),
             dismissible: !saving,
@@ -447,4 +480,4 @@ export const BucketForm = Html.component({
         : form;
     },
   })
-  .pipe(Component.provide(SaveBucket.layer));
+  .pipe(Component.provide(SaveBucket.layer), Component.provide(SaveSchedule.layer));

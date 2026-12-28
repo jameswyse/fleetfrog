@@ -4,6 +4,7 @@ import { TextField } from "#/ui/TextField.ts";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { purposeLabels } from "../fleet/PurposeSelect.ts";
+import { limits, retention, schedule } from "../settings/backups/backupSummary.ts";
 import {
   githubGuide,
   tailscaleGuide,
@@ -17,6 +18,7 @@ import type { Html } from "effect/ui/html";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 import type { BackupPlan, RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import type { BackupPolicy } from "@fleetfrog/protocol/domain/backup";
 
 type Review = Extract<ApprovalFindings, { _tag: "ChangeSettings" }>;
 
@@ -34,23 +36,16 @@ const changeTo = (before: string | number, after: string | number) => `${before}
 const destination = ({ endpoint, bucket, folder }: BackupPlan) =>
   `${new URL(endpoint).origin}/${bucket}${folder ? "/" + folder : ""}`;
 
-const schedule = ({ every, hour, timeZone }: BackupPlan) =>
-  `Every ${every} at ${String(hour).padStart(2, "0")}:00 (${timeZone})`;
-
-const limits = [
-  ["keep", "Latest"],
-  ["keepDaily", "Daily"],
-  ["keepWeekly", "Weekly"],
-  ["keepMonthly", "Monthly"],
-  ["keepYearly", "Yearly"],
-] as const;
-
 const dangerLabels: Partial<Record<RequestedSetting["_tag"], string>> = {
   DeleteUser: "Delete user",
   RevokeClient: "Revoke access",
   DisconnectGithub: "Disconnect GitHub",
   DisconnectTailscale: "Disconnect Tailscale",
   TurnOffBackups: "Turn off backups",
+  DisableBackupFolder: "Turn off folder",
+  BackUpToFolder: "Back up now",
+  SetBackupSchedule: "Save schedule",
+  SetBackupFolder: "Save folder",
   BackUpNow: "Back up now",
 };
 
@@ -71,25 +66,27 @@ export function destructiveLabel({ change, backups }: Review) {
   return dangerLabels[change._tag] ?? null;
 }
 
-function retention(plan: BackupPlan) {
-  return limits
-    .flatMap(([key, label]) => (plan[key] > 0 ? [`${plan[key]} ${label.toLowerCase()}`] : []))
-    .join(" · ");
-}
-
 function backupChanges(
   current: BackupPlan | null,
   next: BackupPlan & { readonly replaceKeys: boolean },
+  previous: BackupPolicy | undefined,
 ): Row[] {
   if (!current) {
+    const value = (display: (policy: BackupPolicy) => string) => {
+      const before = previous && display(previous);
+      const after = display(next);
+
+      return before && before !== after ? changeTo(before, after) : after;
+    };
+
     return [
-      ["Backups", changeTo("Off", "On")],
+      ["Bucket backups", changeTo("Off", "On")],
       ["Endpoint", new URL(next.endpoint).origin],
       ["Bucket", next.bucket],
       ...(next.folder ? [["Folder", next.folder] as const] : []),
       ["Region", next.region],
-      ["Schedule", schedule(next)],
-      ["Keep", retention(next)],
+      ["Schedule", value(schedule)],
+      ["Keep", value(retention)],
     ];
   }
 
@@ -223,7 +220,15 @@ function userRows({ user }: Review): Row[] {
 }
 
 export function settingDetails(review: Review) {
-  const { change, connected, login, ignored, backups, encrypted, result } = review;
+  const { change, connected, login, ignored, backups, mounted, encrypted, result } = review;
+
+  const folder: Row[] = mounted
+    ? [
+        ["Mounted folder", "/backups"],
+        ["Drive ID", mounted.drive.volume],
+      ]
+    : [];
+
   const target: Row[] = backups ? [["Destination", destination(backups)]] : [];
   const token = login ? `Saved for ${login}` : "None";
   const encryption: Row = ["Encryption", encrypted ? "On" : "Off"];
@@ -498,8 +503,74 @@ export function settingDetails(review: Review) {
         [[guides[change.input.disconnectProvider].label, changeTo("Saved", "Removed")]],
         `Fleet hides ${sandboxProviderNames[change.input.disconnectProvider]} machines. The credential is not revoked.`,
       );
-    case "SetBackups":
-      return details([...backupChanges(backups, change.input), encryption], ...backupWarnings);
+
+    case "SetBackupFolder": {
+      const plan = backups ?? mounted?.policy ?? review.savedPolicy ?? change.input;
+
+      return details(
+        [
+          ["Mounted folder", "/backups"],
+          [
+            "Drive ID",
+            mounted ? changeTo(mounted.drive.volume, change.input.volume) : change.input.volume,
+          ],
+          ["Schedule", schedule(plan)],
+          ["Keep", retention(plan)],
+          encryption,
+        ],
+        ...(encrypted ? [] : ["Anyone with the files can read the backups."]),
+      );
+    }
+
+    case "DisableBackupFolder":
+      return details(
+        [...folder, ["Folder backups", changeTo("On", "Off")]],
+        "Existing backups stay on the drive.",
+      );
+    case "BackUpToFolder":
+      return details([
+        ...folder,
+        ["Keep", mounted ? retention(mounted.policy) : "Off"],
+        encryption,
+      ]);
+
+    case "SetBackupSchedule": {
+      const old = backups ?? mounted?.policy;
+
+      return details(
+        [
+          ...target,
+          ...folder,
+          [
+            "Schedule",
+            old ? changeTo(schedule(old), schedule(change.input)) : schedule(change.input),
+          ],
+          [
+            "Keep",
+            old ? changeTo(retention(old), retention(change.input)) : retention(change.input),
+          ],
+        ],
+        "Older backups outside these limits are deleted.",
+      );
+    }
+
+    case "SetBackups": {
+      const previous = backups ?? mounted?.policy ?? review.savedPolicy;
+      const reduces = previous && limits.some(([key]) => change.input[key] < previous[key]);
+
+      return details(
+        [
+          ...backupChanges(backups, change.input, previous),
+          ...(mounted
+            ? [["Shared schedule and retention", "Also apply to /backups"] as const]
+            : []),
+          encryption,
+        ],
+        ...(reduces ? ["Older backups outside these limits are deleted."] : []),
+        ...backupWarnings,
+      );
+    }
+
     case "TurnOffBackups":
       if (!backups) {
         return details([["Backups", "Off"]]);
@@ -508,7 +579,7 @@ export function settingDetails(review: Review) {
       return details(
         [
           ...target,
-          ["Schedule", changeTo(schedule(backups), "Off")],
+          [mounted ? "Bucket backups" : "Schedule", changeTo(schedule(backups), "Off")],
           ["Access keys", changeTo("Saved", "Removed")],
         ],
         "Existing backups stay in the bucket.",
@@ -540,9 +611,14 @@ export function settingDetails(review: Review) {
       return details(
         [
           ...target,
+          ...folder,
           ["Encryption", change.input.encrypted ? changeTo("Off", "On") : changeTo("On", "Off")],
         ],
-        change.input.encrypted ? "You need the key to restore new backups." : exposure,
+        change.input.encrypted
+          ? "You need the key to restore new backups."
+          : mounted
+            ? "Anyone with the files can read the backups."
+            : exposure,
       );
     default:
       return change satisfies never;

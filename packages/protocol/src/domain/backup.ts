@@ -84,6 +84,16 @@ export const BackupSchedule = Schema.Struct({
 });
 export type BackupSchedule = typeof BackupSchedule.Type;
 
+export const BackupPolicy = Schema.Struct({ ...BackupSchedule.fields, ...BackupRetention.fields });
+export type BackupPolicy = typeof BackupPolicy.Type;
+
+export const BackupVolume = Schema.Struct({
+  volume: Schema.String.check(Schema.isUUID()),
+  type: Schema.String,
+  identity: Schema.String,
+});
+export type BackupVolume = typeof BackupVolume.Type;
+
 export const BackupSettings = Schema.Struct({
   endpoint: Endpoint,
   region: Required,
@@ -110,9 +120,7 @@ export type BackupSummary = typeof BackupSummary.Type;
 
 export const BackupFailure = Schema.Struct({ at: Schema.DateTimeUtc, reason: Schema.String });
 
-export const BackupStatus = Schema.Struct({
-  settings: Schema.NullOr(BackupSummary),
-  encrypted: Schema.Boolean,
+export const BackupProgress = Schema.Struct({
   running: Schema.NullOr(
     Schema.Struct({ startedAt: Schema.DateTimeUtc, sent: Count, checking: Schema.Boolean }),
   ),
@@ -120,5 +128,16 @@ export const BackupStatus = Schema.Struct({
   finished: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc, bytes: Count })),
   failed: Schema.NullOr(BackupFailure),
   next: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type BackupProgress = typeof BackupProgress.Type;
+
+export const BackupStatus = Schema.Struct({
+  ...BackupProgress.fields,
+  settings: Schema.NullOr(BackupSummary),
+  savedPolicy: Schema.optionalKey(BackupPolicy),
+  encrypted: Schema.Boolean,
+  mounted: Schema.optional(
+    Schema.Struct({ ...BackupProgress.fields, drive: BackupVolume, policy: BackupPolicy }),
+  ),
 });
 export type BackupStatus = typeof BackupStatus.Type;

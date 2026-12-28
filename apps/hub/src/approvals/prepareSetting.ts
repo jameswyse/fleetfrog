@@ -243,6 +243,27 @@ export const prepareSetting = Effect.gen(function* () {
         return yield* backup.set(settings);
       }
 
+      case "SetBackupFolder": {
+        const { volume, identity, ...policy } = change.input;
+
+        return yield* backup.folder({ volume, identity }, policy);
+      }
+
+      case "DisableBackupFolder":
+        return { save: backup.disableFolder() };
+      case "SetBackupSchedule":
+        return { save: backup.schedule(change.input) };
+      case "BackUpToFolder":
+        return {
+          save: Effect.gen(function* () {
+            const settings = yield* store.readFolder;
+            const recipient = yield* encryption.readForUpdate;
+
+            if (settings) {
+              yield* sql.afterCommit(backups.backUpToFolder({ settings, recipient }));
+            }
+          }),
+        };
       case "TurnOffBackups":
         return { save: backup.turnOff() };
       case "BackUpNow":

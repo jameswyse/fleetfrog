@@ -206,9 +206,12 @@ export const ActionHandlers = ActionRpcs.toLayer(
         target !== undefined &&
         area !== "machines" &&
         area !== "prices" &&
+        !(area === "backups" && target === "folder") &&
         area !== "confirm-result"
       ) {
-        return yield* invalid("Only machines, prices and confirm-result take a target.");
+        return yield* invalid(
+          "Only machines, prices, confirm-result and backups (folder) take a target.",
+        );
       }
 
       switch (area) {
@@ -384,6 +387,15 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "backups": {
           const state = yield* review.backupState();
 
+          const drive =
+            target === "folder"
+              ? yield* backups.inspect.pipe(
+                  Effect.catchTag("BucketFailure", ({ message }) => invalid(message)),
+                )
+              : undefined;
+
+          const folder = yield* SubscriptionRef.get(backups.folderProgress);
+
           const { running, checked, finished, failed, next } = yield* SubscriptionRef.get(
             backups.progress,
           );
@@ -392,6 +404,24 @@ export const ActionHandlers = ActionRpcs.toLayer(
             area,
             {
               settings: publicPlan(state.settings),
+              ...(state.savedPolicy && { savedPolicy: state.savedPolicy }),
+              ...(drive && { drive }),
+              ...(state.folder && {
+                mounted: {
+                  ...state.folder,
+                  running: folder.running && {
+                    ...folder.running,
+                    startedAt: DateTime.formatIso(folder.running.startedAt),
+                  },
+                  checked: folder.checked && { at: DateTime.formatIso(folder.checked.at) },
+                  finished: folder.finished && {
+                    at: DateTime.formatIso(folder.finished.at),
+                    bytes: folder.finished.bytes,
+                  },
+                  failed: folder.failed && { at: DateTime.formatIso(folder.failed.at) },
+                  next: folder.next && DateTime.formatIso(folder.next),
+                },
+              }),
               encrypted: state.recipient !== null,
               running: running && { ...running, startedAt: DateTime.formatIso(running.startedAt) },
               checked: checked && { at: DateTime.formatIso(checked.at) },
@@ -524,6 +554,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "DisconnectTailscale":
         case "ConnectSandboxes":
         case "DisconnectSandboxes":
+        case "SetBackupFolder":
+        case "DisableBackupFolder":
+        case "BackUpToFolder":
+        case "SetBackupSchedule":
         case "SetBackups":
         case "TurnOffBackups":
         case "BackUpNow":

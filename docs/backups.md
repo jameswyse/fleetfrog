@@ -12,11 +12,46 @@ Wait for "Backup finished". If the command fails, delete the file, because it's 
 
 Keep the file on another machine, with copies of `compose.yaml` and `.env`. It holds everyone's data and the key to every machine's connection, so keep it private.
 
-### Back up to a bucket automatically
+### Automatic backups
 
-An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then on the schedule you choose. If you [turned sign-in off](accounts.md#turn-sign-in-off), you can't set this up, so use the command above.
+A signed-in admin can set up a mounted folder, an S3-compatible bucket or both in **Settings › Backups**. Each destination gets its own copy and keeps its own history. They share a schedule, retention limits and encryption. The hub makes the copies separately, so they can capture slightly different moments. A failed folder backup doesn't stop the bucket backup.
 
-After each backup, the hub deletes the older ones it made, except those that a number under **Backups to keep** covers. **Latest** counts the newest backups, whenever they were made. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. One backup can count towards several.
+After each successful backup, the hub removes older copies from that destination. **Latest** keeps the newest backups. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. A copy can count towards several limits. Turning off a destination leaves its files in place. If you turn off both destinations, the hub remembers the schedule, limits and encryption setting for next time.
+
+Keep the backup key, Compose files and `.env` somewhere else. Try [a restore](#restore) on a clean host occasionally. Checking a database dump doesn't load it into a database.
+
+#### Mounted folder
+
+Use a separate drive or NAS. A folder on the hub's disk won't survive a disk failure. The hub needs Linux and a filesystem that supports private permissions, hard links and flushing a directory to disk.
+
+1. On the host, use `findmnt --mountpoint /mnt/nas` and check the source is the drive or share you expect. Stop if it isn't mounted. Replace `/mnt/nas` throughout with your mount point.
+2. On that drive, create a new private directory owned by user 1000 with mode `0700`. Put a random UUID in a file called `.fleetfrog-volume` inside it. For example, run these commands as user 1000 on Linux, once, while the drive is mounted.
+
+   ```sh
+   (umask 077 && mkdir /mnt/nas/fleetfrog && cat /proc/sys/kernel/random/uuid > /mnt/nas/fleetfrog/.fleetfrog-volume)
+   ```
+
+3. Save this as `compose.backups.yaml` alongside `compose.yaml`.
+
+   ```yaml
+   services:
+     hub:
+       volumes:
+         - type: bind
+           source: /mnt/nas/fleetfrog
+           target: /backups
+           bind: { create_host_path: false }
+   ```
+
+4. Start the hub with `docker compose -f compose.yaml -f compose.backups.yaml up -d`. Keep using both files when you recreate the hub. Choose **Add folder** and compare the drive ID with `.fleetfrog-volume` before you save.
+
+The hub checks the drive ID, filesystem and mount source. It never creates the marker. If the source is missing, Docker may refuse to start. Use `docker compose -f compose.yaml up -d` to run without the drive. Once it's mounted again, recreate the hub with both files and retry the folder backup. If a local drive's device name changes after a restart, check the drive on the host before choosing **Manage › Change drive**. A new mount source starts a separate history.
+
+The hub flushes each folder backup to disk, reopens it, decrypts it if needed and checks the archive and database dump before giving it its final name. This checks the archive through the operating system, which can cache reads. It removes only copies it recorded for this drive and installation. Leave this directory exclusively for the hub. After an interruption, check any `.partial` directories for files moved during cleanup. Use the last successful backup for recovery.
+
+#### Back up to a bucket automatically
+
+The hub saves the first copy as soon as you add the bucket.
 
 About once a week, the hub also downloads the backup it just made, decrypts it if it's encrypted, and reads all of it, including every row of the database. If it can't, it tells you, and deletes no older backups until one passes. Your storage provider may charge for the download. The check doesn't load the data into a database, so also try [a restore](#restore) on another machine now and then.
 
@@ -24,15 +59,13 @@ Use an access key that can read, write, list and delete objects in that bucket, 
 
 On AWS, a lifecycle rule that moves files to Glacier Instant Retrieval after 35 days makes monthly and yearly backups cheaper. Don't use Glacier Flexible Retrieval or Deep Archive, because you'd have to wait hours before you could restore.
 
-Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+### Encrypt automatic backups
 
-### Encrypt backups in the bucket
-
-Without encryption, anyone who can read the bucket can read everyone's sessions and connect as any of your machines. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
+Without encryption, anyone who can read the backup files can read everyone's sessions and connect as any of your machines. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
 
 The hub shows you a key. Save it somewhere other than the hub, such as a password manager, before you turn encryption on. **If you lose both the hub and the key, nobody can open the backups.** While the hub is running, an admin can see the key again with **Show backup key**. The hub keeps its copy in its data folder, so losing that disk loses the copy too.
 
-Encryption covers only the files in the bucket. A file you make with `fleetfrog-hub backup` isn't encrypted, and it includes the key.
+Encryption covers both automatic destinations. A file you make with `fleetfrog-hub backup` isn't encrypted, and it includes the key.
 
 ## Restore
 
@@ -59,6 +92,10 @@ These steps restore a backup into a new installation.
    ```
 
 **Empty the repos trash** is off, so nothing is deleted before you've looked. Everyone has to sign in again. Your machines reconnect by themselves if the address they use hasn't changed.
+
+### Restore from a mounted folder
+
+Use a verified `.tar` file as `fleetfrog.tar` in the [restore steps](#restore). For `.tar.age`, use the [encrypted restore steps](#restore-an-encrypted-backup). The restored hub starts a new set of backups. It leaves earlier files alone. Reattach the original folder with both Compose files to resume backups there.
 
 ### Restore from a bucket
 

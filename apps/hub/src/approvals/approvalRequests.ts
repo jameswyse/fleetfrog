@@ -245,7 +245,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
         when r.action='DeleteProject' or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
-        when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag'='BackUpNow' then 'BackupRequested'
+        when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
         else 'Failed' end as state

@@ -81,7 +81,18 @@ export const reviewSettings = Effect.gen(function* () {
         ? encryption.readForUpdate
         : SubscriptionRef.get(encryption.recipient);
 
-      return { settings, recipient };
+      const folder = yield* lock ? store.readFolder : SubscriptionRef.get(store.folder);
+
+      const savedPolicy = yield* lock
+        ? store.readSavedPolicy
+        : SubscriptionRef.get(store.savedPolicy);
+
+      return {
+        settings,
+        recipient,
+        folder,
+        ...(!settings && !folder && savedPolicy && { savedPolicy }),
+      };
     });
 
   const inspect = Effect.fnUntraced(function* (
@@ -242,13 +253,33 @@ export const reviewSettings = Effect.gen(function* () {
         name,
         "backups",
         privateRevision("backups", state),
-        { backups: publicPlan(settings), encrypted },
+        {
+          backups: publicPlan(settings),
+          ...(state.savedPolicy && { savedPolicy: state.savedPolicy }),
+          encrypted,
+          ...(state.folder && { mounted: state.folder }),
+        },
         problem,
       );
 
     const off = "Set up a backup destination first.";
 
     switch (change._tag) {
+      case "SetBackupFolder":
+        return backup("Back up to a mounted folder");
+      case "SetBackupSchedule":
+        return backup("Change the backup schedule", !settings && !state.folder ? off : null);
+      case "DisableBackupFolder":
+        return backup("Turn off folder backups", state.folder ? null : off);
+      case "BackUpToFolder":
+        return backup(
+          "Back up to the folder",
+          !state.folder
+            ? off
+            : (yield* SubscriptionRef.get(backups.folderProgress)).running
+              ? "A folder backup is already running."
+              : null,
+        );
       case "SetBackups":
         return backup(
           "Save backup settings",
@@ -266,7 +297,10 @@ export const reviewSettings = Effect.gen(function* () {
           !settings ? off : running ? "A backup is already running." : null,
         );
       case "TurnOffBackups":
-        return backup("Turn off backups", !settings ? "Backups are already off." : null);
+        return backup(
+          state.folder ? "Turn off bucket backups" : "Turn off backups",
+          !settings ? "Backups are already off." : null,
+        );
       case "ShowBackupKey":
         return backup("Show the backup key", encrypted ? null : "Encryption is off.");
       case "SetBackupEncryption":

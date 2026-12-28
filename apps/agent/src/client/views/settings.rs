@@ -252,12 +252,28 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         ("backups", _) => {
             if let Some(settings) = current["settings"].as_object() {
-                page.title("Backup destination and schedule");
+                page.title("Bucket and schedule");
                 values(page, settings, &[]);
-            } else {
+            } else if !current["mounted"].is_object() {
                 page.title("Automatic backups are off");
             }
-            values(page, current.as_object()?, &["settings"]);
+            if let Some(drive) = current["drive"].as_object() {
+                page.title("Drive at /backups");
+                values(page, drive, &[]);
+            }
+            if let Some(folder) = current["mounted"].as_object() {
+                page.title("Mounted folder at /backups");
+                values(page, folder, &[]);
+                page.hint(
+                    "Ask for a folder backup with",
+                    "fleetfrog settings set backups run-folder=true",
+                );
+            }
+            values(
+                page,
+                current.as_object()?,
+                &["settings", "mounted", "drive"],
+            );
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
             if current["settings"].is_object() {
                 page.hint(

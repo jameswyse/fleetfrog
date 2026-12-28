@@ -179,20 +179,29 @@ export class FleetFeed extends Context.Service<
       const hubVersion = agentUpdates.targetVersion;
 
       const read = Effect.fnUntraced(function* (fresh?: boolean) {
-        const { records, online, latest, backup, fromGithub, fromTailscale, ...settings } =
-          yield* Effect.all({
-            records: machines.all,
-            online: sessions.online,
-            latest: SubscriptionRef.get(release.latest),
-            backup: SubscriptionRef.get(backups.progress),
-            fromGithub: SubscriptionRef.get(github),
-            fromTailscale: SubscriptionRef.get(tailscale),
-            groups: groups.all,
-            polling: SubscriptionRef.get(polling.settings),
-            cleanup: SubscriptionRef.get(cleanup.settings),
-            automation: SubscriptionRef.get(automation.settings),
-            prices: SubscriptionRef.get(prices.settings),
-          });
+        const {
+          records,
+          online,
+          latest,
+          backup,
+          folderBackup,
+          fromGithub,
+          fromTailscale,
+          ...settings
+        } = yield* Effect.all({
+          records: machines.all,
+          online: sessions.online,
+          latest: SubscriptionRef.get(release.latest),
+          backup: SubscriptionRef.get(backups.progress),
+          folderBackup: SubscriptionRef.get(backups.folderProgress),
+          fromGithub: SubscriptionRef.get(github),
+          fromTailscale: SubscriptionRef.get(tailscale),
+          groups: groups.all,
+          polling: SubscriptionRef.get(polling.settings),
+          cleanup: SubscriptionRef.get(cleanup.settings),
+          automation: SubscriptionRef.get(automation.settings),
+          prices: SubscriptionRef.get(prices.settings),
+        });
 
         const tailscaleDevices = fromTailscale.reading?.devices ?? new Map();
 
@@ -237,7 +246,7 @@ export class FleetFeed extends Context.Service<
           hubVersion,
           hubCommit,
           newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
-          failedBackup: backup.failed,
+          failedBackup: backup.failed ?? folderBackup.failed,
           machines: new Map(
             known.map(([id, { machine, checkouts: found }]) => [
               id,
@@ -301,6 +310,11 @@ export class FleetFeed extends Context.Service<
         [
           sessions.changes.pipe(Stream.as(undefined)),
           SubscriptionRef.changes(release.latest).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(backups.folderProgress).pipe(
+            Stream.map(({ failed }) => failed),
+            Stream.changes,
+            Stream.as(undefined),
+          ),
           SubscriptionRef.changes(backups.progress).pipe(
             Stream.map(({ failed }) => failed),
             Stream.changes,
