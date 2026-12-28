@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::DirEntry;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -31,12 +32,35 @@ pub(super) const ERROR: &str = "ERROR_MESSAGE";
 const SYSTEM_MESSAGE: &str = "SYSTEM_MESSAGE";
 const HISTORY: &str = "CONVERSATION_HISTORY";
 
-pub(super) fn list(root: &Path) -> Vec<SessionFile> {
-    root.read_dir()
+fn folders_in(parent: &Path) -> impl Iterator<Item = DirEntry> + use<> {
+    parent
+        .read_dir()
         .into_iter()
         .flatten()
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+}
+
+pub(super) fn homes(user: &Path, t3_code_homes: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let own = folders_in(&user.join(".gemini"))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_prefix("antigravity"))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        })
+        .map(|entry| entry.path());
+    let in_t3_code = t3_code_homes
+        .flat_map(|home| ["userdata", "dev"].map(|state| home.join(state)))
+        .flat_map(|state| folders_in(&state.join("providers/antigravity")))
+        .map(|instance| instance.path().join("antigravity-acp"));
+
+    own.chain(in_t3_code).collect()
+}
+
+pub(super) fn list(root: &Path) -> Vec<SessionFile> {
+    folders_in(root)
         .filter_map(|entry| {
             let session = entry.file_name().into_string().ok()?;
             let recording = Recording {
@@ -64,12 +88,28 @@ fn database(log: &str) -> Option<PathBuf> {
     Some(home.join("conversations").join(name))
 }
 
+fn write_ahead_log(database: &Path) -> PathBuf {
+    database.with_extension("db-wal")
+}
+
+fn open_without_adding_files(database: &Path) -> rusqlite::Result<Connection> {
+    let has_unmerged_changes = write_ahead_log(database)
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.len() > 0);
+
+    if has_unmerged_changes {
+        sqlite::open(database)
+    } else {
+        sqlite::open_immutable(database)
+    }
+}
+
 fn changed_with_database(file: SessionFile) -> SessionFile {
     let Some(path) = database(&file.path) else {
         return file;
     };
 
-    [path.with_extension("db-wal"), path]
+    [write_ahead_log(&path), path]
         .iter()
         .filter_map(|path| path.symlink_metadata().ok())
         .filter(|metadata| metadata.len() > 0)
@@ -84,7 +124,7 @@ fn read_database<T: Default>(
         return Ok(T::default());
     };
 
-    match sqlite::open(&path).and_then(|db| read(&db)) {
+    match open_without_adding_files(&path).and_then(|db| read(&db)) {
         Ok(contents) => Ok(contents),
         Err(error) if is_busy(&error) => Err(io::ErrorKind::ResourceBusy.into()),
         Err(_) => Ok(T::default()),

@@ -19,9 +19,22 @@ const LONG_DATA: usize = 8 * 1024 * 1024;
 const SETTLED_AFTER: Duration = Duration::from_secs(60);
 
 pub(super) fn open(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::empty())
+}
+
+pub(super) fn open_immutable(path: &Path) -> rusqlite::Result<Connection> {
+    let mut uri = url::Url::from_file_path(path)
+        .map_err(|()| rusqlite::Error::InvalidPath(path.to_path_buf()))?;
+
+    uri.set_query(Some("immutable=1"));
+    open_with(Path::new(uri.as_str()), OpenFlags::SQLITE_OPEN_URI)
+}
+
+fn open_with(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     let db = Connection::open_with_flags(
         path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
+        flags
+            | OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;

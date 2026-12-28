@@ -184,9 +184,19 @@ fn folder_setting(variable: &str) -> Option<PathBuf> {
     })
 }
 
+fn t3_code_homes(user: &Path) -> impl Iterator<Item = PathBuf> {
+    folder_setting("T3CODE_HOME")
+        .into_iter()
+        .chain([user.join(".t3")])
+}
+
 pub(super) fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
     let Layout { variable, home, .. } = layout(tool);
     let user = PathBuf::from(paths::home());
+    let antigravity_homes = (tool == HistoryTool::Antigravity)
+        .then(|| antigravity::homes(&user, t3_code_homes(&user)))
+        .into_iter()
+        .flatten();
     let siblings = user
         .read_dir()
         .into_iter()
@@ -206,6 +216,7 @@ pub(super) fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
         .into_iter()
         .chain([user.join(home)])
         .chain(siblings.map(|entry| entry.path()))
+        .chain(antigravity_homes)
         .map(move |path| ToolHome { tool, path })
 }
 
