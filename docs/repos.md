@@ -68,7 +68,7 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
-**Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. It excludes copies with incomplete measurements. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
+**Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
 Review the paths before confirming. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
 
@@ -100,7 +100,7 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 ## Change how often it checks
 
-While the dashboard is on screen, a saved file, commit or new branch usually shows within about 10 seconds. The agent searches for new clones less often when a search takes longer. A machine with many copies can take longer to show changes in the ones that have been quiet.
+While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds. The agent searches for new clones less often when a search takes longer. A machine with many copies can take longer to show changes in the ones that have been quiet.
 
 Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. After a restart the hub reads the repos again, so a large collection can take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
 

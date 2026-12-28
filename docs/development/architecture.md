@@ -99,7 +99,7 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 
 Encrypted backups use the [age](https://age-encryption.org) format. The database holds only the public half of the key, which is all the hub needs to encrypt. The secret half is in `backup-key` in the data folder, and never in the database, because every backup includes the database.
 
-Before new migrations run, the hub tries to save the same dump in its data folder for `fleetfrog-hub undo-upgrade`. If that fails, the upgrade continues and you'll need a backup to undo it. The hub refuses to start on a database that a newer version has changed.
+Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
 
 When you merge `main` into a branch, Git keeps both lists in `migrations.ts` without a conflict. Give each of your migrations its own number, higher than every one on `main`, in its file name, its test and `migrations.ts`.
 
