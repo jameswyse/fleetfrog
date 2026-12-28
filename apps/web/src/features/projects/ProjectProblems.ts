@@ -308,11 +308,12 @@ function problemRow(
                 .key(duplicate.problemId)
                 .class("my-2 border-s-2 border-line ps-3")
                 .children(
-                  h.div.class("flex flex-wrap items-center justify-between gap-x-2").children(
+                  h.div.class("flex flex-wrap items-center justify-between gap-x-5").children(
                     h.p.class("font-medium").children(withInlineCode(h, duplicate.title)),
                     Button(h, {
                       size: "compact",
                       tone: "quiet",
+                      className: "-ms-2.5",
                       disabled: saving,
                       onPress: Message.Submitted({
                         problemId,
