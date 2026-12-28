@@ -4,10 +4,12 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
+import { SessionCollectionUnavailable } from "@fleetfrog/protocol/dashboard/rpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
+  at,
   controlledHub,
   fleet,
   live,
@@ -18,6 +20,7 @@ import {
 import { testSessionHub } from "../../sessions/testSessions.ts";
 import { Collection } from "./Collection.ts";
 
+const studio = HtmlLocator.role("button", { name: "studio" });
 const label = "Collect Codex sessions on studio";
 const box = HtmlLocator.role("checkbox", { name: label });
 
@@ -28,6 +31,11 @@ const collecting = (enabled: boolean) =>
       {
         ...machine,
         purpose: null,
+        connection: {
+          _tag: "Online",
+          since: at,
+          capabilities: { allowedTiers: ["sessions"], policyReadable: true, updatesItself: true },
+        },
         links: [],
         features: { repositories: true, sessions: true },
         sessionCollection: [
@@ -50,6 +58,7 @@ test(
         Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
       );
 
+      yield* play.click(studio);
       yield* play.change(box, { checked: false });
       assert.equal(HtmlLocator.checked(play.root.get(box)), false);
       yield* write({
@@ -77,6 +86,7 @@ test(
         Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
       );
 
+      yield* play.click(studio);
       yield* play.change(box, { checked: false });
       yield* play.change(box, { checked: true });
       assert.equal(HtmlLocator.checked(play.root.get(box)), false);
@@ -107,6 +117,7 @@ test(
       const report = (enabled: boolean) =>
         SubscriptionRef.set(state, collecting(enabled)).pipe(Effect.andThen(TestHost.settle));
 
+      yield* play.click(studio);
       yield* play.change(box, { checked: false });
       const request = yield* Queue.take(sent);
       assert.deepEqual(request.payload, { machineId: machine.id, tool: "codex", enabled: false });
@@ -149,6 +160,7 @@ test(
 
       const search = HtmlLocator.role("searchbox", { name: "Search machines" });
 
+      yield* play.click(studio);
       yield* play.change(box, { checked: false });
       const request = yield* Queue.take(sent);
       yield* play.type(search, "GARAGE");
@@ -175,6 +187,84 @@ test(
             Locator.inside(
               HtmlLocator.role("list", { name: "Session collection by machine and agent" }),
             ),
+          ),
+        )
+        .toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "All off sends one request while collapsed and a failed save restores every selection",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, state, write } = yield* controlledHub;
+      const sessions = yield* testSessionHub;
+      yield* SubscriptionRef.set(state, collecting(true));
+
+      const play = yield* HtmlPlay.make(Collection, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
+      );
+
+      const claude = HtmlLocator.role("checkbox", {
+        name: "Collect Claude Code sessions on studio",
+      });
+
+      yield* play.expect(box).toBeAbsent();
+      yield* play.click(HtmlLocator.role("button", { name: "All off for studio" }));
+      const request = yield* Queue.take(sent);
+      assert.deepEqual(request.payload, { machineId: machine.id, tool: "all", enabled: false });
+      assert.equal(yield* Queue.size(sent), 0);
+      yield* play.expect(Locator.text("Off")).toExist();
+      yield* play.click(studio);
+
+      for (const control of [box, claude]) {
+        assert.equal(HtmlLocator.checked(play.root.get(control)), false);
+      }
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Off")).toBeAbsent();
+
+      for (const control of [box, claude]) {
+        assert.equal(HtmlLocator.checked(play.root.get(control)), true);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "All on restores the switches and explains when collection becomes unavailable",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, state, write } = yield* controlledHub;
+      const sessions = yield* testSessionHub;
+      yield* SubscriptionRef.set(state, collecting(false));
+
+      const play = yield* HtmlPlay.make(Collection, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
+      );
+
+      yield* play.click(HtmlLocator.role("button", { name: "All on for studio" }));
+      yield* play.click(studio);
+      assert.equal(HtmlLocator.checked(play.root.get(box)), true);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: (yield* Queue.take(sent)).id,
+        exit: Exit.fail(new SessionCollectionUnavailable()),
+      });
+      yield* TestHost.settle;
+      assert.equal(HtmlLocator.checked(play.root.get(box)), false);
+      yield* play
+        .expect(
+          Locator.text(
+            "Not saved. This machine can't collect sessions right now. Check its connection and session settings.",
           ),
         )
         .toExist();
