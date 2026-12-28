@@ -84,7 +84,7 @@ test("a full disk says how much is free and leads to Clean up, its Disk tab or i
   assert.match(home, {
     title: "Disk nearly full on Atlas",
     detail: "Root is 97% full, 30 GB free",
-    path: `/repos/clean-up?machine=${laptop}`,
+    fixPath: `/repos/clean-up?machine=${laptop}`,
     machineId: laptop,
   });
 
@@ -93,10 +93,10 @@ test("a full disk says how much is free and leads to Clean up, its Disk tab or i
     features: { repositories: false, sessions: true },
   });
 
-  assert.match(withoutRepos, { path: `/fleet/${laptop}?tab=disk` });
+  assert.match(withoutRepos, { fixPath: `/fleet/${laptop}?tab=disk` });
 
   const [spare] = answersFor("disk-nearly-full", withDisk({ ...full, holdsHome: false }));
-  assert.match(spare, { path: `/fleet/${laptop}` });
+  assert.match(spare, { fixPath: `/fleet/${laptop}` });
 });
 
 test("a machine that is offline leaves its disk alert as it was", () => {
@@ -204,6 +204,6 @@ test("a server that never came back from its update gets that alert instead of a
   assert.equal(answersFor("server-offline", missing)[0]?.state, "clear");
   assert.match(answersFor("agent-update-failed", missing)[0], {
     title: "Agent hasn't come back on Atlas",
-    path: `/fleet/${laptop}?tab=settings`,
+    fixPath: `/fleet/${laptop}?tab=settings`,
   });
 });

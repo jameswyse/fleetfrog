@@ -1,6 +1,8 @@
 # Alerts
 
-The hub checks your machines, integrations and backups even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose an alert to open the place to fix it. An alert ends by itself once its cause clears.
+The hub checks your machines, integrations and backups even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose one to open the **Alerts** page, which lists active alerts and the past year's. Choose an alert there to open the place to fix it.
+
+An alert ends by itself once its cause clears. To stop seeing one before then, choose **Dismiss** in its menu. That hides it from everyone, though it stays on the Alerts page, where you can restore it. If the cause clears and comes back, that starts a new alert.
 
 | Alert                                  | When it starts                                                                            |
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -17,6 +19,6 @@ Available disk space on a Mac includes storage macOS can reclaim. The hub only t
 
 With no dashboard open, the hub still reads Tailscale, GitHub and your sandbox providers every hour, or every 10 minutes while a read fails.
 
-To see alerts in a terminal, run `fleetfrog alerts`. Agents can call `alerts-list`. Both need an admin's token that can change settings in all projects.
+To see alerts in a terminal, run `fleetfrog alerts`, or `fleetfrog alerts --past` to include past ones. Agents can call `alerts-list`, and dismiss or restore an alert through the `alerts` area of [`actions-list`](mcp.md). They all need an admin's token that can change settings in all projects.
 
 Problems that agents report about a project are separate. See [Projects](projects.md).

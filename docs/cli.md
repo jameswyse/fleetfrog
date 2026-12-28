@@ -38,7 +38,7 @@ fleetfrog library search 'bed drawing'
 
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
-`fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. It needs an admin's token that can change settings in all projects.
+`fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` to include alerts that have ended. It needs an admin's token that can change settings in all projects.
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 

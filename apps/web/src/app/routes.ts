@@ -13,6 +13,7 @@ import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clien
 import { WorkFilter } from "@fleetfrog/protocol/dashboard/localWork";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { AlertCondition, AlertId } from "@fleetfrog/protocol/domain/alert";
 import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -321,6 +322,13 @@ export const AppRoute = Route.union({
     search: { ...usageOptions, ...reportFilters },
   }),
   Limits: Route.make("/limits"),
+  Alerts: Route.make("/alerts", {
+    search: {
+      alert: Schema.optionalKey(AlertId),
+      conditions: Schema.optionalKey(Schema.fromJsonString(Schema.Array(AlertCondition))),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
+    },
+  }),
   Account: Route.make("/account", { search: { failure } }),
   RetiredActivity: Route.make("/activity", { search: auditLog }),
   RetiredRunning: Route.make("/activity/running", { search: auditLog }),
@@ -382,6 +390,7 @@ export const titles = {
   LocalWork: "Repos",
   CleanUp: "Repos",
   PullRequests: "Repos",
+  Alerts: "Alerts",
   Account: "Profile",
   RetiredActivity: "Audit log",
   RetiredRunning: "Running",

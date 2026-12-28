@@ -1,0 +1,206 @@
+import { Schema, Struct } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
+
+import { AppRoute } from "#/app/routes.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { Button } from "#/ui/Button.ts";
+import { notice } from "#/ui/notice.ts";
+import { SaveState } from "#/ui/SaveState.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
+import {
+  AlertCondition,
+  alertConditions,
+  AlertDismissal,
+  AlertId,
+  pastAlertsLimit,
+  pastAlertsPageSize,
+} from "@fleetfrog/protocol/domain/alert";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { facetOptions } from "../overview/facetFields.ts";
+import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { choiceFilter } from "../overview/filters/pageFilters.ts";
+import { activeAlertRow, alertSection, pastAlertRow } from "./alertRows.ts";
+import { DismissAlert } from "./dismissAlert.ts";
+import { alertsQuery } from "./liveAlerts.ts";
+import { LivePastAlerts } from "./pastAlerts.ts";
+
+const FilterPatch = Schema.Struct({
+  conditions: Schema.optional(Schema.Array(AlertCondition)),
+  machines: Schema.optional(Schema.Array(MachineId)),
+});
+
+const Message = UiSchema.TaggedEnum({
+  Filtered: { patch: FilterPatch },
+  ChangedMenu: { id: Schema.NullOr(AlertId) },
+  Dismissed: AlertDismissal.fields,
+  FinishedDismissing: { state: SaveState },
+  RequestedOlder: {},
+});
+
+const dismissing = notice("dismiss-alert");
+
+export const AlertsView = Html.component({
+  name: "AlertsView",
+  props: Schema.Struct({ route: AppRoute.subset(["Alerts"]) }),
+  model: Schema.Struct({ menu: Schema.NullOr(AlertId), limit: Schema.Int }),
+  message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
+  queries: {
+    fleet: fleetQuery,
+    active: alertsQuery,
+    past: {
+      query: LivePastAlerts,
+      args: ({ props, model }) => {
+        const { conditions = [], machines = [], alert = null } = props.route.search;
+
+        return { conditions, machines, including: alert, limit: model.limit };
+      },
+    },
+  },
+}).make({
+  init: () => ({ menu: null, limit: pastAlertsPageSize }),
+  update: {
+    Filtered: ($, { patch }) =>
+      $.evolve({ limit: pastAlertsPageSize }).run(
+        Router.patchSearch(AppRoute, $.props.route, { ...patch, alert: undefined }).pipe(
+          Command.asNoop,
+        ),
+      ),
+    ChangedMenu: ($, { id }) => $.evolve({ menu: id }),
+    Dismissed: ($, { id, dismissed }) =>
+      $.evolve({ menu: null })
+        .send(ToastProvider, dismissing.cleared)
+        .run(
+          DismissAlert.make({ id, dismissed }).pipe(
+            Command.map((state) => Message.FinishedDismissing({ state })),
+          ),
+        ),
+    FinishedDismissing: ($, { state }) =>
+      state._tag === "Failed"
+        ? $.evolve({}).send(ToastProvider, dismissing.failed(state.message))
+        : $.model,
+    RequestedOlder: ($) =>
+      $.evolve({ limit: (limit) => Math.min(limit + pastAlertsPageSize, pastAlertsLimit) }),
+  },
+  view: (h, { menu, limit }) => {
+    const { conditions = [], machines = [], alert: marked } = h.props.route.search;
+    const fleet = currentFleet(h.queries.fleet);
+
+    const loaded = AsyncResult.isSuccess(h.queries.active) ? h.queries.active.value : null;
+    const history = AsyncResult.isSuccess(h.queries.past) ? h.queries.past.value : null;
+    const past = history?._tag === "Ready" ? history.value : { alerts: [], hasMore: false };
+
+    const filtered = conditions.length > 0 || machines.length > 0;
+
+    const machineNames = new Map(
+      fleet?.machines.map((machine) => [machine.id, machineLabel(machine)]),
+    );
+
+    const active = (loaded ?? []).filter(
+      ({ condition, machineId }) =>
+        (conditions.length === 0 || conditions.some((chosen) => chosen === condition)) &&
+        (machines.length === 0 || (machineId !== null && machines.includes(machineId))),
+    );
+
+    const filters = FilterBar(h, {
+      key: "filters",
+      shown: true,
+      status: { text: null, hint: null, note: null, searching: false },
+      search: null,
+      actions: null,
+      onClear: Message.Filtered({ patch: { conditions: undefined, machines: undefined } }),
+      filters: [
+        choiceFilter({
+          id: "condition",
+          options: Struct.keys(alertConditions).map((value) => ({
+            value,
+            label: alertConditions[value].label,
+            count: null,
+          })),
+          active: conditions,
+          label: (condition) => alertConditions[condition].label,
+          onChange: (next) => Message.Filtered({ patch: { conditions: next, machines } }),
+        }),
+        choiceFilter({
+          id: "machine",
+          options: facetOptions(null, machineNames.keys(), (id) => machineNames.get(id) ?? id),
+          active: machines,
+          label: (id) => machineNames.get(id) ?? "Unknown machine",
+          onChange: (next) => Message.Filtered({ patch: { conditions, machines: next } }),
+        }),
+      ],
+    });
+
+    const nothingShown = h.p
+      .class("py-16 text-center text-sm text-ink-muted")
+      .children(filtered ? "No alerts match." : "Nothing needs attention.");
+
+    const sections = h.div
+      .class("overflow-hidden rounded-lg border border-line bg-surface")
+      .children(
+        (active.length > 0 || !filtered) &&
+          alertSection(h, "Active", active.length > 0 ? ["Started"] : [], [
+            active.length > 0
+              ? h.ul.children(
+                  active.map((alert) =>
+                    activeAlertRow(h, alert, {
+                      marked: alert.id === marked,
+                      menuOpen: alert.id === menu,
+                      onMenu: (open) => Message.ChangedMenu({ id: open ? alert.id : null }),
+                      onDismiss: (dismissed) => Message.Dismissed({ id: alert.id, dismissed }),
+                    }),
+                  ),
+                )
+              : h.p
+                  .class("border-t border-line px-4 py-6 text-sm text-ink-muted")
+                  .children("Nothing needs attention."),
+          ]),
+        past.alerts.length > 0 &&
+          alertSection(
+            h,
+            "Past",
+            ["Started", "Ended", "Lasted"],
+            [
+              h.ul.children(
+                past.alerts.map((alert) => pastAlertRow(h, alert, { marked: alert.id === marked })),
+              ),
+            ],
+          ).class("border-t border-line first:border-t-0"),
+      );
+
+    const alerts = active.length === 0 && past.alerts.length === 0 ? nothingShown : sections;
+
+    return h.div
+      .class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6")
+      .children(
+        h.div
+          .class("flex min-w-0 items-center gap-4")
+          .children(
+            h.h1
+              .attrs({ tabindex: "-1", autofocus: "" })
+              .class("text-lg font-semibold tracking-tight")
+              .children("Alerts"),
+            h.div.class("min-w-0 flex-1").children(filters),
+          ),
+        history?._tag === "Failed" &&
+          h.p.attr("role", "alert").class("text-sm text-danger").children(history.message),
+        loaded === null || history === null
+          ? waitingForHub(h, h.queries.fleet, "page", "Hub")
+          : alerts,
+        past.hasMore &&
+          limit < pastAlertsLimit &&
+          h.div
+            .class("flex justify-center")
+            .children(Button(h, { onPress: Message.RequestedOlder() }).children("Show older")),
+      );
+  },
+});
+
+export const AlertsPage = AlertsView.pipe(
+  Component.provide([LivePastAlerts.layer, DismissAlert.layer]),
+);

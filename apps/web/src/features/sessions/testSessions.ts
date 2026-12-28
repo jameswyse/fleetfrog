@@ -948,6 +948,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Timeline: unexpected,
       ReadAlerts: unexpected,
+      ReadPastAlerts: unexpected,
       Search: unexpected,
       FindNames: answer("FindNames", ({ text }) =>
         Effect.map(visible, (known) =>

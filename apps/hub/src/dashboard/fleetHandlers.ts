@@ -66,6 +66,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
       viewer._tag === "Anyone" ? null : viewer.userId,
     );
 
+    const alertReader = CurrentViewer.useSync((viewer) => ({
+      role: viewerRole(viewer),
+      signedIn: viewer._tag === "SignedIn",
+    }));
+
     const recordChange = (event: SharedEvent) =>
       dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by)));
 
@@ -113,12 +118,15 @@ export const FleetHandlers = FleetRpcs.toLayer(
             return view === "batched" ? batchFleetChanges(visible) : visible;
           }),
         ).pipe(streamStorage),
-      WatchAlerts: () =>
-        Stream.unwrap(
-          CurrentViewer.useSync((viewer) =>
-            alerts.watch({ role: viewerRole(viewer), signedIn: viewer._tag === "SignedIn" }),
-          ),
+      WatchAlerts: () => Stream.unwrap(Effect.map(alertReader, alerts.watch)),
+      WatchPastAlerts: (query) =>
+        Stream.unwrap(Effect.map(alertReader, (reader) => alerts.watchPast(reader, query))).pipe(
+          streamStorage,
         ),
+      DismissAlert: (dismissal) =>
+        Effect.flatMap(alertReader, (reader) =>
+          alerts.dismiss(reader, dismissal, recordChange),
+        ).pipe(rpcStorage),
       StayPresent: () => presence.watch,
       WatchGridSessions: () =>
         Stream.unwrap(

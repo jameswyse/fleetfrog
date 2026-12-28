@@ -1929,8 +1929,38 @@ fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
         assert!(shown.contains(detail), "{detail:?} missing from {shown}");
     }
 
+    assert!(
+        !shown.contains("dismissed") && !shown.contains("Past"),
+        "{shown}"
+    );
+
     let quiet = at(80, "alerts-list", &json!({"alerts": []}), json!({}));
     assert!(quiet.contains("Nothing needs attention."), "{quiet}");
+}
+
+#[test]
+fn dismissed_and_past_alerts_say_so() {
+    let mut dismissed = json!({
+        "id": "a", "condition": "server-offline", "level": "warning",
+        "title": "press is offline", "detail": "No contact with its agent",
+        "link": "https://hub.example.test/fleet/press", "machineId": "press",
+        "startedAt": "2026-06-10T01:00:00Z", "dismissed": true,
+    });
+    let active = json!({"alerts": [dismissed]});
+    let shown = at(80, "alerts-list", &active, json!({}));
+    assert!(shown.contains("dismissed"), "{shown}");
+
+    dismissed["endedAt"] = json!("2026-06-10T03:00:00Z");
+    let answer = json!({"alerts": [], "past": [dismissed]});
+    let shown = at(80, "alerts-list", &answer, json!({"past": true}));
+    for detail in [
+        "Nothing needs attention.",
+        "Past",
+        "press is offline",
+        "ended ",
+    ] {
+        assert!(shown.contains(detail), "{detail:?} missing from {shown}");
+    }
 }
 
 #[test]

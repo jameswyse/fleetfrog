@@ -21,6 +21,10 @@ const ArchivePage = Component.lazy("ArchivePage", () =>
   import("#/features/archive/ArchivePage.ts").then((module) => module.ArchivePage),
 );
 
+const AlertsPage = Component.lazy("AlertsPage", () =>
+  import("#/features/alerts/AlertsPage.ts").then((module) => module.AlertsPage),
+);
+
 const LimitsPage = Component.lazy("LimitsPage", () =>
   import("#/features/limits/LimitsPage.ts").then((module) => module.LimitsPage),
 );
@@ -254,6 +258,7 @@ export function page<M>(
       owner === null
         ? null
         : UsagePage(h, { fallback, key: `${revision}:usage`, props: { owner, route } }),
+    Alerts: (route) => AlertsPage(h, { fallback, key, props: { route } }),
     Limits: () => owner && LimitsPage(h, { fallback, key, props: { owner } }),
     Home: () => null,
     NotFound: () =>

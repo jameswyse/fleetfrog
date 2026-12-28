@@ -21,8 +21,9 @@ const open: OpenAlert = {
   level: "critical",
   title: "press isn't working",
   detail: "Every read failed",
-  path: "/settings",
+  fixPath: "/settings",
   startedAt: start,
+  dismissed: false,
   machineId: null,
 };
 
@@ -98,12 +99,12 @@ test("two answers about the same subject are one alert, and the more serious one
 });
 
 test("a condition that is easing keeps its open alert up to date, and never starts one", () => {
-  const { title, path, machineId } = open;
-  const answer = easing(press, { title, detail: "Slower", path, machineId });
+  const { title, fixPath, machineId } = open;
+  const answer = easing(press, { title, detail: "Slower", fixPath, machineId });
 
   const kept = check([answer], { alerts: [open] });
   assert.deepEqual(kept.ended, []);
-  assert.deepEqual(kept.reworded, [{ id: open.id, title, detail: "Slower", path, machineId }]);
+  assert.deepEqual(kept.reworded, [{ id: open.id, title, detail: "Slower", fixPath, machineId }]);
 
   const quiet = check([answer], { minute: 9 });
   assert.deepEqual([quiet.started.length, quiet.pending.size], [0, 0]);
@@ -116,6 +117,6 @@ test("an open alert is reworded only when its wording changes", () => {
   const changed = check([testAnswer("press", { detail: "Refused" })], { alerts: [open] });
 
   assert.deepEqual(changed.reworded, [
-    { id: open.id, title: open.title, detail: "Refused", path: "/settings", machineId: null },
+    { id: open.id, title: open.title, detail: "Refused", fixPath: "/settings", machineId: null },
   ]);
 });

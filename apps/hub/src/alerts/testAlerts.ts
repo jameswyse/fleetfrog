@@ -20,7 +20,7 @@ export const testAnswer = (
     {
       title: `${subject} isn't working`,
       detail: "Every read failed",
-      path: "/settings",
+      fixPath: "/settings",
       machineId: null,
       after: Duration.zero,
       ...changes,

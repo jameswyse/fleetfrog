@@ -2,7 +2,7 @@ import { DateTime, Duration } from "effect";
 
 import type { ActiveAlert, AlertCondition } from "@fleetfrog/protocol/domain/alert";
 
-export type AlertWording = Pick<ActiveAlert, "title" | "detail" | "path" | "machineId">;
+export type AlertWording = Pick<ActiveAlert, "title" | "detail" | "fixPath" | "machineId">;
 
 interface Asked {
   readonly condition: AlertCondition;

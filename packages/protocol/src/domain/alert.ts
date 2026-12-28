@@ -24,14 +24,49 @@ export const alertConditions = {
 export const AlertCondition = Schema.Literals(Struct.keys(alertConditions));
 export type AlertCondition = typeof AlertCondition.Type;
 
-export const ActiveAlert = Schema.Struct({
+export const alertPath = (id: AlertId) => `/alerts?alert=${id}`;
+
+const alertFields = {
   id: AlertId,
   condition: Schema.String,
   level: AlertLevel,
   title: Schema.String,
   detail: Schema.String,
   path: Schema.String,
+  fixPath: Schema.String,
   startedAt: Schema.DateTimeUtc,
   machineId: Schema.NullOr(MachineId),
-});
+};
+
+export const ActiveAlert = Schema.Struct({ ...alertFields, dismissed: Schema.Boolean });
 export type ActiveAlert = typeof ActiveAlert.Type;
+
+export const AlertEnding = Schema.Literals(["cleared", "removed", "turnedOff"]);
+export type AlertEnding = typeof AlertEnding.Type;
+
+export const PastAlert = Schema.Struct({
+  ...alertFields,
+  endedAt: Schema.DateTimeUtc,
+  endedBecause: AlertEnding,
+});
+export type PastAlert = typeof PastAlert.Type;
+
+export const PastAlerts = Schema.Struct({
+  alerts: Schema.Array(PastAlert),
+  hasMore: Schema.Boolean,
+});
+export type PastAlerts = typeof PastAlerts.Type;
+
+export const pastAlertsPageSize = 50;
+export const pastAlertsLimit = 1000;
+
+export const PastAlertsQuery = Schema.Struct({
+  conditions: Schema.Array(AlertCondition),
+  machines: Schema.Array(MachineId),
+  including: Schema.NullOr(AlertId),
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: pastAlertsLimit })),
+});
+export type PastAlertsQuery = typeof PastAlertsQuery.Type;
+
+export const AlertDismissal = Schema.Struct({ id: AlertId, dismissed: Schema.Boolean });
+export type AlertDismissal = typeof AlertDismissal.Type;

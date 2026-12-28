@@ -86,6 +86,7 @@ export const HubEvent = Schema.TaggedUnion({
   },
   PollingChanged: { patch: PollingPatch },
   IntegrationsChanged: {},
+  AlertDismissalChanged: { title: Schema.String, dismissed: Schema.Boolean },
   CleanupChanged: {
     change: Schema.Union([CleanupChange, Schema.TaggedStruct("Replaced", CleanupSettings.fields)]),
   },
@@ -265,6 +266,7 @@ const eventRules = {
   AutomationChanged: { kind: "Settings", audience: "Everyone" },
   RunnerPriceChanged: { kind: "Settings", audience: "Admins" },
   PriceChanged: { kind: "Settings", audience: "Admins" },
+  AlertDismissalChanged: { kind: "Settings", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },

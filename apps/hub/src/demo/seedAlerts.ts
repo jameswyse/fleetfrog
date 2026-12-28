@@ -1,14 +1,111 @@
+import { randomUUID } from "node:crypto";
+
 import { DateTime, Duration, Effect } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { alertConditions } from "@fleetfrog/protocol/domain/alert";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { Alerts } from "../alerts/alerts.ts";
 import { checkoutAnswers } from "../alerts/checkoutConditions.ts";
-import { machineAnswers } from "../alerts/machineConditions.ts";
+import { machineAnswers, machinePath } from "../alerts/machineConditions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 
+import type { AlertCondition, AlertEnding } from "@fleetfrog/protocol/domain/alert";
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+
+import type { AlertWording } from "../alerts/alertAnswer.ts";
+
+interface EndedAlert extends AlertWording {
+  readonly condition: AlertCondition;
+  readonly hoursAgo: number;
+  readonly lasted: Duration.Input;
+  readonly because: AlertEnding;
+}
+
+function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
+  const server = machines.find(({ purpose }) => purpose !== null && purpose !== "development");
+  const computer = machines.find(({ purpose }) => purpose === "development") ?? server;
+
+  if (server === undefined || computer === undefined) {
+    return [];
+  }
+
+  const onServer = { fixPath: machinePath(server), machineId: server.id };
+  const elsewhere = { machineId: null, because: "cleared" } as const;
+
+  return [
+    {
+      ...elsewhere,
+      condition: "backup-failed",
+      title: "Backup to the bucket failed",
+      detail: "The bucket didn't answer",
+      fixPath: "/settings/backups",
+      hoursAgo: 20,
+      lasted: "1 day",
+    },
+    {
+      ...onServer,
+      condition: "server-offline",
+      title: `${machineLabel(server)} is offline`,
+      detail: "No contact with its agent",
+      hoursAgo: 52,
+      lasted: "42 minutes",
+      because: "cleared",
+    },
+    {
+      ...elsewhere,
+      condition: "integration-not-working",
+      title: "GitHub isn't working",
+      detail: "Reads have kept failing for over an hour",
+      fixPath: "/settings/github",
+      hoursAgo: 120,
+      lasted: "3 hours",
+    },
+    {
+      condition: "disk-nearly-full",
+      title: `Disk nearly full on ${machineLabel(computer)}`,
+      detail: "Root is 92% full, 38 GB free",
+      fixPath: `/repos/clean-up?machine=${computer.id}`,
+      machineId: computer.id,
+      hoursAgo: 300,
+      lasted: "2 days",
+      because: "cleared",
+    },
+    {
+      condition: "server-offline",
+      title: "old-press is offline",
+      detail: "No contact with its agent",
+      fixPath: "/fleet",
+      machineId: null,
+      hoursAgo: 500,
+      lasted: "6 days",
+      because: "removed",
+    },
+  ];
+}
+
 export const seedAlerts = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
   const fleet = yield* FleetFeed.use(({ current }) => current("admin"));
   const now = yield* DateTime.now;
   const since = DateTime.subtract(now, { hours: 7 });
+
+  for (const { hoursAgo, lasted, because, fixPath, machineId, ...alert } of endedAlerts(fleet)) {
+    const endedAt = DateTime.subtract(now, { hours: hoursAgo });
+
+    yield* sql`insert into alerts ${sql.insert({
+      ...alert,
+      id: randomUUID(),
+      subject: `ended/${hoursAgo}`,
+      level: alertConditions[alert.condition].level,
+      path: fixPath,
+      machine_id: machineId,
+      started_at: DateTime.formatIso(DateTime.subtractDuration(endedAt, lasted)),
+      ended_at: DateTime.formatIso(endedAt),
+      ended_because: because,
+    })}`;
+  }
 
   const answers = [
     ...machineAnswers(fleet, { now, hubStartedAt: since, tailscaleCurrent: true }),

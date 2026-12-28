@@ -328,3 +328,10 @@ test("an old link to a machine's disk chart still opens the machine", () => {
   assert.equal(route._tag, "Machine");
   assert.deepEqual(route.search, { range: "week" });
 });
+
+test("only admins can open Alerts, and a hub without sign-in lets anyone", () => {
+  const route = parse("/alerts?alert=eeeeeeee-0000-4000-8000-000000000001");
+  assert.equal(redirectFor(route, "admin"), null);
+  assert.equal(redirectFor(route, "Open"), null);
+  assert.match(redirectFor(route, "user"), { _tag: "Denied" });
+});

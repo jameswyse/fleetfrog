@@ -270,6 +270,8 @@
       "owner": "meadow",
       "ignored": false
     },
+    { "_tag": "AlertDismissalChanged", "title": "Studio is offline", "dismissed": true },
+    { "_tag": "AlertDismissalChanged", "title": "Studio is offline", "dismissed": false },
     {
       "_tag": "BoatConnected"
     },
