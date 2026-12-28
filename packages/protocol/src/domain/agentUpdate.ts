@@ -19,6 +19,7 @@ export const AgentUpdate = Schema.TaggedUnion({
     version: Schema.String,
     failures: Count,
     message: Schema.String,
+    rolledBack: Schema.optionalKey(Schema.Boolean),
     at: Schema.DateTimeUtc,
   },
 });
@@ -91,5 +92,10 @@ export function willRetryUpdate(
   update: AgentUpdate | null,
   { updateAgents }: AutomationSettings,
 ): boolean {
-  return updateAgents && update?._tag === "Failed" && update.failures < automaticAttempts;
+  return (
+    updateAgents &&
+    update?._tag === "Failed" &&
+    !update.rolledBack &&
+    update.failures < automaticAttempts
+  );
 }

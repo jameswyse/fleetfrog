@@ -724,10 +724,19 @@ export const makeTestHub = Effect.fnUntraced(function* (
             return { sessions: [], before: `${searchedTo}/${pumpSession}`, searchedTo };
           }
 
+          if (text === "orchard pump") {
+            return {
+              words: true,
+              sessions: items.filter((item) => item.session === pumpSession),
+              before: null,
+            };
+          }
+
           if (text !== undefined) {
             const match = { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" };
 
             return {
+              ...(text === "order sent." && { words: true }),
               sessions: items.filter(isMatched).map((item) => ({ ...item, match })),
               before: null,
             };

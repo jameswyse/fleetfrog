@@ -167,16 +167,20 @@ export class LastSuccessfulCommand extends Query.Service<LastSuccessfulCommand>(
   "Sessions/lastCommand",
   {
     ...options,
-    args: ListedBy.fields,
+    args: { ...ListedBy.fields, words: SessionList.fields.words },
     success: Schema.Struct({ listing: ListedBy, command: Schema.NullOr(LastCommand) }),
     ...pushed,
     reactivityKeys: () => ["sessions"],
   },
 ) {
   static readonly layer = this.toLayer(
-    stayRefused((listing) =>
+    stayRefused(({ words, ...listing }) =>
       read(listing.owner, (client) =>
-        client("LastSuccessfulCommand", { ...listing.filter, ...phrase(listing.text) }),
+        client("LastSuccessfulCommand", {
+          ...(words && { words }),
+          ...listing.filter,
+          ...phrase(listing.text),
+        }),
       ).pipe(Effect.map((command) => ({ listing, command }))),
     ),
   );
