@@ -11,7 +11,7 @@ import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 const owner = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "0139_storageAllowance",
+  "0140_storageAllowance",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
