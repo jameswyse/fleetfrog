@@ -57,7 +57,7 @@ Use \`actions-list\` and \`actions-run\` only for changes the person asked for. 
 
 To clone a GitHub repo that no machine has yet, list \`clone\` with \`github:owner/repo\` as the target.
 
-To free up disk space, run \`disk-use\` on the machine to measure it, then list \`disk-use-copies\` for its largest repo folders. Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied. You can't clear build files and keep the code, but the person can in **Repos → Clean up**.
+To free up disk space, run \`disk-use\` on the machine to measure it, which can take several minutes. List \`disk-use\` until it finishes, then list \`disk-use-copies\` for the largest repo folders. Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied. You can't clear build files and keep the code, but the person can in **Repos → Clean up**.
 
 If \`actions-run\` is missing or refused, the person can allow it for this client in **Settings › Clients**. Tell them which access it needs.
 
