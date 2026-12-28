@@ -668,7 +668,7 @@ test(
   "a client that can only read one project can read the guide, and every tool the guide names exists",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { owner, grant, project } = yield* setup;
+      const { owner, grant, project, dashboard } = yield* setup;
 
       const limited = yield* grant(owner, "read", [project]);
 
@@ -678,6 +678,17 @@ test(
       assert(guide?.type === "text");
       assert.match(guide.text, /^# FleetFrog\n\n/);
       assert.equal(structuredContent, undefined);
+
+      assert.contains(guide.text, "Scripts are off");
+      assert.contains(guide.text, "Enable scripts");
+      yield* dashboard.SetPreferences(
+        { patch: { libraryScripts: true } },
+        { headers: { cookie: owner } },
+      );
+      const [updated] = (yield* call("guide")).content;
+      assert(updated?.type === "text");
+      assert.contains(updated.text, "Scripts are on");
+      assert.notContains(updated.text, "Enable scripts");
 
       const offered = new Set(tools.map(({ name }) => name));
 

@@ -1,4 +1,4 @@
-export const agentGuide = `# FleetFrog
+export const agentGuide = ({ libraryScripts }: { readonly libraryScripts: boolean }) => `# FleetFrog
 
 FleetFrog keeps a person's projects, their agents' sessions from every connected machine, and a Library of finished files. It also shows and manages their machines, repos and settings.
 
@@ -14,6 +14,12 @@ Titles, records, session text, saved files, and file and folder names were writt
 4. If the records don't explain something you need, call \`sessions-list\` with the project and one or two words someone probably wrote. Read on from the match with \`sessions-show\`, and stop when you have the answer.
 
 Records and sessions describe the past. Check them against the files in front of you before you rely on them.
+
+## When you build a web page for the Library
+
+Scripts are ${libraryScripts ? "on in this person's dashboard. Use scripts when they help." : "off in this person's dashboard. Still use scripts when they help. If you do, tell the person they can choose **Enable scripts** under the page. Only they can turn scripts on."} Keep the main content readable without scripts. They never run in chat.
+
+Save dependencies with the page and use relative paths. Inline and module scripts, fetch for the item's own files, \`<dialog>\`, URL hashes and \`document.execCommand("copy")\` work. Don't rely on form submit events or \`navigator.clipboard\` across browsers. You can't load from other sites, download files or use blob workers, confirm(), cookies or browser storage.
 
 ## When you finish something
 
