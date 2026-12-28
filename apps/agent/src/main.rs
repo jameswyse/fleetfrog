@@ -32,12 +32,19 @@ mod log;
 mod mach_host;
 mod machine;
 mod memory_usage;
+#[cfg(target_os = "macos")]
+mod menu_bar;
+#[cfg(not(target_os = "macos"))]
+#[path = "menu_bar/absent.rs"]
+mod menu_bar;
 mod network_usage;
 mod output;
 mod pairing;
 mod paths;
 mod private_folders;
 mod process;
+#[cfg(target_os = "macos")]
+mod process_memory;
 mod processor;
 mod protocol;
 #[cfg(test)]
@@ -507,6 +514,27 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn show_menu_bar(arguments: &[String], json: bool) -> ExitCode {
+    let visible = match arguments {
+        [choice] if choice == "show" => true,
+        [choice] if choice == "hide" => false,
+        _ => return usage_error("Expected `agent menu-bar show` or `agent menu-bar hide`."),
+    };
+
+    match menu_bar::settings::change(|settings| settings.visible = visible) {
+        Err(error) => report_failure(&format!("Could not save the menu bar settings: {error}.")),
+        Ok(_) if json => client::output_line(json!({"visible":visible})),
+        Ok(_) => {
+            println!(
+                "FleetFrog will be {} the menu bar within 15 seconds, while its agent runs.",
+                if visible { "in" } else { "gone from" }
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 /// Asks before updating. Without a terminal to ask on, `--yes` has to say so up front.
 fn confirm(version: &str) -> Result<bool, ExitCode> {
     if !std::io::stdin().is_terminal() {
@@ -746,6 +774,8 @@ fn main() -> ExitCode {
         "service" if !json && rest == ["install"] && service::is_installed() => {
             service_command(rest, structured)
         }
+        #[cfg(target_os = "macos")]
+        "menu-bar" if !json && rest.is_empty() => menu_bar::run(),
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
             if !json
@@ -768,6 +798,8 @@ fn main() -> ExitCode {
                 Some("run") if !json && args.is_empty() => run(),
                 Some("pair") => pair(args, structured),
                 Some("allow" | "deny") => set_tier(args, rest[0] == "allow", structured),
+                #[cfg(target_os = "macos")]
+                Some("menu-bar") => show_menu_bar(args, structured),
                 Some("install" | "uninstall") if args.is_empty() => {
                     service_command(rest, structured)
                 }

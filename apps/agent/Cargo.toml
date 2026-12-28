@@ -45,6 +45,71 @@ rustix = { version = "1.1.7", features = ["fs"] }
 rpassword = "8.0.0"
 unicode-width = "0.2.3"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+dispatch2 = { version = "0.3.1", default-features = false, features = ["alloc", "block2", "objc2"] }
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "NSAccessibility",
+  "NSAccessibilityConstants",
+  "NSAccessibilityProtocols",
+  "NSAppearance",
+  "NSApplication",
+  "NSAttributedString",
+  "NSBezierPath",
+  "NSBox",
+  "NSButton",
+  "NSCell",
+  "NSColor",
+  "NSControl",
+  "NSFont",
+  "NSFontDescriptor",
+  "NSGraphics",
+  "NSGraphicsContext",
+  "NSImage",
+  "NSImageView",
+  "NSMenu",
+  "NSMenuItem",
+  "NSParagraphStyle",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSSegmentedControl",
+  "NSStatusBar",
+  "NSStatusBarButton",
+  "NSStatusItem",
+  "NSStringDrawing",
+  "NSSwitch",
+  "NSText",
+  "NSTextField",
+  "NSView",
+  "NSWindow",
+  "NSWorkspace",
+  "block2",
+  "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "NSAffineTransform",
+  "NSArray",
+  "NSAttributedString",
+  "NSDate",
+  "NSDateFormatter",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSFormatter",
+  "NSGeometry",
+  "NSKeyValueObserving",
+  "NSLocale",
+  "NSNotification",
+  "NSObject",
+  "NSRunLoop",
+  "NSString",
+  "NSTimer",
+  "NSURL",
+  "NSValue",
+  "block2",
+  "objc2-core-foundation",
+] }
+
 [dev-dependencies]
 tokio = { version = "1.55.0", default-features = false, features = ["test-util"] }
 

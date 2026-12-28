@@ -104,6 +104,7 @@ pub struct State {
     pub coding_agents: Vec<Value>,
     pub titles: Vec<Value>,
     pub usage_reports: Vec<Value>,
+    pub advertised: Vec<Value>,
     pub t3_threads: VecDeque<Value>,
     pub received: Vec<String>,
 }
@@ -328,6 +329,13 @@ impl State {
                 self.coding_agents.push(payload.clone());
                 Answer::Reply(Value::Null)
             }
+            "Advertise" => {
+                self.advertised.push(payload["capabilities"].clone());
+                Answer::Reply(Value::Null)
+            }
+            "ReadMenuBar" => {
+                Answer::Reply(json!({"dashboard": "http://127.0.0.1:7420", "limits": []}))
+            }
             "ReportUsage" => {
                 self.usage_reports.push(payload.clone());
                 Answer::Reply(Value::Null)
@@ -378,6 +386,7 @@ impl World {
             .to_string(),
         )
         .unwrap();
+        fs::write(home.join("config/menu-bar.json"), r#"{"visible":false}"#).unwrap();
         let world = World {
             home,
             state: Arc::default(),

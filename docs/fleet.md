@@ -50,6 +50,19 @@ A machine's **Overview** lists its coding agents and their versions, and which s
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
 
+### See FleetFrog in a Mac's menu bar
+
+A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos or updates itself, and turns red when it can't reach the hub.
+
+To hide it, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
+
+```sh
+fleetfrog agent menu-bar hide
+fleetfrog agent menu-bar show
+```
+
+The menu shows the limits of the person who paired the Mac, from all their machines. If other people use that Mac's account, turn off **Agent sessions** for it to leave the limits out.
+
 ### Choose which disk Fleet shows
 
 Fleet adds a machine's disks together. To show the fullest disk or a particular one instead, change **Disk use** in the machine's settings.
