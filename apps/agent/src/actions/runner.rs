@@ -976,8 +976,13 @@ impl ActionRunner {
     /// Inspects a checkout for the hub, or one of its linked worktrees, if the owner allows cleanup
     /// actions. It waits for the repository like an action, and for a network slot when it
     /// fetches. Every problem becomes a failed result the dashboard can show, including a crash.
-    pub async fn inspect(&self, path: &str, worktree: Option<&str>) -> InspectionResult {
-        match AssertUnwindSafe(self.inspect_now(path, worktree))
+    pub async fn inspect(
+        &self,
+        path: &str,
+        worktree: Option<&str>,
+        local_only: bool,
+    ) -> InspectionResult {
+        match AssertUnwindSafe(self.inspect_now(path, worktree, local_only))
             .catch_unwind()
             .await
         {
@@ -991,7 +996,12 @@ impl ActionRunner {
         }
     }
 
-    async fn inspect_now(&self, path: &str, worktree: Option<&str>) -> InspectionResult {
+    async fn inspect_now(
+        &self,
+        path: &str,
+        worktree: Option<&str>,
+        local_only: bool,
+    ) -> InspectionResult {
         let failed = |message: String| InspectionResult::Failed { message };
         let stop = &self.0.ending;
         let stopped = || failed("The inspection was stopped.".into());
@@ -1062,7 +1072,11 @@ impl ActionRunner {
             return failed(NOT_ANSWERING.into());
         }
 
-        let fetch = inspection_fetch();
+        let fetch = if local_only {
+            Fetch::LocalOnly
+        } else {
+            inspection_fetch()
+        };
         let lock = self.lock_for(&location.common_directory);
         let Some(_repository) = unless_cancelled(stop, lock.lock()).await else {
             return stopped();

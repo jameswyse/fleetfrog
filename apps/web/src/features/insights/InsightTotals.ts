@@ -1,9 +1,17 @@
 import { forwardLink } from "#/ui/forwardLink.ts";
 
 import { AmountFigure } from "../usage/AmountFigure.ts";
-import { amountText, compactNumber } from "../usage/usageLabels.ts";
+import { amountText, compactNumber, money, shortMoney } from "../usage/usageLabels.ts";
 import { InsightTrend } from "./InsightTrend.ts";
-import { change, duration, failureRate, missing } from "./measures.ts";
+import {
+  change,
+  compared,
+  difference,
+  type Change,
+  duration,
+  failureRate,
+  missing,
+} from "./measures.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -16,6 +24,7 @@ const labels = { worked: "Time worked", cost: "Estimated API cost" };
 export function InsightTotals<M>(
   h: Html.H<M>,
   {
+    period,
     report,
     calls,
     callsFailed,
@@ -23,6 +32,7 @@ export function InsightTotals<M>(
     sessions,
     trends,
   }: {
+    period: string;
     report: (InsightOverview & UsageDays) | null;
     calls: InsightsReport | null;
     callsFailed: boolean;
@@ -34,8 +44,8 @@ export function InsightTotals<M>(
   const now = report?.current;
   const prior = report?.previous;
 
-  const comparison = (value: string | null) =>
-    h.p.class("min-h-5 text-[0.8125rem] text-ink-muted").children(value);
+  const comparison = (value: Change | null) =>
+    h.div.class("min-h-5 text-[0.8125rem] text-ink-muted").children(difference(h, value));
 
   const pending = h.span
     .class("inline-block h-5 w-16 rounded bg-fill-hover")
@@ -50,6 +60,18 @@ export function InsightTotals<M>(
     const figure =
       typeof value === "number" ? (format?.format(value) ?? value.toLocaleString()) : null;
 
+    const delta = value !== undefined ? change(label, value, before, period) : null;
+
+    if (
+      delta &&
+      format &&
+      value !== null &&
+      value !== undefined &&
+      figure !== value.toLocaleString()
+    ) {
+      delta.hint = `${value.toLocaleString()} · ${delta.hint}`;
+    }
+
     return h.div
       .key(label)
       .class("min-w-0 space-y-1")
@@ -59,9 +81,9 @@ export function InsightTotals<M>(
           .children(href ? forwardLink(h, href, label) : label),
         h.dd
           .class("text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl")
-          .attr("title", value?.toLocaleString())
-          .children(figure ?? (value === null ? missing : pending)),
-        h.dd.children(comparison(value !== undefined ? change(value, before) : null)),
+          .attr("title", delta ? undefined : value?.toLocaleString())
+          .children(figure ? compared(h, figure, delta) : value === null ? missing : pending),
+        h.dd.children(comparison(delta)),
       );
   };
 
@@ -75,7 +97,14 @@ export function InsightTotals<M>(
     const delta =
       !now || !prior || (cost && (now.unpriced || prior.unpriced))
         ? null
-        : change(now[measure], prior[measure]);
+        : change(measure, now[measure], prior[measure], period, cost ? money : duration);
+
+    const figure = cost ? costFigure : duration(now?.worked ?? null);
+    const text = cost ? shortMoney(amount.value) : duration(now?.worked ?? null);
+
+    if (delta && cost && text !== money(amount.value)) {
+      delta.hint = `${money(amount.value)} · ${delta.hint}`;
+    }
 
     return h.div
       .key(measure)
@@ -88,10 +117,13 @@ export function InsightTotals<M>(
           .children(
             h.div.class("min-w-0 space-y-1").children(
               h.h2.class("font-medium").children(labels[measure]),
-              h.p
+              h.div
                 .class("text-2xl font-semibold tracking-tight wrap-anywhere @min-[22rem]:text-3xl")
-                .attr("title", cost && now && estimate ? amountText("cost", estimate) : undefined)
-                .children(now ? (cost ? costFigure : duration(now.worked)) : pending),
+                .attr(
+                  "title",
+                  !delta && cost && now && estimate ? amountText("cost", estimate) : undefined,
+                )
+                .children(!now ? pending : delta ? compared(h, text, delta) : figure),
               h.div
                 .class("flex min-h-7 flex-wrap items-center gap-x-2")
                 .children(comparison(delta), cost && forwardLink(h, usage, "Usage")),
@@ -108,8 +140,8 @@ export function InsightTotals<M>(
       );
   };
 
-  const sum = (period: InsightsReport["current"] | undefined) =>
-    period?.tools.reduce((total, row) => total + row.count, 0);
+  const sum = (data: InsightsReport["current"] | undefined) =>
+    data?.tools.reduce((total, row) => total + row.count, 0);
 
   const outcomes = calls?.current.tools.reduce<{ known: number; denied: number | null }>(
     ({ known, denied }, row) => ({

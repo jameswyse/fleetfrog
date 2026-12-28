@@ -2,7 +2,16 @@ import { plural } from "#/ui/plural.ts";
 
 import { agentName, shortMoney, UsageAgentIcon } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
-import { change, duration, example, failureRate, missing, sampleSize } from "./measures.ts";
+import {
+  change,
+  difference,
+  duration,
+  example,
+  failureChange,
+  failureRate,
+  missing,
+  sampleSize,
+} from "./measures.ts";
 
 import type { InsightPeriod, ModelInsight, ToolInsight } from "@fleetfrog/protocol/domain/insights";
 
@@ -11,11 +20,6 @@ import type { ReportView } from "./measures.ts";
 type Row = ToolInsight | ModelInsight;
 type Sort = "duration" | "count" | "failed";
 type Section = "models" | "tools";
-
-const points = new Intl.NumberFormat(undefined, {
-  signDisplay: "exceptZero",
-  maximumFractionDigits: 1,
-});
 
 const nameOf = (row: Row) => ("tool" in row ? row.tool : (row.model ?? "Mixed or unknown"));
 const keyOf = (row: Row) => JSON.stringify([row.agent, nameOf(row)]);
@@ -35,6 +39,7 @@ function toolOrder(row: ToolInsight, by: Sort) {
 export function Comparisons<M>(
   h: ReportView<M>,
   model: {
+    period: string;
     section: Section;
     current: InsightPeriod;
     previous: InsightPeriod;
@@ -61,27 +66,30 @@ export function Comparisons<M>(
   const metric = (
     label: string,
     value: ReturnType<typeof example<M>>,
-    detail: string | null = null,
+    detail: ReturnType<typeof example<M>> | null = null,
     delta: ReturnType<typeof example<M>> | null = null,
   ) =>
     h.div
       .class("flex flex-col sm:justify-center sm:items-end")
       .children(
         h.span.class("text-xs text-ink-muted sm:sr-only").children(label),
-        h.span.class("inline-flex min-h-7 items-center font-medium").children(value),
-        delta && h.span.class("text-xs text-ink-muted").children(delta),
-        detail && h.span.class("text-xs text-ink-muted").children(detail),
+        h.div.class("inline-flex min-h-7 items-center font-medium").children(value),
+        delta && h.div.class("text-xs text-ink-muted").children(delta),
+        detail && h.div.class("text-xs text-ink-muted").children(detail),
       );
 
   const priorTools = new Map(previous.tools.map((item) => [keyOf(item), item]));
   const priorModels = new Map(previous.models.map((item) => [keyOf(item), item]));
 
   function failureMetric(item: Row, prior: Row | undefined, label: string) {
+    const delta = failureChange(keyOf(item) + "-failed", item, prior, model.period);
+
     const failed = example(
       h,
       failureRate(item),
       item.failure,
       `Open the latest failure for ${label}`,
+      delta,
     );
 
     const enough = item.known >= sampleSize;
@@ -90,11 +98,6 @@ export function Comparisons<M>(
       ? `${item.failed.toLocaleString()} of ${item.known.toLocaleString()}`
       : null;
 
-    const delta =
-      enough && prior && prior.known >= sampleSize
-        ? `${points.format(100 * (item.failed / item.known - prior.failed / prior.known))} pp`
-        : null;
-
     return metric(
       "Failed",
       failed,
@@ -102,11 +105,12 @@ export function Comparisons<M>(
       delta && prior && item.failed === 0
         ? example(
             h,
-            delta,
+            delta.text,
             prior.failure,
             `Open the latest failure for ${label} in the previous period`,
+            delta,
           )
-        : delta,
+        : difference(h, delta),
     );
   }
 
@@ -115,14 +119,20 @@ export function Comparisons<M>(
 
     const delta =
       item.timed >= sampleSize && prior && prior.timed >= sampleSize
-        ? change(item.duration, prior.duration)
+        ? change(keyOf(item) + "-duration", item.duration, prior.duration, model.period, duration)
         : null;
 
     return [
       metric(
         "Total time",
-        example(h, duration(item.duration), item.longest, `Open the longest call for ${label}`),
-        delta,
+        example(
+          h,
+          duration(item.duration),
+          item.longest,
+          `Open the longest call for ${label}`,
+          delta,
+        ),
+        difference(h, delta),
       ),
       metric("Median", duration(item.median)),
       failureMetric(item, prior, label),
@@ -134,12 +144,12 @@ export function Comparisons<M>(
 
     const delta =
       item.timed >= sampleSize && prior && prior.timed >= sampleSize
-        ? change(item.median, prior.median)
+        ? change(keyOf(item) + "-median", item.median, prior.median, model.period, duration)
         : null;
 
     const costDelta =
       item.priced >= sampleSize && prior && prior.priced >= sampleSize
-        ? change(item.cost, prior.cost)
+        ? change(keyOf(item) + "-cost", item.cost, prior.cost, model.period, shortMoney)
         : null;
 
     const coverage =
@@ -152,6 +162,7 @@ export function Comparisons<M>(
       item.cost === null ? missing : shortMoney(item.cost),
       item.costliest,
       `Open the most expensive prompt for ${label}`,
+      costDelta,
     );
 
     return [
@@ -162,11 +173,12 @@ export function Comparisons<M>(
           duration(item.median),
           item.longest,
           `Open the longest finished turn for ${label}`,
+          delta,
         ),
-        delta,
+        difference(h, delta),
       ),
       failureMetric(item, prior, label),
-      metric("Estimated cost / prompt", cost, coverage, costDelta),
+      metric("Estimated cost / prompt", cost, coverage, difference(h, costDelta)),
     ];
   }
 

@@ -1,18 +1,15 @@
-import { Effect, Predicate, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Query, Router, UiSchema } from "effect/ui";
+import { Predicate, Schema, Stream } from "effect";
+import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute, CopyAge, CopySort, CopyState } from "#/app/routes.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
-import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { pageLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
-import { CopySizes } from "@fleetfrog/protocol/domain/diskUse";
+import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -22,25 +19,31 @@ import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { fileSize } from "../folderSize.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
-import { folderList, measurement, repoFolders } from "./FolderSizes.ts";
+import { folderList, initialOpen, repoGroups } from "./FolderSizes.ts";
+import {
+  afterCleanup,
+  finishedScan,
+  MeasureCopies,
+  pickMachines,
+  Scan,
+  scanStatus,
+} from "./measureCopies.ts";
 import { ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
 import { Choice, choice } from "./selection.ts";
 
-export class LiveCopySizes extends Query.StreamService<LiveCopySizes>()("web/LiveCopySizes", {
-  args: {},
-  success: watchResult(Schema.Array(CopySizes)),
-  idleTimeToLive: 0,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(Hub, (hub) => () => hub.watch((client) => client.WatchCopySizes())),
-  );
-}
-
 const Message = UiSchema.TaggedEnum({
+  Picked: { machineId: MachineId },
+  Measured: { machineId: MachineId, result: CopyScan },
+  Started: { ids: Schema.Array(MachineId) },
+  Retried: { machineId: MachineId },
+  Stopped: { machineId: MachineId },
+  Tick: {},
+  Back: {},
   ChangedMode: { builds: Schema.Boolean },
-  Toggled: { id: Schema.String },
-  Selected: { ids: Schema.Array(Schema.String) },
-  Reviewed: { items: Schema.Array(Choice) },
+  Expanded: { keys: Schema.Array(Schema.String) },
+  Toggled: { id: Schema.String, open: Schema.Array(Schema.String) },
+  Selected: { ids: Schema.Array(Schema.String), open: Schema.Array(Schema.String) },
+  Reviewed: { items: Schema.Array(Choice), open: Schema.Array(Schema.String) },
   ClosedReview: reviewClosed,
   Searched: { query: Schema.String },
   FocusedSearch: {},
@@ -52,6 +55,20 @@ const Message = UiSchema.TaggedEnum({
   ClearedFilters: {},
 });
 
+const measure = (machineId: MachineId) =>
+  MeasureCopies.make({ machineId }).pipe(
+    Command.map((result) => Message.Measured({ machineId, result })),
+  );
+
+const pending = (machineId: MachineId): Scan => ({
+  machineId,
+  elapsed: 0,
+  result: null,
+  skipped: [],
+});
+
+const headingRef = Html.ref("Clean up step", "h1");
+export const focusStep = HtmlCommand.focus(headingRef, () => Component.noop);
 const searchRef = Html.ref("Folder search", "input");
 
 const states = {
@@ -60,53 +77,120 @@ const states = {
   main: "Main copies",
   worktrees: "Worktrees",
   merged: "Merged",
-  rebuildable: "With rebuildable files",
+  rebuildable: "With build files",
 };
 
-const by = { oldest: "Oldest first", rebuildable: "Most rebuildable", repo: "Repo name" };
+const by = { oldest: "Oldest first", rebuildable: "Most build files", repo: "Repo name" };
 const period = (days: string) => "Unchanged for " + days + "+ days";
 
 export const CleanUpPage = Html.component({
   name: "CleanUpPage",
   props: Schema.Struct({ route: AppRoute.subset(["CleanUp"]) }),
   model: Schema.Struct({
+    open: Schema.NullOr(Schema.Array(Schema.String)),
     builds: Schema.Boolean,
     ids: Schema.Array(Schema.String),
-    cleared: Schema.Array(Schema.String),
+    picked: Schema.Array(MachineId),
+    scans: Schema.Array(Scan),
     review: Schema.NullOr(Schema.Array(Choice)),
   }),
   message: Message,
-  queries: { hub: repositoryQuery, sizes: { query: LiveCopySizes, args: () => ({}) } },
+  queries: { hub: repositoryQuery },
 })
   .make({
-    init: () => ({ builds: false, ids: [], cleared: [], review: null }),
-    subscriptions: ({ props, queries }) => [
-      queries.sizes.waiting && Router.unsettled,
-      !props.route.search.repo &&
+    init: ({ props }) => {
+      const machine = props.route.search.machine;
+
+      return {
+        open: null,
+        builds: false,
+        ids: [],
+        picked: machine ? [machine] : [],
+        scans: [],
+        review: null,
+      };
+    },
+    subscriptions: ({ model }) => [
+      model.scans.some(({ result }) => !result) &&
+        Subscription.make(
+          "elapsed",
+          Stream.tick("1 second").pipe(
+            Stream.drop(1),
+            Stream.map(() => Message.Tick()),
+          ),
+        ),
+      model.scans.length > 0 &&
+        !model.review &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
+      Picked: ($, { machineId }) =>
+        $.evolve({
+          picked: $.model.picked.includes(machineId)
+            ? $.model.picked.filter((id) => id !== machineId)
+            : [...$.model.picked, machineId],
+        }),
+      Started: ($, { ids }) =>
+        $.evolve({ scans: ids.map(pending), picked: ids }).run(
+          focusStep,
+          ...ids.map(measure),
+          Router.patchSearch(AppRoute, $.props.route, { machine: undefined }).pipe(Command.asNoop),
+        ),
+      Retried: ($, { machineId }) =>
+        $.evolve({
+          scans: $.model.scans.map((scan) =>
+            scan.machineId === machineId ? pending(machineId) : scan,
+          ),
+        }).run(measure(machineId)),
+      Stopped: ($, { machineId }) =>
+        $.evolve({
+          scans: $.model.scans.map((scan) =>
+            scan.machineId === machineId
+              ? { ...scan, result: CopyScan.cases.Failed.make({ message: "Stopped" }) }
+              : scan,
+          ),
+        }).run(Command.interrupt(MeasureCopies, { machineId })),
+      Tick: ($) =>
+        $.evolve({
+          scans: $.model.scans.map((scan) =>
+            scan.result ? scan : { ...scan, elapsed: scan.elapsed + 1 },
+          ),
+        }),
+      Measured: ($, { machineId, result }) =>
+        $.evolve({
+          scans: $.model.scans.map((scan) =>
+            scan.machineId === machineId && !scan.result
+              ? finishedScan(scan, result, currentFleet($.queries.hub))
+              : scan,
+          ),
+        }),
+      Back: ($) =>
+        $.evolve({ scans: [], ids: [], open: null }).run(
+          focusStep,
+          Command.interrupt(MeasureCopies),
+        ),
       ChangedMode: ($, { builds }) =>
         builds === $.model.builds ? $.model : $.evolve({ builds, ids: [] }),
-      Toggled: ($, { id }) =>
+      Expanded: ($, { keys }) => $.evolve({ open: keys }),
+      Toggled: ($, { id, open }) =>
         $.evolve({
+          open,
           ids: $.model.ids.includes(id)
             ? $.model.ids.filter((key) => key !== id)
             : [...$.model.ids, id],
         }),
-      Selected: ($, { ids }) => $.evolve({ ids }),
-      Reviewed: ($, { items }) => $.evolve({ review: items }),
-      ClosedReview: ($, { submitted, cleared }) =>
+      Selected: ($, { ids, open }) => $.evolve({ ids, open }),
+      Reviewed: ($, { items, open }) => $.evolve({ review: items, open }).run(focusStep),
+      ClosedReview: ($, { submitted, completed }) =>
         $.evolve({
           review: null,
           ids: submitted ? [] : $.model.ids,
-          cleared: [...$.model.cleared, ...cleared],
-        }),
+          scans: afterCleanup($.model.scans, completed),
+        }).run(focusStep),
       Searched: ($, { query }) =>
-        $.run(
+        $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
             q: query || undefined,
-            page: undefined,
           }).pipe(Command.asNoop),
         ),
       FocusedSearch: ($) =>
@@ -115,91 +199,155 @@ export const CleanUpPage = Html.component({
           HtmlCommand.select(searchRef, () => Component.noop),
         ),
       Cleared: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined, page: undefined }).pipe(
-            Command.asNoop,
-          ),
+        $.evolve({ open: null }).run(
+          Router.patchSearch(AppRoute, $.props.route, { q: undefined }).pipe(Command.asNoop),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
       ChoseMachine: ($, { machine }) =>
-        $.run(
+        $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
             machine: machine ?? undefined,
-            page: undefined,
           }).pipe(Command.asNoop),
         ),
       Filtered: ($, { show }) =>
-        $.run(
+        $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
             show: show ?? undefined,
-            page: undefined,
           }).pipe(Command.asNoop),
         ),
       ChangedAge: ($, { age }) =>
-        $.run(
+        $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
             age: age ?? undefined,
-            page: undefined,
           }).pipe(Command.asNoop),
         ),
       Sorted: ($, { sort }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, {
             sort: sort ?? undefined,
-            page: undefined,
           }).pipe(Command.asNoop),
         ),
       ClearedFilters: ($) =>
-        $.run(
+        $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
             show: undefined,
             machine: undefined,
             age: undefined,
-            page: undefined,
           }).pipe(Command.asNoop),
         ),
     },
     view: (h, model) => {
-      const { hub, sizes } = h.queries;
+      const { hub } = h.queries;
       const fleet = currentFleet(hub);
 
       if (!fleet) {
         return waitingForHub(h, hub, "page", "Repositories");
       }
 
-      if (!AsyncResult.isSuccess(sizes)) {
-        return pageLoadingMark(h, "Hub");
+      const { scans, picked, builds, ids, review } = model;
+      const machines = fleet.machines.filter((machine) => machine.features.repositories);
+      const step = review ? 3 : scans.length ? 2 : 1;
+
+      const names = ["Measure", "Choose", "Review"];
+
+      const steps = h.ol
+        .attr("aria-label", "Clean up")
+        .class("flex flex-wrap items-center gap-x-4 text-sm sm:gap-x-8")
+        .children(
+          names.map((name, index) => {
+            const active = step === index + 1;
+
+            const number = h.span
+              .class(
+                "grid size-6 place-items-center rounded-full text-xs",
+                active ? "bg-accent text-accent-ink" : "bg-fill-hover",
+              )
+              .children(String(index + 1));
+
+            return h.li
+              .key(name)
+              .attr("aria-current", active ? "step" : undefined)
+              .class(
+                "flex items-center gap-1.5 font-medium",
+                active ? "text-accent-text" : "text-ink-muted",
+              )
+              .children(
+                step === 2 && index === 0
+                  ? h.button
+                      .attrs({ type: "button", "aria-label": "Back to Measure" })
+                      .class(
+                        "inline-flex min-h-11 items-center gap-1.5 text-accent-text hover:text-ink",
+                      )
+                      .on("click", () => Message.Back())
+                      .children(number, h.span.class("underline underline-offset-4").children(name))
+                  : [number, name],
+              );
+          }),
+        );
+
+      const page = h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-6 sm:px-6");
+
+      const heading = h.h1
+        .ref(headingRef)
+        .attrs({ tabindex: "-1", autofocus: "" })
+        .class("sr-only scroll-mt-24")
+        .children("Clean up · ", names[step - 1]);
+
+      const navigation = repositoryViews(h, "clean-up", { admin: true });
+
+      if (!scans.length) {
+        return page.children(
+          heading,
+          navigation,
+          steps,
+          pickMachines(
+            h,
+            machines,
+            picked,
+            (machineId) => Message.Picked({ machineId }),
+            (selected) => Message.Started({ ids: selected }),
+          ),
+        );
       }
 
-      if (sizes.value._tag === "Failed") {
-        return h.p.attr("role", "alert").class("py-16 text-center").children(sizes.value.message);
+      const statuses = scanStatus(
+        h,
+        scans.filter((scan) => !review || !scan.result),
+        machines,
+        (machineId) => Message.Retried({ machineId }),
+        (machineId) => Message.Stopped({ machineId }),
+      );
+
+      if (review) {
+        return page.children(
+          heading,
+          navigation,
+          steps,
+          ...statuses,
+          ReviewRemoval(h, {
+            key: "review",
+            props: { items: review, builds },
+            onEmit: { Closed: Message.ClosedReview },
+          }),
+        );
       }
 
       const { search } = h.props.route;
-      const copies = workingCopies(fleet, sizes.value.value, search.repo);
-
-      if (search.repo !== undefined) {
-        return repoFolders(h, fleet, search, copies);
-      }
-
+      const readings = scans.flatMap(({ result }) => (result?._tag === "Measured" ? [result] : []));
+      const copies = workingCopies(fleet, readings).filter((copy) => copy.use);
       const listed = listedCopies(copies, search);
-      const { builds, ids, review } = model;
-      const clearedIds = new Set(model.cleared);
-
-      const choices = new Map(
-        listed.map((copy) => {
-          const item = choice(copy, { builds });
-
-          return [
-            copy,
-            !Predicate.isString(item) && clearedIds.has(item.id) ? "Cleared · measure again" : item,
-          ] as const;
-        }),
-      );
+      const groups = repoGroups(listed, search, { builds });
+      const openKeys = model.open ?? initialOpen(groups, search);
+      const open = new Set<string>(openKeys);
+      const allOpen = groups.every(({ key }) => open.has(key));
+      const selectedPerRepo = new Map<string, number>();
+      const visible = new Set(listed);
+      const choices = new Map(copies.map((copy) => [copy, choice(copy, { builds })] as const));
 
       const selectedIds = new Set(ids);
       const selectedItems: Choice[] = [];
       const suggested: string[] = [];
+      let hidden = 0;
 
       for (const [copy, item] of choices) {
         if (Predicate.isString(item)) {
@@ -208,12 +356,32 @@ export const CleanUpPage = Html.component({
 
         if (selectedIds.has(item.id)) {
           selectedItems.push(item);
+
+          if (visible.has(copy)) {
+            const key = copy.repository.key;
+            selectedPerRepo.set(key, (selectedPerRepo.get(key) ?? 0) + 1);
+          } else {
+            hidden++;
+          }
         }
 
-        if (builds || (copy.finished && copy.checkout.worktree._tag === "Linked")) {
+        if (
+          visible.has(copy) &&
+          (builds || (copy.finished && copy.checkout.worktree._tag === "Linked"))
+        ) {
           suggested.push(item.id);
         }
       }
+
+      const summariseMachines =
+        scans.length > 2 &&
+        scans.every(
+          ({ result, skipped }) =>
+            result?._tag === "Measured" &&
+            !result.incomplete &&
+            !skipped.length &&
+            !result.checkouts.some((use) => use.incomplete),
+        );
 
       const count = selectedItems.length;
       const suggestedCount = Math.min(suggested.length, maximumBatchRuns);
@@ -229,20 +397,14 @@ export const CleanUpPage = Html.component({
           .attr("aria-pressed", builds === value ? "true" : "false")
           .children(label);
 
-      const machines = fleet.machines.filter((machine) => machine.features.repositories);
-      const selected = machines.find((machine) => machine.id === search.machine);
-
-      return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
-        h.h1
-          .attrs({ tabindex: "-1", autofocus: search.from ? undefined : "" })
-          .class("sr-only")
-          .children("Clean up"),
+      return page.children(
+        heading,
         FilterBar(h, {
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "clean-up", { admin: true }),
+          navigation,
           status: {
-            text: plural(listed.length, "folder"),
+            text: copies.length ? plural(listed.length, "folder") : "",
             hint: null,
             note: null,
             searching: false,
@@ -256,21 +418,24 @@ export const CleanUpPage = Html.component({
             onClear: Message.Cleared(),
           }),
           filters: [
-            singleFilter({
-              id: "machine",
-              active: search.machine,
-              label: (id) => {
-                const machine = machines.find((item) => item.id === id);
+            scans.length > 1 &&
+              singleFilter({
+                id: "machine",
+                active: search.machine,
+                label: (id) => {
+                  const machine = machines.find((item) => item.id === id);
 
-                return machine ? machineLabel(machine) : "Unknown machine";
-              },
-              options: machines.map((machine) => ({
-                value: machine.id,
-                label: machineLabel(machine),
-                count: null,
-              })),
-              onChange: (value) => Message.ChoseMachine({ machine: value ?? null }),
-            }),
+                  return machine ? machineLabel(machine) : "Removed machine";
+                },
+                options: machines
+                  .filter((machine) => picked.includes(machine.id))
+                  .map((machine) => ({
+                    value: machine.id,
+                    label: machineLabel(machine),
+                    count: null,
+                  })),
+                onChange: (value) => Message.ChoseMachine({ machine: value ?? null }),
+              }),
             singleFilter({
               id: "state",
               active: search.show,
@@ -316,93 +481,101 @@ export const CleanUpPage = Html.component({
             }),
           ],
         }),
-        h.div
-          .class("flex flex-wrap items-center justify-between gap-2 text-sm")
-          .children(
-            h.h2
-              .class("font-semibold wrap-anywhere")
-              .children(
-                selected
-                  ? machineLabel(selected)
-                  : search.machine
-                    ? "Machine unavailable"
-                    : "All machines",
-              ),
-            selected
-              ? measurement(h, fleet, selected)
-              : h.p
-                  .class("text-[0.8125rem] text-ink-muted")
-                  .children("Sizes update daily. Choose a machine to measure again."),
-          ),
+        h.div.class("flex items-center justify-between gap-1").children(
+          steps,
+          groups.length > 1 &&
+            Button(h, {
+              tone: "quiet",
+              size: "compact",
+              className: "max-sm:hidden!",
+              onPress: Message.Expanded({
+                keys: allOpen ? [] : groups.map((group) => group.key),
+              }),
+            }).children(allOpen ? "Collapse all" : "Expand all"),
+        ),
         search.show === "finished" &&
           h.p
             .class("text-sm text-ink-muted")
             .children(
               "Finished folders have no edits and are merged or unchanged for at least seven days.",
             ),
-        h.div.class("flex flex-wrap items-center justify-between gap-2 text-sm").children(
+        h.div.class("flex flex-wrap items-center gap-x-5 gap-y-2 text-sm").children(
           h.div
             .attrs({ role: "group", "aria-label": "What to clear" })
             .class("flex items-center rounded-lg bg-fill-hover p-1 max-md:w-full max-md:*:grow")
-            .children(mode(false, "Remove folders"), mode(true, "Clear rebuildable files")),
-          h.div
-            .class(
-              "grid w-full grid-cols-2 items-center gap-1 md:flex md:flex-auto md:justify-between md:gap-2 lg:w-auto",
-            )
-            .children(
-              Button(h, {
-                tone: "quiet",
-                size: "compact",
-                className: "max-md:min-h-11 max-md:whitespace-normal",
-                disabled: !count && !suggested.length,
-                onPress: Message.Selected({
-                  ids: count ? [] : suggested.slice(0, maximumBatchRuns),
-                }),
-              }).children(
-                count
-                  ? "Clear selection"
-                  : builds
-                    ? "Select " + String(suggestedCount) + " with files"
-                    : "Select " + plural(suggestedCount, "finished worktree"),
-              ),
-              h.p
-                .attr("role", "status")
-                .class(
-                  "text-[0.8125rem] text-ink-muted tabular-nums max-md:order-last max-md:col-span-2 max-md:text-center",
-                )
-                .children(
-                  count
-                    ? String(count) + " selected · frees ≈ " + fileSize(saving)
-                    : builds
-                      ? "Keep folders and code"
-                      : "Keep branches",
-                ),
-              Button(h, {
-                tone: "primary",
-                disabled: !count || count > maximumBatchRuns,
-                className: "max-md:min-h-11",
-                onPress: Message.Reviewed({ items: selectedItems }),
-              }).children(builds ? "Review files" : "Review removal"),
+            .children(mode(false, "Remove folders"), mode(true, "Clear build files")),
+          summariseMachines
+            ? h.details.children(
+                h.summary
+                  .class("cursor-pointer py-2 text-ink-muted underline underline-offset-4")
+                  .children(
+                    plural(copies.length, "folder"),
+                    " on ",
+                    plural(scans.length, "machine"),
+                  ),
+                statuses,
+              )
+            : h.div.class("flex flex-wrap items-center gap-x-4").children(statuses),
+          !count &&
+            suggestedCount > 0 &&
+            Button(h, {
+              tone: "quiet",
+              size: "compact",
+              className: "md:ms-auto",
+              onPress: Message.Selected({
+                ids: suggested.slice(0, maximumBatchRuns),
+                open: openKeys,
+              }),
+            }).children(
+              builds
+                ? "Select " + String(suggestedCount) + " with files"
+                : "Select " + plural(suggestedCount, "finished worktree"),
             ),
         ),
-        count > maximumBatchRuns &&
-          h.p
-            .attr("role", "alert")
-            .children("Select up to " + String(maximumBatchRuns) + " folders at a time."),
-        folderList(h, search, listed, {
-          choices,
-          selected: selectedIds,
-          toggle: (id) => Message.Toggled({ id }),
-        }),
-        review &&
-          ReviewRemoval(h, {
-            key: "review",
-            props: { items: review, builds },
-            onEmit: {
-              Closed: ({ submitted, cleared }) => Message.ClosedReview({ submitted, cleared }),
-            },
+        copies.length > 0 &&
+          folderList(h, search, groups, {
+            builds,
+            open,
+            selectedPerRepo,
+            expand: (key) =>
+              Message.Expanded({
+                keys: open.has(key) ? Array.from(open).filter((id) => id !== key) : [...open, key],
+              }),
+            choices,
+            selected: selectedIds,
+            toggle: (id) => Message.Toggled({ id, open: openKeys }),
           }),
+        count > 0 &&
+          h.div
+            .class(
+              "sticky bottom-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg",
+            )
+            .children(
+              h.p
+                .attr("role", "status")
+                .class("me-auto font-medium tabular-nums max-sm:w-full")
+                .children(
+                  String(count) + " selected",
+                  hidden > 0 &&
+                    h.span.children(" · ", h.span.children(String(hidden) + " hidden by filters")),
+                  saving > 0 ? " · Frees about " + fileSize(saving) : " · No space freed now",
+                ),
+              Button(h, {
+                tone: "quiet",
+                onPress: Message.Selected({ ids: [], open: openKeys }),
+              }).children("Clear"),
+              Button(h, {
+                tone: "primary",
+                disabled: count > maximumBatchRuns,
+                onPress: Message.Reviewed({ items: selectedItems, open: openKeys }),
+              }).children("Review"),
+              count > maximumBatchRuns &&
+                h.p
+                  .attr("role", "alert")
+                  .class("w-full text-danger")
+                  .children("Select up to " + String(maximumBatchRuns) + " folders at a time."),
+            ),
       );
     },
   })
-  .pipe(Component.provide([LiveCopySizes.layer]));
+  .pipe(Component.provide([MeasureCopies.layer]));

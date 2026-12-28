@@ -23,6 +23,9 @@ export interface RepositoryReading {
   readonly pullRequests: PullRequestReading | null;
 }
 
+export const isReadable = (reading: RepositoryReading) =>
+  reading.readable || reading.retained === true;
+
 interface TokenExpiry extends Pick<GithubConnection, "owner" | "token"> {
   readonly expiresAt: DateTime.Utc | null;
 }
@@ -36,6 +39,7 @@ export interface Readings {
   readonly tokenExpiries: ReadonlyArray<TokenExpiry>;
   readonly checkedAt: DateTime.Utc | null;
   readonly failure: ConnectionFailure | null;
+  readonly misses?: ReadonlyMap<RepositoryKey, number>;
   readonly nearLimit: boolean;
 }
 

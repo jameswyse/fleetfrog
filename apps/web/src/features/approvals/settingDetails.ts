@@ -37,6 +37,25 @@ const limits = [
   ["keepYearly", "Yearly"],
 ] as const;
 
+export function destructiveSetting({ change, backups }: Review) {
+  if (change._tag === "SetBackups") {
+    return (
+      !backups ||
+      destination(backups) !== destination(change.input) ||
+      schedule(backups) !== schedule(change.input) ||
+      limits.some(([key]) => change.input[key] < backups[key])
+    );
+  }
+
+  return (
+    change._tag === "DisconnectGithub" ||
+    change._tag === "DisconnectTailscale" ||
+    change._tag === "DisconnectSandboxes" ||
+    change._tag === "TurnOffBackups" ||
+    change._tag === "BackUpNow"
+  );
+}
+
 function retention(plan: BackupPlan) {
   return limits
     .flatMap(([key, label]) => (plan[key] > 0 ? [`${plan[key]} ${label.toLowerCase()}`] : []))

@@ -235,8 +235,10 @@ const stream = [
   tag("CancelAction", { runId }),
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),
+  tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
   tag("MeasureDiskUse", { requestId }),
+  tag("MeasureDiskUse", { requestId, repositoriesOnly: true }),
   tag("StopMeasuringDiskUse"),
   tag("Update", { version }),
 ];

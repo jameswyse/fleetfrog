@@ -1,5 +1,22 @@
 # @fleetfrog/agent
 
+## 1.4.0
+
+### Minor Changes
+
+- Clone a GitHub repo onto selected machines from Repos, the CLI or MCP, even when no machine has a copy yet. ([#651](https://github.com/jameswyse/fleetfrog/pull/651))
+- In Repos → Clean up, measure repo folders on selected machines, choose worktrees and main copies, then review what to remove. You can also clear build files and keep the code. ([#675](https://github.com/jameswyse/fleetfrog/pull/675))
+- Keep partial Library uploads of 8 MiB or more so a retry can send just the remaining bytes. ([#672](https://github.com/jameswyse/fleetfrog/pull/672))
+- See how busy the machine was during a prompt in the session timeline and with `sessions-timeline`. ([#669](https://github.com/jameswyse/fleetfrog/pull/669))
+- Disk measurements now identify the checkout so the agent can detect a replacement folder and check for local work before a Clean up removal. ([#654](https://github.com/jameswyse/fleetfrog/pull/654))
+
+### Patch Changes
+
+- Fast-forward parked branches from Repos, the CLI, or MCP. ([#627](https://github.com/jameswyse/fleetfrog/pull/627))
+- Tell agents whether scripts are on and what works in a saved web page. ([#673](https://github.com/jameswyse/fleetfrog/pull/673))
+- Clean up can remove worktrees and move main copies to Trash when they contain ignored files such as `.DS_Store` or `tsconfig.tsbuildinfo`. It also recognises `.pnpm` folders as rebuildable. ([#676](https://github.com/jameswyse/fleetfrog/pull/676))
+- Remember a saved web page's ticks and other localStorage values across versions and devices. ([#674](https://github.com/jameswyse/fleetfrog/pull/674))
+
 ## 1.3.0
 
 ### Minor Changes

@@ -12,13 +12,15 @@ export interface InspectedCheckout {
   readonly machineId: MachineId;
   readonly path: string;
   readonly worktree: string | null;
+  readonly localOnly?: boolean;
 }
 
 export const inspectCheckout = Effect.gen(function* () {
   const checkouts = yield* CheckoutStore;
   const inspections = yield* InspectionRequests;
 
-  return Effect.fnUntraced(function* ({ machineId, path, worktree }: InspectedCheckout) {
+  return Effect.fnUntraced(function* (selection: InspectedCheckout) {
+    const { machineId, path, worktree } = selection;
     const entries = yield* checkouts.onMachine(machineId);
 
     if (entries.get(path)?.unavailable || (worktree && entries.get(worktree)?.unavailable)) {
@@ -28,7 +30,7 @@ export const inspectCheckout = Effect.gen(function* () {
       });
     }
 
-    return yield* inspections.inspect({ machineId, path, worktree });
+    return yield* inspections.inspect(selection);
   });
 });
 

@@ -9,6 +9,7 @@ const Target = Schema.Struct({
   machineId: MachineId,
   path: Schema.String,
   worktree: Schema.NullOr(Schema.String),
+  localOnly: Schema.optionalKey(Schema.Boolean),
 });
 
 export function inspectCheckout(hub: Hub["Service"], input: typeof Target.Type) {
