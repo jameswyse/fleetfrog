@@ -125,7 +125,7 @@ async fn in_use(path: &str) -> Option<bool> {
             matches!(
                 error.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-            )
+            ) || error.raw_os_error() == Some(libc::ESRCH)
         };
         let inside = |link| match std::fs::read_link(link) {
             Ok(path) => Some(path.starts_with(&root)),

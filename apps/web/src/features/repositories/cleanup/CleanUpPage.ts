@@ -210,12 +210,13 @@ export const CleanUpPage = Html.component({
           selectedItems.push(item);
         }
 
-        if (builds || copy.finished) {
+        if (builds || (copy.finished && copy.checkout.worktree._tag === "Linked")) {
           suggested.push(item.id);
         }
       }
 
       const count = selectedItems.length;
+      const suggestedCount = Math.min(suggested.length, maximumBatchRuns);
       const saving = selectedItems.reduce((sum, item) => sum + item.saving, 0);
 
       const mode = (value: boolean, label: string) =>
@@ -346,13 +347,13 @@ export const CleanUpPage = Html.component({
             .children(mode(false, "Remove folders"), mode(true, "Clear rebuildable files")),
           h.div
             .class(
-              "grid w-full grid-cols-2 items-center gap-1 md:flex md:w-auto md:flex-auto md:justify-between md:gap-2",
+              "grid w-full grid-cols-2 items-center gap-1 md:flex md:flex-auto md:justify-between md:gap-2 lg:w-auto",
             )
             .children(
               Button(h, {
                 tone: "quiet",
                 size: "compact",
-                className: "max-md:min-h-11",
+                className: "max-md:min-h-11 max-md:whitespace-normal",
                 disabled: !count && !suggested.length,
                 onPress: Message.Selected({
                   ids: count ? [] : suggested.slice(0, maximumBatchRuns),
@@ -360,9 +361,9 @@ export const CleanUpPage = Html.component({
               }).children(
                 count
                   ? "Clear selection"
-                  : "Select " +
-                      String(Math.min(suggested.length, maximumBatchRuns)) +
-                      (builds ? " with files" : " finished"),
+                  : builds
+                    ? "Select " + String(suggestedCount) + " with files"
+                    : "Select " + plural(suggestedCount, "finished worktree"),
               ),
               h.p
                 .attr("role", "status")
