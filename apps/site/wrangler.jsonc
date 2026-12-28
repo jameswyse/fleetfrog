@@ -11,6 +11,12 @@
       "persist": true,
     },
   },
+  "durable_objects": {
+    "bindings": [{ "name": "HUB_CHECKS", "class_name": "HubChecks" }],
+  },
+  "exports": {
+    "HubChecks": { "type": "durable-object", "storage": "sqlite" },
+  },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page",
