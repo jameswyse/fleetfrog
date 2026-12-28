@@ -14,6 +14,7 @@ const Listed = Schema.Struct({
   awakeSince: Schema.NullOr(Schema.DateTimeUtcFromString),
   archiveAfter: Schema.NullOr(Schema.DateTimeUtcFromString),
   stoppedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  createdBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdByApiKey: Schema.NullOr(Schema.Struct({ name: Schema.NullOr(Schema.String) })),
   labels: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ ci: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
