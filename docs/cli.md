@@ -88,7 +88,7 @@ For `clone`, use a repo name, key or `all` to copy from an existing remote. For 
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
-`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
+`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `clear-build-files`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
 With permission to edit projects, you can also request permanent deletion of your own data. Use the ID of the project, record, session or Library item. A session also needs permission to read sessions. Follow the link to review the request, even if you passed `--yes`.
 
@@ -104,6 +104,8 @@ Admins can also look after machines:
 ```sh
 fleetfrog actions run inspect --target orchard machine-id=studio path=/Users/sam/Projects/orchard
 fleetfrog actions run disk-use --target studio change=Start
+fleetfrog actions list clear-build-files --target studio
+fleetfrog actions run clear-build-files --target studio 'paths=["/Users/sam/Projects/orchard"]'
 fleetfrog actions run update-agent --target all
 fleetfrog actions run folders --target studio change=Add 'path=~/Work'
 fleetfrog actions run archive --target orchard
@@ -120,6 +122,7 @@ fleetfrog actions run remove-machine --target studio
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
 - `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `disk-use-copies` lists working copies by size. **Private** estimates how much belongs to the copy alone, excluding shared files. Snapshots can keep that space in use after deletion.
+- `clear-build-files` keeps the code. Measure the disk first, then list the build folders. Pass the paths of the copies or worktrees in `paths`. One approval covers the whole selection and permanently deletes everything in those build folders. You may need to reinstall dependencies or rebuild.
 - `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. If a scan changes which copies only one folder covers, list the folders again before changing them. The result lists the copies FleetFrog stops tracking until you add the folder again.
 - `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. When one copy is ready, give its repo or machine as `--target`. To pick from several, pass the choices from the list, such as `'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'`. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.

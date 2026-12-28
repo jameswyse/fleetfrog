@@ -63,6 +63,7 @@ export const ApprovalAction = Schema.Literals([
   "DeleteSession",
   "DeleteLibraryVersion",
   "DeleteCopy",
+  "ClearRebuildable",
   "RemoveWorktree",
   "EmptyTrash",
   "EmptyTrashAutomatically",

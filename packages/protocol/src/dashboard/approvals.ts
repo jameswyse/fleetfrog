@@ -88,6 +88,12 @@ export type TrashedItem = typeof TrashedItem.Type;
 
 export const ApprovalFindings = Schema.TaggedUnion({
   ChangeSettings: SettingReview,
+  ClearRebuildable: {
+    machine: Schema.String,
+    items: Schema.Array(
+      Schema.Struct({ path: Schema.String, bytes: Count, folders: Schema.Array(Schema.String) }),
+    ),
+  },
   DeleteCopy: {
     ...inspectedFolder,
     sizeBytes: Count,

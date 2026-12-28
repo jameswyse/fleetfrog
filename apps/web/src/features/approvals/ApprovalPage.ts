@@ -290,6 +290,7 @@ const approveLabels = {
   DeleteRecord: "Approve and delete",
   DeleteSession: "Approve and delete",
   DeleteLibraryVersion: "Approve and delete",
+  ClearRebuildable: "Approve and clear",
   DeleteCopy: "Approve and delete",
   RemoveWorktree: "Approve and remove",
   EmptyTrash: "Approve and delete",
@@ -420,6 +421,7 @@ const activeWords = {
   DeleteRecord: "Deleting",
   DeleteSession: "Deleting",
   DeleteLibraryVersion: "Deleting",
+  ClearRebuildable: "Clearing build files",
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
   EmptyTrash: "Deleting",
@@ -465,6 +467,10 @@ function doneWords({ action, findings }: WaitingApproval) {
 
   if (action === "RemoveMachine") {
     return { text: "Removed from FleetFrog", trash: false };
+  }
+
+  if (action === "ClearRebuildable") {
+    return { text: "Build files cleared", trash: false };
   }
 
   if (findings?._tag !== "RemoveWorktree") {
@@ -593,7 +599,9 @@ function review(
           .class("flex items-start gap-2")
           .children(
             Spinner(h),
-            "Checking what this folder holds now. This can take a few minutes.",
+            shown.action === "ClearRebuildable"
+              ? "Checking the build folders. This can take a few minutes."
+              : "Checking what this folder holds now. This can take a few minutes.",
           ),
       findings?._tag !== "ChangeSettings" &&
         facts(h, [

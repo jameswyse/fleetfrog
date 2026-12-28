@@ -202,6 +202,36 @@ function details<M>(
         scrollingList(h, "Versions to erase", revision, [h.ul.children(versionRows(h, findings))]),
         records(h, findings),
       ];
+    case "ClearRebuildable":
+      return [
+        scrollingList(
+          h,
+          "Build folders",
+          revision,
+          findings.items.map(({ path, bytes, folders }) =>
+            h.div
+              .class("py-1.5")
+              .children(
+                h.div
+                  .class("flex flex-wrap justify-between gap-x-2 font-medium")
+                  .children(
+                    h.bdi.attr("translate", "no").class(code, "wrap-anywhere").children(path),
+                    formatBytes(bytes),
+                  ),
+                h.ul
+                  .class("ps-4 text-ink-muted")
+                  .children(
+                    folders.map((folder) =>
+                      h.li
+                        .attr("translate", "no")
+                        .class(code, "wrap-anywhere")
+                        .children(h.bdi.children(folder)),
+                    ),
+                  ),
+              ),
+          ),
+        ),
+      ];
     case "DeleteCopy":
       return copyLoss(h, findings, revision);
     case "RemoveWorktree":
@@ -228,7 +258,7 @@ export function whatIsLost<M>(
   phase: Phase,
   askedBy: Child<M>,
 ) {
-  const how = howItIsLost(findings);
+  const how = howItIsLost(findings, phase);
 
   return [
     h.div
@@ -316,6 +346,16 @@ export function whereItIs<M>(
             : AppRoute.LibraryItem.href({ params: { item: findings.item } }),
           name,
         ),
+      ],
+    ];
+  }
+
+  if (findings._tag === "ClearRebuildable") {
+    return [
+      ["Machine", findings.machine],
+      [
+        "Estimated saving",
+        formatBytes(findings.items.reduce((total, item) => total + item.bytes, 0)),
       ],
     ];
   }

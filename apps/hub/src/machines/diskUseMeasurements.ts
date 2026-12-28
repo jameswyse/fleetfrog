@@ -75,6 +75,7 @@ export class DiskUseMeasurements extends Context.Service<
   DiskUseMeasurements,
   {
     readonly measureCopies: (machineId: MachineId) => Effect.Effect<CopyScan>;
+    readonly latest: (machineId: MachineId) => Effect.Effect<DiskUse | null, StorageError>;
     readonly watch: (machineId: MachineId) => Stream.Stream<DiskUseState, StorageError>;
     readonly measure: (machineId: MachineId) => Effect.Effect<void>;
     readonly updateReadiness: (
@@ -344,6 +345,7 @@ export class DiskUseMeasurements extends Context.Service<
             Effect.catch(Effect.succeed),
             Effect.withSpan("DiskUseMeasurements.measureCopies"),
           ),
+        latest,
         watch: (machineId) =>
           SubscriptionRef.changes(attempts).pipe(
             Stream.map((current) => current.get(machineId) ?? null),

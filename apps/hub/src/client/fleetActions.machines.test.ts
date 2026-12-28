@@ -58,6 +58,7 @@ test(
         "inspection-files",
         "disk-use",
         "disk-use-copies",
+        "clear-build-files",
         "update-agent",
         "folders",
         "archive",
@@ -84,6 +85,7 @@ test(
         ["Archive", { target: "all", copies: [{ machineId, path: checkoutPath }] }],
         ["Unarchive", { target: "all", copies: [{ machineId, path: checkoutPath }] }],
         ["Trash", { inspectionId: randomUUID() }],
+        ["ClearRebuildable", { machineId, paths: [checkoutPath] }],
         ["RemoveWorktree", { inspectionId: randomUUID() }],
         [
           "DeleteBranches",

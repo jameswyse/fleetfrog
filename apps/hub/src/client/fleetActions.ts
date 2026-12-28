@@ -35,6 +35,7 @@ import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { askForApproval, lockRequests, type Grant } from "../approvals/approvalRequests.ts";
+import { ClearRebuildable, buildClearance } from "../approvals/reviewBuildFiles.ts";
 import { findDiscard } from "../approvals/reviewDiscard.ts";
 import { FleetFeed, type GitFleet } from "../catalogue/fleetFeed.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -81,6 +82,7 @@ const adminAreas = [
   "inspection-files",
   "disk-use",
   "disk-use-copies",
+  "clear-build-files",
   "update-agent",
   "folders",
   "archive",
@@ -103,6 +105,7 @@ const isApprovalAction = Schema.is(ApprovalAction);
 const adminActions: ReadonlySet<string> = new Set([
   "Inspect",
   "MeasureDiskUse",
+  "ClearRebuildable",
   "UpdateAgent",
   "ChangeFolder",
   "ForgetCopy",
@@ -130,6 +133,7 @@ export const FleetAction = Schema.TaggedUnion({
   Cancel: { input: Schema.Struct({ batchId: BatchId, runId: Schema.optionalKey(RunId) }) },
   Inspect: { input: Inspect },
   MeasureDiskUse: { input: MeasureDiskUse },
+  ClearRebuildable: { input: ClearRebuildable },
   UpdateAgent: { input: UpdateAgent },
   ChangeFolder: { input: ChangeFolder },
   ForgetCopy: { input: ForgetCopy },
@@ -149,6 +153,8 @@ const descriptions = {
   Rescan: "Ask a connected machine to look for repos and changes.",
   Cancel: "Ask to cancel one run or the rest of a batch.",
   Inspect: "Check what only one copy of a repo holds, without changing working files.",
+  ClearRebuildable:
+    "Ask your person to clear build files and keep the code. Nothing is deleted until they approve.",
   MeasureDiskUse: "Start or stop measuring what fills a machine's main disk.",
   UpdateAgent: "Update the FleetFrog agent on one or more machines. Each agent restarts.",
   ChangeFolder:
@@ -388,6 +394,7 @@ export const fleetActions = Effect.gen(function* () {
   const forgetting = yield* forgetCopyActions;
   const machineRemoval = yield* machineRemovalActions;
   const cleanup = cleanupActions(inspections);
+  const builds = yield* buildClearance;
 
   const reviews = yield* Cache.make<string, Identities, ActionChanged>({
     capacity: 32,
@@ -597,6 +604,10 @@ export const fleetActions = Effect.gen(function* () {
           ...(yield* diskUse.read(fleet, machine)),
           inputs: inputsFor("MeasureDiskUse"),
         };
+      }
+
+      if (area === "clear-build-files") {
+        return { ...(yield* builds.list(fleet, machineId)), inputs: inputsFor("ClearRebuildable") };
       }
 
       if (area === "disk-use-copies") {
@@ -900,6 +911,10 @@ export const fleetActions = Effect.gen(function* () {
         yield* caller.fleetActions;
         const by = yield* requester;
         const fleet = yield* lockedFleet(caller);
+
+        if (action._tag === "ClearRebuildable") {
+          return yield* askForApproval(caller, yield* builds.ask(fleet, action.input, revision));
+        }
 
         const target =
           "inspectionId" in action.input ? action.input.inspectionId : action.input.target;

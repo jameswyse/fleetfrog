@@ -1194,3 +1194,47 @@ test("different project order alone is not an access change", () => {
   assert(!seen(scene, "Orchard, Garden → Garden, Orchard"));
   assert(seen(scene, "No → Yes"));
 });
+
+test("one approval names each build folder, the estimated space and the permanent loss", () => {
+  const about = { action: "ClearRebuildable", name: "build files" } as const;
+
+  const scene = open(
+    waiting({
+      ...about,
+      findings: {
+        _tag: "ClearRebuildable",
+        machine: "workshop",
+        items: [
+          { path: "/code/orchard", folders: ["node_modules", "app/dist"], bytes: 8_000_000 },
+          { path: "/code/pear", folders: ["target"], bytes: 4_000_000 },
+        ],
+      },
+    }),
+  );
+
+  assert(scene.query(title("Permanently delete build files on workshop?")));
+
+  for (const text of [
+    "/code/orchard",
+    "node_modules",
+    "app/dist",
+    "/code/pear",
+    "target",
+    "12 MB",
+    "Everything in these folders will be deleted for good",
+    "Approve and clear",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  const partly = open(
+    Approval.cases.Finished.make({
+      ...finished(ActionOutcome.cases.MachineOffline.make({})),
+      ...about,
+      done: 1,
+    }),
+  );
+
+  assert(partly.query(title("Cleared build files in 1 of 2 copies")));
+  assert(!seen(partly, "Trash"));
+});
