@@ -152,7 +152,11 @@ export function rejection(write: ProjectWrite, error: ClientError) {
     case "RevisionConflict":
     case "CommandIdReused":
     case "Conflict":
-      return Edit.Conflict();
+      return write.command._tag === "OrderServices"
+        ? Edit.Problem({
+            text: "The project changed. Check the latest service order and move the service again.",
+          })
+        : Edit.Conflict();
 
     default: {
       const _exhaustive: never = error;

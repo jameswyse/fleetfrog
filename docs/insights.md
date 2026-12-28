@@ -2,7 +2,7 @@
 
 Choose a period and narrow it to a project or provider. Each report keeps your selection, including when you follow the link to [Usage](usage.md). Changes compare the same number of days immediately before your selection.
 
-For Today, 7, 30 and 90 days, Insights can show the last report while it updates. Filters and custom dates always run a new report.
+For Today, 7, 30 and 90 days, Insights can show the last report while it updates. When the hub starts and just after midnight in your time zone, it prepares the reports you opened in the past week. Filters and custom dates always run a new report.
 
 [Sessions](sessions.md) counts each conversation active in the period once, even if it has several copies. Time worked adds up the time agents spent responding to prompts within the period. A model filter selects sessions with recorded usage for that model. Their working time can include other models.
 

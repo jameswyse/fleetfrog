@@ -14,6 +14,8 @@ fleetfrog login https://hub.example.com
 
 Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this machine, add `--insecure` only if a service such as Tailscale encrypts the connection. On a machine without a browser, add `--no-browser`, open the link on another device and paste the one-use code back into the terminal where you started. Only do this for a sign-in you started yourself.
 
+The CLI renews your access automatically. If you go 90 days without using it, run `fleetfrog logout` and sign in again. Update the CLI before starting a new sign-in.
+
 When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
 
 `fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
@@ -70,6 +72,8 @@ Admins can use `settings list` and `settings set` with `github`, `tailscale`, `s
 To [restore a backup](backups.md#restore), use the hub host. Change [machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine.
 
 When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
+
+To put services first on a project, run `fleetfrog projects order-services <project> <link-id>,<link-id>`. Use the service link IDs from `fleetfrog projects show <project> --json`. Other services keep their relative order.
 
 If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. This lets the hub resume large files from the last byte it received. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
 
