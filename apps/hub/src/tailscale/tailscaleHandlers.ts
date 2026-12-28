@@ -1,16 +1,12 @@
 import { Effect, Equal, Stream, SubscriptionRef } from "effect";
 
-import { TailscaleRejected, TailscaleRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { TailscaleRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
-import { AuditLog } from "../activity/auditLog.ts";
-import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
-import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { dashboardActor } from "../dashboard/dashboardActor.ts";
-import { HubConfig } from "../hubConfig.ts";
+import { changeConnections } from "../connections/changeConnections.ts";
+import { adminChange } from "../dashboard/adminChange.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
-import { checkClientSecret } from "./tailscaleApi.ts";
 import { TailscaleReadings } from "./tailscaleReadings.ts";
 import { tailscaleStatus } from "./tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "./tailscaleStore.ts";
@@ -21,9 +17,8 @@ export const TailscaleHandlers = TailscaleRpcs.toLayer(
     const readings = yield* TailscaleReadings;
     const machines = yield* MachineStore;
     const feed = yield* FleetFeed;
-    const sessions = yield* DashboardSessions;
-    const audit = yield* AuditLog;
-    const { demo } = yield* HubConfig;
+    const connectionsEdit = yield* changeConnections;
+    const record = yield* adminChange;
 
     return {
       WatchTailscale: () =>
@@ -43,40 +38,14 @@ export const TailscaleHandlers = TailscaleRpcs.toLayer(
           streamStorage,
         ),
       ConnectTailscale: ({ clientSecret }, { headers }) =>
-        Effect.gen(function* () {
-          if (demo) {
-            return yield* new TailscaleRejected({
-              message: "The demo can't connect to Tailscale.",
-            });
-          }
-
-          yield* checkClientSecret(clientSecret).pipe(
-            Effect.mapError(({ message }) => new TailscaleRejected({ message })),
-          );
-
-          return yield* store.save(
-            (settings) => ({ clientSecret, ignored: settings?.ignored ?? [] }),
-            Effect.fnUntraced(function* (previous) {
-              yield* confirmSignedInAdmin(sessions, headers);
-
-              return yield* audit.record(
-                { _tag: "TailscaleConnected", ...(previous !== null && { replaced: true }) },
-                yield* dashboardActor,
-              );
-            }),
-          );
-        }).pipe(rpcStorage),
-      DisconnectTailscale: () =>
-        store
-          .save(
-            () => null,
-            Effect.fnUntraced(function* (previous) {
-              if (previous !== null) {
-                yield* audit.record({ _tag: "TailscaleDisconnected" }, yield* dashboardActor);
-              }
-            }),
-          )
-          .pipe(rpcStorage),
+        connectionsEdit(record(headers))
+          .connectTailscale(clientSecret)
+          .pipe(
+            Effect.flatMap(({ save }) => save),
+            rpcStorage,
+          ),
+      DisconnectTailscale: (_, { headers }) =>
+        connectionsEdit(record(headers)).disconnectTailscale().pipe(rpcStorage),
       ChangeIgnoredTailscaleDevices: (change) =>
         store
           .save(

@@ -59,6 +59,10 @@ const titles = {
 export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
   const { deletes, discards, removes, switches, end } = titles[phase];
 
+  if (asked.action === "ChangeSettings") {
+    return phase === "Waiting" ? asked.name + "?" : `Approved "${asked.name}"`;
+  }
+
   if (asked.action === "DeleteSession") {
     const title = findings?._tag === "DeleteSession" ? findings.title : null;
 
@@ -131,6 +135,10 @@ function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
 }
 
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "ChangeSettings") {
+    return phase === "Waiting" ? "What will change" : "What you approved";
+  }
+
   if (findings._tag === "EmptyTrashAutomatically") {
     return copiesGoing(findings);
   }
@@ -213,6 +221,10 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 }
 
 export function howItIsLost(findings: ApprovalFindings) {
+  if (findings._tag === "ChangeSettings") {
+    return null;
+  }
+
   if (findings._tag === "EmptyTrashAutomatically") {
     return emptyingNote(findings);
   }
@@ -279,7 +291,11 @@ export function whatStays({
 export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
   const client = clientName(asked);
 
-  if (findings._tag === "EmptyTrashAutomatically" || findings._tag === "RemoveMachine") {
+  if (
+    findings._tag === "ChangeSettings" ||
+    findings._tag === "EmptyTrashAutomatically" ||
+    findings._tag === "RemoveMachine"
+  ) {
     const subject = findings._tag === "RemoveMachine" ? "This machine" : "This setting";
 
     return findings.changedSinceAsked
@@ -337,6 +353,7 @@ const nothingTitles = {
   DeleteCopy: "Nothing was deleted",
   RemoveWorktree: "Nothing was removed",
   EmptyTrash: "Nothing was deleted",
+  ChangeSettings: "Nothing changed",
   EmptyTrashAutomatically: "Nothing changed",
   RemoveMachine: "Nothing was removed",
 } satisfies Record<Asked["action"], string>;
@@ -351,6 +368,7 @@ const mayBePartDone = {
   DeleteCopy: "Some files may already be gone.",
   RemoveWorktree: "It may be partly removed.",
   EmptyTrash: "Some files may already be gone.",
+  ChangeSettings: "The setting may already be saved.",
   EmptyTrashAutomatically: "The setting may already be saved.",
   RemoveMachine: "It may already be removed.",
 } satisfies Record<Asked["action"], string>;
@@ -392,6 +410,10 @@ function describeSaved(action: Asked["action"]) {
 
   if (action === "DeleteLibraryVersion") {
     return "The other versions are still in the Library.";
+  }
+
+  if (action === "ChangeSettings") {
+    return "You can check the result in Settings.";
   }
 
   if (action === "EmptyTrashAutomatically") {
@@ -475,6 +497,7 @@ const untouched = {
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
   RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,
   EmptyTrash: () => "Nothing was deleted from the Trash",
+  ChangeSettings: () => "This request hasn't changed any settings",
   EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
   RemoveMachine: ({ name }) => `${name} is still in FleetFrog`,
 } satisfies Record<Asked["action"], (asked: Asked) => string>;

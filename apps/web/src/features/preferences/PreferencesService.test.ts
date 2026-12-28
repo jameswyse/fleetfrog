@@ -69,6 +69,7 @@ const openPreferences = Effect.fnUntraced(function* (saved: Partial<Preferences>
         Layer.mock(SessionService, {
           current: Effect.succeed(session),
           changes: Stream.make(session),
+          replacePreferences: () => Effect.void,
         }),
       ]),
     ),

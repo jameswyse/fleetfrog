@@ -4,10 +4,12 @@ import { Schema, Struct } from "effect";
 
 import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { requestedSettings, DisplayChange } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import {
   PriceChange,
   listedPrice,
@@ -65,6 +67,9 @@ const AutomationChange = Schema.Struct({
 );
 
 export const SettingAction = Schema.TaggedUnion({
+  ...requestedSettings,
+  SetDisplay: { input: DisplayChange },
+  PlaceSandboxes: { input: Schema.Struct({ before: Schema.NullOr(MachineGroupId) }) },
   UpdatePolling: { input: PollingPatch },
   UpdatePrice: { input: PriceChange },
   UpdateRunnerPrice: { input: RunnerPriceChange },
@@ -95,6 +100,28 @@ export const SettingAction = Schema.TaggedUnion({
 export type SettingAction = typeof SettingAction.Type;
 
 export const areaOf = {
+  CreateToken: "clients",
+  UpdateClient: "clients",
+  RevokeClient: "clients",
+  ChangePassword: "account",
+  LinkGithub: "account",
+  UnlinkGithub: "account",
+  SetDisplay: "preferences",
+  ShowPersonalDetails: "preferences",
+  EnableLibraryScripts: "preferences",
+  ConfirmResult: "confirm-result",
+  ConnectGithub: "github",
+  DisconnectGithub: "github",
+  ConnectTailscale: "tailscale",
+  DisconnectTailscale: "tailscale",
+  ConnectSandboxes: "sandboxes",
+  DisconnectSandboxes: "sandboxes",
+  PlaceSandboxes: "sandboxes",
+  SetBackups: "backups",
+  TurnOffBackups: "backups",
+  BackUpNow: "backups",
+  SetBackupEncryption: "backups",
+  ShowBackupKey: "backups",
   UpdatePolling: "scanning",
   UpdatePrice: "prices",
   UpdateRunnerPrice: "prices",
@@ -122,6 +149,14 @@ export type Area = (typeof areaOf)[SettingAction["_tag"]];
 export const areas = [...new Set(Object.values(areaOf))];
 
 const help: Record<Area, string> = {
+  clients:
+    "Use current.clients[].id as clientId. current.requester is your ID. Supply the complete permissions. Omit label unless creating or renaming a client. You cannot change whether a client can edit projects. Project editors, settings and fleet access require all projects. A new token is read-only and cannot read sessions until edited. Only your person can approve access, copy a token or finish a client sign-in in the browser. Never send tokens or sign-in codes.",
+  account:
+    "Ask your person to change their password or link or unlink GitHub on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
+  preferences:
+    "SetDisplay changes theme or units, turns on blurring or stops scripts directly. Showing personal details or allowing Library scripts needs approval.",
+  "confirm-result":
+    "Give an unconfirmed result's record ID as target. Only your person can confirm the result. Give them the approval link.",
   scanning: "Set only the intervals to change, in seconds.",
   prices:
     "Model prices are in USD per million tokens and apply to past sessions too. Give a model as target to read and edit just that model. Omit target for all overrides and runners. You can edit existing overrides but cannot add one for a listed model. GitHub Actions runner prices are in USD per minute. Use BuiltIn for a runner type or Label for a custom label. Set price to null to reset an override or remove a custom label.",
@@ -131,10 +166,16 @@ const help: Record<Area, string> = {
   library: "Set the maximum upload size in bytes.",
   repos:
     "Send the whole layout with your changes. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",
-  github: "Ignore or show an unconnected GitHub owner. Manage tokens in Settings > GitHub.",
-  tailscale: "Ignore or show a device by node ID. Manage credentials in Settings > Tailscale.",
+  github:
+    "Ignore or show an unconnected GitHub owner directly. ConnectGithub (also replaces a token) and DisconnectGithub need approval. Use null for the first token's own account, otherwise give the owner. Never send a token. Your person enters it on the approval page.",
+  tailscale:
+    "Ignore or show a device by node ID directly. Connecting, replacing the credential and disconnecting need approval. Never send a secret. Your person enters it on the approval page.",
+  sandboxes:
+    "PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
+  backups:
+    "Every action needs approval. BackUpNow only requests a run. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
-    "Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
+    "Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
   "machine-groups":
     "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };

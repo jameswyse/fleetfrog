@@ -19,6 +19,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { runWrite } from "./runWrite.ts";
 
 import type { MethodChange, SetUpRequest } from "@fleetfrog/protocol/dashboard/auth";
+import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
 import type { WriteProblem } from "./lateFailures.ts";
@@ -134,12 +135,19 @@ function describeProblem(error: { readonly _tag: string }): WriteProblem {
 interface Snapshot {
   readonly session: SessionState;
   readonly profile?: User;
+  readonly preferences?: Preferences;
 }
 
-function currentSession({ session, profile }: Snapshot): SessionState {
-  return session._tag === "SignedIn" && profile !== undefined
-    ? { ...session, user: profile }
-    : session;
+function currentSession({ session, profile, preferences }: Snapshot): SessionState {
+  if (session._tag === "SignedIn" && (profile || preferences)) {
+    return {
+      ...session,
+      user: profile ?? session.user,
+      preferences: preferences ?? session.preferences,
+    };
+  }
+
+  return session._tag === "Open" && preferences ? { ...session, preferences } : session;
 }
 
 const makeSession = Effect.gen(function* () {
@@ -174,7 +182,7 @@ const makeSession = Effect.gen(function* () {
     const owner =
       session._tag === "SignedIn" ? session.user.id : session._tag === "Open" ? "open" : null;
 
-    const changed = yield* transition(({ session: current, profile }) => {
+    const changed = yield* transition(({ session: current, profile, preferences }) => {
       if (current._tag === "AccountChanged") {
         return source === "Submission" &&
           session._tag === "SignedIn" &&
@@ -202,6 +210,15 @@ const makeSession = Effect.gen(function* () {
 
       if (prior && prior !== "open" && session._tag === "SignedIn" && prior !== session.user.id) {
         return [true, { _tag: "AccountChanged" as const, owner: session.user.id }];
+      }
+
+      if (
+        preferences &&
+        previous.preferences !== preferences &&
+        prior === owner &&
+        (session._tag === "SignedIn" || session._tag === "Open")
+      ) {
+        return [false, { ...session, preferences }];
       }
 
       const sessionEnded =
@@ -468,10 +485,21 @@ const makeSession = Effect.gen(function* () {
     setUp,
     signOut,
     changeMethods,
+    replacePreferences: Effect.fn("Session.replacePreferences")(
+      (owner: string, preferences: Preferences) =>
+        SubscriptionRef.update(state, (current) => {
+          const { session } = current;
+
+          return (session._tag === "SignedIn" || session._tag === "Open") &&
+            viewer(session) === owner
+            ? { ...current, preferences }
+            : current;
+        }),
+    ),
     replaceUser: Effect.fn("Session.replaceUser")((user: User) =>
       SubscriptionRef.update(state, (current) =>
         current.session._tag === "SignedIn" && current.session.user.id === user.id
-          ? { session: current.session, profile: user }
+          ? { ...current, profile: user }
           : current,
       ),
     ),

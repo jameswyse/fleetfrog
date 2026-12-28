@@ -34,7 +34,6 @@ export const OidcSettings = Html.component({
               key: "provider",
               props: {
                 settings: settings.value,
-                turningOn: h.props.route.search.enable === true && !settings.value.provider,
                 origin: window.location.origin,
               },
             }),

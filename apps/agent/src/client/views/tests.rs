@@ -1729,3 +1729,68 @@ fn a_machine_pull_hint_preserves_the_scope_and_explains_an_empty_preview() {
         "{shown}"
     );
 }
+
+#[test]
+fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
+    let list = |area: &str, current: Value| {
+        at(
+            100,
+            if area == "requests" {
+                "actions-list"
+            } else {
+                "settings-list"
+            },
+            &json!({"current":current,"help":"Review this on the hub."}),
+            json!({"area":area}),
+        )
+    };
+    let github = list(
+        "github",
+        json!({"connections":[{"owner":"orchard","login":"kit"}],"ignored":[],"owners":[]}),
+    );
+    assert!(
+        github.contains("GitHub for orchard") && github.contains("kit"),
+        "{github}"
+    );
+    let providers = list(
+        "sandboxes",
+        json!({"providers":[{"provider":"boat","connected":true}],"before":null,"groups":[]}),
+    );
+    assert!(
+        providers.contains("provider=boat") && !providers.contains("providers="),
+        "{providers}"
+    );
+    let backups = list(
+        "backups",
+        json!({"settings":{"bucket":"fruit"},"encrypted":true}),
+    );
+    assert!(
+        backups.contains("fruit") && backups.contains("run-now=true"),
+        "{backups}"
+    );
+    let requests = list(
+        "requests",
+        json!([{"requestId":"r","action":"ChangeSettings","name":"Back up now","state":"BackupRequested","requestedAt":"2026-06-10T01:00:00Z"}]),
+    );
+    assert!(
+        requests.contains("Backup requested")
+            && !requests.contains("done")
+            && !requests.contains("ChangeSettings"),
+        "{requests}"
+    );
+}
+
+#[test]
+fn revoke_prompt_identifies_the_client_and_the_action() {
+    let shown = settings::review(
+        &plain(100),
+        "clients",
+        &json!({"current":{"clients":[{"id":"one","label":"Reports"}]}}),
+        &json!({"clientId":"one"}),
+        &json!({"action":"RevokeClient"}),
+    );
+    assert!(
+        shown.contains("Revoke") && shown.contains("Reports"),
+        "{shown}"
+    );
+}

@@ -1,4 +1,6 @@
-import { Effect, Schema } from "effect";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes, randomBytes } from "@noble/hashes/utils.js";
+import { Effect, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -6,10 +8,13 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Hub, LiveFleet, watchResult, type HubState } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { Approval, type WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
+import { ApprovalFields } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { User } from "@fleetfrog/protocol/domain/user";
 
+import { BackupKeyDialog } from "../settings/backups/BackupKeyDialog.ts";
 import {
   approvalCard,
   cardHeading,
@@ -31,18 +36,33 @@ import {
 } from "./approvalCopy.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { facts, linkClass, lossHeading, whatIsLost, whereItIs } from "./findingsView.ts";
+import { credentialFields, destructiveSetting } from "./settingDetails.ts";
 
 export const ApprovalMessage = UiSchema.TaggedEnum({
   Received: { approval: Approval },
   ShowedChange: {},
-  Approved: {},
+  Approved: ApprovalFields,
+  OpenedKey: {},
+  ClosedKey: {},
   Declined: {},
-  Answered: { approval: Approval },
+  Answered: { approval: Approval, token: Schema.optionalKey(Schema.Redacted(Schema.String)) },
+  ToggledToken: {},
+  CopyToken: {},
+  CopiedToken: { success: Schema.Boolean },
   Failed: { reason: Schema.String },
   SwitchedAccount: {},
   SignedOut: {},
   FailedSignOut: {},
 });
+
+export const copyToken = Command.make(
+  "Approval/copyToken",
+  { args: { token: Schema.Redacted(Schema.String) } },
+  ({ token }) =>
+    Effect.map(copyText(Redacted.value(token)), (success) =>
+      ApprovalMessage.CopiedToken({ success }),
+    ),
+);
 
 export class LiveApproval extends Query.StreamService<LiveApproval>()("web/LiveApproval", {
   args: { owner: Schema.String, id: Schema.String },
@@ -62,34 +82,49 @@ export class LiveApproval extends Query.StreamService<LiveApproval>()("web/LiveA
 export class Decide extends Command.Service<Decide>()("web/DecideApproval", {
   args: {
     id: Schema.String,
-    approve: Schema.NullOr(Schema.Struct({ revision: Schema.String })),
+    createToken: Schema.optionalKey(Schema.Literal(true)),
+    approve: Schema.NullOr(Schema.Struct({ revision: Schema.String, ...ApprovalFields })),
   },
   success: ApprovalMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) =>
-        ({ id, approve }) =>
-          hub
-            .write(
-              (client) =>
-                approve === null ? client.Decline({ id }) : client.Approve({ id, ...approve }),
-              { task: approve === null ? "decline the request" : "approve the request" },
-            )
-            .pipe(
-              Effect.match({
-                onSuccess: (approval) => ApprovalMessage.Answered({ approval }),
-                onFailure: (error) =>
-                  ApprovalMessage.Failed({
-                    reason:
-                      error._tag === "HubRequestUnconfirmed"
-                        ? "FleetFrog didn't confirm your answer. Check your connection, then try again."
-                        : error.message,
-                  }),
+    Effect.map(Hub, (hub) => ({ id, approve, createToken }) => {
+      const token = createToken
+        ? btoa(String.fromCharCode(...randomBytes(32)))
+            .replaceAll("+", "-")
+            .replaceAll("/", "_")
+            .replaceAll("=", "")
+        : null;
+
+      const digest = token ? { tokenHash: bytesToHex(sha256(utf8ToBytes(token))) } : {};
+
+      return hub
+        .write(
+          (client) =>
+            approve === null
+              ? client.Decline({ id })
+              : client.Approve({ id, ...approve, ...digest }),
+          { task: approve === null ? "decline the request" : "approve the request" },
+        )
+        .pipe(
+          Effect.match({
+            onSuccess: (approval) =>
+              ApprovalMessage.Answered({
+                approval,
+                ...(token &&
+                  approval._tag === "Finished" &&
+                  approval.tokenCreated && { token: Redacted.make(token) }),
               }),
-            ),
-    ),
+            onFailure: (error) =>
+              ApprovalMessage.Failed({
+                reason:
+                  error._tag === "HubRequestUnconfirmed"
+                    ? "FleetFrog didn't confirm your answer. Check your connection, then try again."
+                    : error.message,
+              }),
+          }),
+        );
+    }),
   );
 }
 
@@ -129,6 +164,10 @@ const Model = Schema.Struct({
   latest: Schema.NullOr(Approval),
   reviewed: Schema.NullOr(Approval.cases.Waiting),
   showedChange: Schema.Boolean,
+  showsKey: Schema.Boolean,
+  token: Schema.NullOr(Schema.Redacted(Schema.String)),
+  visible: Schema.Boolean,
+  copied: Schema.NullOr(Schema.Boolean),
   sending: Schema.NullOr(Schema.Literals(["Approve", "Decline"])),
   failure: Schema.NullOr(Schema.String),
   switching: Schema.Literals(["No", "Pending", "Failed"]),
@@ -162,6 +201,15 @@ function layoutOf({ latest, reviewed }: Model) {
 
 function follow(model: Model, approval: Approval): Model {
   if (model.latest !== null && stages[approval._tag] < stages[model.latest._tag]) {
+    return model;
+  }
+
+  if (
+    model.latest?._tag === "Finished" &&
+    approval._tag === "Missing" &&
+    model.reviewed?.findings?._tag === "ChangeSettings" &&
+    model.reviewed.findings.change._tag === "RevokeClient"
+  ) {
     return model;
   }
 
@@ -222,6 +270,10 @@ function lineAbove(
   const askedForIt = `Approve only if you asked ${clientName(current)} for this.`;
   const news = current.findings && whatIsNew(current.findings, current);
 
+  if (current.action === "ChangeSettings") {
+    return { text: news ?? "", tone: "changes" };
+  }
+
   if (news !== null) {
     return { text: `${news} ${askedForIt}`, tone: "changes" };
   }
@@ -241,6 +293,7 @@ const approveLabels = {
   DeleteCopy: "Approve and delete",
   RemoveWorktree: "Approve and remove",
   EmptyTrash: "Approve and delete",
+  ChangeSettings: "Approve",
   EmptyTrashAutomatically: "Approve and save",
   RemoveMachine: "Approve and remove",
 } satisfies Record<WaitingApproval["action"], string>;
@@ -268,11 +321,17 @@ function decision(
   current: WaitingApproval,
   shown: WaitingApproval,
   connection: string | null,
+  email: string,
 ) {
   const { text, tone, showsChange } = lineAbove(model, current, connection);
   const answering = model.sending !== null || connection !== null;
 
-  return [
+  const change = shown.findings?._tag === "ChangeSettings" ? shown.findings.change : null;
+  const turnsOn = change?._tag === "SetBackupEncryption" && change.input.encrypted;
+  const ready = current.problem === null && current.revision === shown.revision;
+  const fields = change && ready ? credentialFields(h, change, { disabled: answering, email }) : [];
+
+  const controls = [
     statusRow(
       h,
       text,
@@ -293,15 +352,64 @@ function decision(
       }).children("Decline"),
       !(shown.checking && shown.findings === null) &&
         Button(h, {
-          tone: "danger",
+          tone:
+            shown.findings?._tag === "ChangeSettings" && !destructiveSetting(shown.findings)
+              ? "primary"
+              : "danger",
           className: "min-h-11 flex-auto",
           disabled: answering || current.problem !== null || current.revision !== shown.revision,
           focusableWhenDisabled: true,
-          onPress: ApprovalMessage.Approved(),
+          ...(fields.length
+            ? { type: "submit" as const }
+            : { onPress: turnsOn ? ApprovalMessage.OpenedKey() : ApprovalMessage.Approved({}) }),
         })
           .attr("aria-describedby", statusId)
-          .children(approveLabels[current.action]),
+          .children(
+            turnsOn
+              ? "Review backup key"
+              : change?._tag === "ShowBackupKey"
+                ? "Approve and show key"
+                : approveLabels[current.action],
+          ),
     ),
+  ];
+
+  if (fields.length) {
+    return [
+      h.form
+        .key(shown.revision)
+        .class("flex flex-col gap-4")
+        .attr("method", "post")
+        .on("submit", ({ fields: entered }) =>
+          entered.confirm !== undefined && entered.confirm !== entered.credential
+            ? ApprovalMessage.Failed({ reason: "Enter the same new password twice." })
+            : ApprovalMessage.Approved({
+                ...(entered.currentPassword !== undefined && {
+                  currentPassword: Redacted.make(entered.currentPassword),
+                }),
+                credential: Redacted.make(entered.credential ?? ""),
+                ...(entered.accessKeyId !== undefined && {
+                  accessKeyId: Redacted.make(entered.accessKeyId),
+                }),
+              }),
+        )
+        .children(fields, controls),
+    ];
+  }
+
+  return [
+    ...controls,
+    turnsOn &&
+      ready &&
+      model.showsKey &&
+      BackupKeyDialog(h, {
+        key: shown.revision,
+        props: { turnsOn: true, approval: true },
+        onEmit: {
+          Closed: ({ recipient }) =>
+            recipient ? ApprovalMessage.Approved({ recipient }) : ApprovalMessage.ClosedKey(),
+        },
+      }),
   ];
 }
 
@@ -315,11 +423,38 @@ const activeWords = {
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
   EmptyTrash: "Deleting",
+  ChangeSettings: "Saving",
   EmptyTrashAutomatically: "Saving",
   RemoveMachine: "Removing",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function doneWords({ action, findings }: WaitingApproval) {
+  if (findings?._tag === "ChangeSettings") {
+    const { change } = findings;
+
+    if (change._tag === "ConfirmResult") {
+      return { text: "Result confirmed", trash: false };
+    }
+
+    if (change._tag === "CreateToken") {
+      return { text: "Token created", trash: false };
+    }
+
+    if (change._tag === "RevokeClient") {
+      return { text: "Access revoked", trash: false };
+    }
+
+    return {
+      text:
+        change._tag === "BackUpNow"
+          ? "Backup requested"
+          : change._tag === "ShowBackupKey"
+            ? "Approved for you only"
+            : "Settings saved",
+      trash: false,
+    };
+  }
+
   if (action === "Discard") {
     return { text: "The changes are in the Trash", trash: true };
   }
@@ -349,6 +484,7 @@ function ending(
   h: H,
   latest: Exclude<Approval, { _tag: "Missing" | "Waiting" }>,
   reviewed: WaitingApproval,
+  { showsKey, token, visible, copied, sending }: Model,
 ) {
   const outcomeRow = h.div
     .ref(outcome)
@@ -371,8 +507,58 @@ function ending(
   const { text, trash } = doneWords(reviewed);
 
   return [
-    statusRow(h, `${startingSentence(clientName(latest))} can see that this is done.`),
+    reviewed.action !== "ChangeSettings" &&
+      statusRow(h, `${startingSentence(clientName(latest))} can see that this is done.`),
     outcomeRow.children(h.span.class("text-clean").children(text), trash && trashLink(h)),
+    !token &&
+      !sending &&
+      reviewed.findings?._tag === "ChangeSettings" &&
+      reviewed.findings.change._tag === "CreateToken" &&
+      h.p
+        .attr("role", "alert")
+        .children(
+          "The token is unavailable here. If you didn’t save it, revoke this client in Settings and create another token.",
+        ),
+    token &&
+      h.div.class("space-y-3").children(
+        h.p.children("Save this token now. You won’t see it again."),
+        h.div
+          .class("flex flex-wrap gap-2")
+          .children(
+            Button(h, { tone: "primary", onPress: ApprovalMessage.CopyToken() }).children(
+              "Copy token",
+            ),
+            Button(h, { onPress: ApprovalMessage.ToggledToken() }).children(
+              visible ? "Hide token" : "Show token",
+            ),
+          ),
+        h.p
+          .attr("role", "status")
+          .class("empty:hidden")
+          .children(
+            copied === null
+              ? ""
+              : copied
+                ? "Token copied."
+                : "Couldn’t copy. Show the token and copy it yourself.",
+          ),
+        visible &&
+          h.label.children(
+            "Token",
+            h.input
+              .attrs({ readonly: "", spellcheck: "false", translate: "no" })
+              .class("block w-full select-all")
+              .value(Redacted.value(token)),
+          ),
+      ),
+    showsKey &&
+      reviewed.findings?._tag === "ChangeSettings" &&
+      reviewed.findings.change._tag === "ShowBackupKey" &&
+      BackupKeyDialog(h, {
+        key: "approved-key",
+        props: { turnsOn: false },
+        onEmit: { Closed: () => ApprovalMessage.ClosedKey() },
+      }),
   ];
 }
 
@@ -380,18 +566,27 @@ function review(
   h: H,
   shown: WaitingApproval,
   phase: Phase,
-  end: View.Children<typeof ApprovalMessage.Type, never>,
+  end: View.Children<typeof ApprovalMessage.Type, Hub>,
   account: string,
   expiry: string | null,
 ) {
   const { findings, reason, requestedAt } = shown;
   const client = clientName(shown);
 
+  const askedBy = h.span.children(
+    shown.client ?? startingSentence(client),
+    findings?._tag === "ChangeSettings" &&
+      findings.requesterHint &&
+      " (" + findings.requesterHint + ")",
+    ", ",
+    RelativeTime(h, { props: { at: requestedAt, format: "phrase" } }),
+  );
+
   return approvalCard(
     h,
     phaseTitle(shown, phase, findings),
     [
-      ...(findings === null ? [] : whatIsLost(h, findings, shown.revision, phase)),
+      ...(findings === null ? [] : whatIsLost(h, findings, shown.revision, phase, askedBy)),
       shown.checking &&
         findings === null &&
         h.p
@@ -400,17 +595,11 @@ function review(
             Spinner(h),
             "Checking what this folder holds now. This can take a few minutes.",
           ),
-      facts(h, [
-        ...(findings === null ? [] : whereItIs(h, findings, shown.name, phase)),
-        [
-          "Asked by",
-          h.span.children(
-            startingSentence(client),
-            ", ",
-            RelativeTime(h, { props: { at: requestedAt, format: "phrase" } }),
-          ),
-        ],
-      ]),
+      findings?._tag !== "ChangeSettings" &&
+        facts(h, [
+          ...(findings === null ? [] : whereItIs(h, findings, shown.name, phase)),
+          ["Asked by", askedBy],
+        ]),
       reason !== null &&
         h.div
           .class("border-t border-line pt-4")
@@ -452,6 +641,10 @@ export const ApprovalPage = Html.component({
         latest: null,
         reviewed: null,
         showedChange: false,
+        showsKey: false,
+        token: null,
+        visible: false,
+        copied: null,
         sending: null,
         failure: null,
         switching: "No",
@@ -463,8 +656,29 @@ export const ApprovalPage = Html.component({
 
         return focus === null ? next : $.set(next).run(focus);
       },
-      Answered: ($, { approval }) => {
-        const next = { ...follow($.model, approval), sending: null };
+      CopyToken: ($) =>
+        $.model.token
+          ? $.evolve({ copied: null }).run(copyToken.make({ token: $.model.token }))
+          : $.model,
+      CopiedToken: ($, { success }) => $.evolve({ copied: success }),
+      ToggledToken: ($) => $.evolve({ visible: !$.model.visible }),
+      Answered: ($, { approval, token }) => {
+        const reviewed = $.model.reviewed;
+
+        const showsKey =
+          $.model.sending === "Approve" &&
+          approval._tag === "Finished" &&
+          approval.revision === reviewed?.revision &&
+          reviewed.findings?._tag === "ChangeSettings" &&
+          reviewed.findings.change._tag === "ShowBackupKey";
+
+        const next = {
+          ...follow($.model, approval),
+          sending: null,
+          showsKey,
+          token: token ?? null,
+        };
+
         const focus = focusAfter($.model, next);
 
         return focus === null ? next : $.set(next).run(focus);
@@ -472,17 +686,31 @@ export const ApprovalPage = Html.component({
       Failed: ($, { reason }) => $.evolve({ sending: null, failure: reason }),
       ShowedChange: ($) =>
         $.model.latest?._tag === "Waiting"
-          ? $.evolve({ reviewed: $.model.latest, showedChange: true, failure: null }).run(focusLoss)
+          ? $.evolve({
+              reviewed: $.model.latest,
+              showsKey: false,
+              showedChange: true,
+              failure: null,
+            }).run(focusLoss)
           : $.model,
-      Approved: ($) => {
+      OpenedKey: ($) => $.evolve({ showsKey: true }),
+      ClosedKey: ($) => $.evolve({ showsKey: false }),
+      Approved: ($, { _tag: _, ...fields }) => {
         const { latest, reviewed, sending } = $.model;
 
         return latest?._tag === "Waiting" &&
           latest.problem === null &&
           latest.revision === reviewed?.revision &&
           sending === null
-          ? $.evolve({ sending: "Approve", failure: null }).run(
-              Decide.make({ id: $.props.id, approve: { revision: reviewed.revision } }),
+          ? $.evolve({ sending: "Approve", failure: null, showsKey: false }).run(
+              Decide.make({
+                id: $.props.id,
+                approve: { revision: reviewed.revision, ...fields },
+                ...(reviewed.findings?._tag === "ChangeSettings" &&
+                  reviewed.findings.change._tag === "CreateToken" && {
+                    createToken: true as const,
+                  }),
+              }),
             )
           : $.model;
       },
@@ -574,7 +802,7 @@ export const ApprovalPage = Html.component({
           h,
           shown,
           "Waiting",
-          decision(h, model, latest, shown, connection),
+          decision(h, model, latest, shown, connection, user.email),
           user.email,
           dayAndTime(latest.expiresAt, now),
         );
@@ -583,7 +811,7 @@ export const ApprovalPage = Html.component({
       const phase = phaseOf(latest);
 
       if (phase !== null && isReviewedHere(latest, reviewed)) {
-        return review(h, reviewed, phase, ending(h, latest, reviewed), user.email, null);
+        return review(h, reviewed, phase, ending(h, latest, reviewed, model), user.email, null);
       }
 
       const { title, lead, text, trash } = shortPage(latest, now);

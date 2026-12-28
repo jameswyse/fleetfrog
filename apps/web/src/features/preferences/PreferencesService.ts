@@ -90,6 +90,7 @@ const makePreferences = Effect.gen(function* () {
           { headers: { "x-fleetfrog-owner": owner } },
         );
 
+        yield* session.replacePreferences(owner, saved);
         saveCopy(saved);
         yield* update((latest) => ({ ...forget(latest), saved }));
 

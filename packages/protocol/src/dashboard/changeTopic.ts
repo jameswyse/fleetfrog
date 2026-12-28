@@ -2,6 +2,7 @@ import { Context, Schema } from "effect";
 
 export const ChangeTopic = Schema.Literals([
   "clients",
+  "preferences",
   "limits",
   "librarySettings",
   "repositoryLayout",

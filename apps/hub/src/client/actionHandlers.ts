@@ -1,4 +1,4 @@
-import { Effect, Schema, SchemaIssue, SubscriptionRef } from "effect";
+import { DateTime, Effect, Schema, SchemaIssue, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -12,12 +12,15 @@ import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
+import { SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
 import { askForDeletion, PersonalDeletion, readDeletion } from "../approvals/personalDeletions.ts";
 import { emptiesSooner, settingSeen } from "../approvals/reviewAutomaticEmptying.ts";
+import { publicPlan, reviewSettings } from "../approvals/reviewSettings.ts";
+import { BucketBackups } from "../backups/bucketBackups.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { readingsFrom as githubReadingsFrom, GithubReadings } from "../github/githubReadings.ts";
@@ -27,12 +30,15 @@ import { libraryEditor } from "../library/libraryAccess.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
+import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
+import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
 import { changeSettings } from "../settings/changeSettings.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { LibrarySettingsStore, saveLibrarySettings } from "../settings/librarySettingsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { PriceStore } from "../settings/priceStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { RunnerPriceStore, saveRunnerPrice } from "../settings/runnerPriceStore.ts";
@@ -112,14 +118,18 @@ function invalidInput({ issue }: Schema.SchemaError) {
 
 const changed = () => new ActionChanged();
 
-const requireSettings = Effect.gen(function* () {
+const requireSettings = Effect.fnUntraced(function* (area: Area) {
   const caller = yield* CurrentCaller;
 
   if (caller._tag !== "Grant") {
     return yield* new Denied();
   }
 
-  yield* caller.settings;
+  if (area === "confirm-result") {
+    yield* libraryEditor;
+  } else {
+    yield* caller.settings;
+  }
 
   return caller;
 });
@@ -143,6 +153,8 @@ function machineSettings(machine: MachineRecord) {
   };
 }
 
+const ownAreas: readonly Area[] = ["repos", "clients", "preferences", "account"];
+
 const member = (machine: MachineRecord) => ({
   machineId: machine.id,
   name: machineLabel(machine),
@@ -159,8 +171,14 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const groups = yield* MachineGroupStore;
+    const preferences = yield* PreferencesStore;
     const layouts = yield* RepositoryLayoutStore;
     const library = yield* LibrarySettingsStore;
+    const review = yield* reviewSettings;
+    const { privateRevision } = review;
+    const backups = yield* BucketBackups;
+    const sandboxes = yield* SandboxConnections;
+    const placement = yield* SandboxesPlaceStore;
     const github = yield* GithubStore;
     const githubReadings = yield* GithubReadings;
     const tailscale = yield* TailscaleStore;
@@ -192,12 +210,28 @@ export const ActionHandlers = ActionRpcs.toLayer(
       return { groups: yield* groups.all, machines: (yield* machines.all).map(member) };
     });
 
-    const read = Effect.fnUntraced(function* (area: Area, owner: UserId, target?: string) {
-      if (target !== undefined && area !== "machines" && area !== "prices") {
-        return yield* invalid("Only machines and prices take a target.");
+    const read = Effect.fnUntraced(function* (
+      area: Area,
+      owner: UserId,
+      requester: string,
+      target?: string,
+    ) {
+      if (
+        target !== undefined &&
+        area !== "machines" &&
+        area !== "prices" &&
+        area !== "confirm-result"
+      ) {
+        return yield* invalid("Only machines, prices and confirm-result take a target.");
       }
 
       switch (area) {
+        case "clients":
+        case "preferences":
+        case "account":
+        case "confirm-result":
+          return yield* review.personal.read(area, owner, requester, target);
+
         case "repos": {
           const saved = yield* layouts.get(owner);
 
@@ -230,13 +264,37 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const saved = yield* SubscriptionRef.get(github.connection);
 
           if (!saved) {
-            return { current: null, help: "Connect GitHub in Settings > GitHub." };
+            return settingsPage(area, null, privateRevision(area, saved), "ConnectGithub");
           }
+
+          const status = githubStatus(
+            saved,
+            githubReadingsFrom(saved, yield* SubscriptionRef.get(githubReadings)),
+          );
 
           return settingsPage(
             area,
-            { ignored: saved.ignored, owners: yield* availableOwners(saved) },
-            revisionOf(area, saved.ignored),
+            {
+              ignored: saved.ignored,
+              owners: yield* availableOwners(saved),
+              moves: status.moves,
+              connections: status.owners.flatMap(
+                ({ owner: account, token, read: readable, unreadable }) =>
+                  token
+                    ? [
+                        {
+                          owner: account,
+                          login: token.login,
+                          rejected: token.rejected,
+                          expiresAt: token.expiresAt && DateTime.formatIso(token.expiresAt),
+                          read: readable,
+                          unreadable,
+                        },
+                      ]
+                    : [],
+              ),
+            },
+            privateRevision(area, saved),
           );
         }
 
@@ -244,10 +302,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const saved = yield* SubscriptionRef.get(tailscale.connection);
 
           if (!saved) {
-            return { current: null, help: "Connect Tailscale in Settings > Tailscale." };
+            return settingsPage(area, null, privateRevision(area, saved), "ConnectTailscale");
           }
 
-          const { ignored, unpaired } = tailscaleStatus(
+          const { ignored, unpaired, readAt, failure } = tailscaleStatus(
             saved,
             tailscaleReadingsFrom(saved, yield* SubscriptionRef.get(tailscaleReadings)),
             yield* machines.tailscaleNodes,
@@ -257,9 +315,56 @@ export const ActionHandlers = ActionRpcs.toLayer(
             area,
             {
               ignored: saved.ignored,
+              readAt: readAt && DateTime.formatIso(readAt),
+              failed: failure !== null,
               devices: [...ignored, ...unpaired].map(({ nodeId, name }) => ({ nodeId, name })),
             },
-            revisionOf(area, saved.ignored),
+            privateRevision(area, saved),
+          );
+        }
+
+        case "sandboxes": {
+          const saved = yield* review.sandboxState();
+
+          const providers = yield* Effect.forEach(SandboxProvider.literals, (provider, index) =>
+            Effect.gen(function* () {
+              const { failure, reading } = yield* SubscriptionRef.get(sandboxes[provider].readings);
+
+              return {
+                provider,
+                connected: Boolean(saved.providers[index]),
+                failed: Boolean(failure),
+                read: Boolean(reading),
+              };
+            }),
+          );
+
+          return settingsPage(
+            area,
+            { providers, before: saved.before, groups: yield* groups.all },
+            privateRevision(area, saved),
+          );
+        }
+
+        case "backups": {
+          const state = yield* review.backupState();
+
+          const { running, checked, finished, failed, next } = yield* SubscriptionRef.get(
+            backups.progress,
+          );
+
+          return settingsPage(
+            area,
+            {
+              settings: publicPlan(state.settings),
+              encrypted: state.recipient !== null,
+              running: running && { ...running, startedAt: DateTime.formatIso(running.startedAt) },
+              checked: checked && { at: DateTime.formatIso(checked.at) },
+              finished: finished && { at: DateTime.formatIso(finished.at), bytes: finished.bytes },
+              failed: failed && { at: DateTime.formatIso(failed.at) },
+              next: next && DateTime.formatIso(next),
+            },
+            privateRevision(area, state),
           );
         }
 
@@ -299,10 +404,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
       action: SettingAction,
       revision: string,
     ) {
-      const caller = yield* requireSettings;
       const area = areaOf[action._tag];
+      const caller = yield* requireSettings(area);
 
-      if (area !== "repos" && caller.role !== "admin") {
+      if (!ownAreas.includes(area) && area !== "confirm-result" && caller.role !== "admin") {
         return yield* new Denied();
       }
 
@@ -333,6 +438,91 @@ export const ActionHandlers = ActionRpcs.toLayer(
       const edit = machineChanges(record);
 
       switch (action._tag) {
+        case "SetDisplay":
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`select id from users where id=${owner} for update`;
+              yield* caller.settings;
+
+              if (
+                revision !== privateRevision("preferences", yield* review.personal.display(owner))
+              ) {
+                return yield* changed();
+              }
+
+              yield* preferences.update(owner, action.input);
+              yield* note("preferences");
+
+              return yield* sql.afterCommit(notices.publish(owner, ["preferences"]));
+            }),
+          );
+        case "CreateToken":
+        case "UpdateClient":
+        case "RevokeClient":
+        case "ChangePassword":
+        case "LinkGithub":
+        case "UnlinkGithub":
+        case "EnableLibraryScripts":
+        case "ShowPersonalDetails":
+        case "ConfirmResult":
+        case "ConnectGithub":
+        case "DisconnectGithub":
+        case "ConnectTailscale":
+        case "DisconnectTailscale":
+        case "ConnectSandboxes":
+        case "DisconnectSandboxes":
+        case "SetBackups":
+        case "TurnOffBackups":
+        case "BackUpNow":
+        case "ShowBackupKey":
+        case "SetBackupEncryption":
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* lockRequests(owner);
+              yield* requireSettings(area);
+              const found = yield* review.inspect(owner, caller.id, action, "forDecision");
+
+              if (revision !== found.revision) {
+                return yield* changed();
+              }
+
+              if (found.problem) {
+                return yield* invalid(found.problem);
+              }
+
+              return yield* askForApproval(caller, {
+                action: "ChangeSettings",
+                name: found.name,
+                target: action._tag + "/" + found.target,
+                input: { change: action },
+                revision: found.facts,
+                seen: [found.facts],
+              });
+            }),
+          );
+        case "PlaceSandboxes":
+          return yield* placement.place(
+            action.input.before,
+            Effect.fnUntraced(function* () {
+              yield* caller.settings;
+              const next = action.input.before;
+              const saved = yield* review.sandboxState("forDecision");
+
+              if (next !== null && !(yield* groups.all).some(({ id }) => id === next)) {
+                return yield* invalid("Choose a machine group ID or null.");
+              }
+
+              if (revision !== privateRevision(area, saved)) {
+                return yield* changed();
+              }
+
+              if (saved.before !== next) {
+                yield* note("groups");
+              }
+
+              return undefined;
+            }),
+          );
         case "UpdatePrice":
           return yield* update.UpdatePrice(
             action.input,
@@ -414,7 +604,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 return yield* invalid("Ask your person to connect GitHub in Settings > GitHub.");
               }
 
-              yield* check(previous.ignored);
+              yield* caller.settings;
+
+              if (revision !== privateRevision(area, previous)) {
+                return yield* changed();
+              }
 
               if (
                 !previous.ignored.includes(action.input.owner) &&
@@ -436,7 +630,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 );
               }
 
-              yield* check(previous.ignored);
+              yield* caller.settings;
+
+              if (revision !== privateRevision(area, previous)) {
+                return yield* changed();
+              }
 
               const { unpaired } = tailscaleStatus(
                 previous,
@@ -631,12 +829,17 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const sessionsAllowed = editing && (yield* allowed(Effect.asVoid(caller.history)));
 
           const available = [
-            ...(canChangeSettings ? (caller.role === "admin" ? areas : ["repos"]) : []),
+            ...(canChangeSettings
+              ? caller.role === "admin"
+                ? areas.filter((a) => a !== "confirm-result")
+                : ownAreas
+              : []),
+            ...(editing ? ["confirm-result"] : []),
             ...(fleet ? fleetAreasFor(caller.role) : []),
             ...(editing
               ? deletionAreas.filter((area) => area !== "delete-session" || sessionsAllowed)
               : []),
-            ...(fleet || editing || caller.role === "admin" ? [requestsArea] : []),
+            requestsArea,
           ];
 
           if (requested === requestsArea) {
@@ -678,7 +881,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return yield* new Denied();
           }
 
-          return { areas: available, ...(yield* read(area, caller.owner, target)) };
+          return { areas: available, ...(yield* read(area, caller.owner, caller.id, target)) };
         }).pipe(rpcStorage),
       Act: ({ action, revision, input }) => {
         if (Object.hasOwn(PersonalDeletion.cases, action)) {

@@ -42,8 +42,9 @@ const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: reado
   return undefined;
 });
 
-export const issueGrant = Effect.fnUntraced(function* (
+export const saveGrant = Effect.fnUntraced(function* (
   caller: Owner,
+  tokenHash: string,
   {
     id,
     label,
@@ -65,8 +66,6 @@ export const issueGrant = Effect.fnUntraced(function* (
     yield* ProjectStore.use((store) => store.available);
   }
 
-  const token = randomBytes(32).toString("base64url");
-
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* write;
@@ -79,8 +78,8 @@ export const issueGrant = Effect.fnUntraced(function* (
 
       const [created] =
         yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids,settings_write,fleet_actions)
-          values (${id},${owner},${hashGrant(token)},${access},${label},${selected}::text[],${settingsWrite},${fleetActions})
-          on conflict (owner, id) do nothing returning id`;
+          values (${id},${owner},${tokenHash},${access},${label},${selected}::text[],${settingsWrite},${fleetActions})
+          on conflict do nothing returning id`;
 
       if (!created) {
         return yield* conflict;
@@ -97,9 +96,19 @@ export const issueGrant = Effect.fnUntraced(function* (
         },
       });
 
-      return { id, token: Redacted.make(token) };
+      return { id };
     }),
   );
+});
+
+export const issueGrant = Effect.fnUntraced(function* (
+  caller: Owner,
+  change: Extract<GrantChange, { _tag: "IssueGrant" }>,
+) {
+  const token = randomBytes(32).toString("base64url");
+  yield* saveGrant(caller, hashGrant(token), change);
+
+  return { id: change.id, token: Redacted.make(token) };
 });
 
 export const revokeGrant = Effect.fnUntraced(function* (
@@ -135,9 +144,11 @@ export const revokeGrant = Effect.fnUntraced(function* (
   );
 });
 
+type Update = Extract<GrantChange, { _tag: "Update" }>;
+
 export const updateGrant = Effect.fnUntraced(function* (
   caller: Owner,
-  change: Extract<GrantChange, { _tag: "Update" }>,
+  change: Omit<Update, "label"> & { readonly label?: Update["label"] | undefined },
 ) {
   const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
@@ -162,7 +173,8 @@ export const updateGrant = Effect.fnUntraced(function* (
   const previous = grant.projects === "all" ? null : grant.projects;
   const selected = change.projects === "all" ? null : change.projects.toSorted();
   const reselected = previous?.toSorted().join() !== selected?.join();
-  const renamed = grant.label !== change.label;
+  const label = change.label ?? grant.label;
+  const renamed = grant.label !== label;
   const sessionAccessChanged = grant.historyRead !== change.historyRead;
   const fleetChanged = grant.fleetActions !== fleetActions;
   const settingsChanged = grant.settingsWrite !== settingsWrite;
@@ -177,7 +189,7 @@ export const updateGrant = Effect.fnUntraced(function* (
       yield* write;
 
       const [updated] = yield* sql`update project_grants
-        set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
+        set label=${label},project_ids=${selected}::text[],history_read=${change.historyRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
         and access=${grant.access} and project_ids is not distinct from ${previous}::text[]
         returning id`;
@@ -194,7 +206,7 @@ export const updateGrant = Effect.fnUntraced(function* (
           by: requesterOf(caller),
           event: { _tag: "ClientChanged" },
           detail: {
-            ...nameOf(change.label),
+            ...nameOf(label),
             ...(renamed && grant.label !== null && { previousName: grant.label }),
             ...(reselected && { projectsChanged: true }),
             ...(sessionAccessChanged && { sessionAccess: change.historyRead }),

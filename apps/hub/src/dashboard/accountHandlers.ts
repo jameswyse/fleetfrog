@@ -7,15 +7,11 @@ import {
   InvalidImage,
   ManagedByProvider,
   NotSignedIn,
-  WrongPassword,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { confirmPassword } from "../auth/confirmPassword.ts";
-import { DashboardSessions } from "../auth/dashboardSessions.ts";
-import { LoginThrottle } from "../auth/loginThrottle.ts";
-import { hashPassword } from "../auth/passwords.ts";
+import { preparePasswordChange } from "../auth/preparePasswordChange.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -33,8 +29,7 @@ export const AccountHandlers = AccountRpcs.toLayer(
     const preferences = yield* PreferencesStore;
     const repositoryLayouts = yield* RepositoryLayoutStore;
     const auth = yield* AuthSettingsStore;
-    const throttle = yield* LoginThrottle;
-    const dashboardSessions = yield* DashboardSessions;
+    const preparePassword = yield* preparePasswordChange;
     const audit = yield* AuditLog;
     const sql = yield* SqlClient.SqlClient;
 
@@ -121,28 +116,16 @@ export const AccountHandlers = AccountRpcs.toLayer(
           const { sessionHash } = yield* signedIn;
           const record = yield* ownRecord;
 
-          yield* confirmPassword(record, currentPassword).pipe(
-            Effect.provideService(LoginThrottle, throttle),
+          const { save } = yield* preparePassword(
+            record,
+            sessionHash,
+            currentPassword,
+            newPassword,
+            recordOwnChange(record, "Password"),
           );
 
-          const replacement = yield* hashPassword(newPassword);
-
-          return yield* auth.modifyEffect((latest) =>
-            Effect.gen(function* () {
-              if (!(yield* users.passwordIsCurrent(record))) {
-                return yield* new WrongPassword();
-              }
-
-              yield* users
-                .setPasswordHash({ userId: record.id, passwordHash: replacement })
-                .pipe(
-                  Effect.andThen(recordOwnChange(record, "Password")),
-                  Effect.andThen(dashboardSessions.endForUser(record.id, { except: sessionHash })),
-                  missingUserAsSignedOut,
-                );
-
-              return [undefined, latest] as const;
-            }),
+          yield* auth.modifyEffect((latest) =>
+            save.pipe(Effect.as([undefined, latest] as const), missingUserAsSignedOut),
           );
         }).pipe(rpcStorage),
     };

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
@@ -41,6 +43,42 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const run = (...args: string[]) => spawner.string(cliProcess(args, { env }));
+
+      for (const [area, field] of [
+        ["account", "link=true"],
+        ["github", "owner=null"],
+        ["tailscale", "connect=true"],
+        ["sandboxes", "provider=boat"],
+        ["backups", "encrypted=true"],
+      ] as const) {
+        const result = yield* run("settings", "set", area, field, "--yes");
+        assert(result.includes("ApprovalRequested"), area);
+        assert(result.includes("/approve/"));
+      }
+
+      yield* run("settings", "set", "preferences", "fahrenheit=true", "--yes");
+      assert.match((yield* client("Actions", { area: "preferences" })).current, {
+        fahrenheit: true,
+      });
+
+      const editor = yield* grant(owner, "edit");
+      const projectId = randomUUID();
+      yield* editor.client("Create", { projectId, name: "Orchard", commandId: randomUUID() });
+
+      const { recordId } = yield* editor.client("Record", {
+        projectId,
+        commandId: randomUUID(),
+        kind: "result",
+        title: "Checked the timers",
+      });
+
+      const confirm = yield* spawner.string(
+        cliProcess(["settings", "set", "confirm-result", "--target", recordId, "--yes"], {
+          env: editor.env,
+        }),
+      );
+
+      assert(confirm.includes("/approve/"));
 
       const typo = yield* cliProcess(["settings", "list", "scannning"], { env });
       assert.equal<number>(yield* typo.exitCode, 2);

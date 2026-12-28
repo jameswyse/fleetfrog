@@ -16,6 +16,7 @@ import { LibraryKindName } from "../library/libraryItem.ts";
 import { Id } from "../projects/projectFields.ts";
 import { Changes } from "./changeTopic.ts";
 import { ClientAuthentication } from "./clientRpcs.ts";
+import { ApprovalInput, SettingReview } from "./settingApproval.ts";
 
 export const approvalPath = <const Id extends string>(id: Id) => `/approve/${id}` as const;
 
@@ -86,6 +87,7 @@ export const TrashedItem = Schema.Struct({
 export type TrashedItem = typeof TrashedItem.Type;
 
 export const ApprovalFindings = Schema.TaggedUnion({
+  ChangeSettings: SettingReview,
   DeleteCopy: {
     ...inspectedFolder,
     sizeBytes: Count,
@@ -237,6 +239,7 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    tokenCreated: Schema.optionalKey(Schema.Literal(true)),
     ...approved,
     batchId: Schema.NullOr(BatchId),
     outcome: Schema.NullOr(ActionOutcome),
@@ -249,10 +252,18 @@ export const Approval = Schema.TaggedUnion({
 export type Approval = typeof Approval.Type;
 export type WaitingApproval = typeof Approval.cases.Waiting.Type;
 
+export class SettingRejected extends Schema.TaggedError<
+  SettingRejected,
+  { readonly brand: unique symbol }
+>()("SettingRejected", {
+  message: Schema.String,
+}) {}
+
 export const ApprovalRpcs = RpcGroup.make(
   Rpc.make("WatchApproval", { payload: { id: Schema.String }, success: Approval, stream: true }),
   Rpc.make("Approve", {
-    payload: { id: Schema.String, revision: Schema.String },
+    payload: ApprovalInput,
+    error: SettingRejected,
     success: Approval,
   }).annotate(Changes, ["saves", "sessions"]),
   Rpc.make("Decline", { payload: { id: Schema.String }, success: Approval }),

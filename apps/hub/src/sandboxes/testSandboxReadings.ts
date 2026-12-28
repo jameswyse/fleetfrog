@@ -47,7 +47,11 @@ export const testSandboxReadings = Effect.fnUntraced(function* (providers: TestP
       );
 
     return {
-      store: { connection, save: () => Effect.die("These tests don't save connections.") },
+      store: {
+        connection,
+        readForUpdate: SubscriptionRef.get(connection),
+        save: () => Effect.die("These tests don't save connections."),
+      },
       readings,
       until,
       current: SubscriptionRef.get(readings),

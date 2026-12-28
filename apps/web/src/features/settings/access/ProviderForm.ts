@@ -57,8 +57,8 @@ const Message = UiSchema.TaggedEnum({
   InvalidFields: { errors: Schema.NonEmptyArray(ErrorField) },
   Submitted: { settings: Settings },
   Failed: { message: Schema.String },
-  Saved: { turnedOff: Schema.Boolean },
-  RequestedSignIn: {},
+  Saved: {},
+  RequestedSignIn: { setup: Schema.String },
 });
 
 const decode = Schema.decodeUnknownOption(Settings);
@@ -96,21 +96,21 @@ function submit({ fields }: Html.SubmitPayload) {
 }
 
 export class SaveProvider extends Command.Service<SaveProvider>()("web/SaveProvider", {
-  args: { settings: Schema.toType(OidcInput), enable: Schema.Boolean },
+  args: { settings: Schema.toType(OidcInput) },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
       (hub) =>
-        ({ settings, enable }) =>
+        ({ settings }) =>
           hub
             .write((client) => client.SetOidcSettings({ patch: settings }))
             .pipe(
               Effect.match({
                 onFailure: ({ message }) => Message.Failed({ message }),
-                onSuccess: ({ turnedOff }) =>
-                  enable && !turnedOff ? Message.RequestedSignIn() : Message.Saved({ turnedOff }),
+                onSuccess: ({ setup }) =>
+                  setup === null ? Message.Saved() : Message.RequestedSignIn({ setup }),
               }),
             ),
     ),
@@ -137,6 +137,7 @@ const Model = Schema.Struct({
   draft: Schema.Record(Field, Schema.optionalKey(Schema.String)),
   errors: Schema.Array(ErrorField),
   pending: Schema.Boolean,
+  setup: Schema.String,
   result: Schema.String,
   ok: Schema.Boolean,
   revision: Schema.Int,
@@ -146,7 +147,6 @@ export const ProviderForm = Html.component({
   name: "ProviderForm",
   props: Schema.Struct({
     settings: AuthSettingsView,
-    turningOn: Schema.Boolean,
     origin: Schema.String,
   }),
   model: Model,
@@ -157,6 +157,7 @@ export const ProviderForm = Html.component({
       draft: {},
       errors: [],
       pending: false,
+      setup: "",
       result: "",
       ok: false,
       revision: 0,
@@ -186,22 +187,19 @@ export const ProviderForm = Html.component({
           : $.evolve({ errors: [], result: "", pending: true }).run(
               SaveProvider.make({
                 settings: changedSettings(settings, $.props.settings.oidc),
-                enable: $.props.turningOn,
               }),
             ),
       Failed: ($, { message }) =>
         $.evolve({ pending: false, errors: [], result: message, ok: false }),
-      Saved: ($, { turnedOff }) =>
+      Saved: ($) =>
         $.evolve({
           pending: false,
-          result: turnedOff
-            ? "Saved. OpenID Connect is off and all other sessions ended. Turn it back on under Sign-in."
-            : "Saved. Connected to the provider.",
+          result: "Saved.",
           ok: true,
           ...savedFields($.model.revision),
         }),
-      RequestedSignIn: ($) =>
-        $.evolve(savedFields($.model.revision)).run(
+      RequestedSignIn: ($, { setup }) =>
+        $.evolve({ setup }).run(
           HtmlCommand.requestSubmit(activate, ({ submitted }) =>
             submitted
               ? Component.noop
@@ -210,7 +208,7 @@ export const ProviderForm = Html.component({
         ),
     },
     view: (h, model) => {
-      const { settings, turningOn } = h.props;
+      const { settings } = h.props;
       const saved = settings.oidc;
 
       const field = (key: typeof Field.Type) => ({
@@ -221,7 +219,7 @@ export const ProviderForm = Html.component({
 
       const name = field("providerName").value.trim() || "your provider";
 
-      const label = turningOn ? "Save and sign in with " + name : "Save";
+      const label = settings.provider ? "Save" : "Sign in and save";
 
       const error = (key: keyof typeof refs) => model.errors.find((e) => e.field === key)?.message;
 
@@ -236,16 +234,16 @@ export const ProviderForm = Html.component({
           .class("space-y-8")
           .on("submit", submit)
           .children(
-            turningOn &&
+            !settings.provider &&
               h.p
                 .class("rounded-xl border border-line bg-surface px-5 py-4 max-xs:px-3 text-sm")
                 .children(
-                  "To turn on OpenID Connect, sign in through your provider with this admin account after saving.",
+                  "Sign in with this admin account to save your settings and turn on OpenID Connect. If you haven't linked it yet, use the same email address at your provider.",
                 ),
             settings.provider &&
               caution(
                 h,
-                "Check that you can sign in another way first. Changing anything here except the name and icon turns off OpenID Connect and ends all other sessions.",
+                "Changing anything except the name or icon requires another way to sign in. Sign in with this admin account through the provider to save the changes and end all other sessions.",
               ),
             SettingsSection(h, {
               title: "Provider",
@@ -353,9 +351,12 @@ export const ProviderForm = Html.component({
               }).children(model.pending ? "Checking…" : label),
             ),
           ),
-        h.form
-          .ref(activate)
-          .attrs({ method: "post", action: "/auth/oidc/activate", hidden: "", rel: "external" }),
+        h.form.ref(activate).attrs({
+          method: "post",
+          action: `/auth/oidc/activate?setup=${encodeURIComponent(model.setup)}`,
+          hidden: "",
+          rel: "external",
+        }),
       );
     },
   })

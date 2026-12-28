@@ -25,6 +25,7 @@ import {
 } from "../history/testHistory.ts";
 import { sessionLibrary } from "../history/testSessions.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
+import { areas as settingsAreas } from "./settingActions.ts";
 import { installation, openInstallation } from "./testInstallation.ts";
 import { bearer, connect, reply } from "./testMcpClient.ts";
 
@@ -710,7 +711,7 @@ test(
         "actions-run",
         "target",
         "revision",
-        "scanning",
+        ...settingsAreas,
         ...fleetAreas,
         ...deletionAreas,
         requestsArea,

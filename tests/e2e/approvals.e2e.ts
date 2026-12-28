@@ -425,3 +425,135 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] connection credentials and the backup key stay with the person approving",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    const ask = async (area: string, action: string, input: Schema.JsonObject) => {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", { action, revision, input }),
+      );
+
+      await browser.goto(result.link);
+    };
+
+    try {
+      await ask("github", "ConnectGithub", { owner: null });
+      await expect(
+        screen.getByRole("link", { name: "Create a token on GitHub (opens in a new tab)" }),
+      ).toBeVisible();
+      await screen.getByLabel("Token", { exact: true }).fill("invalid");
+      await button(screen, "Approve").click();
+      await expect(
+        screen.getByText("Check the credential and its permissions, then try again."),
+      ).toBeVisible();
+      await button(screen, "Decline").click();
+      await expect(screen.getByRole("heading", { name: "Request declined" })).toBeVisible();
+
+      await ask("backups", "SetBackupEncryption", { encrypted: true });
+      await button(screen, "Review backup key").click();
+      await screen
+        .getByRole("checkbox", { name: "I've saved this key somewhere other than this hub" })
+        .check();
+      await button(screen, "Approve and encrypt").click();
+      await expect(screen.getByText("Settings saved")).toBeVisible();
+      await ask("backups", "ShowBackupKey", { showKey: true });
+      await button(screen, "Approve and show key").click();
+      await expect(button(screen, "Copy key")).toBeVisible();
+      await browser.keyboard.press("Escape");
+      await expect(button(screen, "Copy key")).not.toBeVisible();
+      const status = await client.call("actions-list", { area: "backups" });
+      expect(JSON.stringify(status).includes("AGE-SECRET-KEY")).toBe(false);
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] a new token is available only on the page that issued it",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "clients" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "CreateToken",
+          revision,
+          input: {
+            label: "Garden planner",
+            projects: "all",
+            settingsWrite: false,
+            fleetActions: false,
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await expect(screen.getByText("Garden planner")).toBeVisible();
+      await expect(screen.getByText("All, including future projects")).toBeVisible();
+      await expect(screen.getByText("Read only")).toBeVisible();
+      await button(screen, "Approve").click();
+      await expect(button(screen, "Copy token")).toBeVisible();
+      await browser.goto(result.link);
+      await expect(screen.getByText("You can check the result in Settings.")).toBeVisible();
+      await expect(button(screen, "Copy token")).not.toBeVisible();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] a client turning off Library scripts stops them on a page that just enabled them",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const file = path.join(fleet.directory, "index.html");
+      writeFileSync(
+        file,
+        '<h1>Off</h1><script>document.querySelector("h1").textContent = "On";</script>',
+      );
+      await browser.goto(fleet.url + "/library");
+      await button(screen, "Save item").first().click();
+      const dialog = screen.getByRole("dialog", { name: "Save item" });
+      await dialog.getByLabel("Choose files").setInputFiles([file]);
+      await dialog.getByRole("textbox", { name: "Title" }).fill("Script check");
+      await dialog.getByRole("button", { name: "Save item", exact: true }).click();
+      await button(screen, "Enable scripts").click();
+      const frame = browser.frameLocator("iframe[title='Script check: index.html']");
+      await expect(frame.getByRole("heading")).toHaveText("On");
+
+      const { revision } = Schema.decodeUnknownSync(Page)(
+        await client.call("actions-list", { area: "preferences" }),
+      );
+
+      await client.call("actions-run", {
+        action: "SetDisplay",
+        revision,
+        input: { libraryScripts: false },
+      });
+      await expect(frame.getByRole("heading")).toHaveText("Off");
+      await expect(button(screen, "Enable scripts")).toBeVisible();
+    } finally {
+      await client.close();
+    }
+  },
+);

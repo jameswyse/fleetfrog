@@ -15,6 +15,7 @@ import { revisionOf } from "../client/settingActions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
@@ -73,7 +74,15 @@ const decodeStates = Schema.decodeUnknownEffect(
       action: ApprovalAction,
       name: Schema.String,
       machine: Schema.NullOr(Schema.String),
-      state: Schema.Literals(["Waiting", "Running", "Done", "Failed", "Declined", "Expired"]),
+      state: Schema.Literals([
+        "Waiting",
+        "Running",
+        "Done",
+        "BackupRequested",
+        "Failed",
+        "Declined",
+        "Expired",
+      ]),
       requested_at: Schema.DateTimeUtcFromDate,
       expires_at: Schema.DateTimeUtcFromDate,
       batch_id: Schema.NullOr(BatchId),
@@ -113,6 +122,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly machine?: string;
     readonly input:
       | { readonly reason?: string }
+      | { readonly change: RequestedSetting; readonly reason?: never }
       | { readonly session: string; readonly reason?: never };
     readonly revision: string;
     readonly seen: ReadonlyArray<string>;
@@ -148,9 +158,11 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     },
     help:
       "Nothing has changed yet. " +
-      (deletion
-        ? `Give your person the link and say "Open this link to review whether to permanently delete ${deletion}."`
-        : "Give your person the link, so they can review this and decide.") +
+      (action === "ChangeSettings"
+        ? `Tell your person: "Open this link to review and approve the request: ${name}." Never ask for or send credentials in chat.`
+        : deletion
+          ? `Give your person the link and say "Open this link to review whether to permanently delete ${deletion}."`
+          : "Give your person the link, so they can review this and decide.") +
       " Then give the request ID as target in the requests area to check what they decided.",
   });
 
@@ -219,6 +231,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
         when r.action='DeleteProject' then coalesce(${projectDeletion(sql)},'Done')
+        when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag'='BackUpNow' then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
         else 'Failed' end as state
@@ -246,7 +259,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
       expiresAt: DateTime.formatIso(request.expires_at),
       ...(request.batch_id !== null && { batchId: request.batch_id }),
     })),
-    help: "Your requests for approval from the last 7 days. If one has a batchId, give it as target in the batch area for details. Ask again only if your person still wants it.",
+    help: "Your requests for approval from the last 7 days. BackupRequested means the run was requested. Check the backups area for a new successful upload before relying on it. If one has a batchId, give it as target in the batch area for details. Ask again only if your person still wants it.",
   };
 });
 
@@ -258,7 +271,7 @@ export const findRequest = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
-      r.seen_json,r.requested_at,r.expires_at,r.expires_at<=now() as expired,r.decision,
+      r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,case when r.action='DeleteProject' and r.decision='Approved' then ${projectDeletion(sql)} end as project_deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read
         when 'DeleteProject' then g.access='edit'
@@ -266,6 +279,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
         when 'EmptyTrashAutomatically' then g.settings_write
+        when 'ChangeSettings' then case when r.input_json::json->'change'->>'_tag'='ConfirmResult' then g.access='edit' else g.settings_write end
         else g.fleet_actions end as permitted
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner

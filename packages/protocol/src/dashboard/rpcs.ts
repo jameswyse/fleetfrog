@@ -545,7 +545,7 @@ export const AuthenticationRpcs = RpcGroup.make(
   }),
   Rpc.make("SetOidcSettings", {
     payload: { patch: OidcInput },
-    success: Schema.Struct({ turnedOff: Schema.Boolean }),
+    success: Schema.Struct({ setup: Schema.NullOr(Schema.String) }),
     error: ProviderRejected,
   }),
 )
