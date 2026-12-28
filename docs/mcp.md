@@ -12,6 +12,8 @@ You don't need to install anything on the agent's computer.
 
 ## Connect a client
 
+If you use an older client or FleetFrog CLI, update it before signing in. Access lasts 15 minutes and your client renews it automatically. After 90 days without renewal, [sign in again](#sign-in-again).
+
 1. In FleetFrog, open **Settings › Clients** and choose **Copy address**. It looks like `https://hub.example.com/mcp`.
 2. Add that address to your client. It opens a FleetFrog page in your browser.
 3. Choose what the client can do, then **Allow access**.
@@ -41,7 +43,17 @@ In [Executor](https://executor.sh), add an app **From an MCP server** and enter 
 
 ### Other clients
 
-Use a client that supports Streamable HTTP, OAuth with dynamic client registration and refresh tokens. Access lasts 15 minutes. Your client renews it automatically. After 90 days without a renewal, sign in again. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+Use a client that supports Streamable HTTP and OAuth with refresh tokens. It can register directly with the hub or publish a client ID metadata document. For a metadata document, the hub needs direct HTTPS access to the client's site. If the hub can't reach it, [use a token](#use-a-token-instead).
+
+Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+
+## Sign in again
+
+To reconnect after access expires or you revoke it, use the server name you chose. These examples use `fleetfrog`.
+
+- In **Claude Code**, run `claude mcp login fleetfrog`.
+- In **Codex**, run `codex mcp login fleetfrog`.
+- In **Cursor**, open **Cursor Settings › Tools & MCP**, choose FleetFrog and select **Authenticate**. If you only see **Logout**, select it under **Environments › Local**, quit Cursor and reopen it. Return to **Tools & MCP** and select **Authenticate**.
 
 ## Choose what a client can do
 
