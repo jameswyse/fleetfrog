@@ -143,6 +143,8 @@ A provider can reuse a tool call's ID in one session, so the agent identifies ea
 
 Undo adds a row and removes nothing, so FleetFrog keeps the messages that were undone.
 
+Resuming a subagent reuses its ID. FleetFrog distinguishes runs by task ID. For swarm runs without a task ID, it uses the subagent ID, parent call and start time.
+
 A fork starts with a copy of the original's rows, with their IDs and times, and then a `forked` row. The agent sends the usage of the copied rows too. A response's key is its step's `uuid` and time, which are the same in both sessions, so the hub counts it once.
 
 ### Kimi Code's tokens and models
