@@ -63,7 +63,7 @@ Saving a folder skips hidden entries and symbolic links inside it. Downloading l
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 
-`fleetfrog settings about` shows the hub's version and how many machines it has, as **Settings › About** does. For admins it adds when the hub was first installed, how many people use it, and the PostgreSQL version and size of its database.
+`fleetfrog settings about` shows the hub's version and how many machines it has, as **Settings › About** does. For admins it adds when the hub was first installed, how many people use it, and the PostgreSQL version and size of its database. Admins can check for a new version with `fleetfrog settings updates`.
 
 Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. To pair a new machine, give both choices explicitly, such as `fleetfrog settings set pairing purpose=null 'features={"repositories":true,"sessions":false}'`. Use `machines` with the machine ID to reconnect it or change session collection.
 

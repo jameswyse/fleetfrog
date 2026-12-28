@@ -53,6 +53,7 @@ const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id:
 const hubEnvironment = (database: string, dataDirectory: string) => ({
   FLEETFROG_DATABASE_URL: database,
   FLEETFROG_DATA_DIR: dataDirectory,
+  FLEETFROG_CHECK_FOR_RELEASES: "false",
 });
 
 const startHub = Effect.fnUntraced(function* (database: string, dataDirectory: string) {

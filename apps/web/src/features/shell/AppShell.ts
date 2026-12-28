@@ -311,6 +311,7 @@ export const AppShell = Html.component({
                               user,
                               version: fleet?.hubVersion ?? null,
                               commit: fleet?.hubCommit ?? null,
+                              newerVersion: fleet?.newerVersion ?? null,
                               colorScheme: loaded?.preferences.colorScheme ?? "system",
                             },
                           }),

@@ -1,12 +1,13 @@
 import { Deferred, Effect, Layer, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { HubRequestFailed } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
+import { admin } from "#/rpc/testDashboard.ts";
 import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
@@ -14,6 +15,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesService } from "../preferences/PreferencesService.ts";
 import { UserMenu } from "./UserMenu.ts";
+
+const unknownVersion = { version: null, commit: null, newerVersion: null };
 
 const signedIn = {
   _tag: "SignedIn",
@@ -112,7 +115,7 @@ test(
 
       const play = yield* playWithToasts((h) =>
         UserMenu(h, {
-          props: { user: before.user, colorScheme: "system", version: null, commit: null },
+          props: { ...unknownVersion, user: before.user, colorScheme: "system" },
         }),
       );
 
@@ -143,8 +146,9 @@ test(
       assert.deepEqual(yield* session.current, before);
     }).pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           sessions(() => (++attempts === 1 ? Effect.never : Effect.void)),
+          Layer.mock(Hub, {}),
           Layer.succeed(PreferencesService, {
             current: Effect.succeed(defaultPreferences),
             changes: Stream.empty,
@@ -165,10 +169,11 @@ test(
       const menu = HtmlLocator.role("button", { name: "Preferences" });
 
       const play = yield* playWithToasts((h) =>
-        UserMenu(h, { props: { user: null, colorScheme: "system", version: null, commit: null } }),
+        UserMenu(h, { props: { ...unknownVersion, user: null, colorScheme: "system" } }),
       ).pipe(
         Effect.provide(
           Layer.mergeAll(
+            Layer.mock(Hub, {}),
             Layer.mock(SessionService, {}),
             Layer.mock(PreferencesService, { change: () => Deferred.await(decision) }),
           ).pipe(Layer.provideMerge(TestHost.layer())),
@@ -182,5 +187,32 @@ test(
       yield* play.expect(noticeSaying("Couldn't save your theme")).toExist();
       assert(play.root.query(noticeSaying("Couldn't save your theme")));
     }),
+  ),
+);
+
+test(
+  "admins and hubs without sign-in can check for updates from the menu, and regular users can't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const current = { colorScheme: "system", version: "1.1.0", commit: null } as const;
+
+      for (const [user, offered] of [
+        [null, 1],
+        [admin, 1],
+        [{ ...admin, role: "user" }, 0],
+      ] as const) {
+        const play = yield* HtmlPlay.make(UserMenu, { ...current, newerVersion: null, user });
+        yield* play.click(HtmlLocator.role("button"));
+        const check = HtmlLocator.role("button", { name: "Check for updates" });
+        assert.equal(play.root.all(check).length, offered);
+      }
+    }).pipe(
+      Effect.provide([
+        TestHost.layer(),
+        Layer.mock(Hub, {}),
+        Layer.mock(SessionService, {}),
+        Layer.mock(PreferencesService, {}),
+      ]),
+    ),
   ),
 );
