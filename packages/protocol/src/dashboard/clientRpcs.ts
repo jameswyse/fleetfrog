@@ -7,6 +7,7 @@ import {
   FailedCalls,
   FailedCallsRead,
 } from "../domain/activityReport.ts";
+import { ActiveAlert } from "../domain/alert.ts";
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
@@ -268,6 +269,7 @@ export const ProjectRpcs = RpcGroup.make(
     success: Schema.Array(RepositoryCopies),
     error: ProjectsUnavailable,
   }),
+  Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadMachines", {
     payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },
     success: Schema.Array(VisibleMachine),

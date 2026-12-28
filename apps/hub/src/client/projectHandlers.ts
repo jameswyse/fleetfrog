@@ -3,11 +3,13 @@ import { DateTime, SubscriptionRef, Effect, Option, PubSub, Schema, Stream } fro
 import {
   ProjectRpcs,
   CurrentCaller,
+  Denied,
   EditRejection,
   LiveProjects,
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { Alerts } from "../alerts/alerts.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
@@ -75,6 +77,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
+    const alerts = yield* Alerts;
     const users = yield* UserStore;
     const preferences = yield* PreferencesStore;
     const github = yield* GithubStore;
@@ -162,6 +165,20 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             visibleRepositories(fleet, snapshot, selection),
           ),
         ),
+      ReadAlerts: () =>
+        Effect.gen(function* () {
+          const caller = yield* CurrentCaller;
+
+          if (caller.role !== "admin") {
+            return yield* new Denied();
+          }
+
+          if (caller._tag === "Grant") {
+            yield* caller.settings;
+          }
+
+          return yield* alerts.current({ role: caller.role, signedIn: true });
+        }),
       ReadMachines: ({ machine }) =>
         read.pipe(
           Effect.map(({ fleet, snapshot }) =>

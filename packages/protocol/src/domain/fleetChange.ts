@@ -9,20 +9,8 @@ import { RepositoryKey } from "./repositoryIdentity.ts";
 
 import type { FleetMachine, FleetParts, GroupedCheckouts } from "./buildFleet.ts";
 
-const {
-  hubVersion,
-  hubCommit,
-  newerVersion,
-  failedBackup,
-  rejectedGithubOwners,
-  githubTokenExpiries,
-  tailscaleFailure,
-  groups,
-  polling,
-  cleanup,
-  automation,
-  prices,
-} = Fleet.fields;
+const { hubVersion, hubCommit, newerVersion, groups, polling, cleanup, automation, prices } =
+  Fleet.fields;
 
 export const fleetViewHeader = "x-fleetfrog-view";
 
@@ -43,15 +31,11 @@ export const FleetChange = Schema.Struct({
   hubVersion,
   hubCommit,
   newerVersion,
-  failedBackup,
   groups,
   polling,
   cleanup,
   automation,
   prices,
-  rejectedGithubOwners,
-  githubTokenExpiries,
-  tailscaleFailure,
   changedPullRequests: Schema.Array(PullRequestReading),
   removedPullRequests: Schema.Array(RepositoryKey),
   changedMachines: Schema.Array(MachineChange),

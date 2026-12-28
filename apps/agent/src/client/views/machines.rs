@@ -6,7 +6,9 @@ use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
 
-pub const NEARLY_FULL: f64 = 0.9;
+const NEARLY_FULL: f64 = 0.9;
+const NEARLY_FULL_AT_ANY_SIZE: f64 = 0.97;
+const PLENTY_FREE: f64 = 100e9;
 
 #[derive(Deserialize)]
 struct Machines {
@@ -129,11 +131,16 @@ impl Disk {
         }
     }
 
+    fn nearly_full(&self) -> bool {
+        self.used() >= NEARLY_FULL_AT_ANY_SIZE
+            || (self.used() >= NEARLY_FULL && self.free() < PLENTY_FREE)
+    }
+
     fn cell(&self, detailed: bool) -> Cell {
         let used = self
             .used_percent
             .map_or_else(String::new, |used| format!("{used}% used · "));
-        let nearly_full = self.used() >= NEARLY_FULL;
+        let nearly_full = self.nearly_full();
         let warning = if nearly_full { "nearly full · " } else { "" };
         let free = bytes(self.free());
         let space = if detailed {
@@ -148,7 +155,7 @@ impl Disk {
 fn fullest(disks: &[Disk]) -> Option<&Disk> {
     disks
         .iter()
-        .filter(|disk| disk.used() >= NEARLY_FULL)
+        .filter(|disk| disk.nearly_full())
         .max_by(|a, b| a.used().total_cmp(&b.used()))
         .or_else(|| disks.iter().find(|disk| disk.holds_home))
         .or(disks.first())

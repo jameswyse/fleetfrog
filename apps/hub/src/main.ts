@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect";
 import { keepTrashEmptied } from "./actions/emptyOldTrash.ts";
 import { AgentServer } from "./agents/agentServer.ts";
 import { keepAgentsUpdated } from "./agents/keepAgentsUpdated.ts";
+import { keepAlertsCurrent } from "./alerts/keepAlertsCurrent.ts";
 import { announceAccess } from "./auth/announceAccess.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
@@ -39,12 +40,15 @@ const DoChores = Layer.effectDiscard(
   Effect.all([Effect.forkScoped(keepAgentsUpdated), Effect.forkScoped(keepTrashEmptied)]),
 );
 
+const WatchForAlerts = Layer.effectDiscard(Effect.forkScoped(keepAlertsCurrent));
+
 const Servers = Layer.mergeAll(
   AgentServer,
   DashboardServer,
   BackUpToBucket,
   ReadConnections,
   DoChores,
+  WatchForAlerts,
 ).pipe(Layer.provide(Layer.effectDiscard(announceAccess)));
 
 const PairedHub = Layer.effectDiscard(Effect.forkScoped(finishUpgradeCopy)).pipe(
@@ -52,7 +56,7 @@ const PairedHub = Layer.effectDiscard(Effect.forkScoped(finishUpgradeCopy)).pipe
   Layer.provideMerge(Servers),
 );
 
-const DemoHub = DashboardServer.pipe(
+const DemoHub = Layer.merge(DashboardServer, WatchForAlerts).pipe(
   Layer.provide(VisitorSignedIn),
   Layer.provide(DemoWork),
   Layer.provide(DemoFleet.layer),

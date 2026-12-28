@@ -16,6 +16,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { inspectCheckout } from "../agents/inspectCheckout.ts";
+import { Alerts } from "../alerts/alerts.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
@@ -43,6 +44,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const feed = yield* FleetFeed;
+    const alerts = yield* Alerts;
     const checkouts = yield* CheckoutStore;
     const presence = yield* DashboardPresence;
     const notices = yield* ChangeNotices;
@@ -102,10 +104,6 @@ export const FleetHandlers = FleetRpcs.toLayer(
               ? changes
               : Stream.map(changes, (change) => ({
                   ...change,
-                  failedBackup: null,
-                  rejectedGithubOwners: [],
-                  githubTokenExpiries: [],
-                  tailscaleFailure: null,
                   changedMachines: change.changedMachines.map((changed) => ({
                     ...changed,
                     machine: { ...changed.machine, tailscale: null },
@@ -115,6 +113,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
             return view === "batched" ? batchFleetChanges(visible) : visible;
           }),
         ).pipe(streamStorage),
+      WatchAlerts: () =>
+        Stream.unwrap(
+          CurrentViewer.useSync((viewer) =>
+            alerts.watch({ role: viewerRole(viewer), signedIn: viewer._tag === "SignedIn" }),
+          ),
+        ),
       StayPresent: () => presence.watch,
       WatchGridSessions: () =>
         Stream.unwrap(

@@ -131,6 +131,7 @@ test(
       providers.boat.sandboxes.push({ name: "sprout", awakeSince: "2026-12-06T08:00:00Z" });
       yield* TestClock.adjust("10 seconds");
       const pending = yield* Effect.forkScoped(list);
+      yield* boat.until(({ reading }) => reading?.awake.length === 2);
       yield* TestClock.adjust("15 seconds");
       const result = yield* Fiber.join(pending);
       assert.equal(result.boat.reading?.awake.length, 2);
@@ -164,6 +165,31 @@ test(
       const answer = yield* Fiber.join(waiting);
       assert.equal(answer.reading, null);
       assert.match(answer.failure?.message ?? "", /connection changed/);
+    }),
+  ),
+);
+
+test(
+  "without a dashboard open, a provider is read at once, then hourly, and every ten minutes while it fails",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const service = testExeDev("exe1.seed", [{ name: "trellis", status: "paused" }]);
+      const { exeDev } = yield* testSandboxReadings({ exeDev: service });
+      yield* exeDev.until(({ reading }) => reading !== null);
+      const readsAfterOne = service.requests.length;
+
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(service.requests.length, readsAfterOne);
+
+      service.refuseWith(500, "ls");
+      yield* TestClock.adjust("1 minute");
+      yield* exeDev.until(({ failure }) => failure !== null);
+
+      service.answerAgain();
+      yield* TestClock.adjust("9 minutes");
+      assert.notEqual((yield* exeDev.current).failure, null);
+      yield* TestClock.adjust("1 minute");
+      yield* exeDev.until(({ failure }) => failure === null);
     }),
   ),
 );

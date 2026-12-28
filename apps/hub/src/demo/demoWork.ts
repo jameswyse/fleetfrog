@@ -7,6 +7,7 @@ import { UsageCounter } from "../usage/usageCounter.ts";
 import { seedClient } from "./demoClient.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { seedRecords } from "./demoRecords.ts";
+import { seedAlerts } from "./seedAlerts.ts";
 import { seedAuditLog } from "./seedAuditLog.ts";
 import { seedLibrary } from "./seedLibrary.ts";
 import { seedProjects } from "./seedProjects.ts";
@@ -23,6 +24,7 @@ export const DemoWork = Layer.effectDiscard(
       { concurrency: 2 },
     );
     yield* seedClient;
+    yield* seedAlerts;
     yield* seedAuditLog;
     yield* UsageCounter.use(({ countStale }) => countStale);
     yield* SessionDescriber.use(({ describeUnread }) => describeUnread);

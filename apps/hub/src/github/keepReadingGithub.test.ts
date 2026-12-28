@@ -146,24 +146,27 @@ const setUp = Effect.fnUntraced(function* (
 });
 
 test(
-  "GitHub hears nothing until a dashboard opens, then every two minutes while it stays open",
+  "GitHub is read hourly, and every two minutes while a dashboard is open",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, requests, settled } = yield* setUp(["orchard/pump"]);
-      yield* TestClock.adjust("1 day");
-      assert.equal(requests.length, 0);
-
-      const dashboard = yield* open;
       yield* settled(1);
-      yield* TestClock.adjust("119 seconds");
+      yield* TestClock.adjust("59 minutes");
       assert.equal(requests.length, 1);
 
-      yield* TestClock.adjust("1 second");
+      const dashboard = yield* open;
       yield* settled(2);
+      yield* TestClock.adjust("119 seconds");
+      assert.equal(requests.length, 2);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled(3);
 
       yield* Fiber.interrupt(dashboard);
-      yield* TestClock.adjust("1 day");
-      assert.equal(requests.length, 2);
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(requests.length, 3);
+      yield* TestClock.adjust("1 minute");
+      yield* settled(4);
     }),
   ),
 );
@@ -289,6 +292,45 @@ test(
       assert.deepEqual(yield* numbers("orchard/gate"), [1]);
       assert.deepEqual(yield* numbers("orchard/pump"), [3]);
       assert.deepEqual(yield* reading("orchard/gate"), first);
+    }),
+  ),
+);
+
+test(
+  "with no dashboard open, repos GitHub keeps failing to read are retried within minutes until it says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, status, settled } = yield* setUp(
+        ["orchard/pump", "acorn/hive"],
+        [connected("orchard")],
+      );
+
+      yield* settled(1);
+      answerReadsWith((asked) =>
+        asked.includes("acorn/hive") ? new Response("", { status: 502 }) : null,
+      );
+      yield* TestClock.adjust("63 minutes");
+      assert.equal((yield* status).failure, null);
+      yield* TestClock.adjust("26 minutes");
+      assert.equal(
+        (yield* status).failure,
+        "Pull requests may be out of date. The hub will try again.",
+      );
+
+      answerReadsWith(() => null);
+      yield* TestClock.adjust("13 minutes");
+      assert.equal((yield* status).failure, null);
+    }),
+  ),
+);
+
+test(
+  "a token without any repos on the fleet is still checked, so GitHub refusing it is noticed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const refused = connected("orchard", "github_pat_weed");
+      const { settled } = yield* setUp([], [refused]);
+      assert.deepEqual((yield* settled(1)).rejected, [refused]);
     }),
   ),
 );

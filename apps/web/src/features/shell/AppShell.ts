@@ -18,6 +18,7 @@ import { SidebarLayout } from "#/ui/SidebarLayout.ts";
 import { RepositoryView } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
 
+import { alertsQuery, currentAlerts } from "../alerts/liveAlerts.ts";
 import { CommandPalette } from "../commandPalette/CommandPalette.ts";
 import { OpenLibraryList } from "../library/OpenLibraryList.ts";
 import { LoadedPreferences } from "../preferences/PreferencesService.ts";
@@ -108,6 +109,7 @@ export const AppShell = Html.component({
           ? Message.RememberView({ selected: null })
           : undefined,
     },
+    alerts: alertsQuery,
     runs: { query: LiveRuns, args },
     preferences: {
       query: LoadedPreferences,
@@ -338,7 +340,9 @@ export const AppShell = Html.component({
                           props: {
                             route,
                             access: user?.role ?? "Open",
-                            backupFailed: (fleet?.failedBackup ?? null) !== null,
+                            backupFailed: currentAlerts(h.queries.alerts).some(
+                              ({ condition }) => condition === "backup-failed",
+                            ),
                           },
                         }),
                         body,

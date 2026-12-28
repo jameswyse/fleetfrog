@@ -10,11 +10,11 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
 
-import type { FleetMachine } from "./fleetView.ts";
+import type { DescribedMachine } from "./fleetView.ts";
 
 export function MachineNotices<M>(
   h: Html.H<M>,
-  { machine, agentUpdate: update, endingKey }: FleetMachine,
+  { machine, agentUpdate: update, endingKey }: DescribedMachine,
   { diskUnavailable }: { diskUnavailable: boolean },
 ) {
   const { connection } = machine;

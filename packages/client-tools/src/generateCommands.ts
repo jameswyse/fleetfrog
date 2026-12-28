@@ -41,6 +41,7 @@ const usage = {
   "repos-pulls": ["List open pull requests", []],
   "repos-local": ["Find uncommitted or unpushed work", []],
   "machines-list": ["Compare machines and their latest readings", []],
+  "alerts-list": ["List what needs attention, such as full disks and failed backups", []],
   "sessions-list": ["Find sessions by date, text or edited file", []],
   "sessions-search": ["Find matching messages and tool calls", ["text"]],
   "sessions-show": ["Read a session", ["session"]],

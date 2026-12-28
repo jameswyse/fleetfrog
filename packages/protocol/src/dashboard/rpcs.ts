@@ -10,6 +10,7 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
+import { ActiveAlert } from "../domain/alert.ts";
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
@@ -323,6 +324,10 @@ export const FleetRpcs = RpcGroup.make(
     success: LocalWorkPage,
     stream: true,
   }).annotate(Access, "user"),
+  Rpc.make("WatchAlerts", { success: Schema.Array(ActiveAlert), stream: true }).annotate(
+    Access,
+    "user",
+  ),
   Rpc.make("StayPresent", { success: Schema.Void, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchChanges", { success: Schema.Array(ChangeTopic), stream: true }).annotate(
     Access,

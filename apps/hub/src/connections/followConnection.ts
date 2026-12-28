@@ -1,10 +1,13 @@
-import { Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
+import { DateTime, Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
+
+const unwatchedInterval = Duration.hours(1);
+const unwatchedRetry = Duration.minutes(10);
 
 export const retryDelay = (failure: ConnectionFailure) =>
   Duration.max(failure.wait, Duration.minutes(1));
@@ -20,7 +23,9 @@ export const followConnection = Effect.fnUntraced(function* <
   read,
   interval,
   freshFor,
-  requested,
+  requested = Effect.never,
+  unwatched = false,
+  isFailing = ({ failure }) => failure !== null,
   task,
 }: {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
@@ -30,6 +35,8 @@ export const followConnection = Effect.fnUntraced(function* <
   readonly interval: Effect.Effect<Duration.Duration>;
   readonly freshFor: Effect.Effect<Duration.Duration>;
   readonly requested?: Effect.Effect<void>;
+  readonly unwatched?: boolean;
+  readonly isFailing?: (readings: Readings) => boolean;
   readonly task: string;
 }) {
   const presence = yield* DashboardPresence;
@@ -45,22 +52,34 @@ export const followConnection = Effect.fnUntraced(function* <
     Stream.runHead,
   );
 
+  const asked = Effect.raceFirst(dashboardOpen, requested);
+
+  const dueUnwatched = Effect.fnUntraced(function* (readAt: DateTime.Utc) {
+    const failing = isFailing(yield* SubscriptionRef.get(readings));
+    const due = DateTime.addDuration(readAt, failing ? unwatchedRetry : unwatchedInterval);
+    const remaining = DateTime.distance(yield* DateTime.now, due);
+    yield* Effect.sleep(Duration.max(remaining, Duration.zero));
+  });
+
+  const readThenWait = Effect.fnUntraced(function* (connection: Connection) {
+    yield* outliveFailures(read(connection), task);
+    const readAt = yield* DateTime.now;
+    const { failure } = yield* SubscriptionRef.get(readings);
+
+    const pause = failure === null ? Duration.zero : retryDelay(failure);
+
+    const longest = Duration.max(yield* interval, pause);
+    const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
+
+    yield* Effect.sleep(shortest);
+    yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
+      Effect.raceFirst(anotherDashboardOpened),
+    );
+    yield* unwatched ? Effect.raceFirst(asked, dueUnwatched(readAt)) : asked;
+  });
+
   const follow = (connection: Connection) =>
-    Effect.gen(function* () {
-      yield* requested ? Effect.raceFirst(dashboardOpen, requested) : dashboardOpen;
-      yield* outliveFailures(read(connection), task);
-      const { failure } = yield* SubscriptionRef.get(readings);
-
-      const pause = failure === null ? Duration.zero : retryDelay(failure);
-
-      const longest = Duration.max(yield* interval, pause);
-      const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
-
-      yield* Effect.sleep(shortest);
-      yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
-        Effect.raceFirst(anotherDashboardOpened),
-      );
-    }).pipe(Effect.forever);
+    Effect.andThen(unwatched ? Effect.void : asked, Effect.forever(readThenWait(connection)));
 
   const untilReconnected = Effect.gen(function* () {
     const connection = yield* SubscriptionRef.get(connections);

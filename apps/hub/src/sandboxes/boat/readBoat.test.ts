@@ -1,4 +1,4 @@
-import { DateTime, Effect, Fiber, SubscriptionRef } from "effect";
+import { DateTime, Duration, Effect, Fiber, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
@@ -31,14 +31,11 @@ const names = (awake: ReadonlyArray<{ readonly name: string }> | undefined) =>
   awake?.map(({ name }) => name);
 
 test(
-  "Boat hears nothing until a dashboard opens, then only awake sandboxes are kept, longest first",
+  "only awake sandboxes are kept, longest first, with what they cost this month",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, pagesOf, requests, until } = yield* setUp();
       pagesOf(1);
-      yield* TestClock.adjust("1 day");
-      assert.equal(requests.length, 0);
-
       yield* open;
       const { reading } = yield* until((current) => current.reading !== null);
 
@@ -139,11 +136,16 @@ test(
 
 const openAt = Effect.fnUntraced(function* (
   time: string,
-  { open, until }: Effect.Success<ReturnType<typeof setUp>>,
+  { connection, open, until }: Effect.Success<ReturnType<typeof setUp>>,
 ) {
+  const connected = yield* SubscriptionRef.get(connection);
+  yield* SubscriptionRef.set(connection, null);
   yield* TestClock.setTime(Date.parse(time));
-  yield* open;
+  yield* SubscriptionRef.set(connection, connected);
+  const dashboard = yield* open;
   yield* until(({ reading }) => reading !== null);
+
+  return dashboard;
 });
 
 const nextReading = Effect.fnUntraced(function* ({
@@ -372,9 +374,7 @@ test(
       const boat = yield* setUp();
       const [greenhouse] = boat.sandboxes;
       assert(greenhouse);
-      yield* TestClock.setTime(Date.parse("2026-12-05T09:30:00Z"));
-      const dashboard = yield* boat.open;
-      yield* boat.until(({ reading }) => reading !== null);
+      const dashboard = yield* openAt("2026-12-05T09:30:00Z", boat);
       boat.sandboxes[0] = { ...greenhouse, state: "archiving" };
       const stopping = yield* nextReading(boat);
       assert(stopping.reading?.ended[0]?.lifetime);
@@ -395,7 +395,7 @@ test(
 
       const measured = metrics();
       yield* Fiber.interrupt(dashboard);
-      yield* TestClock.adjust("24 hours");
+      yield* TestClock.adjust(Duration.minutes(23.5 * 60));
       const deletedAt = "2026-12-05T09:30:24.000Z";
       boat.remove("greenhouse", { deletedAt, dollars: 2.5 });
       yield* boat.open;
@@ -403,7 +403,7 @@ test(
       const deleted = yield* boat.until(
         ({ reading }) =>
           reading !== null &&
-          DateTime.toEpochMillis(reading.readAt) >= Date.parse("2026-12-06T09:30:20Z"),
+          DateTime.toEpochMillis(reading.readAt) >= Date.parse("2026-12-06T09:00:20Z"),
       );
 
       assert.deepEqual(endings(deleted), [["greenhouse", deletedAt]]);

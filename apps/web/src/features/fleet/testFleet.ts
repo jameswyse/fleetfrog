@@ -21,8 +21,10 @@ import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { changePreferences, defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 
+import { LiveAlerts } from "../alerts/liveAlerts.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 
+import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
@@ -96,10 +98,6 @@ export const fleet: RepositoryFleet = {
   hubVersion: "1.1.0",
   hubCommit: null,
   newerVersion: null,
-  failedBackup: null,
-  rejectedGithubOwners: [],
-  githubTokenExpiries: [],
-  tailscaleFailure: null,
   machines: [machine],
   groups: [],
   repositories: [],
@@ -157,7 +155,11 @@ export const testPreferences = Effect.gen(function* () {
 
 const unchangedPreferences = Layer.unwrap(Effect.map(testPreferences, ({ layer }) => layer));
 
-export function unconfirmedHub(stream = Stream.make(live(fleet)), repositories = stream) {
+export function unconfirmedHub(
+  stream = Stream.make(live(fleet)),
+  repositories = stream,
+  alerts: ReadonlyArray<ActiveAlert> = [],
+) {
   const hub = Layer.succeed(Hub, {
     fleet: stream,
     repositories,
@@ -172,6 +174,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet)), repositories =
 
   return Layer.mergeAll(
     LiveFleet.layer.pipe(Layer.provideMerge(hub)),
+    LiveAlerts.toLayer(() => Stream.make(alerts)),
     Router.memory(routing),
     unchangedPreferences,
     CurrentSession.toLayer(() => Stream.never),
@@ -183,10 +186,12 @@ export const controlledHub = Effect.gen(function* () {
   const { requests, write, interrupts, hub: client } = yield* testDashboard;
   const state = yield* SubscriptionRef.make(live(fleet));
   const stream = SubscriptionRef.changes(state);
+  const alerts = yield* SubscriptionRef.make<ReadonlyArray<ActiveAlert>>([]);
 
   const hub = Layer.mergeAll(
     Layer.mock(Hub, { ...client, fleet: stream }),
     LiveFleet.toLayer(() => stream),
+    LiveAlerts.toLayer(() => SubscriptionRef.changes(alerts)),
     Router.memory({
       ...routing,
       url: AppRoute.Machine.href({ params: { machineId: machine.id } }),
@@ -196,7 +201,7 @@ export const controlledHub = Effect.gen(function* () {
     Layer.mock(OwnerClient, {}),
   );
 
-  return { sent: requests, write, interrupts, hub, state };
+  return { sent: requests, write, interrupts, hub, state, alerts };
 });
 
 export const takeRequest = <Request extends { readonly tag: string }>(

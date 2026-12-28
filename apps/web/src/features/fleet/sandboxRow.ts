@@ -23,7 +23,6 @@ import {
   OverviewPlainRow,
 } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
-import { isNearlyFull } from "./fleetView.ts";
 import { ReadingCell } from "./ReadingCell.ts";
 import { readingLabels } from "./readingLabels.ts";
 import { stateWords, type Listed } from "./sandboxGroup.ts";
@@ -54,6 +53,8 @@ type SandboxColumn = Exclude<FleetColumn, "network" | "temperature" | "repositor
 
 export const isSandboxColumn = (column: FleetColumn): column is SandboxColumn =>
   column !== "network" && column !== "temperature" && column !== "repositories";
+
+const nearlyFullShare = 0.9;
 
 const wideOnPhones =
   overviewCell +
@@ -298,7 +299,7 @@ function sandboxReading<M>(
     compact,
     ...shown,
     unread: awake ? "not reported" : "not running",
-    problem: reading === "disk" && isNearlyFull(shown.share),
+    problem: reading === "disk" && (shown.share ?? 0) >= nearlyFullShare,
   });
 }
 

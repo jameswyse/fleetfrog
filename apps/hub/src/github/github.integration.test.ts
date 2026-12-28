@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import { DateTime, Effect, Option, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -337,24 +338,25 @@ test(
 );
 
 test(
-  "only admins are told that GitHub stopped accepting the token",
+  "a token GitHub stops accepting starts an alert, and repos keep what GitHub said before",
   liveEffect(() => {
     const { answerReadsWith, fetch } = github();
     answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
 
     return Effect.gen(function* () {
-      const { admin, user, dashboard, fleetOf, feed, checkouts, machineId } = yield* setUp;
+      const { admin, checkAlerts, dashboard, feed, checkouts, machineId } = yield* setUp;
       yield* dashboard.ConnectGithub({ owner: null, token }, { headers: admin });
 
-      yield* fleetOf(admin).pipe(
-        Stream.filter(({ rejectedGithubOwners }) =>
-          rejectedGithubOwners.includes(GithubOwner.make("gardener")),
-        ),
-        Stream.runHead,
+      const [alert] = yield* checkAlerts().pipe(
+        Effect.repeat({ until: (alerts) => alerts.length > 0 }),
+        Effect.timeout("10 seconds"),
       );
 
-      const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
-      assert.deepEqual(seen.rejectedGithubOwners, []);
+      assert.match(alert, {
+        condition: "integration-not-working",
+        title: "GitHub refused the token for gardener",
+        path: "/settings/github",
+      });
 
       const copy = newerOnGithub("orchard/pump", yield* DateTime.now);
       yield* checkouts.replace({ machineId, checkouts: [copy] });
@@ -365,36 +367,35 @@ test(
 );
 
 test(
-  "only admins are told when the token expires, and replacing it is recorded without either token",
+  "replacing a token that expires soon clears its alert, and is recorded without either token",
   liveEffect(() => {
     const { fetch, tokenExpiries } = github();
-    tokenExpiries.set(token, "2027-01-04 09:30:00 UTC");
+    tokenExpiries.set(
+      token,
+      DateTime.formatIso(DateTime.add(DateTime.nowUnsafe(), { days: 3 }))
+        .replace("T", " ")
+        .replace(/\..*/, " UTC"),
+    );
 
     return Effect.gen(function* () {
-      const { admin, user, dashboard, fleetOf, sql } = yield* setUp;
+      const { admin, checkAlerts, dashboard, sql } = yield* setUp;
       const orchard = GithubOwner.make("orchard");
       yield* dashboard.ConnectGithub({ owner: orchard, token }, { headers: admin });
 
-      const expiriesBecome = (count: number) =>
-        fleetOf(admin).pipe(
-          Stream.map(({ githubTokenExpiries }) => githubTokenExpiries),
-          Stream.filter(({ length }) => length === count),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
+      const titlesBecome = (...titles: ReadonlyArray<string>) =>
+        checkAlerts().pipe(
+          Effect.map((alerts) => alerts.map(({ title }) => title)),
+          Effect.repeat({ until: (shown) => isDeepStrictEqual(shown, titles) }),
+          Effect.timeout("10 seconds"),
         );
 
-      assert.deepEqual<unknown>(yield* expiriesBecome(1), [
-        { owner: orchard, expiresAt: DateTime.makeUnsafe("2027-01-04T09:30:00Z") },
-      ]);
-
-      const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
-      assert.deepEqual(seen.githubTokenExpiries, []);
+      yield* titlesBecome("GitHub token for orchard expires soon");
 
       yield* dashboard.ConnectGithub(
         { owner: orchard, token: "github_pat_bee" },
         { headers: admin },
       );
-      yield* expiriesBecome(0);
+      yield* titlesBecome();
 
       const entries = yield* recordedEntries(sql, ["Settings"]);
       assert.deepEqual<unknown>(

@@ -1,9 +1,7 @@
 import { Schema } from "effect";
 
 import { Select } from "#/ui/Select.ts";
-import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
-
-import { diskLabel } from "./diskNames.ts";
+import { DiskFigure, diskLabel } from "@fleetfrog/protocol/domain/disk";
 
 import type { Html } from "effect/ui/html";
 

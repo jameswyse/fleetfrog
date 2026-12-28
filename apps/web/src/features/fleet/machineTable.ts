@@ -4,6 +4,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
+import { alertTones } from "../alerts/alertTones.ts";
 import {
   besideStackedName,
   detailNote,
@@ -16,10 +17,8 @@ import {
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
-import { isNearlyFull } from "./fleetView.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { machineIdentity } from "./machineIdentity.ts";
-import { describeNearlyFullDisk, homeDiskHref } from "./nearlyFullDisk.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
@@ -79,46 +78,27 @@ export function offeredMachineColumns(
   );
 }
 
-function attentionNote<M>(h: Html.H<M>, item: FleetMachine) {
-  if (!item.needsAttention) {
-    return null;
-  }
+function attentionNote<M>(h: Html.H<M>, { name, alerts }: FleetMachine) {
+  const noted = alerts.filter(({ condition }) => condition !== "server-offline");
 
-  const { machine, nearlyFullDisks, endingKey, agentUpdate } = item;
-  const params = { machineId: machine.id };
-
-  const link = (
-    label: string,
-    { href, tone }: { href?: string; tone?: "changes" | "danger" } = {},
-  ) =>
-    h.a
-      .attr("href", href ?? AppRoute.Machine.href({ params, search: {} }))
-      .class(
-        "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
-        tone === "changes" ? "text-changes" : "text-danger",
-      )
-      .children(
-        Icon(h, TriangleAlert, "size-3.5 shrink-0"),
-        label,
-        h.span.class("sr-only").children(` on ${item.name}`),
+  return noted.length === 0
+    ? null
+    : h.div.class("flex flex-wrap gap-x-4").children(
+        noted.map(({ id, condition, level, title, detail, path }) =>
+          h.a
+            .key(id)
+            .attr("href", path)
+            .class(
+              "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
+              alertTones[level],
+            )
+            .children(
+              Icon(h, TriangleAlert, "size-3.5 shrink-0"),
+              condition === "disk-nearly-full" ? detail : title.replace(` on ${name}`, ""),
+              h.span.class("sr-only").children(` on ${name}`),
+            ),
+        ),
       );
-
-  return h.div.class("flex flex-wrap gap-x-4").children(
-    nearlyFullDisks.map((disk) =>
-      link(
-        describeNearlyFullDisk(disk, machine.usage?.disks.length ?? 1),
-        disk.holdsHome ? { href: homeDiskHref(machine) } : {},
-      ),
-    ),
-    endingKey &&
-      link(endingKey.expired ? "Tailscale key expired" : "Tailscale key expires soon", {
-        tone: endingKey.expired ? "danger" : "changes",
-      }),
-    agentUpdate?.tone === "danger" &&
-      link(agentUpdate.label, {
-        href: AppRoute.Machine.href({ params, search: { tab: "settings" } }),
-      }),
-  );
 }
 
 function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact: boolean) {
@@ -178,8 +158,9 @@ export function machineRow<M>(
 ) {
   const { id } = machine.machine;
 
-  const identity =
-    machine.agentUpdate?.tone === "danger" ? { ...machine, agentUpdate: null } : machine;
+  const identity = machine.alerts.some(({ condition }) => condition === "agent-update-failed")
+    ? { ...machine, agentUpdate: null }
+    : machine;
 
   const marksStatus = columns.every(({ column }) => column !== "status");
 
@@ -199,7 +180,7 @@ export function machineRow<M>(
         reading: "disk",
         share: machine.disk,
         compact,
-        problem: isNearlyFull(machine.disk),
+        problem: machine.diskNearlyFull,
         keepsAmount: machine.diskName !== null,
       }),
     network: () => liveCell("network"),

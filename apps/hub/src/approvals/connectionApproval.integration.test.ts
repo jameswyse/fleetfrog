@@ -200,11 +200,12 @@ test(
 const setupSandboxes = Effect.fnUntraced(function* (providers: TestProviders) {
   const fetch = fetchFrom(providers);
   const context = yield* setup(fetch);
-  yield* Effect.forkScoped(
+
+  const startReading = Effect.forkScoped(
     context.hub.keepReadingSandboxes.pipe(Effect.provideService(FetchHttpClient.Fetch, fetch)),
   );
 
-  return context;
+  return { ...context, startReading };
 });
 
 test(
@@ -217,7 +218,10 @@ test(
     };
 
     return Effect.gen(function* () {
-      const { ask, grant, read, admin, hub, page, checkPrivate } = yield* setupSandboxes(providers);
+      const { ask, grant, read, admin, hub, page, checkPrivate, startReading } =
+        yield* setupSandboxes(providers);
+
+      yield* startReading;
 
       const id = MachineGroupId.make(crypto.randomUUID());
       yield* hub.dashboard.SaveMachineGroup(
@@ -438,7 +442,7 @@ test(
     const providers = { boat, exeDev, fly };
 
     return Effect.gen(function* () {
-      const { hub, owner, grant, read } = yield* setupSandboxes(providers);
+      const { hub, owner, grant, read, startReading } = yield* setupSandboxes(providers);
 
       for (const provider of ["boat", "exeDev", "fly"] as const) {
         yield* hub.dashboard.ConnectSandboxes(
@@ -475,6 +479,7 @@ test(
 
       assert.equal(requests(), before);
 
+      yield* startReading;
       const { call } = yield* connect(grant.env);
       const answer = mcpReply(yield* call("actions-list", { area: "sandboxes" }));
       assert.match(answer, {
@@ -544,7 +549,7 @@ test(
       const started = Promise.withResolvers<void>();
       const finish = Promise.withResolvers<void>();
 
-      const { hub, admin, read } = yield* setupSandboxes({
+      const { hub, admin, read, startReading } = yield* setupSandboxes({
         boat,
         fly: {
           key: fly.key,
@@ -559,11 +564,14 @@ test(
         },
       });
 
+      yield* startReading;
       yield* hub.dashboard.ConnectSandboxes({ provider: "boat", key: boat.key }, admin);
       assert(JSON.stringify((yield* read("sandboxes")).current).includes("greenhouse"));
       yield* hub.dashboard.ConnectSandboxes({ provider: "fly", key: fly.key }, admin);
       const pending = yield* Effect.forkScoped(Effect.result(read("sandboxes")));
       yield* Effect.promise(() => started.promise);
+      const { requested } = yield* SubscriptionRef.get(hub.sandboxes.fly.readings);
+      yield* requested.await;
       yield* hub.dashboard.DisconnectSandboxes({ provider: "boat" }, admin);
       finish.resolve();
       const result = yield* Fiber.join(pending);

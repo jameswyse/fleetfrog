@@ -220,10 +220,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
       continue;
     }
 
-    if (
-      !candidates.length &&
-      (!known.length || (proof && DateTime.isGreaterThan(proof.readAt, oldestProof)))
-    ) {
+    if (!candidates.length && proof && DateTime.isGreaterThan(proof.readAt, oldestProof)) {
       answered.push(connection);
       continue;
     }
@@ -428,6 +425,8 @@ export const keepReadingGithub = Effect.gen(function* () {
       return (yield* requestsToSpare) ? Duration.min(saved, longestWhileOpen) : saved;
     }),
     freshFor: Effect.succeed(Duration.infinity),
+    unwatched: true,
+    isFailing: ({ failure, misses }) => failure !== null || Boolean(misses?.size),
     task: "Reading pull requests from GitHub",
   });
 });

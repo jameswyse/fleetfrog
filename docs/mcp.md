@@ -157,6 +157,7 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 | `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls              |
 | `usage-show`, `limits-show`                                                      | Show usage and plan limits                                        |
 | `repos-pulls`                                                                    | List open pull requests and direct review requests                |
+| `alerts-list`                                                                    | List what needs attention across the fleet                        |
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
 | `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                                 |
 | `library-save`, `library-download`                                               | Save and download files                                           |

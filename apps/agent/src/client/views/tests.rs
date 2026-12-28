@@ -1911,3 +1911,40 @@ fn sandbox_readings_show_their_age_cost_and_stops_without_hiding_failures() {
     }
     assert!(!shown.contains("No sandboxes"), "{shown}");
 }
+
+#[test]
+fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
+    let answer = json!({"alerts": [{
+        "id": "a", "condition": "disk-nearly-full", "level": "critical",
+        "title": "Disk nearly full on barn", "detail": "apples is 95% full, 90 GB free",
+        "link": "https://hub.example.test/fleet/barn", "machineId": "barn",
+        "startedAt": "2026-06-10T01:00:00Z",
+    }]});
+    let shown = at(80, "alerts-list", &answer, json!({}));
+    for detail in [
+        "Disk nearly full on barn",
+        "apples is 95% full, 90 GB free",
+        "https://hub.example.test/fleet/barn",
+    ] {
+        assert!(shown.contains(detail), "{detail:?} missing from {shown}");
+    }
+
+    let quiet = at(80, "alerts-list", &json!({"alerts": []}), json!({}));
+    assert!(quiet.contains("Nothing needs attention."), "{quiet}");
+}
+
+#[test]
+fn a_disk_is_nearly_full_only_when_little_is_free_or_almost_none_is_left() {
+    let nearly_full = |total: f64, free: f64| {
+        let answer = json!({"machines": [{
+            "label": "barn", "connection": {"_tag": "Online"},
+            "usage": {"disks": [{"name": "/", "totalBytes": total, "freeBytes": free}]}
+        }]});
+        at(120, "machines-list", &answer, json!({})).contains("nearly full")
+    };
+    assert!(nearly_full(500e9, 50e9));
+    assert!(!nearly_full(500e9, 60e9));
+    assert!(!nearly_full(4e12, 200e9));
+    assert!(nearly_full(4e12, 99e9));
+    assert!(nearly_full(20e12, 600e9));
+}

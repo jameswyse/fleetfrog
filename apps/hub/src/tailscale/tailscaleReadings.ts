@@ -37,9 +37,3 @@ export class TailscaleReadings extends Context.Service<
 >()("fleetfrog/TailscaleReadings") {
   static readonly layer = Layer.effect(this)(SubscriptionRef.make(nothingRead));
 }
-
-export function unwarnedFailure({ reading, failure }: Readings) {
-  return failure !== null && (reading === null || failure.reason === "TokenRejected")
-    ? failure.message
-    : null;
-}

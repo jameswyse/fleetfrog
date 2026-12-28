@@ -7,6 +7,7 @@ import { AgentSessions } from "./agents/agentSessions.ts";
 import { AgentUpdates } from "./agents/agentUpdates.ts";
 import { FolderRequests } from "./agents/folderRequests.ts";
 import { InspectionRequests } from "./agents/inspectionRequests.ts";
+import { Alerts } from "./alerts/alerts.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardSessions } from "./auth/dashboardSessions.ts";
 import { LoginThrottle } from "./auth/loginThrottle.ts";
@@ -58,6 +59,7 @@ import { TailscaleStore } from "./tailscale/tailscaleStore.ts";
 import { UsageCounter } from "./usage/usageCounter.ts";
 
 const Stores = Layer.mergeAll(
+  Alerts.layer,
   MachineStore.layer,
   MachineGroupStore.layer,
   CheckoutStore.layer,

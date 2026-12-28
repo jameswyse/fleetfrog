@@ -53,12 +53,6 @@ export const IgnoredGithubOwnerChange = Schema.Struct({
 });
 export type IgnoredGithubOwnerChange = typeof IgnoredGithubOwnerChange.Type;
 
-export const GithubTokenExpiry = Schema.Struct({
-  owner: GithubOwner,
-  expiresAt: Schema.DateTimeUtc,
-});
-export type GithubTokenExpiry = typeof GithubTokenExpiry.Type;
-
 export const GithubOwnerStatus = Schema.Struct({
   owner: GithubOwner,
   token: Schema.NullOr(

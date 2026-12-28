@@ -10,6 +10,7 @@ import { App } from "./app/App.ts";
 import { registerServiceWorker } from "./app/registerServiceWorker.ts";
 import { AppRoute, routing } from "./app/routes.ts";
 import { restorePlace } from "./app/scrollPlace.ts";
+import { LiveAlerts } from "./features/alerts/liveAlerts.ts";
 import { FileUpload } from "./features/library/adding/FileUpload.ts";
 import { SaveText } from "./features/library/editing/SaveText.ts";
 import { TaskTicks } from "./features/library/editing/TaskTicks.ts";
@@ -48,6 +49,7 @@ const dashboard = Layer.mergeAll(
   CurrentSession.layer,
   DashboardVersion.layer.pipe(Layer.provideMerge(ServedDashboard.layer)),
   LiveFleet.layer,
+  LiveAlerts.layer,
   MachineIcons.layer,
   LiveRuns.layer,
   CurrentPreferences.layer,

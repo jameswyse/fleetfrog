@@ -30,6 +30,8 @@ import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { Alerts } from "../alerts/alerts.ts";
+import { checkForAlerts } from "../alerts/keepAlertsCurrent.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
@@ -57,6 +59,7 @@ import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
+import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { keepReadingTailscale } from "../tailscale/keepReadingTailscale.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -302,6 +305,16 @@ function* serveInstallation(
     yield* owner("Update", { id, revision, projects, historyRead, label: label ?? "Test client" });
   });
 
+  const alerts = Context.get(context, Alerts);
+
+  const checkAlerts = Effect.fnUntraced(function* (
+    hubStartedAt: DateTime.Utc = DateTime.makeUnsafe(0),
+  ) {
+    yield* checkForAlerts(hubStartedAt);
+
+    return yield* alerts.current({ role: "admin", signedIn: true });
+  }, Effect.provideContext(context));
+
   return {
     url,
     database,
@@ -309,6 +322,8 @@ function* serveInstallation(
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
     keepReadingTailscale: keepReadingTailscale.pipe(Effect.provideContext(context)),
     keepReadingSandboxes: keepReadingSandboxes.pipe(Effect.provideContext(context)),
+    alerts,
+    checkAlerts,
     grant,
     setSessionAccess,
     rpc,
@@ -338,6 +353,7 @@ function* serveInstallation(
     machines: Context.get(context, MachineStore),
     agents: Context.get(context, AgentSessions),
     checkouts: Context.get(context, CheckoutStore),
+    sandboxes: Context.get(context, SandboxConnections),
   };
 }
 

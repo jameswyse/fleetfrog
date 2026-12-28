@@ -23,7 +23,7 @@ import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 
 import type { Fact } from "./FactTable.ts";
-import type { FleetMachine } from "./fleetView.ts";
+import type { DescribedMachine } from "./fleetView.ts";
 
 function describeModel({ model, hypervisor }: SystemInfo) {
   return model === null
@@ -124,7 +124,7 @@ export function MachineFacts<M, R>(
   {
     described: { machine, endingKey },
     codingAgents,
-  }: { readonly described: FleetMachine; readonly codingAgents: View.Content<M, R> },
+  }: { readonly described: DescribedMachine; readonly codingAgents: View.Content<M, R> },
 ) {
   const { info, usage } = machine;
   const { system } = info;

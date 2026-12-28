@@ -3,12 +3,11 @@ import { Schema } from "effect";
 import { AgentCapabilities, supportedHistoryTools } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { AutomationSettings } from "./automation.ts";
-import { BackupFailure } from "./backup.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
 import { CodingAgentProgram } from "./codingAgent.ts";
 import { DiskFigure } from "./disk.ts";
-import { GithubOwner, GithubTokenExpiry, PullRequestReading } from "./github.ts";
+import { PullRequestReading } from "./github.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
 import { MachineFeatures, MachinePurpose } from "./machineFeature.ts";
@@ -152,14 +151,10 @@ export const Fleet = Schema.Struct({
   hubVersion: Schema.String,
   hubCommit: Schema.NullOr(Schema.String),
   newerVersion: Schema.NullOr(Schema.String),
-  failedBackup: Schema.NullOr(BackupFailure),
   machines: Schema.Array(Machine),
   groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
-  rejectedGithubOwners: Schema.Array(GithubOwner),
-  githubTokenExpiries: Schema.Array(GithubTokenExpiry),
-  tailscaleFailure: Schema.NullOr(Schema.String),
   polling: PollingSettings,
   cleanup: CleanupSettings,
   automation: AutomationSettings,
