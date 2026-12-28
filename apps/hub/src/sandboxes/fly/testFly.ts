@@ -3,37 +3,41 @@ interface TestSprite {
   readonly status?: string;
   readonly alwaysOn?: boolean;
   readonly spendLimitReached?: boolean;
+  readonly spendLimit?: { readonly month_spend_cents?: number | null } | null;
 }
 
 const list = (sprites: ReadonlyArray<TestSprite>) =>
-  sprites.map(({ name, status = "running", alwaysOn = false, spendLimitReached = false }) => ({
-    id: `id-${name}`,
-    name,
-    organization: "orchard-secret",
-    ref: `default/${name}`,
-    status,
-    url: `https://${name}-secret.sprites.app`,
-    url_settings: { auth: "sprite" },
-    created_at: "2026-12-01T09:00:00.000000Z",
-    updated_at: "2026-12-05T09:00:00.000000Z",
-    last_running_at: "2026-12-05T09:00:00Z",
-    last_warming_at: null,
-    version: null,
-    environment_version: null,
-    labels: [],
-    services: {},
-    config: {
-      init: "auto",
-      image_url: "ghcr.io/superfly/s2-default",
-      max_cpus: 2,
-      max_ram_gb: 4,
-      max_disk_gb: 100,
-      ...(alwaysOn && { auto_idle: false }),
-    },
-    ...(spendLimitReached && {
-      stop_reason: { reason: "spend_limit", at: "2026-12-05T08:00:00Z" },
+  sprites.map(
+    ({ name, status = "running", alwaysOn = false, spendLimitReached = false, spendLimit }) => ({
+      id: `id-${name}`,
+      name,
+      organization: "orchard-secret",
+      ref: `default/${name}`,
+      status,
+      url: `https://${name}-secret.sprites.app`,
+      url_settings: { auth: "sprite" },
+      created_at: "2026-12-01T09:00:00.000000Z",
+      updated_at: "2026-12-05T09:00:00.000000Z",
+      last_running_at: "2026-12-05T09:00:00Z",
+      last_warming_at: null,
+      version: null,
+      environment_version: null,
+      labels: [],
+      services: {},
+      config: {
+        init: "auto",
+        image_url: "ghcr.io/superfly/s2-default",
+        max_cpus: 2,
+        max_ram_gb: 4,
+        max_disk_gb: 100,
+        ...(alwaysOn && { auto_idle: false }),
+      },
+      ...(spendLimit !== undefined && { spend_limit: spendLimit }),
+      ...(spendLimitReached && {
+        stop_reason: { reason: "spend_limit", at: "2026-12-05T08:00:00Z" },
+      }),
     }),
-  }));
+  );
 
 export function testFly(token: string, sprites: ReadonlyArray<TestSprite>) {
   const requests: Array<string> = [];

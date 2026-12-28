@@ -56,7 +56,7 @@ The sample machines are in [`demoFleetData.ts`](../../apps/hub/src/demo/demoFlee
 
 4. Open the dashboard address that Vite prints, normally `http://localhost:5173`, and enter the set-up code from the hub's output.
 
-The hub listens only on your own computer. To pair another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`. It keeps its certificate in `./data/v1`.
+The hub listens only on your own computer. To pair another machine, replace `hub.local` with a name the other machine can reach and run `FLEETFROG_HOST=0.0.0.0 FLEETFROG_AGENT_URL=wss://hub.local:7421 pnpm dev`. It keeps its certificate in `./data/v1`.
 
 ### Pair an agent
 
@@ -79,7 +79,7 @@ pnpm verify
 
 This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
 
-If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out the macOS agent tests and the installation upgrade test, which run on the pull request.
+If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out two checks. The macOS agent tests run on pull requests to `main`. The installation upgrade test runs on pull requests whose base branch has `tests/compose/orchard.ts`.
 
 A new commit cancels the previous CI run for that pull request. Each push to `main` also replaces the previous push's run. Manual runs and reruns are independent.
 

@@ -7,17 +7,17 @@ FleetFrog answers questions such as "what have I left uncommitted or unpushed on
 How it fits together:
 
 - FleetFrog runs the hub and PostgreSQL 18 on a Linux machine from one Docker Compose file. The dashboard is on port 7420, over plain HTTP or behind an HTTPS proxy. The hub image, `ghcr.io/jameswyse/fleetfrog-hub`, is published for `linux/amd64` and `linux/arm64`.
-- The agent is a single Rust binary for Linux on x86-64 or ARM64 and macOS on Apple silicon. It needs Git, reads pull requests through the GitHub CLI when `gh` is signed in, and connects to the hub on port 7421 over TLS after pairing.
-- The hub never sends commands. It asks for a named action on a checkout the agent reported, and the agent decides whether to run it. Each machine's owner can deny Git actions, cleanup, updates or session collection, and the agent keeps a local audit log the hub can't change.
+- The agent is a single Rust binary for Linux on x86-64 or ARM64 and macOS on Apple silicon. It needs Git to manage repos, reads pull requests through the GitHub CLI when `gh` is signed in, and connects to the hub on port 7421 over TLS after pairing.
+- The hub never sends commands. It asks for a named action, and the agent decides whether to run it. Each machine's owner can deny Git actions, cleanup, updates or session collection, and the agent keeps a local audit log the hub can't change.
 - `docker compose exec hub fleetfrog-hub set-up-code` prints a set-up code on the hub's machine. Enter it in the dashboard to create the first admin account. The hub supports email and password and OpenID Connect.
 
 Follow the [installation guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/install.md) to set it up and the [backup guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/backups.md) for backups, restores and moves. Use the same release for the hub, dashboard and agents. Open Fleet › Add machine, pick what the machine is for, create a pairing code and run the command it gives you on that machine. The command installs the agent, pairs it and starts it.
 
-To try a simulated fleet, run `pnpm install --frozen-lockfile` and `pnpm demo` from a checkout with pnpm, Rustup and Docker. The demo starts a temporary PostgreSQL database and prints a local dashboard address.
+To try a simulated fleet, run `pnpm install --frozen-lockfile` and `pnpm demo` from a checkout with pnpm, Docker and a C compiler and linker. The demo starts a temporary PostgreSQL database and prints a local dashboard address.
 
 ## Project
 
-- [README](https://github.com/jameswyse/fleetfrog/blob/website/README.md): what FleetFrog does, with a screenshot of each page
+- [README](https://github.com/jameswyse/fleetfrog/blob/website/README.md): what FleetFrog does, with screenshots
 - [Documentation](https://github.com/jameswyse/fleetfrog/blob/website/docs/README.md): guides to each page, hosting, accounts, connecting agents and development
 - [GitHub repository](https://github.com/jameswyse/fleetfrog): source code, issues and discussions
 - [Releases](https://github.com/jameswyse/fleetfrog/releases): agent binaries and what changed in each version

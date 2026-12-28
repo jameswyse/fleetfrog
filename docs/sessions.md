@@ -24,7 +24,7 @@ Right-click a session to see the files it edited, move it to another project or 
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. Replies can show [maths](library.md) in Markdown. Searching shows the source so you can find the original notation. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
-- **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
+- **Saved** links to each Library item, decision, result or problem and the step that saved it. If the session saved several versions, it links to the last one it saved. It appears once the session has saved something.
 
 Each group on the timeline has its own scale. Breaks in a line mark long waits. Tool times include waits for approval.
 
