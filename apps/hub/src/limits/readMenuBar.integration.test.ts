@@ -1,0 +1,197 @@
+import { randomUUID } from "node:crypto";
+
+import { DateTime, Effect, Stream } from "effect";
+import { assert, test } from "ubqtest";
+
+import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { Email } from "@fleetfrog/protocol/domain/user";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { installationWithMachine } from "../client/testInstallation.ts";
+import { demoMachines } from "../demo/demoFleetData.ts";
+import { machineInfo } from "../demo/demoWorld.ts";
+import { issueAgentToken } from "../pairing/agentTokens.ts";
+
+import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+const capabilities: AgentCapabilities = {
+  allowedTiers: ["sessions"],
+  policyReadable: true,
+  updatesItself: false,
+  refreshesLimits: true,
+};
+
+const reading = (account: string, usedPercent: number, resetsAt: DateTime.Utc | null = null) =>
+  HomeLimits.cases.Read.make({
+    tool: "codex",
+    home: "/pond/.codex",
+    account,
+    plan: "pro",
+    windows: [{ minutes: 7 * 24 * 60, name: null, usedPercent, resetsAt }],
+    credits: { balance: 12.5, unlimited: false, paying: true },
+    payAsYouGo: { used: 3.4, limit: null, currency: "USD" },
+  });
+
+const twoMacs = Effect.gen(function* () {
+  const hub = yield* installationWithMachine;
+  const { agent, asMachine, users, machines, now, sql } = hub;
+
+  const addUser = (name: string) =>
+    users.create({
+      email: Email.make(`${name}@example.test`),
+      displayName: name,
+      passwordHash: null,
+      role: "admin",
+    });
+
+  const owner = yield* addUser("owner");
+  const other = yield* addUser("other");
+  yield* sql`update machines set owner=${owner.id} where id=${hub.machineId}`;
+
+  const pair = Effect.fnUntraced(function* (ownedBy: UserId) {
+    const [spec] = demoMachines;
+    assert(spec);
+    const id = MachineId.make(randomUUID());
+    const { token, tokenHash } = issueAgentToken();
+    yield* machines.create({
+      id,
+      tokenHash,
+      info: machineInfo(spec, now, "1.0.0"),
+      pairedAt: now,
+      discoveryRoots: [],
+      owner: ownedBy,
+      purpose: null,
+      features: { repositories: true, sessions: true },
+    });
+
+    return { id, options: { headers: { authorization: `Bearer ${token}` } } };
+  });
+
+  const laptop = yield* pair(owner.id);
+  const stranger = yield* pair(other.id);
+
+  yield* agent.ReportLimits({ homes: [reading("shared", 62)] }, asMachine);
+
+  const read = (options: typeof asMachine, refresh = false) =>
+    agent.ReadMenuBar({ refresh }, options);
+
+  return { ...hub, laptop, stranger, read };
+});
+
+test(
+  "a Mac's menu shows its owner's limits from every machine, without where they came from or what was spent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, stranger, read, agent } = yield* twoMacs;
+      const { limits } = yield* read(laptop.options);
+      const [plan] = limits;
+      assert(plan);
+
+      assert.deepEqual(limits, [
+        {
+          tool: "codex",
+          plan: "ChatGPT Pro 200",
+          readAt: plan.readAt,
+          windows: [{ name: "Week", usedPercent: 62, resetsAt: null, pace: null }],
+        },
+      ]);
+
+      yield* agent.ReportLimits({ homes: [reading("their own", 7)] }, stranger.options);
+      assert.match((yield* read(stranger.options)).limits, [{ windows: [{ usedPercent: 7 }] }]);
+      assert.equal((yield* read(laptop.options)).limits.length, 1);
+    }),
+  ),
+);
+
+test(
+  "a Mac without agent sessions, an owner or sign-in gets no limits and can't ask for a check",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, read, machines, machineId, agents, auth, sql } = yield* twoMacs;
+      const commands = yield* agents.connect({ machineId, capabilities });
+
+      yield* sql`update machines set limits_json=regexp_replace(limits_json,'"triedAt":"\\d{4}','"triedAt":"2020')`;
+
+      const refused = read(laptop.options, true).pipe(
+        Effect.map(({ limits }) => assert.deepEqual(limits, [])),
+      );
+
+      const sessions = (enabled: boolean) =>
+        machines.setFeature({ machineId: laptop.id, feature: "sessions", enabled });
+
+      yield* sessions(false);
+      yield* refused;
+      yield* sessions(true);
+
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
+      yield* refused;
+      yield* auth.update((settings) => ({ ...settings, passwords: true }));
+
+      yield* sql`update machines set owner=null where id=${laptop.id}`;
+      yield* refused;
+
+      yield* agents.disconnect(machineId);
+      const sent = yield* Stream.runCollect(commands);
+      assert.deepEqual(
+        sent.map(({ _tag }) => _tag),
+        ["Configure"],
+      );
+    }),
+  ),
+);
+
+test(
+  "opening the menu checks the limits on the machine that holds them, at most once a minute",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, read, machineId, agents, sql } = yield* twoMacs;
+      const commands = yield* agents.connect({ machineId, capabilities });
+
+      yield* read(laptop.options, true);
+      yield* sql`update machines set limits_json=regexp_replace(limits_json,'"triedAt":"\\d{4}','"triedAt":"2020')`;
+      yield* read(laptop.options);
+      yield* read(laptop.options, true);
+      yield* read(laptop.options, true);
+
+      yield* agents.disconnect(machineId);
+      const sent = yield* Stream.runCollect(commands);
+      assert.deepEqual(
+        sent.map(({ _tag }) => _tag),
+        ["Configure", "RefreshLimits"],
+      );
+    }),
+  ),
+);
+
+test(
+  "a limit gets a prediction only from a recent reading, while its check succeeds and its window lasts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, read, agent, asMachine, agents, machineId, sql } = yield* twoMacs;
+      yield* agents.connect({ machineId, capabilities }).pipe(Effect.asVoid);
+      const now = yield* DateTime.now;
+      const report = (home: HomeLimits) => agent.ReportLimits({ homes: [home] }, asMachine);
+
+      const paces = read(laptop.options).pipe(
+        Effect.map(({ limits }) =>
+          limits.flatMap(({ windows }) => windows.map(({ pace }) => pace)),
+        ),
+      );
+
+      yield* report(reading("shared", 30, DateTime.add(now, { hours: 84 })));
+      assert.match(yield* paces, [{ difference: -20, runsOutAt: null }]);
+
+      yield* sql`update machines set limits_json=regexp_replace(limits_json,'"readAt":"[^"]+"',${`"readAt":"${DateTime.formatIso(DateTime.subtract(now, { minutes: 21 }))}"`})`;
+      assert.deepEqual(yield* paces, [null]);
+
+      yield* report(reading("shared", 30, DateTime.add(now, { hours: 84 })));
+      yield* report(HomeLimits.cases.Failed.make({ tool: "codex", home: "/pond/.codex" }));
+      assert.deepEqual(yield* paces, [null]);
+
+      yield* report(reading("shared", 30, DateTime.subtract(now, { minutes: 1 })));
+      assert.deepEqual(yield* paces, [null]);
+    }),
+  ),
+);

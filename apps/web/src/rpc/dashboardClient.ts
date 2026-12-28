@@ -25,6 +25,7 @@ const failureMessages = {
   RepositoryLayoutChanged: "Your layout changed in another tab or device. Try again.",
   SessionCollectionUnavailable:
     "This machine can't collect sessions right now. Check its connection and session settings.",
+  MenuBarUnavailable: "This Mac didn't answer. Check that it's online, then try again.",
   MachineNotFound: "That machine is no longer paired.",
   RepositoryNotFound: "That repository is no longer on any machine.",
   NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",

@@ -365,6 +365,8 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_bar_visible: Option<bool>,
 }
 
 // Checkouts.
@@ -1165,6 +1167,10 @@ pub enum HubCommand {
     Update {
         version: String,
     },
+    #[cfg(test)]
+    SetMenuBar {
+        visible: bool,
+    },
 }
 
 #[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
@@ -1678,6 +1684,10 @@ pub enum AgentRequest {
     },
     ReportLimits {
         homes: Vec<HomeLimits>,
+    },
+    #[cfg(test)]
+    ReadMenuBar {
+        refresh: bool,
     },
     ReportT3Code {
         version: Option<String>,

@@ -105,6 +105,7 @@ export const SettingAction = Schema.TaggedUnion({
     }),
   },
   SetMachineRepos: { input: Schema.Struct({ machineId: MachineId, repos: Schema.Boolean }) },
+  SetMenuBar: { input: Schema.Struct({ machineId: MachineId, menuBar: Schema.Boolean }) },
   SaveMachineGroup: { input: machineInputs.SaveMachineGroup },
   ArrangeMachineGroups: { input: machineInputs.ArrangeMachineGroups },
   DeleteMachineGroup: { input: machineInputs.DeleteMachineGroup },
@@ -173,6 +174,7 @@ export const areaOf = {
   SetMachineGroup: "machines",
   SetArchiveFolder: "machines",
   SetMachineRepos: "machines",
+  SetMenuBar: "machines",
   SaveMachineGroup: "machine-groups",
   ArrangeMachineGroups: "machine-groups",
   DeleteMachineGroup: "machine-groups",
@@ -218,7 +220,7 @@ const help: Record<Area, string> = {
   backups:
     "Every action needs approval. Use target folder to inspect the drive at /backups. For SetBackupFolder give its volume and identity, plus a schedule for the first destination. Only the host selects the path. SetBackupSchedule and encryption affect both destinations. BackUpNow and TurnOffBackups affect only the bucket. BackUpToFolder and DisableBackupFolder affect only the folder. A run request only queues work. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
-    "Use folders to change scan roots. Pairing again and changing session collection for the machine or one tool require approval. Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
+    "Use folders to change scan roots. Pairing again and changing session collection for the machine or one tool require approval. Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything. menuBar says whether FleetFrog shows in a Mac's menu bar, and appears only while a Mac that supports it is connected. SetMenuBar needs that connection too.",
   "machine-groups":
     "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };

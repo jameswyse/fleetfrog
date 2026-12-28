@@ -139,6 +139,7 @@ import { buildClearance } from "./0139_buildClearance.ts";
 import { storageAllowance } from "./0140_storageAllowance.ts";
 import { backupFolder } from "./0141_backupFolder.ts";
 import { alerts } from "./0143_alerts.ts";
+import { menuBarChanges } from "./0142_menuBarChanges.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -282,4 +283,5 @@ export const migrations = {
   "0140_storageAllowance": storageAllowance,
   "0141_backupFolder": backupFolder,
   "0143_alerts": alerts,
+  "0142_menuBarChanges": menuBarChanges,
 };

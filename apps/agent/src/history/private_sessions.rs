@@ -210,6 +210,10 @@ impl PrivateSessions {
 
         if file.key.tool == HistoryTool::Antigravity {
             folders.extend(antigravity::folders(file)?);
+
+            if folders.is_empty() && origin.parent.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
         }
         if let Some(session) = file.grok() {
             folders.extend(session.folders.iter().cloned());

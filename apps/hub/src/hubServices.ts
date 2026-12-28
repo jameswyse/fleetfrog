@@ -20,6 +20,7 @@ import { BucketBackups } from "./backups/bucketBackups.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ChangeNotices } from "./dashboard/changeNotices.ts";
+import { DashboardAddresses } from "./dashboard/dashboardAddresses.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { GithubBilling } from "./github/githubBilling.ts";
 import { GithubJobs } from "./github/githubJobs.ts";
@@ -82,6 +83,7 @@ const Stores = Layer.mergeAll(
 const Auth = Layer.mergeAll(
   OidcSignIn.layer,
   DashboardSessions.layer,
+  DashboardAddresses.layer,
   LoginThrottle.layer,
   VisitorAddress.layer,
   ProviderIconStore.layer,

@@ -1,16 +1,18 @@
 import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { AgentRpcs, CurrentMachine, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
+import { AgentRpcs, CurrentMachine, HubCommand, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
+import { DashboardAddresses } from "../dashboard/dashboardAddresses.ts";
 import { answerT3Code } from "../history/apps/t3CodeThreads.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
+import { readMenuBar } from "../limits/readMenuBar.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -24,6 +26,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const auth = yield* AuthSettingsStore;
+    const addresses = yield* DashboardAddresses;
     const history = yield* HistoryIngest;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
@@ -125,6 +128,29 @@ export const AgentHandlers = AgentRpcs.toLayer(
         }).pipe(
           Effect.provideService(ChangeNotices, notices),
           Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(AuthSettingsStore, auth),
+          rpcStorage,
+        ),
+      ReadMenuBar: ({ refresh }) =>
+        Effect.gen(function* () {
+          const { id } = yield* CurrentMachine;
+
+          const { asked, reading } = yield* readMenuBar({
+            machine: id,
+            refresh,
+            online: yield* sessions.online,
+          });
+
+          yield* Effect.forEach(
+            asked,
+            (machine) => sessions.send(machine, HubCommand.cases.RefreshLimits.make({})),
+            { discard: true },
+          );
+
+          return reading;
+        }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(DashboardAddresses, addresses),
           Effect.provideService(AuthSettingsStore, auth),
           rpcStorage,
         ),

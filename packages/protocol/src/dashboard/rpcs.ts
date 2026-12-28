@@ -206,6 +206,11 @@ export class SessionCollectionUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionCollectionUnavailable", {}) {}
 
+export class MenuBarUnavailable extends Schema.TaggedError<
+  MenuBarUnavailable,
+  { readonly brand: unique symbol }
+>()("MenuBarUnavailable", {}) {}
+
 export class MachineNotFound extends Schema.TaggedError<
   MachineNotFound,
   { readonly brand: unique symbol }
@@ -373,6 +378,10 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("SetMachineFeature", {
     payload: { machineId: MachineId, feature: MachineFeature, enabled: Schema.Boolean },
     error: MachineNotFound,
+  }),
+  Rpc.make("SetMenuBar", {
+    payload: { machineId: MachineId, visible: Schema.Boolean },
+    error: MenuBarUnavailable,
   }),
   Rpc.make("SetMachineDiskFigure", {
     payload: machineInputs.SetMachineDiskFigure,

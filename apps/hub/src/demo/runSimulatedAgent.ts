@@ -89,6 +89,11 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   let statusSeconds = 30;
   const liveUsageSeconds = yield* SubscriptionRef.make<number | null>(null);
 
+  const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
+    ...capabilities,
+    ...(machine.spec.platform === "darwin" && { menuBarVisible }),
+  });
+
   const send = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     RpcClient.withHeaders(effect, headers).pipe(
       Effect.catch(() => Effect.logWarning("A demo agent couldn't reach the hub")),
@@ -225,6 +230,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
           Effect.asVoid,
         ),
       StopMeasuringDiskUse: () => FiberHandle.clear(diskMeasuring),
+      SetMenuBar: ({ visible }) => send(client.Advertise({ capabilities: advertised(visible) })),
       Update: ({ version }) =>
         send(
           client.ReportUpdateFailure({
@@ -301,7 +307,10 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   return yield* client
     .Connect(
-      { info: machineInfo(machine.spec, now, options.agentVersion), capabilities },
+      {
+        info: machineInfo(machine.spec, now, options.agentVersion),
+        capabilities: advertised(true),
+      },
       { headers },
     )
     .pipe(

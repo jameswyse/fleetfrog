@@ -6,9 +6,8 @@ import { Hub } from "#/rpc/Hub.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
-import { featureLabels } from "./featureLabels.ts";
+import { featureLabels, SwitchedFeature } from "./featureLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
   Switched: { enabled: Schema.Boolean },
@@ -16,14 +15,20 @@ const Message = UiSchema.TaggedEnum({
   ReceivedSetting: {},
 });
 
-class SetMachineFeature extends Command.Service<SetMachineFeature>()("web/SetMachineFeature", {
-  args: { machineId: MachineId, feature: MachineFeature, enabled: Schema.Boolean },
+class SwitchFeature extends Command.Service<SwitchFeature>()("web/SwitchFeature", {
+  args: { machineId: MachineId, feature: SwitchedFeature, enabled: Schema.Boolean },
   success: SaveState,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) => (update) => save(hub.write((client) => client.SetMachineFeature(update))),
+      (hub) =>
+        ({ machineId, feature, enabled }) =>
+          feature === "menuBar"
+            ? save(hub.write((client) => client.SetMenuBar({ machineId, visible: enabled })))
+            : save(
+                hub.write((client) => client.SetMachineFeature({ machineId, feature, enabled })),
+              ),
     ),
   );
 }
@@ -33,7 +38,7 @@ export const FeatureSwitch = Html.component({
   props: Schema.Struct({
     id: Schema.String,
     machineId: MachineId,
-    feature: MachineFeature,
+    feature: SwitchedFeature,
     enabled: Schema.Boolean,
   }),
   model: Schema.Struct({ chosen: Schema.NullOr(Schema.Boolean), saving: Schema.Boolean }),
@@ -51,7 +56,7 @@ export const FeatureSwitch = Html.component({
           : $.set({ chosen: enabled, saving: true })
               .run(
                 Command.map(
-                  SetMachineFeature.make({
+                  SwitchFeature.make({
                     machineId: $.props.machineId,
                     feature: $.props.feature,
                     enabled,
@@ -78,4 +83,4 @@ export const FeatureSwitch = Html.component({
       });
     },
   })
-  .pipe(Component.provide(SetMachineFeature.layer));
+  .pipe(Component.provide(SwitchFeature.layer));
