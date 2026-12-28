@@ -70,7 +70,7 @@ const keyFile = (secret: Redacted.Redacted) =>
 
 export const BackupKeyDialog = Html.component({
   name: "BackupKeyDialog",
-  props: Schema.Struct({ turnsOn: Schema.Boolean }),
+  props: Schema.Struct({ turnsOn: Schema.Boolean, approval: Schema.optionalKey(Schema.Boolean) }),
   model: Schema.Struct({
     key: Key,
     ticked: Schema.Boolean,
@@ -78,7 +78,7 @@ export const BackupKeyDialog = Html.component({
     state: SaveState,
   }),
   message: Message,
-  events: UiSchema.TaggedEnum({ Closed: {} }),
+  events: UiSchema.TaggedEnum({ Closed: { recipient: Schema.optionalKey(Schema.String) } }),
 })
   .make({
     init: ($) =>
@@ -96,6 +96,10 @@ export const BackupKeyDialog = Html.component({
 
         if (state._tag === "Saving" || key._tag !== "Shown") {
           return $.model;
+        }
+
+        if ($.props.approval && $.model.ticked) {
+          return $.emit({ _tag: "Closed", recipient: key.recipient });
         }
 
         return $.model.ticked
@@ -198,7 +202,13 @@ export const BackupKeyDialog = Html.component({
                   tone: "primary",
                   onPress: Message.Submitted(),
                   disabled: pending,
-                }).children(pending ? "Encrypting…" : "Encrypt backups"),
+                }).children(
+                  pending
+                    ? "Encrypting…"
+                    : h.props.approval
+                      ? "Approve and encrypt"
+                      : "Encrypt backups",
+                ),
             ),
           ),
         ],

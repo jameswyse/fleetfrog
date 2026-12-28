@@ -17,8 +17,10 @@ fn about(area: &str) -> &'static str {
         "automation" => "Updating agents and emptying the trash",
         "library" => "The largest file you can save",
         "repos" => "Repo groups, pins and order",
-        "github" => "Owners to leave out",
-        "tailscale" => "Devices to leave out",
+        "github" => "Connections and ignored owners",
+        "tailscale" => "Connection and ignored devices",
+        "sandboxes" => "Cloud providers and group position",
+        "backups" => "Destination, schedule, retention and recent runs",
         "machines" => "A machine's name, purpose, Archive folder and repos",
         "machine-groups" => "How machines are grouped",
         _ => "",
@@ -108,6 +110,17 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let current = &answer["current"];
     if current.is_null() {
         page.title(answer["help"].as_str()?);
+        match area {
+            "github" => page.hint(
+                "Ask to connect with",
+                "fleetfrog settings set github owner=null",
+            ),
+            "tailscale" => page.hint(
+                "Ask to connect with",
+                "fleetfrog settings set tailscale connect=true",
+            ),
+            _ => {}
+        }
         return Some(());
     }
     let target = input["target"].as_str().map(shell_word);
@@ -145,8 +158,65 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ("prices", Some(_)) => price(page, current)?,
         ("machine-groups", _) => groups(page, current)?,
         ("repos", _) => layout(page, current)?,
-        ("github", _) => ignored(page, current, "github", "owners", "owner", "owner")?,
-        ("tailscale", _) => ignored(page, current, "tailscale", "devices", "device", "node-id")?,
+        ("github", _) => {
+            if let Some(connections) = current["connections"].as_array() {
+                for connection in connections {
+                    page.title(format!(
+                        "GitHub for {}",
+                        one_line(connection["owner"].as_str()?)
+                    ));
+                    values(page, connection.as_object()?, &["owner"]);
+                }
+            }
+            ignored(page, current, "github", "owners", "owner", "owner")?;
+            page.hint(
+                "Ask to connect or replace a token with",
+                "fleetfrog settings set github owner=<owner>",
+            );
+        }
+        ("tailscale", _) => {
+            page.title("Tailscale connection");
+            values(page, current.as_object()?, &["ignored", "devices"]);
+            ignored(page, current, "tailscale", "devices", "device", "node-id")?;
+            page.hint(
+                "Ask to replace the credential with",
+                "fleetfrog settings set tailscale connect=true",
+            );
+        }
+        ("sandboxes", _) => {
+            for provider in current["providers"].as_array()? {
+                page.title(provider["provider"].as_str()?);
+                values(page, provider.as_object()?, &["provider"]);
+            }
+            page.title("Cloud sandboxes");
+            values(page, current.as_object()?, &["providers", "groups"]);
+            for group in current["groups"].as_array()? {
+                page.line(
+                    2,
+                    &[cell(group["id"].as_str()?), cell(group["name"].as_str()?)],
+                );
+            }
+            page.hint(
+                "Ask to connect a provider with",
+                "fleetfrog settings set sandboxes provider=boat",
+            );
+        }
+        ("backups", _) => {
+            if let Some(settings) = current["settings"].as_object() {
+                page.title("Backup destination and schedule");
+                values(page, settings, &[]);
+            } else {
+                page.title("Automatic backups are off");
+            }
+            values(page, current.as_object()?, &["settings"]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+            if current["settings"].is_object() {
+                page.hint(
+                    "Ask for a backup with",
+                    "fleetfrog settings set backups run-now=true",
+                );
+            }
+        }
         ("cleanup", _) => {
             let branches: Vec<String> = read(&current["ignoredBranches"])?;
             page.title("Branches the clean-up leaves alone");
@@ -495,7 +565,7 @@ fn ignored(
             .map(|key| vec![cell(key), cell("ignored").quiet(), cell("")]),
     );
     if rows.is_empty() {
-        page.title(format!("Every {noun} is connected, and none are ignored."));
+        page.title(format!("No ignored or unconnected {noun}s."));
         return Some(());
     }
     page.table(0, &[column(""), column(""), column("")], &rows);
@@ -662,6 +732,16 @@ pub fn review(
             .as_u64()
             .is_none_or(|before| days < before)
     });
+    let needs_approval = match area {
+        "github" | "tailscale" => change.get("ignored").is_none(),
+        "sandboxes" => change.get("before").is_none(),
+        "backups" => true,
+        _ => false,
+    };
+    if needs_approval {
+        page.title("Request approval? Nothing changes until you approve it.");
+        return page.finish();
+    }
     if empties_sooner {
         page.title("Ask to save this? Nothing changes until you approve it.");
         return page.finish();

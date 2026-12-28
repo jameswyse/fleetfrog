@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 
 import { BackupKeyLost } from "@fleetfrog/protocol/dashboard/rpcs";
 
+import { reloadSettings } from "../settings/storedSettings.ts";
 import { createAgeKey, type AgeKey } from "./ageFiles.ts";
 import { readBackupKey, saveBackupKey } from "./backupKeyFile.ts";
 
@@ -19,6 +20,7 @@ const decodeRecipient = Schema.decodeUnknownEffect(
 export class BackupEncryption extends Context.Service<
   BackupEncryption,
   {
+    readonly readForUpdate: Effect.Effect<string | null, StorageError>;
     readonly recipient: SubscriptionRef.SubscriptionRef<string | null>;
     readonly key: Effect.Effect<AgeKey, BackupKeyLost>;
     readonly change: <E, R>(
@@ -32,12 +34,13 @@ export class BackupEncryption extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const context = yield* Effect.context<FileSystem.FileSystem | HubConfig>();
 
-      const [stored] =
-        yield* sql`select backup_recipient as recipient from settings where id=1`.pipe(
+      const read =
+        sql`select backup_recipient as recipient from settings where id=1 for update`.pipe(
           Effect.flatMap(decodeRecipient),
+          Effect.map(([stored]) => stored?.recipient ?? null),
         );
 
-      const recipient = yield* SubscriptionRef.make(stored?.recipient ?? null);
+      const recipient = yield* SubscriptionRef.make(yield* read);
 
       const oneAtATime = yield* Semaphore.make(1);
 
@@ -74,27 +77,26 @@ export class BackupEncryption extends Context.Service<
 
       const change = Effect.fn("BackupEncryption.change")(
         <E, R>(next: string | null, recordChange: Effect.Effect<void, E, R>) =>
-          SubscriptionRef.updateEffect(recipient, (current) =>
-            Effect.gen(function* () {
-              if (next === current) {
-                return current;
-              }
+          Effect.gen(function* () {
+            yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
 
-              if (next !== null) {
-                yield* savedFor(next);
-              }
+            if (next === (yield* read)) {
+              return;
+            }
 
-              yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
-              yield* sql`update settings set backup_recipient=${next} where id=1`;
-              yield* recordChange;
+            if (next !== null) {
+              yield* savedFor(next);
+            }
 
-              return next;
-            }).pipe(sql.withTransaction),
-          ),
+            yield* sql`update settings set backup_recipient=${next} where id=1`;
+            yield* recordChange;
+
+            yield* sql.afterCommit(reloadSettings(recipient, read));
+          }).pipe(sql.withTransaction),
         Effect.uninterruptible,
       );
 
-      return { recipient, key, change };
+      return { readForUpdate: read, recipient, key, change };
     }),
   ).pipe(Layer.provide(NodeFileSystem.layer));
 }

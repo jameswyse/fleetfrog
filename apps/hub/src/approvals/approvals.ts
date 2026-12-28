@@ -4,6 +4,7 @@ import {
   Duration,
   Effect,
   Equal,
+  Function,
   Schedule,
   Schema,
   Stream,
@@ -35,6 +36,7 @@ import { changeSettings, type RecordChange } from "../settings/changeSettings.ts
 import { approvalInspections } from "./approvalInspections.ts";
 import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
 import { PersonalDeletion } from "./personalDeletions.ts";
+import { prepareSetting } from "./prepareSetting.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
@@ -42,10 +44,12 @@ import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts"
 import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
 import { findProject, findRecord } from "./reviewProjectDeletion.ts";
 import { findSession } from "./reviewSessionDeletion.ts";
+import { decodeRequestedSetting, rejectSetting, reviewSettings } from "./reviewSettings.ts";
 import { findTrash, TrashDeletion } from "./reviewTrash.ts";
 import { showUnseen, shownClient } from "./untrustedText.ts";
 
 import type { WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
+import type { ApprovalInput } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/action";
 import type { ActionRun, BatchId, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
@@ -97,6 +101,8 @@ export const approvals = Effect.gen(function* () {
   const inspections = yield* approvalInspections;
   const automation = yield* AutomationStore;
   const settings = yield* changeSettings;
+  const settingReview = yield* reviewSettings;
+  const prepare = yield* prepareSetting;
   const remove = yield* removeMachine;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
@@ -179,6 +185,22 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow,
     lock?: "forDecision",
   ) {
+    if (request.action === "ChangeSettings") {
+      if (!request.permitted || request.role !== "admin") {
+        return {
+          title: undefined,
+          machine: undefined,
+          facts: null,
+          describe: Function.constNull,
+          problem: "Only an admin with settings access can approve this.",
+        };
+      }
+
+      const { change } = yield* decodeRequestedSetting(request.input_json);
+
+      return yield* settingReview.inspect(change, lock);
+    }
+
     if (Object.hasOwn(PersonalDeletion.cases, request.action)) {
       const change = yield* decodePersonal({ _tag: request.action, input: request.input_json });
 
@@ -435,6 +457,7 @@ export const approvals = Effect.gen(function* () {
       request: RequestRow,
       reviewed: Effect.Success<ReturnType<typeof review>>,
     ) => Effect.Effect<BatchId | null, E, R>,
+    writes?: "settings",
   ) =>
     Effect.gen(function* () {
       const { owner, write } = yield* requireOwner;
@@ -442,6 +465,11 @@ export const approvals = Effect.gen(function* () {
       const answer = yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* lockRequests(owner);
+
+          if (writes === "settings") {
+            yield* sql`lock table settings in share row exclusive mode`;
+          }
+
           yield* write;
           const request = yield* findRequest(owner, id, "forDecision");
 
@@ -481,12 +509,51 @@ export const approvals = Effect.gen(function* () {
 
   return {
     approve: Effect.fn("Approvals.approve")(
-      ({ id, revision }: { readonly id: string; readonly revision: string }) =>
-        decide(
+      function* (input: ApprovalInput) {
+        const { id, revision } = input;
+        const caller = yield* requireOwner;
+        const pending = yield* findRequest(caller.owner, id);
+
+        const prepareChange = Effect.gen(function* () {
+          if (pending?.action !== "ChangeSettings") {
+            return null;
+          }
+
+          yield* caller.write;
+          const current = yield* describe(caller.owner, pending);
+
+          if (
+            current._tag !== "Waiting" ||
+            current.revision !== revision ||
+            current.problem !== null ||
+            current.findings?._tag !== "ChangeSettings"
+          ) {
+            return null;
+          }
+
+          return yield* prepare(
+            caller.owner,
+            current.findings.change,
+            input,
+            recordFor(caller.owner, pending),
+          );
+        });
+
+        const prepared = yield* prepareChange;
+
+        return yield* decide(
           id,
           revision,
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
+              case "ChangeSettings":
+                if (!prepared) {
+                  return yield* rejectSetting("Review the current settings and try again.");
+                }
+
+                yield* prepared.save;
+
+                return null;
               case "DeleteLibraryItem":
               case "DeleteLibraryVersion":
               case "DeleteProject":
@@ -527,21 +594,28 @@ export const approvals = Effect.gen(function* () {
               }
             }
           }),
-        ).pipe(
-          Effect.catchTags({
-            Conflict: Effect.die,
-            ProjectsUnavailable: () => Effect.fail(new StorageUnavailable()),
-            ActionChanged: Effect.die,
-            InvalidAction: Effect.die,
-            LibraryItemMissing: Effect.die,
-            LibraryOnlyVersion: Effect.die,
-            LibraryVersionMissing: Effect.die,
-            MachineNotFound: Effect.die,
-            NoCloneSource: Effect.die,
-            NothingToRun: Effect.die,
-            RepositoryNotFound: Effect.die,
-          }),
-        ),
+          prepared ? "settings" : undefined,
+        );
+      },
+      Effect.catchTags({
+        BackupKeyLost: () =>
+          Effect.fail(rejectSetting("The hub can't find the matching backup key.")),
+        GithubRejected: ({ message }) => Effect.fail(rejectSetting(message)),
+        SandboxKeyRejected: ({ message }) => Effect.fail(rejectSetting(message)),
+        TailscaleRejected: ({ message }) => Effect.fail(rejectSetting(message)),
+        BucketRejected: ({ message }) => Effect.fail(rejectSetting(message)),
+        Conflict: Effect.die,
+        ProjectsUnavailable: () => Effect.fail(new StorageUnavailable()),
+        ActionChanged: Effect.die,
+        InvalidAction: Effect.die,
+        LibraryItemMissing: Effect.die,
+        LibraryOnlyVersion: Effect.die,
+        LibraryVersionMissing: Effect.die,
+        MachineNotFound: Effect.die,
+        NoCloneSource: Effect.die,
+        NothingToRun: Effect.die,
+        RepositoryNotFound: Effect.die,
+      }),
     ),
     decline: Effect.fn("Approvals.decline")(({ id }: { readonly id: string }) =>
       decide(id, null, () => Effect.succeed(null)),

@@ -10,6 +10,7 @@ import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
 import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
+import { settingDetails } from "./settingDetails.ts";
 
 import type { View } from "effect/ui";
 
@@ -103,6 +104,8 @@ function details<M>(
   phase: Phase,
 ): ReadonlyArray<Child<M>> {
   switch (findings._tag) {
+    case "ChangeSettings":
+      return settingDetails(h, findings);
     case "Discard":
       return [
         findings.files.length > 0 &&
@@ -218,6 +221,10 @@ export function whereItIs<M>(
     phase === "Waiting"
       ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
       : label;
+
+  if (findings._tag === "ChangeSettings") {
+    return [];
+  }
 
   if (findings._tag === "DeleteSession") {
     return [

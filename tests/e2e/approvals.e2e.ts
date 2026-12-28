@@ -425,3 +425,53 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] connection credentials and the backup key stay with the person approving",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    const ask = async (area: string, action: string, input: Schema.JsonObject) => {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", { action, revision, input }),
+      );
+
+      await browser.goto(result.link);
+    };
+
+    try {
+      await ask("github", "ConnectGithub", { owner: null });
+      await expect(
+        screen.getByRole("link", { name: "Create a token on GitHub (opens in a new tab)" }),
+      ).toBeVisible();
+      await screen.getByLabel("Token", { exact: true }).fill("invalid");
+      await button(screen, "Approve").click();
+      await expect(
+        screen.getByText("Check the credential and its permissions, then try again."),
+      ).toBeVisible();
+      await button(screen, "Decline").click();
+      await expect(screen.getByRole("heading", { name: "Request declined" })).toBeVisible();
+
+      await ask("backups", "SetBackupEncryption", { encrypted: true });
+      await button(screen, "Review backup key").click();
+      await screen
+        .getByRole("checkbox", { name: "I've saved this key somewhere other than this hub" })
+        .check();
+      await button(screen, "Approve and encrypt").click();
+      await expect(screen.getByText("Settings saved")).toBeVisible();
+      await ask("backups", "ShowBackupKey", { showKey: true });
+      await button(screen, "Approve and show key").click();
+      await expect(button(screen, "Copy key")).toBeVisible();
+      await browser.keyboard.press("Escape");
+      await expect(button(screen, "Copy key")).not.toBeVisible();
+      const status = await client.call("actions-list", { area: "backups" });
+      expect(JSON.stringify(status).includes("AGE-SECRET-KEY")).toBe(false);
+    } finally {
+      await client.close();
+    }
+  },
+);
