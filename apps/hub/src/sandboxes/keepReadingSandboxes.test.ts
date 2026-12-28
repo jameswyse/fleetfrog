@@ -2,6 +2,7 @@ import { Effect, Fiber, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
+import { requestResult } from "@fleetfrog/client-tools/operation";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testBoat } from "./boat/testBoat.ts";
@@ -85,6 +86,64 @@ test(
       yield* TestClock.adjust("1 second");
       assert.equal((yield* list).failure, null);
       assert.equal(service.requests.length, 3);
+    }),
+  ),
+);
+
+test(
+  "a slow provider returns its earlier list beside fresh results before the client times out, then finishes refreshing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const providers = both();
+      const resume = Promise.withResolvers<void>();
+
+      const { boat, exeDev } = yield* testSandboxReadings({
+        boat: providers.boat,
+        exeDev: {
+          key: providers.exeDev.key,
+          fetch: async (request) => {
+            if (providers.exeDev.requests.length > 0) {
+              await resume.promise;
+            }
+
+            return providers.exeDev.fetch(request);
+          },
+        },
+      });
+
+      const boatConnection = yield* SubscriptionRef.get(boat.store.connection);
+      const exeConnection = yield* SubscriptionRef.get(exeDev.store.connection);
+      assert(boatConnection && exeConnection);
+
+      const list = requestResult(
+        Effect.all(
+          {
+            boat: requestSandboxReading(boat, boatConnection),
+            exeDev: requestSandboxReading(exeDev, exeConnection),
+          },
+          { concurrency: "unbounded" },
+        ),
+      );
+
+      const earlier = yield* list;
+      assert.equal(earlier.exeDev.reading?.notAwake[0]?.name, "trellis");
+      providers.exeDev.vms.push({ name: "fern", status: "paused" });
+      providers.boat.sandboxes.push({ name: "sprout", awakeSince: "2026-12-06T08:00:00Z" });
+      yield* TestClock.adjust("10 seconds");
+      const pending = yield* Effect.forkScoped(list);
+      yield* TestClock.adjust("15 seconds");
+      const result = yield* Fiber.join(pending);
+      assert.equal(result.boat.reading?.awake.length, 2);
+      assert.equal(result.boat.failure, null);
+      assert.deepEqual(result.exeDev.reading, earlier.exeDev.reading);
+      assert.match(result.exeDev.failure?.message ?? "", /too long/);
+
+      resume.resolve();
+      yield* exeDev.until(({ reading }) => reading?.notAwake.length === 2);
+      const refreshed = yield* list;
+      assert.equal(refreshed.exeDev.failure, null);
+      assert.equal(refreshed.exeDev.reading?.notAwake.length, 2);
+      assert.equal(providers.exeDev.requests.length, 2);
     }),
   ),
 );

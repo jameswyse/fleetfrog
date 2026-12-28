@@ -33,12 +33,12 @@ export const requestSandboxReading = Effect.fn("Sandbox.requestReading")(functio
     Effect.map(Option.getOrThrow),
     Effect.raceFirst(changed),
     Effect.timeoutOrElse({
-      duration: "35 seconds",
+      duration: "12 seconds",
       orElse: () =>
-        Effect.succeed({
-          reading: null,
+        Effect.map(SubscriptionRef.get(readings), (current) => ({
+          reading: current.belongsTo(connection) ? current.reading : null,
           failure: unavailable("The sandbox provider took too long to answer."),
-        }),
+        })),
     }),
   );
 });
