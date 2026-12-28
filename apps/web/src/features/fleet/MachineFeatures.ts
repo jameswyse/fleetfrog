@@ -125,7 +125,8 @@ export const MachineFeatures = Html.component({
         (menuBarVisible !== undefined || savingMenuBar) &&
           SettingsRow(h, {
             title: featureLabels.menuBar,
-            description: "Shows this Mac, your plan limits and any alerts in its menu bar.",
+            description:
+              "Shows this Mac, your plan limits and any alerts in its menu bar. Turn off Agent sessions to leave out limits and alerts.",
             htmlFor: menuBarId,
             control: FeatureSwitch(h, {
               key: "menuBar",
