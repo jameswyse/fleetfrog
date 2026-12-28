@@ -45,21 +45,22 @@ export const PageFrame = Html.component({
   }),
   model: Schema.Struct({
     failure: Schema.NullOr(Failure),
+    fromPreviousPage: Schema.Boolean,
     state: Schema.Literals(["Loading", "Shown", "Left", "Refused"]),
   }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ state: "Loading", failure: null }),
+  init: () => ({ state: "Loading", failure: null, fromPreviousPage: false }),
   update: {
     Loaded: ($) =>
       $.model.state === "Loading"
         ? $.evolve({ state: "Shown" }).emit(Events.Measured({ height: tallestReading }))
         : $.model,
-    Opened: ($) => $.evolve({ failure: null }),
+    Opened: ($) => $.evolve({ fromPreviousPage: $.model.failure !== null }),
     Blocked: ($) => $.evolve({ state: $.model.state === "Loading" ? "Refused" : "Left" }),
     Unsaved: ($, { failure }) => {
-      const previous = $.model.failure;
+      const previous = $.model.fromPreviousPage ? null : $.model.failure;
 
       if (previous === "Conflict" || previous === "Unconfirmed") {
         return $.model;
@@ -67,10 +68,11 @@ export const PageFrame = Html.component({
 
       return $.evolve({
         failure: previous !== null && failure === "Conflict" ? "Unconfirmed" : failure,
+        fromPreviousPage: false,
       });
     },
     RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
-    Reopened: ($) => $.evolve({ state: "Loading", failure: null }),
+    Reopened: ($) => $.evolve({ state: "Loading", failure: null, fromPreviousPage: false }),
   },
   view: (h, { state, failure }) => {
     const { address, scripts, title, fileName, place } = h.props;

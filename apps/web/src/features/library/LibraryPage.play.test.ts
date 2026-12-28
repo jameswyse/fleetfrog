@@ -1059,8 +1059,9 @@ test(
       yield* play.mounted(watchFrame, "Conflict");
       assert.equal(play.root.all(button("Load latest")).length, 1);
       yield* play.mounted(watchFrame, "Opened");
-      assert.equal(play.root.all(button("Load latest")).length, 0);
+      assert.equal(play.root.all(button("Load latest")).length, 1);
       yield* play.mounted(watchFrame, "Failed");
+      assert.equal(play.root.all(button("Load latest")).length, 0);
       yield* play.fire(pageFrame, "load", {});
       yield* play.expect(Locator.text("Couldn’t confirm a save")).toExist();
       yield* play.mounted(watchFrame, "Full");

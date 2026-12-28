@@ -921,8 +921,11 @@ testOwner(
           const boxes = [...document.querySelectorAll("input")];
           const ticks = JSON.parse(localStorage.getItem("ticks") ?? "[]");
           boxes.forEach((box, index) => box.checked = ticks[index]);
-          document.onchange = () => localStorage.setItem("ticks", JSON.stringify(boxes.map(box => box.checked)));
-          document.querySelector("output").textContent = "Ready";
+          document.onchange = () => {
+            localStorage.setItem("ticks", JSON.stringify(boxes.map(box => box.checked)));
+            if (!boxes[0].checked) location.href = "?next";
+          };
+          document.querySelector("output").textContent = location.search === "?next" ? "Next" : "Ready";
         </script>`,
     });
     await button(screen, "Enable scripts").click();
@@ -950,8 +953,11 @@ testOwner(
     const primed = checklist.getByRole("checkbox", { name: "Primed" });
     const tested = checklist.getByRole("checkbox", { name: "Tested" });
     await tested.click();
+    await expect(checklist.getByRole("status")).toHaveText("Next");
     await expect(screen.getByRole("alert")).toContainText("changed elsewhere");
     await button(screen, "Load latest").click();
+    await expect(checklist.getByRole("status")).toHaveText("Ready");
+    await expect(screen.getByRole("alert")).toHaveCount(0);
     await expect(primed).toBeChecked();
     await expect(tested).not.toBeChecked();
 
