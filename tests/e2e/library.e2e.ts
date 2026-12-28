@@ -756,7 +756,7 @@ testOwner(
     await expect(mine).toBeVisible({ timeout: 60_000 });
     await mine.check();
     await button(screen, "Save version").click();
-    await expect(editor).toBeHidden({ timeout: 60_000 });
+    await expect(mine).toBeHidden({ timeout: 60_000 });
     await expect(screen.getByText("All done on Friday.")).toBeVisible();
     await expect(button(screen, "Edit")).toBeVisible();
     await browser.goto(`${fleet.url}/library/${item}/versions/3`);
