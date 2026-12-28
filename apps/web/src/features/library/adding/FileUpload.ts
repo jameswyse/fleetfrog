@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { LibraryUploadError, resumableFileBytes } from "@fleetfrog/protocol/library/libraryItem";
@@ -53,25 +55,24 @@ const startingOffset = ({ address, file }: FileToSend) =>
     catch: (cause) => new UploadInterrupted({ cause }),
   });
 
-const prefixChecksum = ({ file, path }: Pick<FileToSend, "file" | "path">, offset: number) =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const { sha256 } = await import("@noble/hashes/sha2.js");
-      const hash = sha256.create();
-      const chunkSize = 1024 * 1024;
+const prefixChecksum = Effect.fnUntraced(function* (
+  { file, path }: Pick<FileToSend, "file" | "path">,
+  offset: number,
+) {
+  const hash = sha256.create();
+  const chunkSize = 1024 * 1024;
 
-      for (let start = 0; start < offset; start += chunkSize) {
-        signal.throwIfAborted();
-        const chunk = file.slice(start, Math.min(start + chunkSize, offset));
-        hash.update(new Uint8Array(await chunk.arrayBuffer()));
-      }
+  for (let start = 0; start < offset; start += chunkSize) {
+    const chunk = yield* Effect.tryPromise({
+      try: () => file.slice(start, Math.min(start + chunkSize, offset)).arrayBuffer(),
+      catch: () => new FileUnreadable({ path }),
+    });
 
-      const { bytesToHex } = await import("@noble/hashes/utils.js");
+    hash.update(new Uint8Array(chunk));
+  }
 
-      return bytesToHex(hash.digest());
-    },
-    catch: () => new FileUnreadable({ path }),
-  });
+  return bytesToHex(hash.digest());
+});
 
 export const uploadPart = Effect.fnUntraced(function* (
   source: Pick<FileToSend, "file" | "path">,
@@ -89,6 +90,10 @@ export const uploadPart = Effect.fnUntraced(function* (
 });
 
 const put = Effect.fnUntraced(function* (toSend: FileToSend, offset: number) {
+  if (offset > 0) {
+    toSend.onProgress(offset);
+  }
+
   const { headers, body } = yield* uploadPart(toSend, offset);
 
   return yield* Effect.callback<
@@ -100,10 +105,6 @@ const put = Effect.fnUntraced(function* (toSend: FileToSend, offset: number) {
     request.open("PUT", address);
 
     headers.forEach((value, key) => request.setRequestHeader(key, value));
-
-    if (offset > 0) {
-      onProgress(offset);
-    }
 
     request.upload.addEventListener("progress", ({ loaded }) => onProgress(offset + loaded));
     request.addEventListener("load", () => {

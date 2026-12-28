@@ -195,6 +195,35 @@ test(
 );
 
 test(
+  "restarting a full but unpublished file keeps the new offset if the connection drops again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, editor, request, libraryDirectory } = yield* librarySetup;
+      const { address } = yield* start(editor.client, input());
+      const url = `${address}/${path}`;
+      const restart = () => request(url, { method: "PUT", body: contents.slice(0, offset) });
+      yield* restart();
+      const incoming = join(libraryDirectory, "incoming");
+      const [draft] = yield* Effect.promise(() => fs.readdir(incoming));
+      assert(draft);
+      yield* Effect.promise(() => fs.appendFile(join(incoming, draft), contents.slice(offset)));
+      const check = () => request(url, { method: "HEAD" });
+      assert.equal((yield* check()).headers.get("upload-offset"), "0");
+      yield* restart();
+      assert.equal((yield* check()).headers.get("upload-offset"), String(offset));
+
+      const reply = yield* request(url, {
+        method: "PUT",
+        body: contents.slice(offset),
+        headers: { "Upload-Offset": String(offset) },
+      });
+
+      assert.equal(reply.status, 200);
+    }),
+  ),
+);
+
+test(
   "expired and revoked upload addresses disclose neither the offset nor resume support",
   liveEffect(() =>
     Effect.gen(function* () {

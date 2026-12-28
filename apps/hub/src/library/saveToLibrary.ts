@@ -240,16 +240,6 @@ const refuseUnsuitable = Effect.fnUntraced(function* (
   return undefined;
 });
 
-const checkFreeSpace = Effect.fnUntraced(function* (needed: number) {
-  const { free, total } = yield* LibraryStorage.use((storage) => storage.space);
-
-  if (free - needed < Math.min(total / 10, largestReserve)) {
-    return yield* new LibraryFull();
-  }
-
-  return undefined;
-});
-
 const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
@@ -280,7 +270,13 @@ const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
     needed -= Math.min(size, yield* storage.offset(folder, path, "reserve"));
   }
 
-  return yield* checkFreeSpace(needed);
+  const { free, total } = yield* storage.space;
+
+  if (free - needed < Math.min(total / 10, largestReserve)) {
+    return yield* new LibraryFull();
+  }
+
+  return undefined;
 });
 
 const deleteSave = Effect.fnUntraced(function* (save: string) {
@@ -607,11 +603,6 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
 
   if (offset > 0 && (!large || offset >= file.size)) {
     return yield* new LibraryUploadDamaged({ path });
-  }
-
-  if (large) {
-    const held = yield* storage.offset(folder, path, "reserve");
-    yield* checkFreeSpace(file.size - Math.min(held, file.size));
   }
 
   const kept: Uint8Array[] = [];

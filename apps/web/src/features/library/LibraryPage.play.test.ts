@@ -1647,7 +1647,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, address } = yield* startInterruptedUpload;
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
       yield* play.expect(Locator.text("Trying again").pipe(adding)).toExist();
+      assert(hub.saves.length > 7);
       assert.equal(address(), "/library");
 
       yield* Ref.set(hub.failing, []);
@@ -1681,23 +1684,23 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* startInterruptedUpload;
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
       yield* play.click(button("Cancel upload"));
       yield* TestHost.settle;
       yield* play.expect(HtmlLocator.role("dialog", { name: "Save item" })).toHaveCount(0);
-      assert.deepEqual(
-        hub.cancelled,
-        hub.saves.map(({ save }) => save),
-      );
+      assert.deepEqual(hub.cancelled, [...new Set(hub.saves.map(({ save }) => save))]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "an upload that can't reconnect says so, and adding again starts afresh",
+  "an expired upload stops reconnecting and adding again starts afresh",
   testEffect(() =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 8, 2, 5, 59, 50));
       const { play, hub, address } = yield* startInterruptedUpload;
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("20 seconds");
       yield* TestHost.settle;
       yield* play.expect(HtmlLocator.role("alert").pipe(adding)).toExist();
       assert.equal(hub.cancelled.length, 1);

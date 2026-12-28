@@ -8,7 +8,7 @@ Your Library is private. Other people on the same hub can't see it.
 
 Choose **Save item** to add files or a folder yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
 
-If the connection drops, leave the page open while the upload retries. For files of 8 MiB or more, the hub keeps the part it received for up to 24 hours after the last attempt. The dashboard checks that part against your file before continuing. If the bytes differ, it sends the file again from the beginning.
+If the connection drops, leave the page open. The dashboard keeps trying until it reconnects, you cancel or the save expires. For files of 8 MiB or more, the hub keeps the part it received for up to 24 hours after the last attempt. The dashboard checks that part against your file before continuing. If the bytes differ, it sends the file again from the beginning.
 
 An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
 

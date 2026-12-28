@@ -1,8 +1,12 @@
-import { Effect, Queue, Schedule, Schema, Stream } from "effect";
+import { Clock, Effect, Queue, Schedule, Schema, Stream } from "effect";
 import { Command, UiSchema, type Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { addressUnder, LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  addressUnder,
+  LibrarySave,
+  LibraryUploadClosed,
+} from "@fleetfrog/protocol/library/libraryItem";
 
 import { CountItems, ListItems, ReadItem, ReadNeighbours } from "../libraryQueries.ts";
 import { ChosenFile } from "./chosenFiles.ts";
@@ -71,13 +75,20 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
             ),
           ).pipe(Effect.repeat(Schedule.spaced("200 millis")));
 
+          let expiresAt = Number.POSITIVE_INFINITY;
+
           const transfer = Effect.gen(function* () {
+            if ((yield* Clock.currentTimeMillis) >= expiresAt) {
+              return yield* new LibraryUploadClosed();
+            }
+
             const started = yield* start;
 
             if (started._tag === "Saved") {
               return started.item;
             }
 
+            expiresAt = Date.parse(started.expiresAt);
             const waiting = files.filter(({ path }) => started.waiting.includes(path));
             waiting.forEach(({ path }) => sent.set(path, 0));
 
@@ -111,7 +122,10 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
             Effect.tapError((refusal) =>
               mayPass(refusal) ? Queue.offer(queue, Upload.Interrupted()) : Effect.void,
             ),
-            Effect.retry({ schedule: reconnecting, while: mayPass }),
+            Effect.retry({
+              schedule: Schedule.min([reconnecting, Schedule.spaced("30 seconds")]),
+              while: mayPass,
+            }),
             Effect.ensuring(refreshed),
             Effect.onInterrupt(() => cancelSave(api, owner, save)),
             Effect.map((item) => Upload.Finished({ item })),

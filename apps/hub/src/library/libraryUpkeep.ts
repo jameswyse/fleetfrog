@@ -108,13 +108,13 @@ const removeErased = Effect.gen(function* () {
     Effect.flatMap(decodeRemovals),
   );
 
-  yield* storage.clearAbandoned(new Set(removals.map(({ folder }) => folder)));
-
   for (const removal of removals) {
     yield* requireLibrary;
     yield* storage.remove(removal);
     yield* sql`delete from library_removals where folder=${removal.folder}`;
   }
+
+  yield* storage.clearAbandoned(new Set(removals.map(({ folder }) => folder)));
 });
 
 const sweep = Effect.gen(function* () {

@@ -206,10 +206,10 @@ export const folderStorage = Layer.effect(LibraryStorage)(
           return;
         }
 
-        const { mtimeMs } = yield* attempt(() => fs.lstat(file));
-        const age = (yield* Clock.currentTimeMillis) - mtimeMs;
+        const entry = yield* attempt(() => fs.lstat(file));
+        const age = (yield* Clock.currentTimeMillis) - entry.mtimeMs;
 
-        if (age > Duration.toMillis(abandonedAfter)) {
+        if (!entry.isDirectory() && age > Duration.toMillis(abandonedAfter)) {
           yield* attempt(() => fs.rm(file, { force: true }));
         }
       },
@@ -263,16 +263,21 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         const start = partial?.offset ?? 0;
 
         const writer = partial ? yield* takeOver(draft) : null;
+        const discard = attempt(() => fs.rm(draft, { force: true })).pipe(unwritable);
 
         if (partial) {
           yield* prepareIncoming.pipe(unwritable);
 
-          if (start > 0 && (yield* offset(partial.folder, expected.path)) !== start) {
+          const held = yield* offset(partial.folder, expected.path);
+
+          if (start > 0 && held !== start) {
             return yield* damaged;
           }
-        }
 
-        const discard = attempt(() => fs.rm(draft, { force: true })).pipe(unwritable);
+          if (start === 0 && held >= expected.size) {
+            yield* discard;
+          }
+        }
 
         const sha256 = yield* Effect.scoped(
           Effect.gen(function* () {
@@ -347,10 +352,6 @@ export const folderStorage = Layer.effect(LibraryStorage)(
               yield* discard;
 
               return yield* damaged;
-            }
-
-            if (partial && start === 0) {
-              yield* attempt(() => handle.truncate(size)).pipe(unwritable);
             }
 
             yield* flush(handle).pipe(unwritable);
