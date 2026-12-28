@@ -484,3 +484,29 @@ fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
         assert_eq!((none.len(), ended), (0, Ended::Diverged));
     }
 }
+
+#[test]
+fn a_blocked_kimi_turn_does_not_record_a_failed_reply() {
+    let mut reader = super::kimi::Reader::default();
+    let mut emitted = super::Emitted::default();
+    let mut facts = Vec::new();
+
+    reader.visit(
+        &json!({"type":"turn.prompt","turnId":1}),
+        &emitted,
+        &mut facts,
+    );
+    emitted.record(1, &json!({"kind":"user"}));
+    reader.visit(
+        &json!({"type":"context.append_message","message":{"role":"user"}}),
+        &emitted,
+        &mut facts,
+    );
+    reader.visit(
+        &json!({"type":"turn.ended","reason":"blocked"}),
+        &emitted,
+        &mut facts,
+    );
+
+    assert_eq!(facts, [json!({"kind":"turn","key":"1","event":1})]);
+}

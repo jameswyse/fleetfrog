@@ -40,7 +40,7 @@ The summary a compaction leaves is a `compaction` event, which never counts as a
 
 `insights-show` and `insights-failures` read calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. For Insights, the same pass records call durations and fills in the model, time in tools and usage on each turn in `history_activity`. When either input changes, the answer leaves the session out and counts it in `uncounted` until it's prepared again. During a partial activity reread, call and skill reports keep using the last rows prepared for the same transcript. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. For tool counts, a shell command contributes only the [programs and subcommands in it](../../apps/hub/src/history/activity/shellPrograms.ts) that are in fixed lists, because anything else could be private. `reason` is [why a call didn't succeed](../../apps/hub/src/history/activity/failureReason.ts), or null when nothing in its exit code, error, result or programs says. The same pass records recognised skill loads in `history_skill_loads`, including names from `SKILL.md` paths, character counts and repeat status. It keeps no extra copy of the instructions. When you change the program lists, failure reasons, skill recognition or what a row holds, add a migration that clears `calls_prepared_from`.
 
-When the hub advertises event version 3 or later, the agent uses activity reader 4 for Claude Code. It rereads available logs, including older sessions, and sends sizes without the skill text. Other tools and older hubs stay on reader 3.
+When the hub advertises event version 3 or later, the agent uses activity reader 4 for Claude Code. It rereads available logs, including older sessions, and sends sizes without the skill text. Pi and Kimi Code use reader 4 regardless of the hub version. The remaining tools use reader 3.
 
 A hash of the tool call ID links a size to a successful launch. A slash command needs both a command message and the following skill instructions. Each entry in an `invoked_skills` attachment supplies its own recorded length and counts separately from launches.
 
@@ -138,6 +138,12 @@ A wrong link is worse than none, so keep the evidence strict. An ID alone isn't 
 Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
 
 [`sessionSaves.ts`](../../apps/hub/src/history/sessionSaves.ts) reads the same links from the other end, for the **Saved** view of a session. It finds the saves whose keys the session, its earlier copies or its subagents hold, then keeps the ones that `readableSource` links to one of them. So a save is listed only when the save itself links back, and an ambiguous one isn't listed anywhere.
+
+## Reply outcomes and forks
+
+The [outline](../../apps/hub/src/history/readConversation.ts) matches a failed or interrupted turn to the prompt its log names. Codex marks the start of a turn with a notice, so the outline uses the last prompt before the turn ends or the next turn starts. Without the notice, both the turn ID and the recorded time range must match. DeepSeek Harness also ends turns at fork boundaries and token limits. Only explicit errors and interruptions mark a reply. Kimi Code activity before reader 4 combined blocked turns and failures. The agent reads its activity again, and the outline waits for that update before labelling a failure. Turn reports keep the recorded outcomes until the agent refreshes them.
+
+The hub keeps the original session ID when the agent starts or replaces a recording. DeepSeek Harness records this ID for side conversations and some older forks. The outline links to that session only if the reader can open it and it belongs to a different conversation.
 
 ## Copies of a conversation
 

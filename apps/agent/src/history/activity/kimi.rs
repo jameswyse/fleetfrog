@@ -269,13 +269,14 @@ impl Reader {
             return;
         };
         let outcome = match row["reason"].as_str() {
-            Some("completed") => "finished",
-            Some("cancelled") => "interrupted",
-            _ => "failed",
+            Some("completed") => Some("finished"),
+            Some("cancelled") => Some("interrupted"),
+            Some("failed") => Some("failed"),
+            _ => None,
         };
         let error = row["error"]["message"]
             .as_str()
-            .filter(|_| outcome == "failed");
+            .filter(|_| outcome == Some("failed"));
 
         facts.push(
             turn.fact()
