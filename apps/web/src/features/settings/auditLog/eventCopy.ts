@@ -380,6 +380,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         groups: "Changed machine groups",
         repos: "Changed the Repos layout",
         preferences: "Changed personal preferences",
+        gravatar: "Turned off Gravatar",
+        providerIcon: "Changed the sign-in provider icon",
         tailscale: "Changed which Tailscale devices to ignore",
       })[setting],
     ActionRequested: ({ action }) => `Asked for approval to ${asked(action)}`,

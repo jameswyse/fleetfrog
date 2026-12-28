@@ -557,3 +557,43 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] only the approving browser gets the pairing command once",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "pairing" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "PairMachine",
+          revision,
+          input: {
+            purpose: null,
+            features: { sessions: false, repositories: true },
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await expect(screen.getByText("Pair a machine?")).toBeVisible();
+      await button(screen, "Approve").click();
+      await expect(button(screen, "Copy command")).toBeVisible();
+      await browser.goto(result.link);
+      await expect(screen.getByText("You can check the result in Settings.")).toBeVisible();
+      await expect(button(screen, "Copy command")).not.toBeVisible();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await client.close();
+    }
+  },
+);

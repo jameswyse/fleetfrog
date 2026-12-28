@@ -51,6 +51,8 @@ Use \`actions-list\` and \`actions-run\` only for changes the person asked for. 
 
 For your person's own settings, list \`account\`, \`clients\` or \`preferences\`. Only they can approve client access or copy a token. To ask them to confirm a result, list \`confirm-result\` with its record ID as target.
 
+For admins, list \`users\`, \`sign-in\`, \`pairing\` or \`machines\`. Pass on the approval link. The admin enters passwords and secrets and copies pairing commands there. For admin grants or OpenID Connect activation, give them the settings link instead.
+
 For connections or backups, list \`github\`, \`tailscale\`, \`sandboxes\` or \`backups\`. You can ignore or show an owner or device and move Cloud sandboxes directly. Pass on the approval link for other changes. Never ask for credentials or keys. Only the person can enter or see them on the signed-in page. Restore backups on the hub host and change machine permissions on the machine.
 
 1. Call \`actions-list\` to see the areas you can use, then again with an area, such as \`pull\`, \`scanning\` or \`backups\`. Set \`target\` when it asks for one. It returns the current state, the actions with their inputs, and a \`revision\`.

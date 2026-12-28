@@ -74,6 +74,8 @@ Only admins can approve the actions above. Clients need **All projects** and **A
 
 With **Allow changing settings**, a client can ask you to change your password, link or unlink GitHub, show personal details, enable Library scripts or manage your clients. Check the client that asked and the access the other client will have. Only you can approve a sign-in or copy a new token. For OpenID Connect and Tailscale, follow the link to **Profile** and link the account there.
 
+Admins can also let a client with **All projects** and **Allow changing settings** ask to manage users, configure sign-in, pair machines or start or stop session collection. Enter passwords and client secrets on the approval page. Copy pairing commands there too. To grant admin access or activate OpenID Connect, use **Settings** yourself.
+
 With **Allow editing projects and saving to the Library**, a client can ask you to confirm a result. Check the claim before you approve it.
 
 A client with the same permission can also ask you to delete your own data for good. These requests skip the Trash.

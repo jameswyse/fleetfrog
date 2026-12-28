@@ -27,7 +27,7 @@ import {
 import { HistoryTool } from "../domain/history.ts";
 import { LiveReadings } from "../domain/liveReadings.ts";
 import { MachineId } from "../domain/machine.ts";
-import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
+import { MachineFeature, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
@@ -61,6 +61,7 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
@@ -253,24 +254,13 @@ export const RefreshTarget = Schema.TaggedUnion({
 });
 export type RefreshTarget = typeof RefreshTarget.Type;
 
-export const AgentEndpoint = Schema.TaggedUnion({
-  Url: { url: Schema.String },
-  DashboardHost: { scheme: Schema.Literals(["wss", "ws"]), port: Schema.Int },
-  Tailnet: { url: Schema.String },
-});
-export type AgentEndpoint = typeof AgentEndpoint.Type;
-
-export const NewMachineSettings = Schema.Struct({
-  purpose: Schema.NullOr(MachinePurpose),
-  features: MachineFeatures,
-});
-export type NewMachineSettings = typeof NewMachineSettings.Type;
+export { AgentEndpoint, NewMachineSettings } from "./adminSettings.ts";
 
 export const PairingOffer = Schema.Struct({
   code: Schema.String,
-  certificateFingerprint: Schema.NullOr(Schema.String),
-  endpoint: AgentEndpoint,
-  expiresAt: Schema.DateTimeUtc,
+  endpoint: PairingDetails.fields.endpoint,
+  certificateFingerprint: PairingDetails.fields.certificateFingerprint,
+  expiresAt: PairingDetails.fields.expiresAt,
 });
 export type PairingOffer = typeof PairingOffer.Type;
 

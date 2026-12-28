@@ -1,7 +1,9 @@
+import { agentNames } from "#/ui/agentNames.ts";
 import { externalLink, guideLink } from "#/ui/guideLink.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
+import { purposeLabels } from "../fleet/PurposeSelect.ts";
 import {
   githubGuide,
   tailscaleGuide,
@@ -184,6 +186,15 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
   return [...changed, ...rows];
 }
 
+function userRows({ user }: Review): Row[] {
+  return user
+    ? [
+        ["Name", user.displayName],
+        ["Email", user.email],
+      ]
+    : [];
+}
+
 export function settingDetails(review: Review) {
   const { change, connected, login, ignored, backups, encrypted, result } = review;
   const target: Row[] = backups ? [["Destination", destination(backups)]] : [];
@@ -192,7 +203,175 @@ export function settingDetails(review: Review) {
   const credential = changeTo(connected ? "Saved" : "None", "New");
   const backupWarnings = encrypted ? [] : [exposure];
 
+  if (change._tag === "SetMachineSessions" || change._tag === "SetSessionCollection") {
+    const tool = change._tag === "SetSessionCollection" ? agentNames[change.input.tool] : null;
+
+    const enabled =
+      change._tag === "SetMachineSessions" ? change.input.sessions : change.input.enabled;
+
+    const rows: Row[] = [
+      ["Machine", review.host?.name ?? "Unavailable"],
+      [
+        tool ? tool + " sessions" : "Session collection",
+        enabled ? "Off → On" : "On → Off",
+        "changed",
+      ],
+    ];
+
+    if (!tool && enabled && review.host) {
+      const tools = review.host.sessionCollection
+        .filter((c) => c.enabled)
+        .map((c) => agentNames[c.tool]);
+
+      rows.push(["Tools", tools.join(", ") || "None"]);
+    }
+
+    if (tool && !review.host?.features.sessions) {
+      rows.push(["Machine collection", "Off"]);
+    }
+
+    return details(
+      rows,
+      ...(enabled ? [] : ["Sessions missed while collection is off may not be recoverable."]),
+    );
+  }
+
   switch (change._tag) {
+    case "CreateUser":
+      return details([
+        ["Name", change.input.displayName],
+        ["Email", change.input.email],
+        ["Role", "User"],
+        ["Password", change.input.setPassword ? "Set now" : "None"],
+      ]);
+
+    case "UpdateUser": {
+      const rows: Row[] = [];
+      const previous = review.user;
+
+      for (const [field, label] of [
+        ["displayName", "Name"],
+        ["email", "Email"],
+      ] as const) {
+        const before = previous?.[field];
+        const next = change.input[field];
+
+        if (before === next) {
+          rows.push([label, next, "quiet"]);
+        } else {
+          rows.unshift([label, before ? changeTo(before, next) : next, "changed"]);
+        }
+      }
+
+      if (previous?.role === "admin") {
+        rows.push(["Role", "Admin", "quiet"]);
+      }
+
+      return details(rows);
+    }
+
+    case "DemoteUser":
+      return details(
+        [...userRows(review), ["Role", "Admin → User", "changed"]],
+        "This signs them out of every session.",
+      );
+    case "DeleteUser":
+      return details(
+        userRows(review),
+        "Their account, projects, sessions and Library files will be deleted permanently.",
+      );
+    case "SetUserPassword":
+      return details(userRows(review), "This signs them out of every session.");
+    case "UnlinkTailscale":
+      return details(
+        [...userRows(review), ["Tailscale", "Linked → Unlinked"]],
+        "This signs them out of other sessions.",
+      );
+    case "EnableTailscale":
+      return details([
+        ...userRows(review),
+        ...(login ? [["Tailscale login", login] satisfies Row] : []),
+        ["Tailscale sign-in", "Off → On"],
+        ["Who can sign in", "Everyone on the tailnet"],
+      ]);
+    case "EnablePasswords":
+      return details(
+        [...userRows(review), ["Password sign-in", "Off → On"]],
+        "This signs you out of other sessions.",
+      );
+
+    case "DisableSignIn": {
+      const method = { passwords: "Password", provider: "OpenID Connect", tailscale: "Tailscale" }[
+        change.input.disable
+      ];
+
+      return details(
+        [[method + " sign-in", "On → Off"]],
+        "Everyone except this session will be signed out.",
+      );
+    }
+
+    case "SetOidcSettings": {
+      const next = change.input;
+      const before = review.provider;
+      const rows: Row[] = [];
+      const same: Row[] = [];
+
+      for (const [key, label] of [
+        ["providerName", "Provider"],
+        ["issuerUrl", "Issuer URL"],
+        ["clientId", "Client ID"],
+        ["requiredGroup", "Sign-in group"],
+      ] as const) {
+        const value = next[key] ?? "None";
+
+        if (!before) {
+          rows.push([label, value]);
+        } else if (before[key] === next[key]) {
+          same.push([label, value, "quiet"]);
+        } else {
+          rows.push([label, changeTo(before[key] ?? "None", value), "changed"]);
+        }
+      }
+
+      if (before?.adminGroup) {
+        same.push(["Admin group", before.adminGroup, "quiet"]);
+      }
+
+      if (next.replaceSecret && before) {
+        rows.push(["Client secret", "Replace", "changed"]);
+      }
+
+      return details(
+        [...rows, ...same],
+        ...(review.turnsOffProvider
+          ? ["Provider sign-in will turn off and all other sessions will end."]
+          : []),
+      );
+    }
+
+    case "EnableGravatar":
+      return details([
+        ["Gravatar", "Off → On"],
+        ["Shared with Gravatar", "Email address hashes"],
+      ]);
+
+    case "PairMachine": {
+      const { purpose, features } = change.input;
+
+      return details([
+        ["Purpose", purpose ? purposeLabels[purpose] : "None"],
+        ["Repositories", features.repositories ? "On" : "Off"],
+        ["Session collection", features.sessions ? "On" : "Off"],
+      ]);
+    }
+
+    case "ReconnectMachine":
+      return details(
+        [["Machine", review.host?.name ?? "Unavailable"]],
+        "Pairing again replaces the current agent’s access.",
+      );
+
     case "CreateToken":
     case "UpdateClient":
       return details(accessRows(review));
@@ -349,6 +528,21 @@ export function credentialFields<M>(
         placeholder,
       }),
     });
+
+  if (change._tag === "SetOidcSettings" && change.input.replaceSecret) {
+    return [field("Client secret", "credential")];
+  }
+
+  if (
+    change._tag === "SetUserPassword" ||
+    change._tag === "EnablePasswords" ||
+    (change._tag === "CreateUser" && change.input.setPassword)
+  ) {
+    return [
+      field("New password", "credential", "8 to 256 characters", "new-password"),
+      field("Confirm new password", "confirm", undefined, "new-password"),
+    ];
+  }
 
   if (change._tag === "ChangePassword") {
     return [
