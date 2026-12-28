@@ -22,7 +22,7 @@ import {
 } from "../overview/OverviewTable.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { numbered } from "./eventPlace.ts";
-import { highlighted, nearMatch } from "./highlighted.ts";
+import { hasMatch, highlighted, nearMatch } from "./highlighted.ts";
 import { otherProviders, providerMarks } from "./otherProviders.ts";
 import { shortDate } from "./sessionDates.ts";
 import { isSearchable, lengthOf } from "./sessionQueries.ts";
@@ -200,6 +200,12 @@ function identity<M>(
 ) {
   const { text, compact, depth, marksProviders } = options;
   const { session, match, started } = item;
+  const title = sessionTitle(item);
+  const phrase = Redacted.value(text).trim();
+
+  const wanted =
+    (match === undefined || match.word) && !hasMatch(title, phrase) ? phrase.split(/\s+/u) : phrase;
+
   const nested = depth > 0;
 
   const size = nested
@@ -220,11 +226,7 @@ function identity<M>(
             "min-w-0 leading-snug text-ink max-xs:wrap-break-word group-hover:text-accent-text " +
               size,
           )
-          .children(
-            isSearchable(text)
-              ? highlighted(h, sessionTitle(item), Redacted.value(text).trim())
-              : sessionTitle(item),
-          ),
+          .children(isSearchable(text) ? highlighted(h, title, wanted) : title),
         match === undefined &&
           started > 0 &&
           h.span

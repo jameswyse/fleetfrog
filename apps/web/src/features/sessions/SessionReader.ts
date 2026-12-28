@@ -818,7 +818,8 @@ export const SessionReader = Html.component({
       const hits = isSettled && AsyncResult.isSuccess(found) ? found.value : null;
 
       const atEvent = hits?.find(({ ordinal }) => ordinal === at);
-      const { offset = atEvent?.offset } = route.search;
+      const separate = hits?.[0]?.length !== undefined;
+      const offset = separate ? atEvent?.offset : (route.search.offset ?? atEvent?.offset);
 
       const target =
         at === undefined
@@ -924,7 +925,7 @@ export const SessionReader = Html.component({
         owner,
         purges,
         session: id,
-        text: hits?.[0]?.length === undefined ? settledText(h.queries.typed) : noText,
+        text: separate ? noText : settledText(h.queries.typed),
         target,
       };
 

@@ -366,7 +366,10 @@ export const SessionsOverview = Html.component({
 
       const filters = sessionFilters({
         search,
-        counts: counted,
+        counts:
+          searchable && /\s/u.test(typed)
+            ? describeCounts(null, search, places ?? noPlaces, project)
+            : counted,
         places: places ?? noPlaces,
         project,
         onChange: (patch) => Message.Filtered({ patch }),
