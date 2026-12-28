@@ -36,7 +36,16 @@ export const ProblemClosing = Schema.Struct({
 });
 export type ProblemClosing = typeof ProblemClosing.Type;
 
-export const ProjectProblem = Schema.Struct({
+export const ProblemMerge = Schema.Struct({ projectId: Id, problem: Id, into: Id });
+export type ProblemMerge = typeof ProblemMerge.Type;
+
+const ProblemOrigin = Schema.Struct({
+  reportedAt: Schema.String,
+  reportedBy: Schema.NullOr(Id),
+  source: Schema.NullOr(SessionSource),
+});
+
+const ProblemDetails = Schema.Struct({
   problemId: Id,
   title,
   workaround: Schema.NullOr(workaround),
@@ -44,9 +53,7 @@ export const ProjectProblem = Schema.Struct({
   status: Schema.Literals(["open", ...ClosedAs.literals]),
   cameBack: Schema.Boolean,
   reports: Count,
-  reportedAt: Schema.String,
-  reportedBy: Schema.NullOr(Id),
-  source: Schema.NullOr(SessionSource),
+  ...ProblemOrigin.fields,
   closing: Schema.NullOr(
     Schema.Struct({
       recordId: Id,
@@ -55,6 +62,12 @@ export const ProjectProblem = Schema.Struct({
       closedBy: Schema.NullOr(Id),
     }),
   ),
+});
+
+export const ProjectProblem = Schema.Struct({
+  ...ProblemDetails.fields,
+  kept: Schema.optionalKey(Schema.NullOr(ProblemOrigin)),
+  merged: Schema.optionalKey(Schema.Array(ProblemDetails)),
 });
 export type ProjectProblem = typeof ProjectProblem.Type;
 

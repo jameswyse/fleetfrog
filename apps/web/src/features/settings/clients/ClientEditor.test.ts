@@ -4,6 +4,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
+import { editorHistory } from "#/ui/editorHistory.ts";
 import { Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -57,7 +58,7 @@ test("a new token needs a name and an explicit selection, and only shows on requ
     origin,
     task: { _tag: "Connect", id: grant.id },
     data,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   const nameError = Locator.text("Enter a name");
   const selectionError = Locator.text("Select at least one project.");
@@ -112,14 +113,28 @@ test("a new token needs a name and an explicit selection, and only shows on requ
     .emitted(ClientEvents.Closed({ result: { kind: "confirmed", title: "Token created." } }));
 });
 
+test("selecting the same projects again lets the client dialog close", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Edit", grant },
+    data,
+  }).expectMount(editorHistory({}));
+
+  scene.change(orchard, { checked: false });
+  assert.equal(scene.query(button("Close")), undefined);
+  scene.change(orchard, { checked: true });
+  assert(scene.query(button("Close")));
+});
+
 test("missing projects stay selected until removed and enabling history uses the displayed revision", () => {
   const task = { _tag: "Edit", grant } as const;
 
   const unavailable = HtmlLocator.role("checkbox", { name: `Unknown project · ${missing}` });
 
-  const scene = HtmlScene.start(ClientEditor, { owner, origin, task, data }).resolve(focusEditor, {
-    found: true,
-  });
+  const scene = HtmlScene.start(ClientEditor, { owner, origin, task, data }).expectMount(
+    editorHistory({}),
+  );
 
   assert.equal(HtmlLocator.checked(scene.get(unavailable)), true);
   scene
@@ -157,7 +172,7 @@ test("allowing sessions mentions plan limits only when the client can read all p
     origin,
     task: { _tag: "Edit", grant },
     data,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   assert.equal(scene.query(planLimits), undefined);
   scene.change(all, { checked: true });
@@ -174,7 +189,7 @@ test("projects whose names look the same are told apart by ID", () => {
     origin,
     task: { _tag: "Edit", grant },
     data: { ...data, projects: [orchardProject, lookalike] },
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   assert(scene.query(HtmlLocator.role("checkbox", { name: /ef4016e4/ })));
   assert(scene.query(HtmlLocator.role("checkbox", { name: /fd30f838/ })));
@@ -186,7 +201,7 @@ test("the owner can undo a removal and narrow a reader while project names are u
     origin,
     task: { _tag: "Edit", grant },
     data: null,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   const retained = HtmlLocator.role("checkbox", { name: `Unknown project · ${project}` });
   assert(scene.query(Locator.text("Project names are unavailable")));
@@ -222,7 +237,7 @@ test("a second click while creating cannot issue another token and a lost reply 
     task: { _tag: "Connect", id: grant.id },
     data,
   })
-    .resolve(focusEditor, { found: true })
+    .expectMount(editorHistory({}))
     .type(nameField, "Office")
     .click(button("Create token"))
     .keepPending(SaveAccess)
@@ -260,7 +275,7 @@ test("changing settings is a separate choice for an all-project token", () => {
     origin,
     task: { _tag: "Connect", id: grant.id },
     data,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   assert.equal(HtmlLocator.checked(scene.get(settings)), false);
   scene
@@ -287,7 +302,7 @@ test("repo and machine access is a separate choice for an all-project token", ()
     origin,
     task: { _tag: "Connect", id: grant.id },
     data,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   assert.equal(HtmlLocator.checked(scene.get(fleet)), false);
   scene
@@ -317,7 +332,7 @@ test("an editor can change history but cannot appear limited to a selection", ()
     origin,
     task: { _tag: "Edit", grant: editor },
     data: null,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   assert.equal(scene.query(selected), undefined);
   assert(scene.query(Locator.text("Can edit all projects, including new ones")));
@@ -347,7 +362,7 @@ test("revocation confirms the specific client and reloads after a conflict", () 
     origin,
     task: { _tag: "Revoke", grant },
     data,
-  }).resolve(focusEditor, { found: true });
+  }).expectMount(editorHistory({}));
 
   assert(scene.query(Locator.text(grant.id)));
   scene

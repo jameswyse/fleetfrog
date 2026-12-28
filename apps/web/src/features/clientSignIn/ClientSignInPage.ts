@@ -304,7 +304,7 @@ export const ClientSignInPage = Html.component({
                 .attr("data-personal", "")
                 .class("font-medium text-ink")
                 .children(account.email),
-              ". Access never expires. Change or revoke it in Settings › Clients.",
+              ". Sign in again after 90 days without use. Change or revoke access in Settings › Clients.",
             ),
           h.div.class("flex flex-col gap-2 sm:flex-row").children(
             Button(h, {

@@ -4,6 +4,7 @@ import { ActivityExample } from "./activityReport.ts";
 import { addDays } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
 import { HistoryToolName } from "./history.ts";
+import { UsageRange } from "./preferences.ts";
 import { UsageRead } from "./usage.ts";
 
 export const InsightsRead = Schema.Struct(Struct.omit(UsageRead.fields, ["by", "branch"]));
@@ -133,3 +134,17 @@ export const InsightsReport = Schema.Struct({
   incomplete: Schema.Boolean,
 });
 export type InsightsReport = typeof InsightsReport.Type;
+
+export const InsightRequest = {
+  ...InsightsRead.fields,
+  preset: Schema.optionalKey(UsageRange),
+};
+
+export const StoredInsights = Schema.Struct({
+  overview: Schema.optionalKey(InsightOverview),
+  tools: Schema.optionalKey(InsightsReport),
+  turns: Schema.optionalKey(InsightsReport),
+  filters: Schema.optionalKey(InsightsReport),
+  skills: Schema.optionalKey(SkillInsights),
+});
+export type StoredInsights = typeof StoredInsights.Type;

@@ -14,26 +14,10 @@ import { currentOrigin } from "../client/currentOrigin.ts";
 import { settingsPage } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { shownClient, showUnseen } from "./untrustedText.ts";
+import { distinguishingPrefix, shownClient, showUnseen } from "./untrustedText.ts";
 
 import type { PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
-
-function distinguishingPrefix(id: string, matching: ReadonlyArray<{ readonly id: string }>) {
-  const others = matching.filter((g) => g.id !== id);
-
-  if (!others.length) {
-    return undefined;
-  }
-
-  let length = 4;
-
-  while (others.some((g) => g.id.slice(0, length) === id.slice(0, length))) {
-    length++;
-  }
-
-  return id.slice(0, length);
-}
 
 export function clientHint(
   grants: ReadonlyArray<{ readonly id: string; readonly label: string | null }>,

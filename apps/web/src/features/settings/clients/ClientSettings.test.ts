@@ -143,7 +143,12 @@ test(
       yield* TestHost.settle;
       yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
       yield* play.type(HtmlLocator.role("textbox", { name: "Client name" }), "Office");
-      yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
+      yield* play.click(
+        Locator.inside(
+          HtmlLocator.role("dialog"),
+          HtmlLocator.role("button", { name: "Create token" }),
+        ),
+      );
       yield* TestHost.settle;
 
       const notice = noticeSaying("didn’t confirm");

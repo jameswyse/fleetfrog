@@ -65,7 +65,11 @@ const setupWith = Effect.fnUntraced(function* (hub: Effect.Success<typeof instal
     redirect: string = callback,
     changes: Record<string, string> = {},
   ) {
-    const { body } = yield* register({ client_name: "Notebook", redirect_uris: [redirect] });
+    const { body } = yield* register({
+      client_name: "Notebook",
+      redirect_uris: [redirect],
+      grant_types: ["authorization_code", "refresh_token"],
+    });
 
     return {
       response_type: "code",
@@ -132,15 +136,19 @@ const setupWith = Effect.fnUntraced(function* (hub: Effect.Success<typeof instal
         "mcp-protocol-version": "2025-11-25",
         ...headers,
       },
-      body: JSON.stringify({
-        ...listTools,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-11-25",
-          capabilities: {},
-          clientInfo: { name: "test", version: "1" },
-        },
-      }),
+      body: JSON.stringify(
+        headers["mcp-session-id"]
+          ? listTools
+          : {
+              ...listTools,
+              method: "initialize",
+              params: {
+                protocolVersion: "2025-11-25",
+                capabilities: {},
+                clientInfo: { name: "test", version: "1" },
+              },
+            },
+      ),
     });
 
   const grants = Effect.gen(function* () {
@@ -202,7 +210,7 @@ test(
           revocation_endpoint: `${origin}/oauth/revoke`,
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none"],
-          grant_types_supported: ["authorization_code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
         });
       }
     }),
@@ -384,6 +392,142 @@ test(
 );
 
 test(
+  "a browser sign-in rotates short-lived tokens once across concurrent retries and Settings revokes both",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { approved, redeem, useMcp, grants, rpc, cookie } = yield* setup;
+      const { exchange } = yield* approved();
+      const { body } = yield* redeem(exchange);
+      assert.equal(body.expires_in, 900);
+      const initial = text(body.access_token);
+      const refresh = text(body.refresh_token);
+
+      const renew = (token: string) =>
+        redeem({
+          grant_type: "refresh_token",
+          client_id: exchange.client_id,
+          resource: exchange.resource,
+          refresh_token: token,
+        });
+
+      const session = (yield* useMcp(initial)).headers.get("mcp-session-id");
+      assert(session);
+
+      const [first, retry] = yield* Effect.all([renew(refresh), renew(refresh)], {
+        concurrency: "unbounded",
+      });
+
+      assert.equal(first.status, 200);
+      assert.equal(retry.status, 200);
+      const access = text(first.body.access_token);
+      const next = text(first.body.refresh_token);
+      assert(access !== initial && next !== refresh);
+      assert(retry.body.refresh_token === next && retry.body.access_token === access);
+      assert.equal((yield* useMcp(initial)).status, 200);
+      assert.equal((yield* useMcp(access)).status, 200);
+      assert.equal((yield* useMcp(next)).status, 401);
+      assert.contains((yield* useMcp(access, { "mcp-session-id": session })).text, "sessions-list");
+
+      const [grant] = yield* grants;
+      assert(grant);
+      assert.equal(
+        (yield* rpc(cookie, { _tag: "Revoke", id: grant.id, revision: grant.revision })).outcome,
+        "Success",
+      );
+      assert.equal((yield* useMcp(initial)).status, 401);
+      assert.equal((yield* useMcp(access)).status, 401);
+      assert.equal((yield* renew(next)).body.error, "invalid_grant");
+    }),
+  ),
+);
+
+test(
+  "access expires separately from refresh and only the original client and resource can renew",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { approved, redeem, useMcp, database, form } = yield* setup;
+      const { exchange } = yield* approved();
+      const { body } = yield* redeem(exchange);
+      const access = text(body.access_token);
+      const refresh = { grant_type: "refresh_token", refresh_token: text(body.refresh_token) };
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update oauth_tokens set issued_at=now() - interval '16 minutes'`,
+      ).pipe(Effect.provide(database));
+      assert.equal((yield* useMcp(access)).status, 401);
+
+      for (const [changes, error] of [
+        [{ client_id: "wrong" }, "invalid_grant"],
+        [{ resource: "https://other.example.test/mcp" }, "invalid_target"],
+      ] as const) {
+        assert.equal((yield* redeem({ ...refresh, ...changes })).body.error, error);
+      }
+
+      yield* form("/oauth/revoke", { token: access });
+      const renewed = yield* redeem({ ...refresh, scope: "offline_access" });
+      assert.equal(renewed.status, 200);
+      const next = text(renewed.body.access_token);
+      assert.equal((yield* useMcp(next)).status, 200);
+      yield* form("/oauth/revoke", { token: text(renewed.body.refresh_token) });
+      assert.equal((yield* useMcp(next)).status, 401);
+    }),
+  ),
+);
+
+test(
+  "a lost reply can be recovered until the replacement is used and idle clients can sign out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { approved, redeem, useMcp, database, grants, form } = yield* setup;
+
+      const issue = Effect.gen(function* () {
+        const { exchange } = yield* approved();
+        const { body } = yield* redeem(exchange);
+
+        return { grant_type: "refresh_token", refresh_token: text(body.refresh_token) };
+      });
+
+      const refresh = yield* issue;
+      const { body } = yield* redeem(refresh);
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update oauth_tokens set rotated_at=now() - interval '2 minutes' where rotated_at is not null`,
+      ).pipe(Effect.provide(database));
+      const recovered = yield* redeem(refresh);
+      assert.equal(recovered.status, 200);
+      assert(recovered.body.refresh_token === body.refresh_token);
+      assert(recovered.body.access_token === body.access_token);
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update oauth_tokens set issued_at=now() - interval '1 hour'`,
+      ).pipe(Effect.provide(database));
+      const resumed = yield* redeem(refresh);
+      assert.equal(resumed.status, 200);
+      assert(resumed.body.refresh_token === body.refresh_token);
+      assert(resumed.body.access_token !== body.access_token);
+      assert((yield* redeem(refresh)).body.access_token === resumed.body.access_token);
+      assert.equal((yield* useMcp(text(body.access_token))).status, 401);
+      assert.equal((yield* useMcp(text(resumed.body.access_token))).status, 200);
+      const concurrent = yield* redeem(refresh);
+      assert.equal(concurrent.status, 200);
+      assert(concurrent.body.refresh_token === resumed.body.refresh_token);
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update oauth_tokens set confirmed_at=now() - interval '2 minutes' where confirmed_at is not null`,
+      ).pipe(Effect.provide(database));
+      assert.equal((yield* redeem(refresh)).body.error, "invalid_grant");
+      assert.equal((yield* useMcp(text(resumed.body.access_token))).status, 401);
+      assert.deepEqual(yield* grants, []);
+      const idle = yield* issue;
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update oauth_tokens set issued_at=now() - interval '91 days'`,
+      ).pipe(Effect.provide(database));
+      assert.equal((yield* redeem(idle)).body.error, "invalid_grant");
+      yield* form("/oauth/revoke", { token: idle.refresh_token });
+      assert.deepEqual(yield* grants, []);
+    }),
+  ),
+);
+
+test(
   "a code works once, soon, and only for the client that asked for it",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -398,7 +542,7 @@ test(
         [{ ...exchange, redirect_uri: `${callback}/other` }, "invalid_grant"],
         [{ ...exchange, resource: "https://other.example.test/mcp" }, "invalid_target"],
         [unproven, "invalid_request"],
-        [{ ...exchange, grant_type: "refresh_token" }, "unsupported_grant_type"],
+        [{ ...exchange, grant_type: "refresh_token" }, "invalid_request"],
       ] as const) {
         const refused = yield* redeem(changed);
         assert.equal(refused.status, 400);

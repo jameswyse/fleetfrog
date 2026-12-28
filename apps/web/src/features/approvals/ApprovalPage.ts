@@ -13,7 +13,9 @@ import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { Approval, type WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
 import { ApprovalFields } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { User } from "@fleetfrog/protocol/domain/user";
+import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
+import { addMachineCommand } from "../fleet/addMachineCommand.ts";
 import { BackupKeyDialog } from "../settings/backups/BackupKeyDialog.ts";
 import {
   approvalCard,
@@ -36,7 +38,9 @@ import {
 } from "./approvalCopy.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { facts, linkClass, lossHeading, whatIsLost, whereItIs } from "./findingsView.ts";
-import { credentialFields, destructiveSetting } from "./settingDetails.ts";
+import { credentialFields, destructiveLabel } from "./settingDetails.ts";
+
+import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings";
 
 export const ApprovalMessage = UiSchema.TaggedEnum({
   Received: { approval: Approval },
@@ -79,6 +83,21 @@ export class LiveApproval extends Query.StreamService<LiveApproval>()("web/LiveA
   );
 }
 
+function pairingCommand(
+  { endpoint, certificateFingerprint, hubVersion }: PairingDetails,
+  code: string,
+) {
+  const agentUrl =
+    endpoint._tag === "DashboardHost"
+      ? endpoint.scheme + "://" + window.location.hostname + ":" + String(endpoint.port)
+      : endpoint.url;
+
+  return addMachineCommand(
+    hubVersion,
+    encodePairingString({ code, agentUrl, certificateFingerprint }),
+  );
+}
+
 export class Decide extends Command.Service<Decide>()("web/DecideApproval", {
   args: {
     id: Schema.String,
@@ -113,7 +132,11 @@ export class Decide extends Command.Service<Decide>()("web/DecideApproval", {
                 approval,
                 ...(token &&
                   approval._tag === "Finished" &&
-                  approval.tokenCreated && { token: Redacted.make(token) }),
+                  (approval.tokenCreated || approval.pairing) && {
+                    token: Redacted.make(
+                      approval.pairing ? pairingCommand(approval.pairing, token) : token,
+                    ),
+                  }),
               }),
             onFailure: (error) =>
               ApprovalMessage.Failed({
@@ -146,6 +169,7 @@ export class SignOutToSwitch extends Command.Service<SignOutToSwitch>()("web/Sig
   );
 }
 
+const activate = Html.ref("Activate", "form");
 const outcome = Html.ref("Outcome", "div");
 export const focusPage = HtmlCommand.focus(pageHeading, () => Component.noop);
 export const focusLoss = HtmlCommand.focus(lossHeading, () => Component.noop);
@@ -285,17 +309,17 @@ function lineAbove(
 
 const approveLabels = {
   Discard: "Approve and discard",
-  DeleteLibraryItem: "Approve and delete",
-  DeleteProject: "Approve and delete",
-  DeleteRecord: "Approve and delete",
-  DeleteSession: "Approve and delete",
-  DeleteLibraryVersion: "Approve and delete",
-  DeleteCopy: "Approve and delete",
-  RemoveWorktree: "Approve and remove",
-  EmptyTrash: "Approve and delete",
+  DeleteLibraryItem: "Delete Library item",
+  DeleteProject: "Delete project",
+  DeleteRecord: "Delete record",
+  DeleteSession: "Delete session",
+  DeleteLibraryVersion: "Delete version",
+  DeleteCopy: "Delete copy",
+  RemoveWorktree: "Remove worktree",
+  EmptyTrash: "Delete permanently",
   ChangeSettings: "Approve",
-  EmptyTrashAutomatically: "Approve and save",
-  RemoveMachine: "Approve and remove",
+  EmptyTrashAutomatically: "Set Trash schedule",
+  RemoveMachine: "Remove machine",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -326,10 +350,21 @@ function decision(
   const { text, tone, showsChange } = lineAbove(model, current, connection);
   const answering = model.sending !== null || connection !== null;
 
-  const change = shown.findings?._tag === "ChangeSettings" ? shown.findings.change : null;
+  const setting = shown.findings?._tag === "ChangeSettings" ? shown.findings : null;
+  const change = setting?.change;
   const turnsOn = change?._tag === "SetBackupEncryption" && change.input.encrypted;
   const ready = current.problem === null && current.revision === shown.revision;
+  const signIn = setting?.providerSignIn;
   const fields = change && ready ? credentialFields(h, change, { disabled: answering, email }) : [];
+
+  const actionLabel =
+    shown.findings?._tag === "EmptyTrashAutomatically"
+      ? `Set ${shown.findings.days}-day retention`
+      : approveLabels[shown.action];
+
+  const destructive = setting ? destructiveLabel(setting) : actionLabel;
+
+  const approveLabel = destructive ?? (signIn ? "Approve and sign in" : actionLabel);
 
   const controls = [
     statusRow(
@@ -352,10 +387,7 @@ function decision(
       }).children("Decline"),
       !(shown.checking && shown.findings === null) &&
         Button(h, {
-          tone:
-            shown.findings?._tag === "ChangeSettings" && !destructiveSetting(shown.findings)
-              ? "primary"
-              : "danger",
+          tone: destructive ? "danger" : "primary",
           className: "min-h-11 flex-auto",
           disabled: answering || current.problem !== null || current.revision !== shown.revision,
           focusableWhenDisabled: true,
@@ -369,10 +401,19 @@ function decision(
               ? "Review backup key"
               : change?._tag === "ShowBackupKey"
                 ? "Approve and show key"
-                : approveLabels[current.action],
+                : approveLabel,
           ),
     ),
   ];
+
+  const activation =
+    signIn &&
+    h.form.ref(activate).attrs({
+      method: "post",
+      action: `/auth/oidc/activate?setup=${encodeURIComponent(model.reviewed?.providerSetup ?? "")}`,
+      hidden: "",
+      rel: "external",
+    });
 
   if (fields.length) {
     return [
@@ -394,11 +435,13 @@ function decision(
               }),
         )
         .children(fields, controls),
+      activation,
     ];
   }
 
   return [
     ...controls,
+    activation,
     turnsOn &&
       ready &&
       model.showsKey &&
@@ -431,6 +474,10 @@ const activeWords = {
 function doneWords({ action, findings }: WaitingApproval) {
   if (findings?._tag === "ChangeSettings") {
     const { change } = findings;
+
+    if (change._tag === "PairMachine" || change._tag === "ReconnectMachine") {
+      return { text: "Pairing code created", trash: false };
+    }
 
     if (change._tag === "ConfirmResult") {
       return { text: "Result confirmed", trash: false };
@@ -506,6 +553,18 @@ function ending(
 
   const { text, trash } = doneWords(reviewed);
 
+  const pairing =
+    reviewed.findings?._tag === "ChangeSettings" &&
+    (reviewed.findings.change._tag === "PairMachine" ||
+      reviewed.findings.change._tag === "ReconnectMachine");
+
+  const label = pairing ? "command" : "token";
+  const title = pairing ? "Command" : "Token";
+
+  const copyStatus = copied
+    ? title + " copied."
+    : "Couldn’t copy. Show the " + label + " and copy it yourself.";
+
   return [
     reviewed.action !== "ChangeSettings" &&
       statusRow(h, `${startingSentence(clientName(latest))} can see that this is done.`),
@@ -519,32 +578,34 @@ function ending(
         .children(
           "The token is unavailable here. If you didn’t save it, revoke this client in Settings and create another token.",
         ),
+    pairing &&
+      !token &&
+      !sending &&
+      h.p.children("If you didn’t save the command, create another pairing code."),
     token &&
       h.div.class("space-y-3").children(
-        h.p.children("Save this token now. You won’t see it again."),
+        h.p.children(
+          pairing
+            ? "Run this command on the machine within 10 minutes."
+            : "Save this token now. You won’t see it again.",
+        ),
         h.div
           .class("flex flex-wrap gap-2")
           .children(
             Button(h, { tone: "primary", onPress: ApprovalMessage.CopyToken() }).children(
-              "Copy token",
+              "Copy " + label,
             ),
             Button(h, { onPress: ApprovalMessage.ToggledToken() }).children(
-              visible ? "Hide token" : "Show token",
+              (visible ? "Hide " : "Show ") + label,
             ),
           ),
         h.p
           .attr("role", "status")
           .class("empty:hidden")
-          .children(
-            copied === null
-              ? ""
-              : copied
-                ? "Token copied."
-                : "Couldn’t copy. Show the token and copy it yourself.",
-          ),
+          .children(copied === null ? "" : copyStatus),
         visible &&
           h.label.children(
-            "Token",
+            title,
             h.input
               .attrs({ readonly: "", spellcheck: "false", translate: "no" })
               .class("block w-full select-all")
@@ -663,6 +724,16 @@ export const ApprovalPage = Html.component({
       CopiedToken: ($, { success }) => $.evolve({ copied: success }),
       ToggledToken: ($) => $.evolve({ visible: !$.model.visible }),
       Answered: ($, { approval, token }) => {
+        if (approval._tag === "Waiting" && approval.providerSetup) {
+          return $.evolve({ reviewed: approval }).run(
+            HtmlCommand.requestSubmit(activate, ({ submitted }) =>
+              submitted
+                ? Component.noop
+                : ApprovalMessage.Failed({ reason: "Couldn't start sign-in. Try again." }),
+            ),
+          );
+        }
+
         const reviewed = $.model.reviewed;
 
         const showsKey =
@@ -707,7 +778,9 @@ export const ApprovalPage = Html.component({
                 id: $.props.id,
                 approve: { revision: reviewed.revision, ...fields },
                 ...(reviewed.findings?._tag === "ChangeSettings" &&
-                  reviewed.findings.change._tag === "CreateToken" && {
+                  ["CreateToken", "PairMachine", "ReconnectMachine"].includes(
+                    reviewed.findings.change._tag,
+                  ) && {
                     createToken: true as const,
                   }),
               }),

@@ -6,7 +6,9 @@ import { authorizePath } from "@fleetfrog/protocol/dashboard/clientSignIn";
 
 import { requestOrigin } from "../../http/requestOrigin.ts";
 import { httpStorage } from "../../persistence/storageFailure.ts";
-import { CodeExchange, endSignIn, redeemCode } from "./clientSignIns.ts";
+import { mcpResource } from "../mcpResource.ts";
+import { CodeExchange, endSignIn, redeemCode, refreshSignIn } from "./clientSignIns.ts";
+import { RefreshExchange } from "./oauthTokens.ts";
 import { ClientId, registeredName, Registration } from "./registeredClient.ts";
 
 const resourceMetadataPath = "/.well-known/oauth-protected-resource";
@@ -67,7 +69,7 @@ const serverMetadata = (origin: string) => ({
   revocation_endpoint: origin + revokePath,
   revocation_endpoint_auth_methods_supported: publicClient,
   response_types_supported: ["code"],
-  grant_types_supported: ["authorization_code"],
+  grant_types_supported: ["authorization_code", "refresh_token"],
   code_challenge_methods_supported: ["S256"],
   authorization_response_iss_parameter_supported: true,
 });
@@ -98,7 +100,7 @@ const register = Effect.gen(function* () {
           ...client,
           client_id,
           token_endpoint_auth_method: "none",
-          grant_types: ["authorization_code"],
+          grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],
         },
         201,
@@ -108,6 +110,7 @@ const register = Effect.gen(function* () {
 
 const TokenRequest = Schema.Union([
   Schema.Struct({ ...CodeExchange.fields, grant_type: Schema.Literal("authorization_code") }),
+  Schema.Struct({ ...RefreshExchange.fields, grant_type: Schema.Literal("refresh_token") }),
   Schema.Struct({ grant_type: Schema.String }),
 ]);
 
@@ -118,19 +121,22 @@ const token = Effect.gen(function* () {
     return failure("invalid_request");
   }
 
-  if (!("code" in request.value)) {
+  const input = request.value;
+
+  if (!("code" in input) && !("refresh_token" in input)) {
     return failure(
-      request.value.grant_type === "authorization_code"
+      input.grant_type === "authorization_code" || input.grant_type === "refresh_token"
         ? "invalid_request"
         : "unsupported_grant_type",
     );
   }
 
-  const result = yield* redeemCode(request.value);
+  const result =
+    "code" in input
+      ? yield* redeemCode(input)
+      : yield* refreshSignIn(input, mcpResource(yield* HttpServerRequest.HttpServerRequest));
 
-  return "error" in result
-    ? failure(result.error)
-    : json({ access_token: result.token, token_type: "Bearer" });
+  return "error" in result ? failure(result.error) : json({ ...result, token_type: "Bearer" });
 }).pipe(httpStorage);
 
 const revoke = Effect.gen(function* () {

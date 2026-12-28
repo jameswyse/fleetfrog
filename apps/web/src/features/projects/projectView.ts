@@ -14,6 +14,8 @@ import {
   action,
   locked,
   opensDialog,
+  isEditorPage,
+  type EditorPage,
   type Model,
   type Page,
   type Snapshot,
@@ -35,7 +37,31 @@ export const focusStatus = HtmlCommand.focus(status, () => Component.noop);
 const heading = Html.ref("Projects", "h1");
 export const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
+function editorTitle(page: EditorPage) {
+  switch (page._tag) {
+    case "Repository":
+      return "Edit repo";
+    case "LinkMany":
+      return "Link repos";
+    case "Reference":
+      return (
+        (page.value.editing ? "Edit " : "Add ") +
+        (page.value.kind === "Folder" ? "folder" : "service")
+      );
+
+    default: {
+      const _exhaustive: never = page;
+
+      return _exhaustive;
+    }
+  }
+}
+
 function dialogTitle(page: Page) {
+  if (isEditorPage(page)) {
+    return editorTitle(page);
+  }
+
   if (page._tag === "Delete") {
     return "Delete project?";
   }
@@ -84,8 +110,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       .class(
         floating
           ? "floating-notice " + (edit._tag === "Saved" ? "project-saved" : "")
-          : "scroll-mt-20 space-y-1 empty:sr-only " +
-              (!dialog && page._tag === "Browse" ? "py-3" : ""),
+          : "scroll-mt-20 space-y-1 empty:sr-only " + (dialog ? "" : "py-3"),
       )
       .children(
         edit._tag === "PartialLinks" &&
@@ -160,7 +185,8 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       title: dialogTitle(page),
       open: true,
       onClose: Message.Cancelled(),
-      dismissible: !locked(model) || edit._tag === "Waiting",
+      editor: isEditorPage(page),
+      dismissible: !model.dirty && (!locked(model) || edit._tag === "Waiting"),
       returnFocus: !model.fromList,
       content: [
         h.div
@@ -205,7 +231,6 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
                 snapshot: previewProjects(snapshot, model.previewGroups ?? undefined),
                 feedback: dialog ? null : feedback,
                 resources: children.resources,
-                editor: children.editor,
               }),
         ),
       editor,

@@ -1,8 +1,6 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
-import { isPlainClick } from "./plainClick.ts";
-
 import type { Html } from "effect/ui/html";
 
 const highestShown = 99;
@@ -57,12 +55,15 @@ interface PageTab {
 }
 
 function totalLabel<M>(h: Html.H<M>, total: number | null) {
+  const label = total !== null && total > highestShown ? `${highestShown}+` : String(total ?? "…");
+
   return h.span
+    .attr("aria-hidden", total === null ? "true" : undefined)
     .class(
-      "min-w-6 rounded-md px-1.5 py-0.5 text-center text-xs tabular-nums empty:invisible " +
+      "w-8 shrink-0 rounded-md py-0.5 text-center text-xs tabular-nums " +
         (total ? "bg-fill-hover font-semibold text-ink" : "bg-fill font-medium text-ink-muted"),
     )
-    .children(total !== null && (total > highestShown ? `${highestShown}+` : String(total)));
+    .children(label);
 }
 
 export function PageTabs<M>(
@@ -70,11 +71,9 @@ export function PageTabs<M>(
   {
     label: name,
     tabs,
-    onChooseCurrent,
   }: {
     readonly label: string;
     readonly tabs: ReadonlyArray<PageTab>;
-    readonly onChooseCurrent?: M;
   },
 ) {
   return h.nav
@@ -89,9 +88,6 @@ export function PageTabs<M>(
           .class(
             "relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-t-md px-3 font-medium whitespace-nowrap text-ink-muted hover:bg-fill hover:text-ink focus-visible:-outline-offset-2 aria-[current]:text-ink aria-[current]:after:absolute aria-[current]:after:inset-x-3 aria-[current]:after:bottom-0 aria-[current]:after:h-0.5 aria-[current]:after:bg-accent",
           )
-          .on("click", (event) => (current && isPlainClick(event) ? onChooseCurrent : undefined), {
-            preventDefault: true,
-          })
           .children(label, total !== undefined && totalLabel(h, total)),
       ),
     );

@@ -1,6 +1,8 @@
 {
   "events": [
     { "_tag": "ClientSettingChanged", "setting": "preferences" },
+    { "_tag": "ClientSettingChanged", "setting": "gravatar" },
+    { "_tag": "ClientSettingChanged", "setting": "providerIcon" },
     {
       "_tag": "RescanRequested",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
@@ -423,6 +425,10 @@
       "reason": "CodeReused"
     },
     {
+      "_tag": "ClientRevoked",
+      "reason": "RefreshTokenReused"
+    },
+    {
       "_tag": "SessionDeleted"
     },
     {
@@ -541,6 +547,14 @@
     {
       "name": "Garden",
       "change": "ProblemEdited"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemsMerged"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemSeparated"
     },
     {
       "name": "Lid drawing",

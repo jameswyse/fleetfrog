@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
@@ -13,6 +13,7 @@ import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { ProjectStore } from "../projects/projectStore.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
@@ -40,7 +41,7 @@ const RequestRow = Schema.Struct({
   requested_at: Schema.DateTimeUtcFromDate,
   expires_at: Schema.DateTimeUtcFromDate,
   expired: Schema.Boolean,
-  project_deletion: Schema.NullOr(Schema.Literals(["Running", "Failed"])),
+  deletion: Schema.NullOr(Schema.Literals(["Running", "Failed"])),
   decision: Schema.NullOr(Schema.Literals(["Approved", "Declined"])),
   decided_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
   batch_id: Schema.NullOr(BatchId),
@@ -215,9 +216,21 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
   return receipt(id, saved.expires_at);
 });
 
-const projectDeletion = (sql: SqlClient.SqlClient) =>
-  sql`(select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
-    where p.owner=r.owner and p.project_id=r.target)`;
+const deletion = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const projects = yield* Effect.serviceOption(ProjectStore);
+
+  const removing = Option.isSome(projects)
+    ? [...projects.value.removing.values()].filter((id) => id !== null)
+    : [];
+
+  return sql`case when r.action='DeleteProject' then
+    (select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
+      where p.owner=r.owner and p.project_id=r.target)
+    when r.action='ChangeSettings' and r.target like 'DeleteUser/%' then
+    case when r.user_deleted then null when r.id=any(${removing}::text[]) then 'Running' else 'Failed' end
+    end`;
+});
 
 export const listRequests = Effect.fn("Approvals.list")(function* (
   { owner, id: client }: Grant,
@@ -230,7 +243,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action='DeleteProject' then coalesce(${projectDeletion(sql)},'Done')
+        when r.action='DeleteProject' or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag'='BackUpNow' then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -272,7 +285,7 @@ export const findRequest = Effect.fnUntraced(function* (
 
   const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
-      r.decided_at,r.batch_id,r.approved_revision,case when r.action='DeleteProject' and r.decision='Approved' then ${projectDeletion(sql)} end as project_deletion,g.label,u.role,g.project_ids is null and case r.action
+      r.decided_at,r.batch_id,r.approved_revision,case when r.decision='Approved' then ${yield* deletion} end as deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read
         when 'DeleteProject' then g.access='edit'
         when 'DeleteRecord' then g.access='edit'
