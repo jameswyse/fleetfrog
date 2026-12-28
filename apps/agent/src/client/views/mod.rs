@@ -116,6 +116,7 @@ fn view(command: &str) -> Option<View> {
         "problems-list" => problems::list,
         "problems-report" => problems::reported,
         "problems-fix" => problems::fixed,
+        "problems-merge" => problems::merged,
         "repos-list" => repos::list,
         "repos-show" => repos::show,
         "repos-local" => repos::local,

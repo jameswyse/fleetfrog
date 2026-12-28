@@ -57,6 +57,8 @@ A problem is something broken in the project that keeps getting in the way, such
 
 Each problem shows how often it's been reported. Agents see the open ones when they start work, and can mark one as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
 
+When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
+
 ## How agents use projects
 
 Once you [connect an agent](mcp.md), it can look up the project it's working in and read its records, problems and links. If you allow it to edit, it can also create projects, add records and report problems.

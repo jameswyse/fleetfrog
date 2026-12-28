@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -696,6 +696,79 @@ test(
         current.time.find((t) => t.by === "total"),
         { duration: 10000, tools: 0 },
       );
+    }),
+  ),
+);
+
+test(
+  "only unrestricted presets store reports, and every stored part matches its live read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, owner, project, rpc, sql, setSessionAccess } =
+        yield* measuredHub;
+
+      const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
+      const now = (value: string) => value.replaceAll(period.to, today);
+      yield* upload([user, call("one", 1), result("one", 6), usage].map(now), [
+        { ...turn, at: now(turn.at), until: now(turn.until) },
+      ]);
+      yield* prepare;
+      const live = { from: today, to: today, timeZone: "UTC" };
+      const preset = { ...live, preset: "today" } as const;
+      const saved = reader.client("StoredInsights", preset);
+      const tools = yield* reader.client("Insights", { ...live, section: "tools" });
+      assert.match(tools.current.tools, [{ count: 1 }]);
+      yield* reader.client("Insights", { ...preset, section: "tools", project: null });
+      yield* reader.client("Insights", { ...preset, section: "tools", from: "2025-01-01" });
+      assert.deepEqual(yield* saved, {});
+      const overview = yield* reader.client("InsightOverview", live);
+      const turns = yield* reader.client("Insights", { ...live, section: "turns" });
+      const filters = yield* reader.client("Insights", { ...live, section: "skills" });
+      const skills = yield* reader.client("SkillInsights", live);
+      assert.deepEqual(yield* reader.client("InsightOverview", preset), overview);
+      assert.deepEqual(yield* reader.client("SkillInsights", preset), skills);
+
+      for (const section of ["turns", "tools", "skills"] as const) {
+        yield* reader.client("Insights", { ...preset, section });
+      }
+
+      assert.deepEqual(yield* saved, { overview, tools, turns, skills });
+      assert.deepEqual(yield* reader.client("StoredInsights", { ...preset, tab: "skills" }), {
+        skills,
+        filters,
+      });
+      assert.deepEqual(yield* reader.client("StoredInsights", { ...preset, tab: "tools" }), {
+        tools,
+      });
+      assert.deepEqual(yield* reader.client("StoredInsights", { ...preset, project: null }), {});
+      assert.deepEqual(
+        yield* reader.client("StoredInsights", { ...preset, timeZone: "Europe/Paris" }),
+        {},
+      );
+      yield* sql`update insight_reports set report='unreadable' where part='tools'`;
+      yield* sql`update insight_reports set version='older' where part='overview'`;
+      assert.deepEqual(yield* saved, { turns, skills });
+      assert.equal((yield* sql`select 1 from insight_reports where report is null`).length, 2);
+      yield* reader.client("Insights", { ...preset, section: "tools" });
+      assert.deepEqual(yield* saved, { turns, skills, tools });
+
+      const narrow = {
+        _tag: "Update",
+        id: reader.id,
+        label: "Reports",
+        historyRead: true,
+        revision: 2,
+        projects: [project],
+      };
+
+      assert.equal((yield* rpc(owner, narrow)).outcome, "Success");
+      assert.deepEqual(yield* saved, {});
+      yield* reader.client("InsightOverview", preset);
+      assert.deepEqual(yield* sql`select report from insight_reports where part='overview'`, [
+        { report: null },
+      ]);
+      yield* setSessionAccess(owner, reader.id, false);
+      assert.equal((yield* Effect.flip(saved))._tag, "Denied");
     }),
   ),
 );

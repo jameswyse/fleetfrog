@@ -1,6 +1,7 @@
 import { Array, Effect, Schema, SchemaGetter, Struct } from "effect";
 
 import { LibrarySort } from "../library/libraryItem.ts";
+import { addDays } from "./calendarDay.ts";
 import { ProjectId, SessionOrder } from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { ReadingRange } from "./machineReading.ts";
@@ -160,6 +161,17 @@ export type UsageColumn = (typeof usageColumns)[number];
 
 export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
 export type UsageRange = typeof UsageRange.Type;
+
+const rangeDays = {
+  today: 1,
+  week: 7,
+  month: 30,
+  quarter: 90,
+} satisfies Record<UsageRange, number>;
+
+export function daysIn(range: UsageRange, today: string) {
+  return { from: addDays(today, 1 - rangeDays[range]), to: today };
+}
 
 export const UsageMeasure = Schema.Literals(["cost", "tokens"]);
 export type UsageMeasure = typeof UsageMeasure.Type;

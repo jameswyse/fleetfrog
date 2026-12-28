@@ -85,6 +85,7 @@ export const previousToolNames = {
   "projects-order-services": "order-services",
   "problems-list": "problems",
   "problems-report": "report-problem",
+  "problems-merge": "merge-problems",
   "problems-fix": "fix-problem",
   "repos-local": "repos",
   "machines-list": "machines",

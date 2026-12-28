@@ -8,7 +8,6 @@ import {
   isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -220,24 +219,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
           .SetDiscoveryRoots(input)
           .pipe(commitMachineChange(sessions.reconfigure(input.machineId)), rpcStorage),
       SetSessionCollection: (update) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.findForChange(update.machineId);
-
-          if (
-            machine.sessionCollection.some(
-              ({ tool, enabled }) => tool === update.tool && enabled === update.enabled,
-            )
-          ) {
-            return;
-          }
-
-          yield* machines.setSessionCollection(update);
-          yield* recordChange({
-            _tag: "SessionCollectionChanged",
-            machineName: machineLabel(machine),
-            ...update,
-          });
-        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+        machineSettings
+          .SetSessionCollection(update)
+          .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       CreateRepositoryFolder: (input) =>
         createFolder(input, (event) => recordCompleted(event, input.machineId)).pipe(rpcStorage),
       ForgetCheckout: (selection) =>

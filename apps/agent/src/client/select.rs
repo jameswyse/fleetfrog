@@ -309,12 +309,17 @@ impl Account {
             }
             let list = self.call("problems-list", query).await?;
             let list = rows(&list, "problems")?;
-            let id = choose(
-                &named(list, &name, &["title", "problemId"]),
-                "problem",
-                "title",
-                "problemId",
-            )?;
+            let labels = &["title", "problemId"];
+            let mut matches = named(list, &name, labels);
+            for problem in list {
+                if let Some(merged) = problem["merged"].as_array()
+                    && !named(merged, &name, labels).is_empty()
+                    && !matches.contains(&problem)
+                {
+                    matches.push(problem);
+                }
+            }
+            let id = choose(&matches, "problem", "title", "problemId")?;
             if input.get("project").is_none()
                 && let Some(row) = list.iter().find(|row| row["problemId"] == id)
             {

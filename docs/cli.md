@@ -14,6 +14,8 @@ fleetfrog login https://hub.example.com
 
 Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this machine, add `--insecure` only if a service such as Tailscale encrypts the connection. On a machine without a browser, add `--no-browser`, open the link on another device and paste the one-use code back into the terminal where you started. Only do this for a sign-in you started yourself.
 
+The CLI renews your access automatically. If you go 90 days without using it, run `fleetfrog logout` and sign in again. Update the CLI before starting a new sign-in.
+
 When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
 
 `fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
@@ -33,6 +35,8 @@ fleetfrog library search 'bed drawing'
 ```
 
 `fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
+
+To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
@@ -58,6 +62,8 @@ fleetfrog settings set backups run-now=true
 Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf` and use the suggested command to open that file in the Library.
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
+
+Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. Use `machines` with the machine ID to reconnect it or change session collection.
 
 A project editor can ask you to confirm a result with `fleetfrog settings set confirm-result --target <record-id>`.
 

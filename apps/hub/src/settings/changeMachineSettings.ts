@@ -14,7 +14,7 @@ import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 
-import type { DiscoveryRootChange } from "@fleetfrog/protocol/domain/fleet";
+import type { DiscoveryRootChange, SessionCollection } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
@@ -86,6 +86,25 @@ export const changeMachineSettings = Effect.gen(function* () {
         });
       }
     }),
+    SetSessionCollection: (update: SessionCollection & { readonly machineId: MachineId }) =>
+      Effect.gen(function* () {
+        const machine = yield* machines.findForChange(update.machineId);
+
+        if (
+          machine.sessionCollection.some(
+            ({ tool, enabled }) => tool === update.tool && enabled === update.enabled,
+          )
+        ) {
+          return;
+        }
+
+        yield* machines.setSessionCollection(update);
+        yield* recordChange({
+          _tag: "SessionCollectionChanged",
+          machineName: machineLabel(machine),
+          ...update,
+        });
+      }),
     SetDiscoveryRoots: Effect.fnUntraced(function* ({
       machineId,
       ...change

@@ -96,6 +96,7 @@ export const Model = Schema.Struct({
   target: Schema.NullOr(Schema.String),
   openedFrom: Schema.NullOr(Schema.String),
   fromList: Schema.Boolean,
+  dirty: Schema.Boolean,
   page: Page,
   edit: Edit,
   pending: Schema.NullOr(
@@ -115,6 +116,7 @@ export const Message = UiSchema.TaggedEnum({
     fromList: Schema.optionalKey(Schema.Boolean),
   },
   Cancelled: {},
+  ChangedDraft: { dirty: Schema.Boolean },
   CreatingSeveral: {},
   RefusedSeveral: {},
   CreatedSeveral: {},
@@ -129,6 +131,7 @@ export type Message = typeof Message.Type;
 
 export const EditorEvents = UiSchema.TaggedEnum({
   Cancelled: {},
+  ChangedDraft: { dirty: Schema.Boolean },
   Submitted: { submission: Submission },
   ChangedFeedback: { edit: EditorFeedback },
 });
@@ -140,6 +143,7 @@ export const closed = {
   target: null,
   openedFrom: null,
   fromList: false,
+  dirty: false,
   page: Page.Browse(),
   pending: null,
   edit: Edit.Idle(),
@@ -160,12 +164,7 @@ export function acceptsFeedback(model: Model) {
 }
 
 export function opensDialog(page: Page) {
-  return (
-    page._tag === "Create" ||
-    page._tag === "CreateSeveral" ||
-    page._tag === "Details" ||
-    page._tag === "Delete"
-  );
+  return page._tag !== "Browse";
 }
 
 export type EditorPage = Extract<Page, { readonly _tag: "LinkMany" | "Repository" | "Reference" }>;

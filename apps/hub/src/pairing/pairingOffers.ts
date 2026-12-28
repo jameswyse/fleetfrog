@@ -32,6 +32,13 @@ function hashCode(code: string) {
 export class PairingOffers extends Context.Service<
   PairingOffers,
   {
+    readonly prepare: (
+      target: PairingTarget,
+      hash: string,
+    ) => Effect.Effect<
+      { readonly pairing: Omit<PairingOffer, "code">; readonly activate: Effect.Effect<void> },
+      TailscaleServeUnavailable
+    >;
     readonly create: (
       target: PairingTarget,
     ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
@@ -65,28 +72,42 @@ export class PairingOffers extends Context.Service<
         });
       });
 
-      return {
-        create: Effect.fn("PairingOffers.create")(function* (target) {
-          const offerEndpoint: AgentEndpoint = yield* endpoint;
-          const now = yield* DateTime.now;
-          const code = randomBytes(16).toString("base64url");
-          const expiresAt = DateTime.addDuration(now, offerLifetime);
+      const prepare = Effect.fn("PairingOffers.prepare")(function* (
+        target: PairingTarget,
+        hash: string,
+      ) {
+        const offerEndpoint: AgentEndpoint = yield* endpoint;
+        const now = yield* DateTime.now;
+        const expiresAt = DateTime.addDuration(now, offerLifetime);
 
-          for (const [hash, offer] of offers) {
+        const pairing = {
+          certificateFingerprint:
+            offerEndpoint._tag === "Tailnet" ? null : (tls?.fingerprint ?? null),
+          endpoint: offerEndpoint,
+          expiresAt,
+        };
+
+        const activate = Effect.sync(() => {
+          for (const [key, offer] of offers) {
             if (DateTime.isLessThan(offer.expiresAt, now)) {
-              offers.delete(hash);
+              offers.delete(key);
             }
           }
 
-          offers.set(hashCode(code), { target, expiresAt });
+          offers.set(hash, { target, expiresAt });
+        });
 
-          return {
-            code,
-            certificateFingerprint:
-              offerEndpoint._tag === "Tailnet" ? null : (tls?.fingerprint ?? null),
-            endpoint: offerEndpoint,
-            expiresAt,
-          };
+        return { pairing, activate };
+      });
+
+      return {
+        prepare,
+        create: Effect.fn("PairingOffers.create")(function* (target) {
+          const code = randomBytes(16).toString("base64url");
+          const { pairing, activate } = yield* prepare(target, hashCode(code));
+          yield* activate;
+
+          return { ...pairing, code };
         }),
         redeem: Effect.fn("PairingOffers.redeem")((code) =>
           DateTime.now.pipe(
