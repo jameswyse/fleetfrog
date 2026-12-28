@@ -894,7 +894,21 @@ export function planAction(options: {
         },
       );
     },
-    Trash: ({ path, fingerprint }) => {
+    ClearRebuildable: ({ path }) => {
+      const found = locate(machine, path);
+
+      if (!found) {
+        return missing(path);
+      }
+
+      return succeed(ActionResult.cases.RebuildableCleared.make({}), {
+        millis: 600,
+        apply: () => {
+          found.tree.cleared = true;
+        },
+      });
+    },
+    Trash: ({ path, fingerprint, removeCaches }) => {
       const found = locate(machine, path);
 
       if (found === null) {
@@ -915,28 +929,31 @@ export function planAction(options: {
         return skip(SkipReason.cases.HasWorktrees.make({ count: repository.linked.length }));
       }
 
-      return succeed(ActionResult.cases.Trashed.make({ freedBytes: repository.sizeBytes }), {
-        millis: 1200,
-        apply: () => {
-          removeItem(machine.repositories, repository);
-          machine.trash.unshift({
-            item: {
-              id: TrashId.make(
-                uuidFrom(machine.spec.key, path, String(DateTime.toEpochMillis(now))),
-              ),
-              originalPath: path,
-              identity: repository.remote.identity,
-              directoryName: basename(path),
-              branch: tree.head,
-              lastCommit: branchTip(repository, tree.head) ?? defaultTip(repository),
-              trashedAt: now,
-              sizeBytes: repository.sizeBytes,
-              worktrees: [],
-            },
-            repository,
-          });
+      return succeed(
+        ActionResult.cases.Trashed.make({ freedBytes: removeCaches ? repository.sizeBytes : 0 }),
+        {
+          millis: 1200,
+          apply: () => {
+            removeItem(machine.repositories, repository);
+            machine.trash.unshift({
+              item: {
+                id: TrashId.make(
+                  uuidFrom(machine.spec.key, path, String(DateTime.toEpochMillis(now))),
+                ),
+                originalPath: path,
+                identity: repository.remote.identity,
+                directoryName: basename(path),
+                branch: tree.head,
+                lastCommit: branchTip(repository, tree.head) ?? defaultTip(repository),
+                trashedAt: now,
+                sizeBytes: repository.sizeBytes,
+                worktrees: [],
+              },
+              repository,
+            });
+          },
         },
-      });
+      );
     },
     Delete: ({ path, fingerprint, discardUniqueWork }) => {
       const found = locate(machine, path);

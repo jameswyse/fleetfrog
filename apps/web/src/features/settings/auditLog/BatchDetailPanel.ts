@@ -75,7 +75,7 @@ function runItem<M>(h: Html.H<M>, { run, output }: RunDetail, subject: string) {
     );
 }
 
-function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
+export function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
   const actions = runs.map(({ run }) => run);
   const labelFor = runLabels(actions);
 

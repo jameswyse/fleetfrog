@@ -8,6 +8,10 @@ const MAIN: &str = "Projects/orchard";
 const TREE: &str = "Projects/試験";
 
 async fn start(linked: bool) -> World {
+    start_with(linked, |_| {}).await
+}
+
+async fn start_with(linked: bool, prepare: impl Fn(&World)) -> World {
     let mut world = World::new_in(std::path::Path::new("/var/tmp")).await;
     world.collect(&[]);
     world.program("docker", "#!/bin/sh\nexit 1\n");
@@ -21,6 +25,7 @@ async fn start(linked: bool) -> World {
         world.git(MAIN, &["worktree", "add", "-b", "topic", "../試験"]);
         world.git(TREE, &["commit", "--allow-empty", "-m", "local"]);
     }
+    prepare(&world);
     world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
     world.start();
     world
@@ -32,6 +37,10 @@ async fn start(linked: bool) -> World {
 }
 
 async fn measure(world: &World, folder: &str) -> Value {
+    measured_copy(world, folder).await["cleanup"].clone()
+}
+
+async fn measured_copy(world: &World, folder: &str) -> Value {
     let n = world.state().disk_use.len();
     world.send(json!({"_tag":"MeasureDiskUse","requestId":format!("scan-{n}")}));
     world
@@ -46,7 +55,7 @@ async fn measure(world: &World, folder: &str) -> Value {
         .find(|c| c["path"] == world.text_path(folder))
         .unwrap_or_else(|| panic!("{copies:?}"));
     assert!(copy["cleanup"].is_object(), "{copy}");
-    copy["cleanup"].clone()
+    copy.clone()
 }
 
 async fn inspect(world: &World, linked: bool) -> Value {
@@ -261,4 +270,324 @@ async fn a_shared_backup_borrows_objects_that_deletion_would_remove() {
     refused(&world, &target, &request, "borrows").await;
     world.git("backup", &["cat-file", "-e", "HEAD^{commit}"]);
     world.stop().await;
+}
+
+#[tokio::test]
+async fn clears_only_reviewed_ignored_build_folders_and_keeps_the_checkout() {
+    let mut world = start(true).await;
+    world.write("Projects/試験/target/out", "build", 0);
+    world.write("Projects/試験/project/target/out", "nested", 0);
+    world.write("Projects/試験/.env", "keep", 0);
+    let copy = measured_copy(&world, TREE).await;
+    let target = &copy["cleanup"];
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(TREE),"folders":copy["rebuildableFolders"]});
+    assert_eq!(request["folders"].as_array().unwrap().len(), 2);
+    let open = std::fs::OpenOptions::new()
+        .append(true)
+        .open(world.path("Projects/試験/target/out"))
+        .unwrap();
+    refused(&world, target, &request, "process").await;
+    drop(open);
+    let mut extra = request.clone();
+    extra["folders"][0]["path"] = json!("../orchard");
+    refused(&world, target, &extra, "ChangedSinceInspection").await;
+    world.write("Projects/試験/.gitignore", "target/\n.env\n", 0);
+    refused(&world, target, &request, "uncommitted").await;
+    world.git(TREE, &["restore", ".gitignore"]);
+    world.write("Projects/試験/notes", "keep", 0);
+    refused(&world, target, &request, "untracked").await;
+    world.git(TREE, &["stash", "-u"]);
+    let result = run(&world, target, &request).await;
+    assert_eq!(result["result"]["_tag"], "RebuildableCleared", "{result}");
+    assert!(!world.path("Projects/試験/target").exists());
+    assert!(!world.path("Projects/試験/project/target").exists());
+    assert!(world.path("Projects/試験/.env").exists());
+    world.git(TREE, &["rev-parse", "--verify", "refs/stash"]);
+    world.write("Projects/試験/target/new", "new", 0);
+    refused(&world, target, &request, "ChangedSinceInspection").await;
+    assert!(world.path("Projects/試験/target/new").exists());
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn keeps_changed_outputs_and_repositories_inside_build_folders() {
+    let mut world = start(false).await;
+    world.write("Projects/orchard/target/out", "build", 10);
+    let copy = measured_copy(&world, MAIN).await;
+    let request = |copy: &Value| json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    world.write("Projects/orchard/target/out", "rebuilt", 5);
+    refused(
+        &world,
+        &copy["cleanup"],
+        &request(&copy),
+        "ChangedSinceInspection",
+    )
+    .await;
+    world.git("Projects/orchard/target/nested", &["init", "-b", "main"]);
+    let next = measured_copy(&world, MAIN).await;
+    refused(
+        &world,
+        &next["cleanup"],
+        &request(&next),
+        "nested repository",
+    )
+    .await;
+    assert!(world.path("Projects/orchard/target/nested/.git").exists());
+    assert!(world.path("Projects/orchard/target/out").exists());
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn changed_build_output_after_review_is_kept_with_the_worktree() {
+    let mut world = start(true).await;
+    world.write("Projects/試験/target/report", "first generated report", 0);
+    let target = measure(&world, TREE).await;
+    let request = remove(&world, inspect(&world, true).await);
+    world.write("Projects/試験/target/report", "new report after review", 0);
+    let result = run(&world, &target, &request).await;
+    let kept = world.path("Projects/試験/target/report").exists();
+    world.stop().await;
+    assert!(kept, "The post-review report was lost: {result}");
+}
+
+#[tokio::test]
+async fn keeps_edits_to_linked_output_and_retimestamped_single_files() {
+    for linked in [false, true] {
+        let mut world = start(false).await;
+        world.write("Projects/orchard/target/report", "old report", 5);
+        let path = world.path("Projects/orchard/target/report");
+        if linked {
+            std::fs::hard_link(&path, world.path("Projects/orchard/target/second")).unwrap();
+        }
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let copy = measured_copy(&world, MAIN).await;
+        let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+        std::fs::write(&path, "new report").unwrap();
+        if !linked {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(modified))
+                .unwrap();
+        }
+        let result = run(&world, &copy["cleanup"], &request).await;
+        let kept = path.exists();
+        world.stop().await;
+        assert!(kept, "The post-scan report was lost: {result}");
+    }
+}
+
+#[tokio::test]
+async fn build_folder_outside_unrelated_submodule_can_be_cleared() {
+    let mut world = start(false).await;
+    world.git("local-submodule", &["init", "--bare", "-b", "main"]);
+    world.git(MAIN, &["push", &world.text_path("local-submodule"), "main"]);
+    world.git(
+        MAIN,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            &world.text_path("local-submodule"),
+            "vendor",
+        ],
+    );
+    world.git(MAIN, &["commit", "-m", "add unrelated vendor submodule"]);
+    world.write("Projects/orchard/target/report", "rebuildable", 0);
+    world.write("Projects/orchard/vendor/target/report", "keep", 0);
+    let copy = measured_copy(&world, MAIN).await;
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    let result = run(&world, &copy["cleanup"], &request).await;
+    let vendor_kept = world.path("Projects/orchard/vendor/target/report").exists();
+    world.stop().await;
+    assert!(vendor_kept);
+    assert_eq!(result["result"]["_tag"], "RebuildableCleared", "{result}");
+}
+
+#[tokio::test]
+async fn clears_under_an_ignored_parent_but_leaves_an_inner_worktree_alone() {
+    let mut world = start_with(false, |world| {
+        world.write(
+            "Projects/orchard/.git/info/exclude",
+            "tmp/\n.worktrees/\n",
+            0,
+        );
+        world.write("Projects/orchard/tmp/tool/target/out", "build", 0);
+        world.write("Projects/orchard/tmp/notes", "keep", 0);
+        world.git(
+            MAIN,
+            &["worktree", "add", "-b", "inner", ".worktrees/inner"],
+        );
+        world.write("Projects/orchard/.worktrees/inner/target/out", "keep", 0);
+    })
+    .await;
+    let copy = measured_copy(&world, MAIN).await;
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    let result = run(&world, &copy["cleanup"], &request).await;
+    assert_eq!(result["result"]["_tag"], "RebuildableCleared", "{result}");
+    assert!(!world.path("Projects/orchard/tmp/tool/target").exists());
+    assert!(world.path("Projects/orchard/tmp/notes").exists());
+    assert!(
+        world
+            .path("Projects/orchard/.worktrees/inner/target/out")
+            .exists()
+    );
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn clearing_one_copy_keeps_other_links_to_the_package_store_eligible() {
+    let mut world = start(true).await;
+    world.write("store/pkg", "module", 0);
+    for folder in [
+        "Projects/orchard/target",
+        "Projects/試験/target",
+        "Projects/試験/libs/target",
+    ] {
+        std::fs::create_dir_all(world.path(folder)).unwrap();
+        std::fs::hard_link(world.path("store/pkg"), world.path(folder).join("pkg")).unwrap();
+    }
+    let main = measured_copy(&world, MAIN).await;
+    let linked = measured_copy(&world, TREE).await;
+    for (path, copy) in [(MAIN, main), (TREE, linked)] {
+        let request = json!({"_tag":"ClearRebuildable","path":world.path(path),"folders":copy["rebuildableFolders"]});
+        let result = run(&world, &copy["cleanup"], &request).await;
+        assert_eq!(result["result"]["_tag"], "RebuildableCleared", "{result}");
+    }
+    assert!(world.path("store/pkg").is_file());
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn tracked_build_directory_does_not_hide_edits_to_ignored_output() {
+    let mut world = start_with(true, |world| {
+        world.write("Projects/試験/build/script.sh", "build", 0);
+        world.git(TREE, &["add", "build/script.sh"]);
+        world.git(TREE, &["commit", "-m", "build script"]);
+        world.write("Projects/試験/build/target/report", "old", 0);
+    })
+    .await;
+    let target = measure(&world, TREE).await;
+    let request = remove(&world, inspect(&world, true).await);
+    world.write("Projects/試験/build/target/report", "new", 0);
+    let result = run(&world, &target, &request).await;
+    let kept = world.path("Projects/試験/build/target/report").exists();
+    world.stop().await;
+    assert!(kept, "{result}");
+}
+
+#[tokio::test]
+async fn clearing_two_folders_can_remove_both_links_to_the_same_output() {
+    let mut world = start(false).await;
+    world.write("Projects/orchard/target/report", "report", 0);
+    std::fs::create_dir_all(world.path("Projects/orchard/pkg/target")).unwrap();
+    std::fs::hard_link(
+        world.path("Projects/orchard/target/report"),
+        world.path("Projects/orchard/pkg/target/report"),
+    )
+    .unwrap();
+    let copy = measured_copy(&world, MAIN).await;
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    let result = run(&world, &copy["cleanup"], &request).await;
+    world.stop().await;
+    assert_eq!(result["result"]["_tag"], "RebuildableCleared", "{result}");
+}
+
+async fn edit_during_final_git_check(clear: bool) {
+    let mut world = start_with(true, |world| {
+        world.write("Projects/試験/target/report", "old", 0);
+        world.program(
+            "git",
+            r#"#!/bin/sh
+if [ -f "$HOME/armed" ] && [ "$2" = "$HOME/Projects/試験" ]; then
+    case "$*" in
+        *"check-ignore "*) touch "$HOME/scanned" ;;
+        *"rev-parse --verify HEAD")
+            if [ -f "$HOME/scanned" ]; then
+                printf edited > "$2/target/report" && touch "$HOME/wrote"
+            fi ;;
+    esac
+fi
+PATH="${PATH#*:}" exec git "$@"
+"#,
+        );
+    })
+    .await;
+    let copy = measured_copy(&world, TREE).await;
+    let request = if clear {
+        json!({"_tag":"ClearRebuildable","path":world.path(TREE),"folders":copy["rebuildableFolders"]})
+    } else {
+        remove(&world, inspect(&world, true).await)
+    };
+    world.write("armed", "", 0);
+    let result = run(&world, &copy["cleanup"], &request).await;
+    let wrote = world.path("wrote").exists();
+    let report = std::fs::read_to_string(world.path("Projects/試験/target/report"));
+    world.stop().await;
+    assert!(wrote, "{result}");
+    assert_eq!(report.as_deref().ok(), Some("edited"), "{result}");
+}
+
+#[tokio::test]
+async fn clearing_one_folder_keeps_edits_during_the_final_git_check() {
+    edit_during_final_git_check(true).await;
+}
+
+#[tokio::test]
+async fn worktree_removal_keeps_edits_during_the_final_git_check() {
+    edit_during_final_git_check(false).await;
+}
+
+#[tokio::test]
+async fn clearing_hard_linked_symlinks_keeps_the_destination() {
+    let mut world = start(false).await;
+    world.write("store/tool", "keep", 0);
+    let bin = world.path("Projects/orchard/target/.bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(world.path("store/tool"), bin.join("tool")).unwrap();
+    std::fs::hard_link(bin.join("tool"), bin.join("alias")).unwrap();
+    let copy = measured_copy(&world, MAIN).await;
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    let result = run(&world, &copy["cleanup"], &request).await;
+    assert_eq!(result["result"]["_tag"], "RebuildableCleared", "{result}");
+    assert!(!bin.exists());
+    assert_eq!(
+        std::fs::read_to_string(world.path("store/tool")).unwrap(),
+        "keep"
+    );
+    world.stop().await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_mapping_keeps_build_output_in_use_after_the_file_closes() {
+    use std::os::fd::AsRawFd;
+
+    let mut world = start(false).await;
+    let name = "Projects/orchard/target/report with spaces";
+    world.write(name, "output", 0);
+    let copy = measured_copy(&world, MAIN).await;
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    let file = std::fs::File::open(world.path(name)).unwrap();
+    let address = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            1,
+            libc::PROT_READ,
+            libc::MAP_PRIVATE,
+            file.as_raw_fd(),
+            0,
+        )
+    };
+    assert_ne!(address, libc::MAP_FAILED);
+    drop(file);
+    let result = run(&world, &copy["cleanup"], &request).await;
+    assert_eq!(unsafe { libc::munmap(address, 1) }, 0);
+    assert!(world.path(name).is_file(), "{result}");
+    assert!(result.to_string().contains("using this folder"), "{result}");
+    let retry = run(&world, &copy["cleanup"], &request).await;
+    world.stop().await;
+    assert_eq!(retry["result"]["_tag"], "RebuildableCleared", "{retry}");
 }

@@ -66,6 +66,7 @@ interface SimBranch {
 }
 
 export interface SimTree {
+  cleared?: boolean;
   path: string;
   head: string;
   lastEditedAt?: DateTime.Utc;

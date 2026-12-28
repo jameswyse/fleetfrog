@@ -150,7 +150,7 @@ export class ActionDispatcher extends Context.Service<
             client ? "client" : "dashboard",
           );
 
-          const batchId = BatchId.make(randomUUID());
+          const batchId = request._tag === "CleanUp" ? request.batchId : BatchId.make(randomUUID());
           const runs = Arr.map(plan.runs, (run) => ({ ...run, id: RunId.make(randomUUID()) }));
 
           const expected = new Map(
@@ -160,7 +160,7 @@ export class ActionDispatcher extends Context.Service<
           );
 
           const dispatch = Effect.gen(function* () {
-            yield* store.createBatch({
+            const created = yield* store.createBatch({
               id: batchId,
               kind: plan.kind,
               scope: plan.scope,
@@ -169,6 +169,10 @@ export class ActionDispatcher extends Context.Service<
               ...(client?.label && { clientLabel: client.label }),
               runs,
             });
+
+            if (!created) {
+              return;
+            }
 
             const enqueue = Effect.gen(function* () {
               const pending = yield* lockedRuns({ _tag: "Batch", batchId });
@@ -181,6 +185,7 @@ export class ActionDispatcher extends Context.Service<
                 path,
                 repositoryKey,
                 request: action,
+                cleanup,
                 guard,
               } of runs) {
                 if (!queued.has(runId)) {
@@ -196,12 +201,18 @@ export class ActionDispatcher extends Context.Service<
 
                 const sessionId = yield* sessions.send(
                   machineId,
-                  HubCommand.cases.RunAction.make({
-                    runId,
-                    request: action,
-                    ...(guard && { guard }),
-                    ...check,
-                  }),
+                  cleanup
+                    ? HubCommand.cases.RunCleanup.make({
+                        runId,
+                        request: cleanup.request,
+                        target: cleanup.target,
+                      })
+                    : HubCommand.cases.RunAction.make({
+                        runId,
+                        request: action,
+                        ...(guard && { guard }),
+                        ...check,
+                      }),
                   expected.get(machineId),
                 );
 

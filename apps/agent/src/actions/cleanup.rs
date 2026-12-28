@@ -5,7 +5,10 @@ use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{cache_folder_name, tracked_files_hidden_from_status};
 use crate::process::{GitError, run_git, run_tool_bytes};
-use crate::protocol::{CleanupTarget, Inspection, RemoteCheck};
+use crate::protocol::{
+    ActionOutcome, ActionResult, BuildFolder, CleanupTarget, Inspection, RemoteCheck, SkipReason,
+    skipped, succeeded,
+};
 use crate::sha256_hex;
 
 fn refuse(message: &str) -> GitError {
@@ -50,6 +53,7 @@ impl CleanupTarget {
         };
         Some((
             Self {
+                build_stamp: None,
                 repository_key: current.identity.key(),
                 folder_id: folder_id(&current)?,
                 branch,
@@ -67,7 +71,24 @@ impl CleanupTarget {
             .then_some(target)
     }
 
-    pub async fn verify(&self, path: &str, common: &str) -> Result<CheckoutLocation, GitError> {
+    pub async fn verify(
+        &self,
+        path: &str,
+        common: &str,
+    ) -> Result<(CheckoutLocation, Vec<String>), GitError> {
+        let location = self.verify_location(path, common).await?;
+        if location.common_directory == location.git_directory {
+            check_remote_locations(path, common).await?;
+        }
+        let ignored = check_files(path, false).await?;
+        Ok((location, ignored))
+    }
+
+    async fn verify_location(
+        &self,
+        path: &str,
+        common: &str,
+    ) -> Result<CheckoutLocation, GitError> {
         let changed = || {
             refuse("The folder or repository has changed since the disk scan. Measure it again.")
         };
@@ -78,7 +99,7 @@ impl CleanupTarget {
         {
             return Err(changed());
         }
-        if current != *self {
+        if current.branch != self.branch || current.commit != self.commit {
             return Err(refuse(
                 "The branch or commit has changed since the disk scan.",
             ));
@@ -89,35 +110,62 @@ impl CleanupTarget {
                 "A filesystem is mounted at {mount}. Unmount it before removing this folder."
             )));
         }
-        if location.common_directory == location.git_directory {
-            check_remote_locations(path, common).await?;
-        }
-        check_files(path).await?;
         Ok(location)
     }
 }
 
 #[cfg(target_os = "linux")]
 async fn in_use(path: &str) -> Option<bool> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
     let root = path.to_owned();
     tokio::task::spawn_blocking(move || {
+        let vanished_or_private = |error: &std::io::Error| {
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) || error.raw_os_error() == Some(libc::ESRCH)
+        };
+        let inside = |link| match std::fs::read_link(link) {
+            Ok(path) => Some(path.starts_with(&root)),
+            Err(error) if vanished_or_private(&error) => Some(false),
+            Err(_) => None,
+        };
         for entry in std::fs::read_dir("/proc").ok()? {
             let entry = entry.ok()?;
-            if entry
+            if !entry
                 .file_name()
                 .as_encoded_bytes()
                 .iter()
                 .all(u8::is_ascii_digit)
             {
-                match std::fs::read_link(entry.path().join("cwd")) {
-                    Ok(dir) if dir.starts_with(&root) => return Some(true),
-                    Ok(_) => {}
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-                        ) => {}
-                    Err(_) => return None,
+                continue;
+            }
+            if inside(entry.path().join("cwd"))? || inside(entry.path().join("exe"))? {
+                return Some(true);
+            }
+            match std::fs::read(entry.path().join("maps")) {
+                Ok(maps) => {
+                    for line in maps.split(|byte| *byte == b'\n') {
+                        if let Some(start) = line.iter().position(|byte| *byte == b'/')
+                            && Path::new(OsStr::from_bytes(&line[start..])).starts_with(&root)
+                        {
+                            return Some(true);
+                        }
+                    }
+                }
+                Err(error) if vanished_or_private(&error) => {}
+                Err(_) => return None,
+            }
+            let files = match std::fs::read_dir(entry.path().join("fd")) {
+                Ok(files) => files,
+                Err(error) if vanished_or_private(&error) => continue,
+                Err(_) => return None,
+            };
+            for file in files {
+                if inside(file.ok()?.path())? {
+                    return Some(true);
                 }
             }
         }
@@ -141,7 +189,7 @@ async fn in_use(path: &str) -> Option<bool> {
             _ => return None,
         }
     }
-    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-d", "cwd", "-F0n"])
+    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-F0n"])
         .await
         .ok()?;
     let mut readable = false;
@@ -231,7 +279,8 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
     Ok(())
 }
 
-async fn check_files(path: &str) -> Result<(), GitError> {
+async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitError> {
+    let mut ignored = Vec::new();
     let (status, hidden) = tokio::try_join!(
         run_tool_bytes(
             "git",
@@ -259,40 +308,144 @@ async fn check_files(path: &str) -> Result<(), GitError> {
                 "This folder has uncommitted changes or untracked files.",
             ));
         };
-        let name = String::from_utf8_lossy(file);
-        if !name.ends_with('/')
-            || Path::new(name.as_ref())
+        let name = std::str::from_utf8(file)
+            .map_err(|_| refuse("Git reported an unreadable filename."))?;
+        if let Some(folder) = name.strip_suffix('/')
+            && Path::new(folder)
                 .file_name()
                 .and_then(|s| s.to_str())
                 .and_then(cache_folder_name)
-                .is_none()
+                .is_some()
         {
+            ignored.push(folder.to_owned());
+            continue;
+        }
+        if !build_only {
             return Err(GitError::Failed(format!(
-                "Git ignores {name}. Save it before removing this folder."
+                "This folder has {name}, which Git ignores. Save it before removing this folder."
             )));
         }
     }
-    Ok(())
+    Ok(ignored)
+}
+
+pub(super) async fn clear_rebuildable(
+    location: &CheckoutLocation,
+    folders: &[BuildFolder],
+    target: &CleanupTarget,
+    context: &super::Context<'_>,
+) -> Result<ActionOutcome, GitError> {
+    let path = &location.path;
+    let common = &location.common_directory;
+    target.verify_location(path, common).await?;
+    check_files(path, true).await?;
+    let mut tracked = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+    for folder in folders {
+        let dir = Path::new(path).join(&folder.path);
+        if !dir.starts_with(path) || dir.canonicalize().ok().as_ref() != Some(&dir) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+        tracked.push(&folder.path);
+    }
+    if folders.is_empty() || !run_tool_bytes("git", path, &tracked).await?.is_empty() {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    let repositories = crate::inspect::repository_paths(path).await?;
+    if let Some(inner) = repositories.iter().find(|root| {
+        folders
+            .iter()
+            .any(|folder| root.starts_with(Path::new(path).join(&folder.path)))
+    }) {
+        return Err(GitError::Failed(crate::inspect::nested_repository_problem(
+            inner,
+        )));
+    }
+    let Some(scan) = crate::disk_use::build_folders(path, repositories.into_iter().collect()).await
+    else {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    };
+    if scan != folders {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    let current = target.verify_location(path, common).await?;
+    check_idle(&current).await?;
+    let mut check = crate::disk_use::recheck_build_folders();
+    for folder in folders {
+        let dir = Path::new(path).join(&folder.path);
+        check = check
+            .unchanged(path, std::slice::from_ref(folder))
+            .await
+            .filter(|_| dir.canonicalize().ok().as_ref() == Some(&dir))
+            .ok_or_else(|| refuse("A build folder changed. Check which folders remain."))?;
+        crate::store::remove_tree(&dir).await.map_err(|error| {
+            GitError::Failed(format!(
+                "Couldn't finish clearing {}. Check which files remain. {error}",
+                folder.path
+            ))
+        })?;
+        context.output.write(&format!("Cleared {}\n", folder.path));
+    }
+    Ok(succeeded(ActionResult::RebuildableCleared))
 }
 
 impl CleanupTarget {
     pub async fn before_removal(&self, path: &str, common: &str) -> Result<(), GitError> {
-        let location = self.verify(path, common).await?;
-        if super::worktree::operation_in_progress(path, &location.git_directory)
-            .await
-            .is_some()
-        {
-            return Err(refuse("A Git operation is in progress in this folder."));
+        let scan = if let Some(expected) = &self.build_stamp {
+            let Some(scan) = crate::disk_use::build_folders(path, Default::default()).await else {
+                return Err(refuse("Couldn't check the build files."));
+            };
+            if crate::disk_use::build_stamp(&scan) != *expected {
+                return Err(refuse(
+                    "Build files changed since the disk scan. Measure this folder again.",
+                ));
+            }
+            Some(scan)
+        } else {
+            None
+        };
+        let (location, ignored) = self.verify(path, common).await?;
+        check_idle(&location).await?;
+        if let Some(scan) = scan {
+            for folder in ignored {
+                if scan
+                    .binary_search_by(|item| item.path.cmp(&folder))
+                    .is_err()
+                {
+                    return Err(GitError::Failed(format!(
+                        "Couldn't verify {folder}. Check its contents before removing this worktree."
+                    )));
+                }
+            }
+            if crate::disk_use::recheck_build_folders()
+                .unchanged(path, &scan)
+                .await
+                .is_none()
+            {
+                return Err(refuse(
+                    "Build files changed during the check. Measure this folder again.",
+                ));
+            }
         }
-        match in_use(path).await {
-            Some(false) => Ok(()),
-            Some(true) => Err(refuse(
-                "A process is running in this folder. Stop it before trying again.",
-            )),
-            None => Err(refuse(
-                "The agent couldn't check for processes running in this folder.",
-            )),
-        }
+        Ok(())
+    }
+}
+
+async fn check_idle(location: &CheckoutLocation) -> Result<(), GitError> {
+    let path = &location.path;
+    if super::worktree::operation_in_progress(path, &location.git_directory)
+        .await
+        .is_some()
+    {
+        return Err(refuse("A Git operation is in progress in this folder."));
+    }
+    match in_use(path).await {
+        Some(false) => Ok(()),
+        Some(true) => Err(refuse(
+            "A process is using this folder. Close it before trying again.",
+        )),
+        None => Err(refuse(
+            "The agent couldn't check for processes running in this folder.",
+        )),
     }
 }
 
@@ -335,7 +488,7 @@ impl CleanupTarget {
         cancel: &crate::process::Cancel,
     ) -> Result<(), GitError> {
         let common = crate::paths::join(path, ".git");
-        let location = self.verify(path, &common).await?;
+        let (location, _) = self.verify(path, &common).await?;
         let inspection =
             crate::inspect::inspect_checkout(&location, super::runner::inspection_fetch(), cancel)
                 .await?;

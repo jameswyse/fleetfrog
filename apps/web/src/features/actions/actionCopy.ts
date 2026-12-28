@@ -12,6 +12,7 @@ import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
 import type {
   ActionBatch,
   ActionRun,
+  BatchKind,
   BatchRequest,
   RunCounts,
   RunStatus,
@@ -19,6 +20,8 @@ import type {
 import type { Operation } from "@fleetfrog/protocol/domain/checkout";
 
 const batchPhrases = {
+  CleanUp: { one: "Clean up", several: "Clean up folders" },
+  ClearRebuildable: { one: "Clear rebuildable files in", several: "Clear rebuildable files" },
   Fetch: { one: "Fetch", several: "Fetch" },
   Pull: { one: "Pull", several: "Pull" },
   FastForward: { one: "Fast-forward a branch in", several: "Fast-forward branches" },
@@ -35,7 +38,7 @@ const batchPhrases = {
   Delete: { one: "Permanently delete", several: "Permanently delete checkouts" },
   Restore: { one: "Restore from the trash in", several: "Restore from the trash" },
   Purge: { one: "Permanently delete from the trash in", several: "Empty the trash" },
-} satisfies Record<ActionKind, { readonly one: string; readonly several: string }>;
+} satisfies Record<BatchKind, { readonly one: string; readonly several: string }>;
 
 export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope">): string {
   const { one, several } = batchPhrases[kind];
@@ -143,6 +146,7 @@ function sentences(parts: ReadonlyArray<string | false>) {
 
 function describeResult(result: ActionResult) {
   return ActionResult.match(result, {
+    RebuildableCleared: () => "Cleared rebuildable files",
     Fetched: () => "Fetched",
     FastForwarded: ({ commits }) => `Pulled ${plural(commits, "commit")}`,
     UpToDate: () => "Already up to date",
@@ -280,6 +284,7 @@ export function describeBatchResult({
 }
 
 const activeVerbs = {
+  ClearRebuildable: "Clearing rebuildable files",
   Fetch: "Fetching",
   Pull: "Pulling",
   FastForward: "Fast-forwarding a branch",
@@ -299,6 +304,8 @@ const activeVerbs = {
 } satisfies Record<ActionKind, string>;
 
 const waitingVerbs = {
+  CleanUp: "clean up",
+  ClearRebuildable: "clear rebuildable files",
   Fetch: "fetch",
   Pull: "pull",
   FastForward: "fast-forward a branch",
@@ -315,7 +322,7 @@ const waitingVerbs = {
   Delete: "delete",
   Restore: "restore",
   Purge: "delete permanently",
-} satisfies Record<ActionKind, string>;
+} satisfies Record<BatchKind, string>;
 
 export const describeTask = (request: BatchRequest) => waitingVerbs[batchKind(request)];
 

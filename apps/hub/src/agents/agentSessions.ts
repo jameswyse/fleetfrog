@@ -338,7 +338,11 @@ export class AgentSessions extends Context.Service<
           if (
             session === undefined ||
             (expectedSince !== undefined && session.since !== expectedSince) ||
-            (command._tag === "RunCleanup" && session.capabilities.checksCleanup !== true) ||
+            (command._tag === "RunCleanup" &&
+              (session.capabilities.checksCleanup !== true ||
+                ((command.request._tag === "ClearRebuildable" ||
+                  command.request._tag === "RemoveWorktree") &&
+                  !session.capabilities.clearsRebuildable))) ||
             (command._tag === "RunAction" &&
               command.request._tag === "FastForward" &&
               session.capabilities.fastForwardsBranches !== true) ||

@@ -194,8 +194,13 @@ async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Sto
     let mut checkouts = Vec::new();
 
     for Start { path, of: checkout } in starts.checkouts {
-        let target = crate::protocol::CleanupTarget::measure(&checkout).await;
+        let mut target = crate::protocol::CleanupTarget::measure(&checkout).await;
         let found = walk.measure_checkout(&path)?;
+        if let Some(target) = &mut target
+            && matches!(checkout.worktree, Worktree::Linked { .. })
+        {
+            target.build_stamp = Some(build_stamp(&found.build_folders));
+        }
         let rebuildable_bytes = found.rebuildable.values().sum();
         let last_commit = modified_seconds(&Path::new(&checkout.git_directory).join("logs/HEAD"));
 
@@ -214,6 +219,7 @@ async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Sto
         let can_estimate =
             !starts.shares_blocks && !found.incomplete && !found.private_size_unknown;
         checkouts.push(CheckoutDiskUse {
+            rebuildable_folders: found.build_folders,
             cleanup: target.filter(|_| !found.incomplete),
             path: checkout.path,
             bytes: found.bytes,
@@ -263,6 +269,30 @@ async fn measure_folders(
     });
 
     measured.await.ok()
+}
+
+pub fn recheck_build_folders() -> Walk {
+    Walk::new(Cancel::new(), HashSet::new())
+}
+
+pub fn build_stamp(folders: &[crate::protocol::BuildFolder]) -> String {
+    crate::sha256_hex(
+        &serde_json::to_vec(folders).expect("build folder paths and stamps are strings"),
+    )
+}
+
+pub async fn build_folders(
+    path: &str,
+    claimed: HashSet<PathBuf>,
+) -> Option<Vec<crate::protocol::BuildFolder>> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let mut walk = Walk::new(Cancel::new(), claimed);
+        let found = walk.measure_checkout(Path::new(&path)).ok()?;
+        (!found.incomplete).then_some(found.build_folders)
+    })
+    .await
+    .ok()?
 }
 
 pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseResult> {

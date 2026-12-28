@@ -2,7 +2,7 @@ import { DateTime, Order } from "effect";
 
 import { diskUsedBytes } from "@fleetfrog/protocol/domain/disk";
 
-import { digest, sampleUsage, treesOf } from "./demoWorld.ts";
+import { branchTip, digest, sampleUsage, treesOf } from "./demoWorld.ts";
 
 import type { CheckoutDiskUse, DiskUse, DiskUseGroup } from "@fleetfrog/protocol/domain/diskUse";
 
@@ -54,12 +54,24 @@ export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse |
     const { hostname } = machine.spec;
     const isMain = tree === repository.main;
     const source = isMain ? repository.sizeBytes : repository.sizeBytes / 8;
-    const rebuildableBytes = Math.round(chance(hostname, tree.path) ** 3 * 14 * gibibyte);
+
+    const rebuildableBytes = tree.cleared
+      ? 0
+      : Math.round(chance(hostname, tree.path) ** 3 * 14 * gibibyte);
+
     const busy = tree.changed.length + tree.untracked.length > 0;
     const daysAgo = Math.floor(chance(tree.path, hostname, "changed") ** 2 * 90);
 
     return {
       path: tree.path,
+      cleanup: {
+        ...(!isMain && { buildStamp: digest(tree.path) }),
+        repositoryKey: repository.remote.key,
+        folderId: digest(hostname, tree.path),
+        branch: tree.head,
+        commit: branchTip(repository, tree.head)?.sha ?? "",
+      },
+      rebuildableFolders: tree.cleared ? [] : [{ path: "node_modules", stamp: digest(tree.path) }],
       bytes: Math.round(source) + rebuildableBytes,
       rebuildableBytes,
       changedAt: DateTime.subtract(now, { days: busy ? 0 : daysAgo, hours: 2 }),

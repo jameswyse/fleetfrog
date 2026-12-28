@@ -136,6 +136,10 @@ pub enum ActionRequest {
     Unarchive {
         path: String,
     },
+    ClearRebuildable {
+        path: String,
+        folders: Vec<BuildFolder>,
+    },
     Trash {
         path: String,
         fingerprint: String,
@@ -291,6 +295,7 @@ pub enum ActionResult {
         stashes: Count,
         missing: Count,
     },
+    RebuildableCleared,
     Trashed {
         freed_bytes: Count,
     },
@@ -359,6 +364,7 @@ pub struct AgentCapabilities {
     #[serde(default)]
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
+    pub clears_rebuildable: bool,
 }
 
 // Checkouts.
@@ -902,9 +908,17 @@ pub struct DiskUseGroup {
     pub parts: Vec<DiskUsePart>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BuildFolder {
+    pub path: String,
+    pub stamp: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_stamp: Option<String>,
     pub repository_key: String,
     pub folder_id: String,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -916,6 +930,8 @@ pub struct CleanupTarget {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutDiskUse {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rebuildable_folders: Vec<BuildFolder>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup: Option<CleanupTarget>,
     pub path: String,

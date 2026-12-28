@@ -10,6 +10,11 @@ pub struct FileSize {
     pub private_bytes: Option<u64>,
     pub shared_id: Option<u64>,
     pub modified_seconds: i64,
+    pub modified_nanos: i64,
+    pub inode: u64,
+    pub logical_bytes: u64,
+    pub linked: bool,
+    pub changed: (i64, i64),
 }
 
 pub enum Entry {
@@ -66,6 +71,11 @@ mod system {
                 private_bytes: Some(if metadata.nlink() > 1 { 0 } else { bytes }),
                 shared_id: (metadata.nlink() > 1).then(|| metadata.ino()),
                 modified_seconds: metadata.mtime(),
+                modified_nanos: metadata.mtime_nsec(),
+                inode: metadata.ino(),
+                logical_bytes: metadata.len(),
+                linked: metadata.nlink() > 1,
+                changed: (metadata.ctime(), metadata.ctime_nsec()),
             },
         })
     }
@@ -146,8 +156,10 @@ mod system {
         }
 
         let modified_seconds = record.take_u64() as i64;
-
-        record.take_u64();
+        let modified_nanos = record.take_u64() as i64;
+        let changed_seconds = record.take_u64() as i64;
+        let changed_nanos = record.take_u64() as i64;
+        let inode = record.take_u64();
 
         let links = record.take_u32();
         let logical_bytes = record.take_u64();
@@ -175,6 +187,11 @@ mod system {
                 },
                 shared_id: (tells_clones && shares_every_block).then_some(clone_id),
                 modified_seconds,
+                modified_nanos,
+                inode,
+                logical_bytes,
+                linked: links > 1,
+                changed: (changed_seconds, changed_nanos),
             },
         }
     }
@@ -187,7 +204,9 @@ mod system {
                 | ATTR_CMN_ERROR
                 | libc::ATTR_CMN_NAME
                 | libc::ATTR_CMN_OBJTYPE
-                | libc::ATTR_CMN_MODTIME,
+                | libc::ATTR_CMN_MODTIME
+                | libc::ATTR_CMN_CHGTIME
+                | libc::ATTR_CMN_FILEID,
             volattr: 0,
             dirattr: 0,
             fileattr: libc::ATTR_FILE_LINKCOUNT

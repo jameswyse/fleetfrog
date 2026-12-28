@@ -156,7 +156,10 @@ pub async fn remove_worktree(
             return Ok(skipped(SkipReason::NoSuchWorktree));
         };
 
-        if context.cleanup.is_some() {
+        if let Some(target) = context.cleanup {
+            if target.build_stamp.is_none() {
+                return Ok(failed("Measure this worktree again before removing it."));
+            }
             if inspection.locked.is_some() || inspection.missing.is_some() {
                 return Ok(failed("This worktree is locked or missing."));
             }
