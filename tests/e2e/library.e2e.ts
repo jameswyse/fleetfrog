@@ -999,7 +999,7 @@ testOwner(
         await box.click();
         await page.getByRole("link", { name: "The maker" }).click();
         await button(screen, "Back to the page").click();
-        await expect(browser.locator("iframe[title='Pump site: index.html']")).toHaveCount(1);
+        await expect(page.getByRole("status")).toHaveText("Loading page…");
       } finally {
         release.resolve();
       }

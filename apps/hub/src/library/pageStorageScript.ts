@@ -4,7 +4,10 @@ export function withPageStorage(html: string, item: string, entries: PageEntries
   const initial = JSON.stringify(entries).replaceAll("<", "\\u003c");
   const source = JSON.stringify(html).replaceAll("<", "\\u003c");
 
-  return `<!doctype html><script>(() => {
+  return `<!doctype html>
+  <body style="color-scheme:light dark;margin:0;display:grid;place-items:center;min-height:100vh;font:14px system-ui">
+  <div role="status">Loading page…</div>
+  <script>(() => {
     const values = new Map(${initial});
     const send = (change, ports = []) => parent.postMessage({
       type: "fleetfrog-page-storage", item: ${JSON.stringify(item)}, change

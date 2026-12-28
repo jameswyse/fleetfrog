@@ -178,6 +178,10 @@ test(
       assert.equal((yield* openInDashboard("about.html")).scripts, "none");
 
       yield* setScripts(true);
+      const linked = yield* inFrame(before.address.replace("index.html", "about.html"));
+      assert.equal(policyOf(linked).get("sandbox"), "");
+      assert.equal(yield* Effect.promise(() => linked.text()), site["about.html"]);
+
       const after = yield* openInDashboard();
       assert.equal(after.scripts, "on");
       const policy = policyOf(yield* inFrame(after.address));
@@ -218,6 +222,7 @@ test(
         [other.item, version, by, holder, expires, signature],
         [item, "2", by, holder, expires, signature],
         [item, version, "client", holder, expires, signature],
+        [item, version, "scripted", holder, expires, signature],
         [item, version, by, editor.id, expires, signature],
         [item, version, by, holder, String(Number(expires) + 1), signature],
         [item, version, by, holder, expires, "wrong"],
