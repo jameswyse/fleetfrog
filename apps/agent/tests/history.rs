@@ -2840,33 +2840,46 @@ async fn antigravity_collects_each_session_once_from_every_app_that_runs_it() {
 }
 
 #[tokio::test]
-async fn antigravity_reads_an_open_database_and_adds_no_files_beside_any() {
+async fn antigravity_waits_for_shared_memory_instead_of_missing_changes_or_adding_files() {
     let mut world = World::new().await;
-    let [open, without_shared_memory] = [ONE, TWO];
+    let [open, waiting] = [ONE, TWO].map(|session| key("antigravity", session, None));
     let conversations = world.path(&format!("{ANTIGRAVITY_HOME}/conversations"));
     let copy = |extension: &str| {
         fs::copy(
-            conversations.join(format!("{open}.{extension}")),
-            conversations.join(format!("{without_shared_memory}.{extension}")),
+            conversations.join(format!("{ONE}.{extension}")),
+            conversations.join(format!("{TWO}.{extension}")),
         )
         .unwrap()
     };
-    let _writer = antigravity_database(&world, open, ANTIGRAVITY_DATABASE);
+    let _writer = antigravity_database(&world, ONE, ANTIGRAVITY_DATABASE);
 
     copy("db");
     assert!(copy("db-wal") > 0);
-    for session in [open, without_shared_memory] {
+    for session in [ONE, TWO] {
         world.write(&antigravity_log(session), ANTIGRAVITY, 30);
     }
     world.collect(&["antigravity"]);
     let before = files_below(&conversations);
 
     world.start();
-    let keys = [open, without_shared_memory].map(|session| key("antigravity", session, None));
-    world.until_collected(&keys).await;
-
-    assert!(!usage_counted(&world.stored(&keys[0])).is_empty());
+    world
+        .until("the other session waits", |state| {
+            state.counts == json!([{"tool":"antigravity","found":2,"collected":1}])
+        })
+        .await;
+    assert!(!world.state().stored.contains_key(&waiting));
     assert_eq!(files_below(&conversations), before);
+
+    copy("db-shm");
+    world.check_again();
+    world
+        .until_collected(&[open.clone(), waiting.clone()])
+        .await;
+
+    let counted = usage_counted(&world.stored(&open));
+
+    assert!(!counted.is_empty());
+    assert_eq!(usage_counted(&world.stored(&waiting)), counted);
 }
 
 #[tokio::test]

@@ -92,16 +92,16 @@ fn write_ahead_log(database: &Path) -> PathBuf {
     database.with_extension("db-wal")
 }
 
-fn open_without_adding_files(database: &Path) -> rusqlite::Result<Connection> {
+fn open_without_adding_files(database: &Path) -> io::Result<rusqlite::Result<Connection>> {
     let has_unmerged_changes = write_ahead_log(database)
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.len() > 0);
     let has_shared_memory = database.with_extension("db-shm").exists();
 
-    if has_unmerged_changes && has_shared_memory {
-        sqlite::open(database)
-    } else {
-        sqlite::open_immutable(database)
+    match (has_unmerged_changes, has_shared_memory) {
+        (true, false) => Err(io::ErrorKind::ResourceBusy.into()),
+        (true, true) => Ok(sqlite::open(database)),
+        (false, _) => Ok(sqlite::open_immutable(database)),
     }
 }
 
@@ -125,7 +125,7 @@ fn read_database<T: Default>(
         return Ok(T::default());
     };
 
-    match open_without_adding_files(&path).and_then(|db| read(&db)) {
+    match open_without_adding_files(&path)?.and_then(|db| read(&db)) {
         Ok(contents) => Ok(contents),
         Err(error) if is_busy(&error) => Err(io::ErrorKind::ResourceBusy.into()),
         Err(_) => Ok(T::default()),
