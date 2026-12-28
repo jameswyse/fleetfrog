@@ -610,7 +610,7 @@ export const CleanUpPage = Html.component({
                 tone: "primary",
                 disabled: count > maximumBatchRuns,
                 onPress: Message.Reviewed({ items: selectedItems, open: openKeys }),
-              }).children("Review"),
+              }).children("Review " + plural(count, "folder")),
               count > maximumBatchRuns &&
                 h.p
                   .attr("role", "alert")
