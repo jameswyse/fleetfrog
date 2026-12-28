@@ -7,7 +7,7 @@ import type { PullRequest } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { UsageReport } from "@fleetfrog/protocol/domain/usage";
 
-function upstreamPullRequests(
+function pullRequestIndex(
   readable: Fleet["repositories"],
   readings: Readings,
   account: string | undefined,
@@ -21,10 +21,15 @@ function upstreamPullRequests(
     { readings: readings.repositories },
   );
 
-  const byBranch = new Map<string, PullRequest | null>();
+  const repositories = Map.groupBy(readable, ({ key }) => key);
+  const upstream = new Map<string, PullRequest | null>();
 
   for (const group of groups.values()) {
-    const { hub, checkouts, matches } = group;
+    const { hub, checkouts, matches, repos } = group;
+
+    for (const { key } of repos) {
+      repositories.set(key, repos);
+    }
 
     if (!hub) {
       continue;
@@ -56,12 +61,12 @@ function upstreamPullRequests(
 
       for (const key of new Set(fork.repos.map((repo) => repo.key))) {
         const branch = `${key}:${head.branch}`;
-        byBranch.set(branch, byBranch.has(branch) ? null : pull);
+        upstream.set(branch, upstream.has(branch) ? null : pull);
       }
     }
   }
 
-  return byBranch;
+  return { repositories, upstream };
 }
 
 export function withPullRequests(
@@ -70,8 +75,7 @@ export function withPullRequests(
   readings: Readings,
   account?: string,
 ): UsageReport {
-  const repositories = Map.groupBy(readable, ({ key }) => key);
-  const upstream = upstreamPullRequests(readable, readings, account);
+  const { repositories, upstream } = pullRequestIndex(readable, readings, account);
 
   return {
     ...report,

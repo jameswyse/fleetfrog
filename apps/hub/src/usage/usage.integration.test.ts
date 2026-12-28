@@ -915,13 +915,14 @@ for (const listError of [false, true]) {
         yield* hub.signIn("visitor", "user");
         const bases = ["orchard/pump", "meadow/pump", "orchard/other"];
         const remote = (path: string) => ({ _tag: "Remote", host: "github.com", path }) as const;
-        const local = { number: 1, url: "https://github.com/bee/old/pull/1" };
+        const local = { number: 1, url: "https://github.com/bee/pump/pull/1" };
         yield* hub.checkouts.replace({
           machineId,
           checkouts: [
             ...bases.map((path) => testCheckout("/work/" + path, remote(path))),
+            testCheckout(folder, remote("bee/old")),
             {
-              ...testCheckout(folder, remote("bee/old")),
+              ...testCheckout("/work/bee/pump", remote("bee/pump")),
               github: {
                 checkedAt: hub.now,
                 defaultBranch: "main",
@@ -1032,7 +1033,7 @@ for (const listError of [false, true]) {
           });
 
           assert.equal(limited.outcome, "Success");
-          assert.match(yield* links, { review: undefined });
+          assert.match(yield* links, { review: undefined, local: undefined });
         }
       });
     }),
