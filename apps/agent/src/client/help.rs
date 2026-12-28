@@ -205,6 +205,8 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "note") => "What fixed it",
         (_, "title") => "Name to show in the Library",
         (_, "folder") => "Library folder",
+        ("library-edit", "pageKey") => "Set this localStorage key with --page-value",
+        ("library-edit", "pageValue") => "New value for --page-key",
         (_, "renameFolder") => "New name for the whole folder",
         ("library-save", "item") => "Save a new version of this title or ID",
         (_, "item") => "Title or ID",

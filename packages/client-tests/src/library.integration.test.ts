@@ -766,3 +766,24 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "the CLI can set and read a page value without adding a version",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs } = yield* clients;
+      const file = path.join(folder, "index.html");
+      yield* fs.writeFileString(file, "<h1>Checklist</h1>");
+
+      const {
+        receipt: { item },
+      } = yield* decodeSaved(yield* cli("library", "save", file, "--title", "Checklist"));
+
+      yield* cli("library", "edit", item, "--page-key", "done", "--page-value", "yes");
+      assert.match(JSON.parse(yield* cli("library", "show", item)), {
+        version: 1,
+        pageStorage: [["done", "yes"]],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

@@ -15,6 +15,8 @@ import { requestOrigin } from "../http/requestOrigin.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { hasScripts, inertHtml } from "./inertHtml.ts";
 import { clientReader } from "./libraryDownloads.ts";
+import { withPageStorage } from "./pageStorageScript.ts";
+import { readPageStorage } from "./savePageStorage.ts";
 import { isSigned, sign } from "./signedAddress.ts";
 import { readBytes, VersionAddress } from "./versionFiles.ts";
 
@@ -128,7 +130,14 @@ export const describeSavedPage = Effect.fnUntraced(function* (
   const path = file.path.split("/").map(encodeURIComponent).join("/");
   const address = `${pageFolder(version, holder)}/${path}`;
 
-  return yield* encodeSavedPage(SavedPage.cases.Page.make({ address, scripts }));
+  return yield* encodeSavedPage(
+    SavedPage.cases.Page.make({
+      address,
+      scripts,
+      ...(scripts === "on" &&
+        holder.by === "person" && { storage: { item: version.item, owner: holder.id } }),
+    }),
+  );
 });
 
 function pagePolicy(folder: string, scripts: PageScripts) {
@@ -162,7 +171,12 @@ export const renderSavedPage = Effect.fnUntraced(function* (
     Option.getOrElse(() => ""),
   );
 
-  return HttpServerResponse.text(html, {
+  const page =
+    runsScripts && holder.by === "person"
+      ? withPageStorage(html, version.item, yield* readPageStorage(holder.id, version.item))
+      : html;
+
+  return HttpServerResponse.text(page, {
     contentType: "text/html; charset=utf-8",
     headers: {
       "cache-control": "no-store",

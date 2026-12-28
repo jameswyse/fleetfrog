@@ -31,7 +31,7 @@ class EnableScripts extends Command.Service<EnableScripts>()("Library/enableScri
 }
 
 const offer =
-  "Scripts are off in your Library. With them on, a page can send its own files to other sites.";
+  "Scripts are off in your Library. With them on, a page can send its files and what you tick or type to other sites.";
 
 export const ScriptsOffer = Html.component({
   name: "ScriptsOffer",

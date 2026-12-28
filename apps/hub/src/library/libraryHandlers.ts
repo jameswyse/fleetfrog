@@ -20,6 +20,7 @@ import {
   trash,
 } from "./manageLibrary.ts";
 import { readCounts, readItem, readItems, readNeighbours } from "./readLibrary.ts";
+import { savePageStorage } from "./savePageStorage.ts";
 import { cancelSave, startSave } from "./saveToLibrary.ts";
 import { readContent } from "./versionFiles.ts";
 
@@ -38,6 +39,7 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   LibraryItems: readItems,
   LibraryCounts: readCounts,
   LibraryItem: readItem,
+  SavePageStorage: savePageStorage,
   ReadLibraryFile: (input) => readContent(input).pipe(rpcStorage),
   DownloadFromLibrary: (version) => startDownload(version, "1 hour"),
   ShowFromLibrary: (version) => startDownload(version, "1 day"),

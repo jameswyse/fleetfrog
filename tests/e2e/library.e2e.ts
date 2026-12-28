@@ -886,7 +886,8 @@ const blocked = (name, attempt) => {
 
 const results = [
   blocked("cookies", () => document.cookie !== undefined),
-  blocked("storage", () => localStorage),
+  blocked("storage", () => localStorage.getItem("dashboard-only")),
+  blocked("session storage", () => sessionStorage),
   blocked("dashboard", () => parent.document),
   blocked("window", () => window.open("${otherSite}/opened")),
 ];
@@ -912,6 +913,14 @@ Promise.all([read("${otherSite}/fetch"), read("/auth/session", { credentials: "i
 testOwner(
   "[deterministic] a saved web page shows with its own files, and can't reach the dashboard or another site",
   async ({ fleet, browser, screen }) => {
+    const checklist = `<label><input type="checkbox">Primed</label>
+      <script>
+        const box = document.querySelector("input");
+        box.checked = localStorage.hasOwnProperty("primed") &&
+          Object.keys(localStorage).includes("primed") && localStorage.primed === "yes";
+        box.onchange = () => localStorage.setItem("primed", box.checked ? "yes" : "no");
+      </script>`;
+
     const otherSite = await startOtherSite();
 
     try {
@@ -920,7 +929,7 @@ testOwner(
           <h1>Pumps</h1><img alt="Pump" src="pump.svg"><img alt="Tracker" src="${otherSite.url}/tracker">
           <p class="styled">Not styled</p>
           <a href="about.html">About</a> <a href="flow.txt">Flow</a> <a href="${otherSite.url}/link">The maker</a>
-          <script src="app.js"></script>`,
+          ${checklist}<script src="app.js"></script>`,
         "about.html": "<h1>About</h1>",
         "site.css": ".styled { display: none }",
         "pump.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>`,
@@ -943,18 +952,89 @@ testOwner(
       await page.getByRole("link", { name: "About" }).click();
       await expect(heading).toHaveText("About");
 
+      const sentinel = await browser.evaluate(() => {
+        localStorage.setItem("dashboard-only", "private");
+
+        return localStorage.getItem("dashboard-only");
+      });
+
+      assert.equal(sentinel, "private");
       await button(screen, "Enable scripts").click();
       await expect(heading).toHaveText(
-        "cookies blocked, storage blocked, dashboard blocked, window blocked, other site blocked, hub blocked, own file open",
+        "cookies blocked, storage blocked, session storage blocked, dashboard blocked, window blocked, other site blocked, hub blocked, own file open",
       );
       await expect(button(screen, "Enable scripts")).toBeHidden();
+      const box = page.getByRole("checkbox", { name: "Primed" });
+      await expect(box).not.toBeChecked();
 
-      await page.getByRole("link", { name: "The maker" }).click();
+      const saved = browser.waitForResponse(
+        ({ request }) => request.postData?.includes("SavePageStorage") === true,
+      );
+
+      await box.click();
+      await saved;
+      await browser.reload();
+      await expect(box).toBeChecked();
+      assert.equal(await browser.evaluate(() => localStorage.getItem("primed")), null);
+
+      const release = Promise.withResolvers<void>();
+      const client = /\/client\/$/;
+      await browser.route(client, async (route) => {
+        if (route.request.postData?.includes("SavePageStorage")) {
+          await release.promise;
+        }
+
+        await route.continue();
+      });
+
+      const lastSave = browser.waitForResponse(
+        ({ request }) =>
+          request.postData?.includes("SavePageStorage") === true &&
+          request.postData.includes('"value":"yes"'),
+      );
+
+      try {
+        await box.click();
+        await box.click();
+        await page.getByRole("link", { name: "The maker" }).click();
+        await expect(button(screen, "Back to the page")).toBeVisible();
+      } finally {
+        release.resolve();
+      }
+
+      await lastSave;
+      await browser.unroute(client);
       await button(screen, "Back to the page").click();
       await expect(heading).toContainText("own file open");
+      await expect(box).toBeChecked();
 
       assert.deepEqual(otherSite.requests, []);
       assert.equal(new URL(await browser.url()).pathname, new URL(address).pathname);
+
+      const item = await itemIdFromAddress(browser);
+      await saveVersion(browser, item, {
+        file: "index.html",
+        text: `<!-- Version 2 -->
+          <!doctype html><h1>New pumps</h1>${checklist}
+          <script>if (document.compatMode !== "CSS1Compat") document.querySelector("h1").textContent = "Quirks";</script>
+          <button onclick="localStorage.count = Number(localStorage.count ?? 0) + 1; location.reload()">Count</button>
+          <output></output>
+          <script>
+            localStorage.visits = Number(localStorage.visits ?? 0) + 1;
+            document.querySelector("output").textContent = "Count " + (localStorage.count ?? 0) + ", visit " + localStorage.visits;
+          </script>
+          <button onclick="try { localStorage.extra = 'x'.repeat(33000) } catch (error) { this.textContent = error.name }">Fill storage</button>`,
+        after: 1,
+      });
+      await expect(heading).toHaveText("New pumps");
+      await expect(box).toBeChecked();
+      await page.getByRole("button", { name: "Count" }).click();
+      await expect(page.getByRole("status")).toHaveText("Count 1, visit 2");
+      await page.getByRole("button", { name: "Count" }).click();
+      await expect(page.getByRole("status")).toHaveText("Count 2, visit 3");
+      await page.getByRole("button", { name: "Fill storage" }).click();
+      await expect(page.getByRole("button", { name: "QuotaExceededError" })).toBeVisible();
+      await expect(screen.getByText(/Your change wasn’t saved/)).toBeVisible();
 
       await browser.goto(`${fleet.url}/account`);
       const setting = screen.getByRole("switch", { name: "Run scripts in Library pages" });
@@ -962,8 +1042,8 @@ testOwner(
       await setting.click();
       await expect(screen.getByText("Saved", { exact: true })).toBeVisible();
       await browser.goto(address);
-      await screen.getByRole("button", { name: /^index\.html/ }).click();
-      await expect(heading).toHaveText("Pumps");
+      await expect(heading).toHaveText("New pumps");
+      await expect(box).not.toBeChecked();
       await expect(button(screen, "Enable scripts")).toBeVisible();
     } finally {
       otherSite.close();
