@@ -182,14 +182,18 @@ function referenceRow(
   const { id, href } = serviceTarget(target);
 
   return area(item.linkId)
-    .class("flex min-w-0 flex-1 items-center gap-3 py-3.5 pe-4 @lg:gap-5 @lg:pe-5")
+    .class(
+      "flex min-w-0 flex-1 items-center gap-3 py-3.5 pe-4 max-xs:flex-wrap max-xs:justify-between max-xs:gap-1 max-xs:pt-0 max-xs:pe-1 @lg:gap-5 @lg:pe-5",
+    )
     .children(
       h.span
         .class("inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas")
         .attr("title", brand.name)
         .children(mark(h, brand.path, brand.tone), h.span.class("sr-only").children(brand.name)),
       h.div
-        .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5")
+        .class(
+          "flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 wrap-anywhere max-xs:order-last max-xs:basis-full",
+        )
         .children(
           resource(h, label, id, href, brand.name),
           scope &&
@@ -235,8 +239,8 @@ function directory(
       rows === services && services.length > 0
         ? SortableRows(h, {
             className: unclippedBody,
-            listClass: "grid auto-rows-fr divide-y divide-line",
-            rowClass: "h-full",
+            listClass: "grid auto-rows-fr grid-cols-1 divide-y divide-line",
+            rowClass: "h-full max-xs:items-start max-xs:pt-2",
             dragFrom: "handle",
             scrollPage: true,
             revision: project.revision,
