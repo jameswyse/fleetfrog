@@ -303,6 +303,8 @@ test(
       const second = yield* record(turns(4), { from: first });
       assert.match(yield* listed(client), [{ session: second.id }]);
 
+      assert(!("forkedFrom" in (yield* client("Outline", { session: second.id }))));
+
       const rewritten = Array.range(3, 9).map((minute) => reply(minute * 3, `Changed ${minute}`));
       yield* record([...turns(3), ...rewritten], { native: second.native, from: first });
       assert.equal((yield* listed(client)).length, 1);

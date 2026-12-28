@@ -164,12 +164,16 @@ export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun |
     return { machineId, target, request: { _tag: "ClearRebuildable", path, folders } };
   }
 
-  if (ignored.total) {
+  if (ignored.total && result._tag !== "WorktreeInspected") {
     return "Move " + (ignored.items[0]?.path ?? "ignored files") + " somewhere safe first";
   }
 
   if (result._tag === "WorktreeInspected") {
     const tree = result.inspection;
+
+    if (ignored.total && !tree.ignoredStamp) {
+      return "Update the agent to review ignored files";
+    }
 
     if (tree.locked !== null) {
       return "Locked worktree";
@@ -185,7 +189,7 @@ export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun |
 
     return {
       machineId,
-      target,
+      target: tree.ignoredStamp ? { ...target, reviewedIgnoredStamp: tree.ignoredStamp } : target,
       request: {
         _tag: "RemoveWorktree",
         path: main,

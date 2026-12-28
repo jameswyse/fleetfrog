@@ -56,9 +56,24 @@ test(
         assert(result.includes("/approve/"));
       }
 
-      yield* run("settings", "set", "preferences", "fahrenheit=true", "--yes");
-      assert.match((yield* client("Actions", { area: "preferences" })).current, {
-        fahrenheit: true,
+      yield* run(
+        "settings",
+        "set",
+        "preferences",
+        "fahrenheit=true",
+        'fleet={"compact":true}',
+        "--yes",
+      );
+      const list = (yield* mcp.listTools()).find((tool) => tool.name === "actions-list");
+      assert(list);
+      const preferences = yield* mcp.callTool({ tool: list, arguments: { area: "preferences" } });
+      assert.match(preferences.structuredContent, {
+        current: { fahrenheit: true, fleet: { compact: true } },
+        inputs: {
+          SetDisplay: {
+            properties: { sessions: { properties: { columnOrder: { type: "array" } } } },
+          },
+        },
       });
 
       const admin = yield* grant(owner, "read");

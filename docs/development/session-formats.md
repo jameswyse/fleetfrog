@@ -143,6 +143,8 @@ A provider can reuse a tool call's ID in one session, so the agent identifies ea
 
 Undo adds a row and removes nothing, so FleetFrog keeps the messages that were undone.
 
+Resuming a subagent reuses its ID. FleetFrog distinguishes runs by task ID. For swarm runs without a task ID, it uses the subagent ID, parent call and start time.
+
 A fork starts with a copy of the original's rows, with their IDs and times, and then a `forked` row. The agent sends the usage of the copied rows too. A response's key is its step's `uuid` and time, which are the same in both sessions, so the hub counts it once.
 
 ### Kimi Code's tokens and models
@@ -193,4 +195,4 @@ Messages and parts follow `sequence`, with unnumbered rows last. Within a reply,
 
 ZCode replaces call IDs in a fork. FleetFrog identifies a call by the reply and call start times, tool name and position in the reply. The recording key hashes `fleetfrog:zcode:` and the session ID as [OpenCode](#opencode) does. A fork names the original in `parent_id`. For a subagent this field names the parent, and the parent's tool part gives the child's ID in `metadata.childSessionId`.
 
-The agent takes each reply's tokens from the assistant message. Forks keep the times, model and token counts of copied replies, so the hub counts them once. If a request has no message with token counts, the agent takes its counts from `model_usage` and records them separately. This includes compactions and failed attempts. Input includes cache reads and writes. Output includes reasoning. FleetFrog uses [Z.ai's API prices](https://docs.z.ai/guides/overview/pricing) for listed GLM models from Z.ai, including its coding plans. A GLM model from another provider keeps that provider's name.
+The agent takes each reply's tokens from the assistant message. Forks keep the times, model and token counts of copied replies, so the hub counts them once. If a request has no message with token counts, the agent takes its counts from `model_usage` and records them separately. This includes compactions and failed attempts. ZCode can include cache reads and writes in the input count or record them separately. FleetFrog checks which sum is closer to the provider's total, using ZCode's computed total when the provider gives none. Output includes reasoning. FleetFrog uses [Z.ai's API prices](https://docs.z.ai/guides/overview/pricing) for listed GLM models from Z.ai, including its coding plans. A GLM model from another provider keeps that provider's name.

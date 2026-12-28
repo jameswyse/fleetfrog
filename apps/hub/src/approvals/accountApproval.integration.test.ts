@@ -5,6 +5,11 @@ import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import {
+  defaultFleetView,
+  defaultSessionsView,
+  sessionColumns,
+} from "@fleetfrog/protocol/domain/preferences";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -81,6 +86,14 @@ test(
       for (const input of [
         { libraryScripts: true },
         { blurPersonal: false },
+        { fleet: { compact: true }, libraryScripts: true },
+        { sessions: { nested: false }, blurPersonal: false },
+        { library: { compact: true, libraryScripts: true } },
+        { projects: { hiddenColumns: ["machine"] } },
+        { sessions: { columnOrder: ["prompt", "Agent"] } },
+        { usage: { columnOrder: ["input", "retired"] } },
+        { gridColumns: { hiddenColumns: [] } },
+        { openLibraryProjects: [] },
         { sessions: {} },
         {},
       ]) {
@@ -95,6 +108,13 @@ test(
       assert.equal((yield* Effect.flip(change({ colorScheme: "light" })))._tag, "ActionChanged");
       const reveal = yield* ask("preferences", "ShowPersonalDetails", { show: true });
       const scripts = yield* ask("preferences", "EnableLibraryScripts", { enable: true });
+      const current = yield* read("preferences");
+      assert(current.revision);
+      yield* grant.client("Act", {
+        revision: current.revision,
+        action: "SetDisplay",
+        input: { fleet: { compact: true } },
+      });
       assert.match((yield* read("preferences")).current, {
         libraryScripts: false,
         blurPersonal: true,
@@ -106,7 +126,90 @@ test(
         fahrenheit: true,
         libraryScripts: false,
         blurPersonal: false,
+        fleet: { compact: true },
       });
+    }),
+  ),
+);
+
+test(
+  "a settings client can read and patch only its owner's saved views",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, read, hub, owner, allow } = yield* setup;
+      const other = yield* hub.signIn("other", "user");
+      const reader = yield* hub.grant(other, "read");
+      const { revision, inputs, current } = yield* read("preferences");
+      assert(revision);
+      assert.match(inputs?.SetDisplay, {
+        properties: {
+          sessions: {
+            additionalProperties: false,
+            properties: { columnOrder: { items: { enum: sessionColumns } } },
+          },
+          library: { properties: { sections: { enum: ["folder", "date", "none"] } } },
+        },
+      });
+      assert.match(current, { sessions: defaultSessionsView, fleet: defaultFleetView });
+      assert.notContains(JSON.stringify(current), "gridColumns");
+      assert.notContains(JSON.stringify(current), "openLibraryProjects");
+
+      const input = {
+        fleet: { compact: true },
+        projects: { grouped: false },
+        sessions: { order: "started", nested: false, columnOrder: ["agent", "project"] },
+        library: { sections: "date" },
+        localWork: { hiddenColumns: ["machine"] },
+        usage: { by: "day", sort: { by: "cost", descending: true } },
+      };
+
+      const change = { action: "SetDisplay", revision, input };
+      const otherViews = reader.client("Actions", { area: "preferences" });
+      assert.equal((yield* Effect.flip(otherViews))._tag, "Denied");
+      assert.equal((yield* Effect.flip(reader.client("Act", change)))._tag, "Denied");
+      const live = yield* hub.openPage(owner);
+      yield* live.hears("preferences", grant.client("Act", change));
+      assert.match((yield* hub.readActivity(owner)).entries[0], {
+        event: { _tag: "ClientSettingChanged", setting: "preferences" },
+      });
+      const saved = yield* read("preferences");
+      assert.match(saved.current, input);
+      assert(saved.revision);
+      yield* grant.client("Act", {
+        action: "SetDisplay",
+        revision: saved.revision,
+        input: { sessions: { hiddenColumns: ["duration"] }, usage: { measure: "tokens" } },
+      });
+      assert.match((yield* read("preferences")).current, {
+        sessions: { ...input.sessions, hiddenColumns: ["duration"] },
+        usage: { by: "day", measure: "tokens", sort: null },
+      });
+      yield* hub.rpc(other, { ...allow, id: reader.id });
+      assert.deepEqual((yield* otherViews).current, current);
+    }),
+  ),
+);
+
+test(
+  "only one of two simultaneous view changes can use the same revision",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, read } = yield* setup;
+      const { revision } = yield* read("preferences");
+      assert(revision);
+
+      const change = (input: Schema.JsonObject) =>
+        grant.client("Act", { action: "SetDisplay", revision, input }).pipe(
+          Effect.as("saved"),
+          Effect.catchTag("ActionChanged", () => Effect.succeed("stale")),
+        );
+
+      const outcomes = yield* Effect.all(
+        [change({ fleet: { compact: true } }), change({ sessions: { nested: false } })],
+        { concurrency: 2 },
+      );
+
+      assert.deepEqual(outcomes.toSorted(), ["saved", "stale"]);
     }),
   ),
 );
