@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
-use crate::inspect::{cache_folder_name, tracked_files_hidden_from_status};
+use crate::inspect::{is_cache, status_with_ignored, tracked_files_hidden_from_status};
 use crate::process::{GitError, run_git, run_tool_bytes};
 use crate::protocol::{
     ActionOutcome, ActionResult, BuildFolder, CleanupTarget, Inspection, RemoteCheck, SkipReason,
@@ -282,18 +282,7 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
 async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitError> {
     let mut ignored = Vec::new();
     let (status, hidden) = tokio::try_join!(
-        run_tool_bytes(
-            "git",
-            path,
-            &[
-                "status",
-                "--porcelain",
-                "--ignored=matching",
-                "--untracked-files=all",
-                "--ignore-submodules=none",
-                "-z"
-            ]
-        ),
+        status_with_ignored(path),
         tracked_files_hidden_from_status(path),
     )?;
     if let Some(file) = hidden.first() {
@@ -310,17 +299,11 @@ async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitErr
         };
         let name = std::str::from_utf8(file)
             .map_err(|_| refuse("Git reported an unreadable filename."))?;
-        if let Some(folder) = name.strip_suffix('/')
-            && Path::new(folder)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .and_then(cache_folder_name)
-                .is_some()
-        {
-            ignored.push(folder.to_owned());
-            continue;
-        }
-        if !build_only {
+        if is_cache(name) {
+            if let Some(folder) = name.strip_suffix('/') {
+                ignored.push(folder.to_owned());
+            }
+        } else if !build_only {
             return Err(GitError::Failed(format!(
                 "This folder has {name}, which Git ignores. Save it before removing this folder."
             )));
