@@ -1,5 +1,26 @@
 # @fleetfrog/web
 
+## 1.4.0
+
+### Minor Changes
+
+- Clone a GitHub repo onto selected machines from Repos, the CLI or MCP, even when no machine has a copy yet. ([#651](https://github.com/jameswyse/fleetfrog/pull/651))
+- In Repos → Clean up, measure repo folders on selected machines, choose worktrees and main copies, then review what to remove. You can also clear build files and keep the code. ([#675](https://github.com/jameswyse/fleetfrog/pull/675))
+- Keep partial Library uploads of 8 MiB or more so a retry can send just the remaining bytes. ([#672](https://github.com/jameswyse/fleetfrog/pull/672))
+- See how busy the machine was during a prompt in the session timeline and with `sessions-timeline`. ([#669](https://github.com/jameswyse/fleetfrog/pull/669))
+
+### Patch Changes
+
+- Show how many repos are still waiting for a GitHub reading after a restart. Only warn about repos GitHub refused to read. ([#682](https://github.com/jameswyse/fleetfrog/pull/682))
+- Show a GPU icon beside GPU use on the machine page. ([#666](https://github.com/jameswyse/fleetfrog/pull/666))
+- Show interrupted and failed Pi replies and link forks to their original sessions. ([#625](https://github.com/jameswyse/fleetfrog/pull/625))
+- Explain what a page is waiting for after ten seconds and offer to reload it. ([#665](https://github.com/jameswyse/fleetfrog/pull/665))
+- Fast-forward parked branches from Repos, the CLI, or MCP. ([#627](https://github.com/jameswyse/fleetfrog/pull/627))
+- Keep changes to different settings in the same view when two tabs save at once. ([#666](https://github.com/jameswyse/fleetfrog/pull/666))
+- Keep links after prices and render escaped dollar signs in Markdown equations in the Library and session replies. ([#666](https://github.com/jameswyse/fleetfrog/pull/666))
+- Remember a saved web page's ticks and other localStorage values across versions and devices. ([#674](https://github.com/jameswyse/fleetfrog/pull/674))
+- Show the earlier value when you hover, focus or tap a change in Insights. Remove the comparison dates and processing notes above the reports. ([#683](https://github.com/jameswyse/fleetfrog/pull/683))
+
 ## 1.3.0
 
 ### Minor Changes
