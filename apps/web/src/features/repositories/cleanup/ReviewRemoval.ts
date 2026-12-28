@@ -1,14 +1,21 @@
-import { Array as Arr, Effect, Predicate, Queue, Schema, Stream } from "effect";
+import { Array as Arr, Effect, Predicate, Queue, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { CircleCheck, CircleDashed, CircleX, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
-import { Button } from "#/ui/Button.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
-import { BatchId, type RunState } from "@fleetfrog/protocol/domain/activity";
+import {
+  type ActionBatch,
+  type BatchDetail,
+  BatchId,
+  type RunState,
+} from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
@@ -100,13 +107,67 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
 });
 
-const Completed = Schema.Struct({
+export const Completed = Schema.Struct({
   machineId: MachineId,
   path: Schema.String,
   builds: Schema.Boolean,
 });
 export type Completed = typeof Completed.Type;
-export const reviewClosed = { submitted: Schema.Boolean, completed: Schema.Array(Completed) };
+
+export const reviewClosed = {
+  submitted: Schema.Boolean,
+  completed: Schema.Array(Completed),
+  watch: Schema.NullOr(BatchId),
+};
+
+function successes(detail: BatchDetail) {
+  return detail.runs.flatMap(({ run }) =>
+    run.state._tag === "Finished" && run.state.outcome._tag === "Succeeded"
+      ? [
+          {
+            machineId: run.machineId,
+            path: run.path,
+            builds: run.request._tag === "ClearRebuildable",
+          },
+        ]
+      : [],
+  );
+}
+
+export function settled(batch: Pick<ActionBatch, "finishedAt" | "counts">) {
+  return batch.finishedAt !== null && batch.counts.Interrupted === 0;
+}
+
+export function awaitSubmission<A, E, R>(detail: Stream.Stream<A, E, R>) {
+  return detail.pipe(
+    Stream.retry(
+      Schedule.spaced("2 seconds").pipe(
+        Schedule.while(({ input }) => Predicate.isTagged(input, "BatchNotFound")),
+      ),
+    ),
+  );
+}
+
+export class FollowCleanup extends Command.Service<FollowCleanup>()("web/FollowCleanup", {
+  args: { batchId: BatchId },
+  group: ["batchId"],
+  success: Schema.Array(Completed),
+  stream: true,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) => (input) =>
+        hub
+          .watch((client) => awaitSubmission(client.WatchBatch(input)))
+          .pipe(
+            Stream.filter((result) => result._tag === "Ready"),
+            Stream.takeUntil(({ value }) => settled(value.batch)),
+            Stream.map(({ value }) => successes(value)),
+          ),
+    ),
+  );
+}
 const Events = UiSchema.TaggedEnum({ Closed: reviewClosed });
 
 const Model = Schema.Struct({
@@ -128,11 +189,11 @@ const folderKey = ({ machineId, path }: Pick<Choice, "machineId" | "path">) =>
 
 export function completedRow(state: RunState | undefined) {
   if (!state) {
-    return { status: "", reason: null };
+    return { status: "Waiting", reason: null };
   }
 
   if (state._tag !== "Finished") {
-    return { status: state._tag === "Running" ? "Running…" : "Waiting…", reason: null };
+    return { status: state._tag === "Running" ? "Removing…" : "Waiting", reason: null };
   }
 
   const { outcome } = state;
@@ -158,6 +219,9 @@ export function completedRow(state: RunState | undefined) {
 
   return { status: kept ? "Kept" : "Failed", reason: text.detail ?? text.summary };
 }
+
+const reviewHeading = Html.ref("Removal status", "h2");
+export const focusProgress = HtmlCommand.focus(reviewHeading, () => Component.noop);
 
 export const ReviewRemoval = Html.component({
   name: "ReviewRemoval",
@@ -192,24 +256,19 @@ export const ReviewRemoval = Html.component({
       Checked: ($, { results }) => $.evolve({ results }),
       Closed: ($) => {
         const detail = $.queries.detail;
-        const completed: Completed[] = [];
 
-        if (AsyncResult.isSuccess(detail) && detail.value._tag === "Ready") {
-          for (const { run } of detail.value.value.runs) {
-            if (run.state._tag === "Finished" && run.state.outcome._tag === "Succeeded") {
-              completed.push({
-                machineId: run.machineId,
-                path: run.path,
-                builds: run.request._tag === "ClearRebuildable",
-              });
-            }
-          }
-        }
+        const batch =
+          AsyncResult.isSuccess(detail) && detail.value._tag === "Ready"
+            ? detail.value.value
+            : null;
+
+        const submitted = $.model.started || $.model.pending;
 
         return $.emit(
           Events.Closed({
-            submitted: $.model.started || $.model.pending,
-            completed,
+            submitted,
+            completed: batch ? successes(batch) : [],
+            watch: submitted && (!batch || !settled(batch.batch)) ? $.model.batchId : null,
           }),
         );
       },
@@ -238,9 +297,11 @@ export const ReviewRemoval = Html.component({
             )
           : $.model;
       },
-      Started: ($) => $.evolve({ started: true, pending: false }),
+      Started: ($) => $.evolve({ started: true, pending: false }).run(focusProgress),
       FailedToConfirm: ($, { error }) =>
-        $.evolve({ pending: false, error, started: error._tag === "HubRequestUnconfirmed" }),
+        $.evolve({ pending: false, error, started: error._tag === "HubRequestUnconfirmed" }).run(
+          focusProgress,
+        ),
     },
     view: (h, model) => {
       const { items, builds } = h.props;
@@ -268,13 +329,31 @@ export const ReviewRemoval = Html.component({
           return { item, ...completedRow(byFolder.get(folderKey(item))?.state) };
         }
 
+        const result = results[index];
+
+        const ignored =
+          result._tag === "WorktreeInspected" && !builds ? result.inspection.ignored : null;
+
+        let warning = null;
+
+        if (ignored?.total) {
+          const names = ignored.items
+            .slice(0, 3)
+            .map(({ path }) => path)
+            .join(", ");
+
+          const examples = names ? ", including " + names : "";
+          warning =
+            ignored.total === 1 && names
+              ? "Also deletes the ignored file " + names + "."
+              : "Also deletes " + plural(ignored.total, "ignored file") + examples + ".";
+        }
+
         return {
           item,
-          status:
-            !builds && item.main === item.path
-              ? "Move to Trash"
-              : "Delete · ≈ " + fileSize(item.saving),
+          status: !builds && item.main === item.path ? "Move to Trash" : "Delete",
           reason: null,
+          warning,
         };
       });
 
@@ -301,131 +380,254 @@ export const ReviewRemoval = Html.component({
       const treeLabel = main ? "Delete and move to Trash" : "Delete " + plural(trees, "worktree");
       const label = builds ? "Delete build files" : trees ? treeLabel : "Move to Trash";
 
-      const progress =
-        snapshot?._tag === "Failed"
-          ? snapshot.message
-          : runs.length
-            ? String(runs.filter(({ state }) => state._tag === "Finished").length) +
-              " of " +
-              String(runs.length) +
-              " done"
-            : "Checking progress…";
-
-      const saving = bytes
-        ? (finished ? " and freed about " : " and frees about ") + fileSize(bytes)
-        : "";
+      const done = runs.filter(({ state }) => state._tag === "Finished").length;
+      const running = runs.filter(({ state }) => state._tag === "Running").length;
+      const active = started && !finished;
+      const onlyTrees = !builds && items.every((item) => item.path !== item.main);
+      const noun = onlyTrees ? "worktree" : "folder";
+      const saving = bytes ? " and frees about " + fileSize(bytes) : "";
 
       const summary = [
         builds &&
-          remaining.length > 0 &&
-          (finished
-            ? "Removed build files from " + plural(remaining.length, "folder") + saving + "."
-            : "Deletes the listed build folders permanently" +
-              saving +
-              ". You may need to reinstall dependencies or rebuild."),
+          remaining.length &&
+          "Deletes the listed build folders permanently" +
+            saving +
+            ". You may need to reinstall dependencies or rebuild.",
         trees > 0 &&
-          (finished
-            ? "Removed " + plural(trees, "worktree") + saving + "."
-            : "Deletes " +
-              plural(trees, "worktree") +
-              " permanently" +
-              saving +
-              ". Branches stay in the main copy."),
+          "Deletes " +
+            plural(trees, "worktree") +
+            " permanently" +
+            saving +
+            ". Branches stay in the main copy.",
         main > 0 &&
-          (finished ? "Moved " : "Moves ") +
+          "Moves " +
             plural(main, "main copy", "main copies") +
             " to Trash. Space stays in use until you empty it.",
         kept > 0 && String(kept) + " kept.",
-        failed > 0 && String(failed) + " failed.",
-        unconfirmed > 0 && String(unconfirmed) + " unconfirmed.",
       ]
         .filter(Boolean)
         .join(" ");
 
+      const outcomes = [
+        builds
+          ? "Cleared build files from " + plural(remaining.length, "folder")
+          : plural(remaining.length, noun) + " removed",
+        failed > 0 && String(failed) + " failed",
+        kept > 0 && String(kept) + " kept",
+        unconfirmed > 0 && String(unconfirmed) + " unconfirmed",
+        active && running > 0 && String(running) + " running",
+        active && runs.length > done + running && String(runs.length - done - running) + " waiting",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      const removing = builds
+        ? "Clearing build files"
+        : onlyTrees
+          ? "Removing worktrees"
+          : "Removing folders";
+
+      const title = finished
+        ? outcomes
+        : active
+          ? removing
+          : "Review " + plural(items.length, noun);
+
+      let description = waiting ? "Checking folders…" : summary;
+
+      if (finished) {
+        description = bytes ? "Freed about " + fileSize(bytes) + "." : "";
+      } else if (started) {
+        description =
+          snapshot?._tag === "Failed"
+            ? snapshot.message
+            : runs.length
+              ? outcomes
+              : "Checking progress…";
+      }
+
+      const columns = started
+        ? "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_14rem]"
+        : "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_9rem]";
+
       return h.section
         .attrs(started ? showsResult(batchId) : {})
-        .class("mx-auto w-full max-w-3xl space-y-3 text-sm")
+        .class("w-full space-y-4 text-sm")
         .children(
-          h.p
+          h.div
             .attr("role", "status")
-            .class("text-base leading-relaxed tabular-nums")
-            .children(waiting ? "Checking folders…" : started && !finished ? progress : summary),
-          h.ul
-            .attr("aria-label", "Selected folders")
-            .class("divide-y divide-line rounded-xl border border-line bg-surface px-4")
+            .class("space-y-1.5 tabular-nums")
             .children(
-              shown.map(({ item, status: action, reason }) => {
-                const run = byFolder.get(folderKey(item));
-
-                return h.li
-                  .key(item.id)
-                  .class("space-y-1 py-3 wrap-anywhere")
-                  .children(
-                    h.div
-                      .class("flex flex-wrap items-baseline justify-between gap-x-2 font-medium")
-                      .children(
-                        h.span.children(
-                          item.machine,
-                          " / ",
-                          item.repo,
-                          " · ",
-                          item.target.branch ?? item.target.commit.slice(0, 8),
-                        ),
-                        h.span.class("text-[0.8125rem] tabular-nums").children(action),
-                      ),
-                    h.p
-                      .class("font-mono text-xs whitespace-pre-wrap text-ink-muted")
-                      .children(item.path),
-                    item.folders.map((folder) =>
-                      h.p
-                        .key(folder.path)
-                        .class("ps-3 font-mono text-xs whitespace-pre-wrap")
-                        .children(folder.path + "/"),
-                    ),
-                    reason && h.p.class("text-changes").children(reason),
-                    run && RunCancellation(h, run, item.path + " on " + item.machine),
-                  );
-              }),
+              h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+                h.h2
+                  .ref(reviewHeading)
+                  .attr("tabindex", "-1")
+                  .class("flex items-center gap-2 text-xl font-semibold")
+                  .children(active && Spinner(h, "text-accent-text", "size-5"), title),
+                active &&
+                  runs.length > 0 &&
+                  h.span
+                    .class("font-medium text-accent-text")
+                    .children(String(done) + " of " + String(runs.length) + " finished"),
+              ),
+              h.p.class("text-ink-muted empty:hidden").children(description),
+              active &&
+                runs.length > 0 &&
+                h.progress
+                  .attrs({
+                    max: String(runs.length),
+                    value: String(done),
+                    "aria-label": "Removal progress",
+                  })
+                  .class("w-full accent-accent"),
             ),
+          h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
+            h.div
+              .attr("aria-hidden", "true")
+              .class(
+                "hidden gap-4 border-b border-line bg-fill-hover px-4 py-2 font-medium text-ink-muted md:grid",
+                columns,
+              )
+              .children(
+                h.span.children(onlyTrees ? "Worktree" : "Folder"),
+                h.span.children("Machine"),
+                !started && h.span.class("text-end").children("Estimated saving"),
+                h.span.class("text-end").children(started ? "Status" : "Action"),
+              ),
+            h.ul
+              .attr("aria-label", "Selected folders")
+              .class("divide-y divide-line")
+              .children(
+                shown.map(({ item, status, reason, warning }) => {
+                  const run = byFolder.get(folderKey(item));
+                  const removed = status === "Removed";
+                  const failedRow = status === "Failed";
+
+                  return h.li
+                    .key(item.id)
+                    .class(
+                      "grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 wrap-anywhere",
+                      failedRow && "bg-danger-soft",
+                      columns,
+                    )
+                    .children(
+                      h.div.class("min-w-0 max-md:contents md:space-y-1").children(
+                        h.p
+                          .class("font-medium")
+                          .children(
+                            h.strong.class("font-semibold").children(item.repo),
+                            " / ",
+                            item.target.branch ?? item.target.commit.slice(0, 8),
+                          ),
+                        h.p
+                          .class(
+                            "font-mono text-xs whitespace-pre-wrap text-ink-muted max-md:col-span-full",
+                          )
+                          .children(item.path),
+                        item.folders.map((folder) =>
+                          h.p
+                            .key(folder.path)
+                            .class(
+                              "ps-3 font-mono text-xs whitespace-pre-wrap max-md:col-span-full",
+                            )
+                            .children(folder.path + "/"),
+                        ),
+                        warning &&
+                          h.p
+                            .class(
+                              "flex items-start gap-1.5 whitespace-pre-wrap text-changes max-md:col-span-full",
+                            )
+                            .children(Icon(h, TriangleAlert, "mt-0.5 size-4 shrink-0"), warning),
+                        reason &&
+                          h.p
+                            .class(
+                              "max-md:col-span-full",
+                              failedRow ? "text-danger" : removed ? "text-clean" : "text-changes",
+                            )
+                            .children(reason),
+                      ),
+                      h.span
+                        .class("text-ink-muted max-md:col-start-1 max-md:row-start-2")
+                        .children(item.machine),
+                      !started &&
+                        h.span
+                          .class(
+                            "text-end tabular-nums max-md:col-start-2 max-md:row-start-2 max-md:text-ink-muted",
+                          )
+                          .children(
+                            h.span.class("sr-only").children("Estimated saving "),
+                            item.saving ? fileSize(item.saving) : "—",
+                          ),
+                      h.div
+                        .class(
+                          "flex flex-wrap items-center justify-end gap-1.5 font-medium max-md:col-start-2 max-md:row-start-1 max-md:[&>div]:order-last max-md:[&>div]:basis-full",
+                          removed && "text-clean",
+                          failedRow && "text-danger",
+                          status === "Removing…" && "text-accent-text",
+                        )
+                        .children(
+                          run &&
+                            run.state._tag !== "Running" &&
+                            RunCancellation(h, run, item.path + " on " + item.machine),
+                          removed && Icon(h, CircleCheck, "size-4"),
+                          failedRow && Icon(h, CircleX, "size-4"),
+                          status === "Removing…" && Spinner(h),
+                          status === "Waiting" && Icon(h, CircleDashed, "size-4"),
+                          h.span.children(status),
+                        ),
+                    );
+                }),
+              ),
+          ),
           !waiting &&
             bytes > 0 &&
             remaining.some(({ item }) => item.mac) &&
             h.p
               .class("text-[0.8125rem] text-ink-muted")
               .children("On a Mac, Time Machine snapshots can hold space until they expire."),
-          started &&
-            h.a
-              .attr("href", AppRoute.AuditLog.href({ search: { batch: batchId } }))
-              .class(
-                "inline-flex min-h-9 items-center font-medium text-accent-text hover:underline",
-              )
-              .children("View in the audit log"),
-          error &&
-            snapshot?._tag !== "Ready" &&
-            h.p.attr("role", "alert").class("text-danger").children(error.message),
-          h.div.class("flex flex-wrap items-center justify-end gap-2").children(
-            BatchCancellation(h, batchId, runs),
-            Button(h, { onPress: Message.Closed() }).children(
-              finished ? "Back to list" : started || pending ? "Close" : "Back",
+          h.div
+            .class(
+              "flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3",
+            )
+            .children(
+              started &&
+                h.a
+                  .attr("href", AppRoute.AuditLog.href({ search: { batch: batchId } }))
+                  .class(
+                    "me-auto inline-flex min-h-9 items-center font-medium text-accent-text hover:underline",
+                  )
+                  .children("View in the audit log"),
+              error &&
+                snapshot?._tag !== "Ready" &&
+                h.p.attr("role", "alert").class("text-danger").children(error.message),
+              (active || pending) &&
+                h.span.class("text-ink-muted").children("Closing keeps the cleanup running."),
+              BatchCancellation(h, batchId, runs),
+              Button(h, { tone: finished ? "primary" : "quiet", onPress: Message.Closed() })
+                .key("close")
+                .children(finished ? "Back to list" : started || pending ? "Close" : "Back"),
+              !started &&
+                (waiting > 0 || approved.length > 0) &&
+                Button(h, {
+                  tone: "danger",
+                  className:
+                    "enabled:bg-danger! enabled:text-surface! enabled:hover:brightness-110",
+                  disabled: pending || waiting > 0,
+                  onPress: Message.Submitted(),
+                })
+                  .key("submit")
+                  .children(
+                    pending
+                      ? "Starting…"
+                      : !waiting
+                        ? label
+                        : "Checking " +
+                          String(items.length - waiting) +
+                          " of " +
+                          String(items.length) +
+                          "…",
+                  ),
             ),
-            !started &&
-              (waiting > 0 || approved.length > 0) &&
-              Button(h, {
-                tone: "danger",
-                disabled: pending || waiting > 0,
-                onPress: Message.Submitted(),
-              }).children(
-                pending
-                  ? "Starting…"
-                  : !waiting
-                    ? label
-                    : "Checking " +
-                      String(items.length - waiting) +
-                      " of " +
-                      String(items.length) +
-                      "…",
-              ),
-          ),
         );
     },
   })

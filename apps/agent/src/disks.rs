@@ -103,6 +103,37 @@ pub(crate) fn parse_mounts(mountinfo: &str) -> Vec<Mount> {
     mountinfo.lines().filter_map(parse_mount).collect()
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn checkout_aliases(path: &Path) -> Option<impl Fn(&str) -> bool> {
+    let mounts = std::fs::read("/proc/self/mountinfo").ok()?;
+    let owner = parse_mounts(&String::from_utf8_lossy(&mounts))
+        .into_iter()
+        .filter(|mount| path.starts_with(&mount.point))
+        .max_by_key(|mount| mount.point.len())?;
+    let checkout = Path::new(&owner.subtree).join(path.strip_prefix(&owner.point).ok()?);
+    Some(move |table: &str| {
+        table.lines().any(|line| {
+            let mut fields = line.split(' ');
+            if fields.nth(2) != Some(owner.device_number.as_str()) {
+                return false;
+            }
+            let (Some(root), Some(point), Some(options)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return false;
+            };
+            if !options.split(',').any(|option| option == "rw") {
+                return false;
+            }
+            let root = unescape(root);
+            if root == owner.subtree && unescape(point) == owner.point {
+                return false;
+            }
+            checkout.starts_with(&root) || Path::new(&root).starts_with(&checkout)
+        })
+    })
+}
+
 fn is_within(path: &str, folder: &str) -> bool {
     folder == "/"
         || path

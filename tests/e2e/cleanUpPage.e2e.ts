@@ -70,19 +70,23 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
   await repo.click();
   await expect(repo).toContainText("2 selected");
   await repo.click();
-  writeFileSync(path.join(changed, ".env"), "Keep this file");
+  writeFileSync(path.join(tree, ".env"), "Reviewed");
+  writeFileSync(path.join(changed, ".env"), "Reviewed");
   await screen.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(screen.getByText("Keep", { exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Delete 1 worktree" }).click();
+  await expect(
+    screen.getByText("Also deletes the ignored file .env.", { exact: true }),
+  ).toHaveCount(2);
+  writeFileSync(path.join(changed, ".env"), "Keep this file");
+  await screen.getByRole("button", { name: "Delete 2 worktrees" }).click();
   await expect(screen.getByText("Removed", { exact: true })).toBeVisible();
   await expect(screen.getByText("Removed the worktree", { exact: true })).toBeHidden();
-  await expect(screen.getByText("Kept", { exact: true })).toBeVisible();
-  await expect(screen.getByText("Move .env somewhere safe first", { exact: true })).toBeVisible();
+  await expect(screen.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(screen.getByText(/Ignored files changed after review/)).toBeVisible();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();
   await expect(screen.getByText(tree, { exact: true })).toBeHidden();
   await expect(screen.getByText(changed, { exact: true })).toBeVisible();
   expect(existsSync(tree)).toBe(false);
-  expect(existsSync(path.join(changed, ".env"))).toBe(true);
+  expect(readFileSync(path.join(changed, ".env"), "utf8")).toBe("Keep this file");
   expect(git(main, "branch", "--list", "later")).toContain("later");
 
   await screen.getByRole("button", { name: "Clear build files" }).click();

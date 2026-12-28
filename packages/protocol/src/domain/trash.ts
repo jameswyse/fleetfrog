@@ -75,6 +75,7 @@ export const Inspection = Schema.Struct({
 export type Inspection = typeof Inspection.Type;
 
 export const WorktreeInspection = Schema.Struct({
+  ignoredStamp: Schema.optionalKey(ReportedText),
   sha: Schema.NullOr(ReportedText),
   fingerprint: ReportedText,
   path: ReportedText,
