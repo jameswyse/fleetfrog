@@ -19,6 +19,6 @@ export const alerts = Effect.gen(function* () {
     check ((ended_at is null) = (ended_because is null)),
     check (ended_at >= started_at)
   )`;
-  yield* sql`create unique index alerts_open on alerts(condition, subject) where ended_at is null`;
+  yield* sql`create unique index alerts_open on alerts(condition, md5(subject)) where ended_at is null`;
   yield* sql`create index alerts_ended on alerts(ended_at) where ended_at is not null`;
 });

@@ -25,6 +25,7 @@ export const followConnection = Effect.fnUntraced(function* <
   freshFor,
   requested = Effect.never,
   unwatched = false,
+  isFailing = ({ failure }) => failure !== null,
   task,
 }: {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
@@ -35,6 +36,7 @@ export const followConnection = Effect.fnUntraced(function* <
   readonly freshFor: Effect.Effect<Duration.Duration>;
   readonly requested?: Effect.Effect<void>;
   readonly unwatched?: boolean;
+  readonly isFailing?: (readings: Readings) => boolean;
   readonly task: string;
 }) {
   const presence = yield* DashboardPresence;
@@ -51,8 +53,8 @@ export const followConnection = Effect.fnUntraced(function* <
   );
 
   const dueUnwatched = Effect.gen(function* () {
-    const { failure } = yield* SubscriptionRef.get(readings);
-    yield* Effect.sleep(failure === null ? unwatchedInterval : unwatchedRetry);
+    const failing = isFailing(yield* SubscriptionRef.get(readings));
+    yield* Effect.sleep(failing ? unwatchedRetry : unwatchedInterval);
   });
 
   const wanted = Effect.raceAllFirst([

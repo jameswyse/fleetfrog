@@ -76,7 +76,7 @@ const readIntegrations = Effect.gen(function* () {
     ...providers.flat(),
   ];
 
-  return { integrations, tailscaleConnected, tailscaleReadAt: reading?.readAt ?? null };
+  return { integrations, tailscaleConnected };
 });
 
 const readBackups = Effect.gen(function* () {
@@ -94,8 +94,8 @@ const readBackups = Effect.gen(function* () {
 });
 
 export const checkForAlerts = Effect.fn("checkForAlerts")(function* (hubStartedAt: DateTime.Utc) {
-  const fleet = yield* FleetFeed.use(({ current }) => current("admin"));
-  const { integrations, tailscaleConnected, tailscaleReadAt } = yield* readIntegrations;
+  const { fleet, tailscaleReadAt } = yield* FleetFeed.use((feed) => feed.withTailscaleReadAt);
+  const { integrations, tailscaleConnected } = yield* readIntegrations;
   const github = yield* GithubStore;
   const connections = (yield* SubscriptionRef.get(github.connection))?.connections ?? [];
   const readings = yield* SubscriptionRef.get(yield* GithubReadings);

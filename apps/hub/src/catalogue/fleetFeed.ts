@@ -36,6 +36,8 @@ import { CheckoutStore } from "./checkoutStore.ts";
 import { fleetForUsers } from "./fleetForUsers.ts";
 import { fleetMachine } from "./fleetMachine.ts";
 
+import type { DateTime } from "effect";
+
 import type { FleetParts } from "@fleetfrog/protocol/domain/buildFleet";
 import type { Checkout, PullRequest } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
@@ -150,6 +152,10 @@ export class FleetFeed extends Context.Service<
   {
     readonly invalidate: Effect.Effect<void>;
     readonly current: (role: Role, fresh?: boolean) => Effect.Effect<Fleet, StorageError>;
+    readonly withTailscaleReadAt: Effect.Effect<
+      { readonly fleet: Fleet; readonly tailscaleReadAt: DateTime.Utc | null },
+      StorageError
+    >;
     readonly git: (role: Role, lock?: "plan" | "dispatch") => Effect.Effect<GitFleet, StorageError>;
     readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
     readonly changesFor: (
@@ -256,6 +262,7 @@ export class FleetFeed extends Context.Service<
         };
 
         return {
+          tailscaleReadAt: fromTailscale.reading?.readAt ?? null,
           full: partsFor,
           overview: {
             admin: yield* Effect.cached(Effect.map(partsFor.admin, fleetOverview)),
@@ -315,6 +322,9 @@ export class FleetFeed extends Context.Service<
         current: Effect.fn("FleetFeed.current")((role, fresh) =>
           Effect.flatMap(fresh ? read(true) : latest, ({ fleet }) => fleet[role]),
         ),
+        withTailscaleReadAt: Effect.flatMap(latest, ({ fleet, tailscaleReadAt }) =>
+          Effect.map(fleet.admin, (admin) => ({ fleet: admin, tailscaleReadAt })),
+        ).pipe(Effect.withSpan("FleetFeed.withTailscaleReadAt")),
         git: Effect.fn("FleetFeed.git")(function* (role, lock) {
           if (lock === "dispatch") {
             yield* sql`lock table machines in exclusive mode`;

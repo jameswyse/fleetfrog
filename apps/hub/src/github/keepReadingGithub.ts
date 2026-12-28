@@ -61,7 +61,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   let requests = 0;
   let failure: ConnectionFailure | null = null;
   let nearLimit = false;
-  let answering: boolean | undefined;
+  let unanswered = false;
 
   for (const batch of repositories.length
     ? Array.chunksOf(repositories, repositoriesPerRequest)
@@ -70,7 +70,6 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     const outcome = yield* Effect.result(readPullRequests(token, batch));
 
     if (Result.isSuccess(outcome)) {
-      answering = true;
       const readAt = yield* DateTime.now;
       answers.push(...outcome.success.answers.map((answered) => ({ ...answered, readAt })));
       ({ nearLimit } = outcome.success);
@@ -85,9 +84,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     if (problem) {
       const { reason, status } = problem;
 
-      if (reason === "Unavailable") {
-        answering ??= false;
-      }
+      unanswered ||= reason === "Unavailable";
 
       if (reason === "Unavailable" && (status === undefined || status === 408 || status >= 500)) {
         for (const { key } of batch) {
@@ -103,7 +100,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     }
   }
 
-  return { answers, missed, failure, nearLimit, requests, account, answering };
+  return { answers, missed, failure, nearLimit, requests, account, unanswered };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -227,10 +224,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
       continue;
     }
 
-    if (
-      !candidates.length &&
-      (!known.length || (proof && DateTime.isGreaterThan(proof.readAt, oldestProof)))
-    ) {
+    if (!candidates.length && proof && DateTime.isGreaterThan(proof.readAt, oldestProof)) {
       answered.push(connection);
       continue;
     }
@@ -261,8 +255,14 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     budget -= result.requests;
 
-    if (result.answering !== undefined) {
-      answering.set(token, result.answering);
+    const missesOwn = candidates.some(
+      ({ key, owner }) => owner === connection.owner && misses.has(key),
+    );
+
+    if (result.failure?.reason === "TokenRejected") {
+      answering.delete(token);
+    } else if (result.failure?.reason !== "RateLimited") {
+      answering.set(token, !result.unanswered && !missesOwn);
     }
 
     if (result.account) {
@@ -441,6 +441,8 @@ export const keepReadingGithub = Effect.gen(function* () {
     }),
     freshFor: Effect.succeed(Duration.infinity),
     unwatched: true,
+    isFailing: ({ failure, answering }) =>
+      failure !== null || (answering?.values().some((answers) => !answers) ?? false),
     task: "Reading pull requests from GitHub",
   });
 });

@@ -11,7 +11,7 @@ import type { GithubConnection } from "../github/githubStore.ts";
 import type { AlertAnswer } from "./alertAnswer.ts";
 
 const longestOutage = Duration.hours(1);
-const outageDetail = "Every read has failed for over an hour";
+const outageDetail = "Reads have kept failing for over an hour";
 
 export interface ConnectedIntegration {
   readonly key: "tailscale" | "boat" | "exeDev" | "fly";
@@ -79,6 +79,8 @@ function githubAnswers(
   }
 
   const { answering, rejected, tokenExpiries } = readings;
+  const isRejected = (token: string) => rejected.some((each) => sameSecret(each.token, token));
+
   const everythingFails = connections.every(({ token }) => answering?.get(token) === false);
   const wholeService = { condition: "integration-not-working", subject: "github" } as const;
   const shown = { path: githubPath, machineId: null };
@@ -90,11 +92,9 @@ function githubAnswers(
         title: "GitHub isn't working",
         detail: outageDetail,
       })
-    : connections.some(({ token }) => answering?.get(token))
+    : connections.some(({ token }) => isRejected(token) || answering?.get(token))
       ? clear(wholeService)
       : unknown(wholeService);
-
-  const isRejected = (token: string) => rejected.some((each) => sameSecret(each.token, token));
 
   const tokenAnswer = (owner: GithubOwner, token: string): AlertAnswer => {
     const asked = { condition: "integration-not-working", subject: `github/${owner}` } as const;

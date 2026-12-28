@@ -7,7 +7,7 @@ The hub checks your machines, integrations and backups even when nobody has the 
 | Disk nearly full                       | A disk stays 90% full with under 100 GB free, or 97% full at any size, for 5 minutes      |
 | Tailscale key expires soon or expired  | From 14 days before a machine's key expires                                               |
 | Agent update failed                    | An update failed and FleetFrog won't try it again, or the agent didn't come back after it |
-| Integration not working                | A service refuses its key or token, or every read has failed for an hour                  |
+| Integration not working                | A service refuses its key or token, or reads from it keep failing for an hour             |
 | Backup failed                          | A scheduled backup or one you started fails, until the next one works                     |
 | Server offline                         | A machine you use as anything but a development computer is out of contact for 5 minutes  |
 | GitHub token expires soon              | From 14 days before the token expires                                                     |

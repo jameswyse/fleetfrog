@@ -82,10 +82,16 @@ test("an open alert stays through an unknown answer and ends when its condition 
   assert.deepEqual(check([], { alerts }).ended, [{ id, because: "removed" }]);
 });
 
-test("an unknown answer keeps the time a pending condition was first seen", () => {
+test("a condition has to be seen at every check until it starts, so an unknown answer counts from the beginning", () => {
   const { pending } = check([slow]);
   const unsure = check([unknown(press)], { minute: 3, pending });
-  assert.equal(check([slow], { minute: 5, pending: unsure.pending }).started.length, 1);
+  const again = check([slow], { minute: 5, pending: unsure.pending });
+  assert.deepEqual(again.started, []);
+  assert.equal(check([slow], { minute: 10, pending: again.pending }).started.length, 1);
+});
+
+test("two answers about the same subject start one alert", () => {
+  assert.equal(check([testAnswer("press"), testAnswer("press")]).started.length, 1);
 });
 
 test("an open alert is reworded only when its wording changes", () => {

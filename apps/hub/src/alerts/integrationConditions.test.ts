@@ -95,6 +95,16 @@ test("GitHub failing for every token is one alert, and for one token names its o
   });
 });
 
+test("a refused token shows that GitHub answers, which ends an alert about all of GitHub", () => {
+  const refused = heldFor({ answering: new Map([[barn.token, false]]), rejected: [orchard] });
+
+  assert.deepEqual(states(refused), {
+    github: "clear",
+    "github/orchard": "holds",
+    "github/barn": "holds",
+  });
+});
+
 test("a GitHub token alerts from two weeks before it expires, unless GitHub already refuses it", () => {
   const expiring = (days: number) => [
     { ...orchard, expiresAt: DateTime.add(now, { days }) },

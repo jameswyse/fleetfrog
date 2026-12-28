@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { Context, DateTime, Effect, Layer, Option, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -30,6 +32,19 @@ test(
       assert.deepEqual(yield* after.current(admin), [first]);
       yield* after.settle([testAnswer("fly", { detail: "Refused" })]);
       assert.deepEqual(yield* after.current(admin), [{ ...first, detail: "Refused" }]);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a subject with a very long path starts one alert",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const alerts = yield* startAlerts;
+      const path = randomBytes(2048).toString("hex");
+      yield* alerts.settle([testAnswer(path, { title: "Disk nearly full" })]);
+      yield* alerts.settle([testAnswer(path, { title: "Disk nearly full" })]);
+      assert.equal((yield* alerts.current(admin)).length, 1);
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );

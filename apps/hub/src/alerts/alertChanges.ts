@@ -48,17 +48,17 @@ export function alertChanges(
 
   for (const answer of answers) {
     const key = keyOf(answer);
+
+    if (answered.has(key)) {
+      continue;
+    }
+
     const current = openByKey.get(key);
-    const firstHeld = pending.get(key);
     answered.add(key);
 
     if (answer.state !== "holds") {
-      if (answer.state === "clear") {
-        ended.push(
-          ...(current === undefined ? [] : [{ id: current.id, because: "cleared" as const }]),
-        );
-      } else if (firstHeld !== undefined) {
-        stillPending.set(key, firstHeld);
+      if (answer.state === "clear" && current !== undefined) {
+        ended.push({ id: current.id, because: "cleared" });
       }
 
       continue;
@@ -73,7 +73,7 @@ export function alertChanges(
       continue;
     }
 
-    const startedAt = DateTime.min(answer.since ?? firstHeld ?? now, now);
+    const startedAt = DateTime.min(answer.since ?? pending.get(key) ?? now, now);
 
     if (DateTime.isLessThanOrEqualTo(DateTime.addDuration(startedAt, answer.after), now)) {
       started.push({ ...answer, startedAt });

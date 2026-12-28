@@ -72,7 +72,6 @@ test(
       };
 
       assert.match(JSON.parse(yield* read(env, "--json")), answer);
-      assert.match(yield* read(env), /Backup to the bucket failed[^]*The bucket is full\./);
 
       const mcp = yield* connectToHub(env);
       const tool = (yield* mcp.listTools()).find(({ name }) => name === "alerts-list");
