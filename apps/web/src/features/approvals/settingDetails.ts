@@ -45,7 +45,7 @@ function backupPlan<M>(h: Html.H<M>, title: string, plan: BackupPlan) {
       `Region ${region}. Every ${every} at ${String(hour).padStart(2, "0")}:00 (${timeZone}).`,
     ),
     h.p.children(
-      `Keep the latest ${keep}, plus ${keepDaily} daily, ${keepWeekly} weekly, ${keepMonthly} monthly and ${keepYearly} yearly.`,
+      `Keep the latest ${keep}, ${keepDaily} daily, ${keepWeekly} weekly, ${keepMonthly} monthly and ${keepYearly} yearly. One backup can count towards several limits.`,
     ),
   );
 }
@@ -127,6 +127,9 @@ export function settingDetails<M>(
       return [
         current,
         h.p.children(encryption, " Older backups outside these limits may be deleted."),
+        h.p.children(
+          "Changing backup settings can cancel this run. Check Backups for a new successful upload.",
+        ),
       ];
     case "ShowBackupKey":
       return [
