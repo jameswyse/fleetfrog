@@ -16,7 +16,7 @@ import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
 import { CopyScan, DiskUseState } from "../domain/diskUse.ts";
-import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
+import { CollectionChange, DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
   GithubOwner,
@@ -24,7 +24,6 @@ import {
   GithubStatus,
   GithubToken,
 } from "../domain/github.ts";
-import { HistoryTool } from "../domain/history.ts";
 import { LiveReadings } from "../domain/liveReadings.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
@@ -198,6 +197,11 @@ export class TailscaleServeUnavailable extends Schema.TaggedError<
   TailscaleServeUnavailable,
   { readonly brand: unique symbol }
 >()("TailscaleServeUnavailable", { message: Schema.String }) {}
+
+export class SessionCollectionUnavailable extends Schema.TaggedError<
+  SessionCollectionUnavailable,
+  { readonly brand: unique symbol }
+>()("SessionCollectionUnavailable", {}) {}
 
 export class MachineNotFound extends Schema.TaggedError<
   MachineNotFound,
@@ -389,8 +393,8 @@ export const FleetRpcs = RpcGroup.make(
     error: MachineNotFound,
   }),
   Rpc.make("SetSessionCollection", {
-    payload: { machineId: MachineId, tool: HistoryTool, enabled: Schema.Boolean },
-    error: MachineNotFound,
+    payload: { machineId: MachineId, ...CollectionChange.fields },
+    error: Schema.Union([MachineNotFound, SessionCollectionUnavailable]),
   }),
   Rpc.make("CreateRepositoryFolder", {
     payload: { machineId: MachineId, path: Schema.NonEmptyString },

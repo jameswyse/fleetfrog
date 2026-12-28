@@ -7,14 +7,15 @@ import {
   type machineInputs,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
-import { changeRoots, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { changeRoots, collectionTargets, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 
-import type { DiscoveryRootChange } from "@fleetfrog/protocol/domain/fleet";
+import type { CollectionChange, DiscoveryRootChange } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
@@ -22,6 +23,7 @@ import type { RecordChange } from "./changeSettings.ts";
 
 export const changeMachineSettings = Effect.gen(function* () {
   const machines = yield* MachineStore;
+  const sessions = yield* AgentSessions;
   const groups = yield* MachineGroupStore;
   const sql = yield* SqlClient.SqlClient;
   const placement = yield* SandboxesPlaceStore;
@@ -85,6 +87,32 @@ export const changeMachineSettings = Effect.gen(function* () {
           ...update,
         });
       }
+    }),
+    SetSessionCollection: Effect.fnUntraced(function* (
+      update: CollectionChange & { readonly machineId: MachineId },
+    ) {
+      const machine = yield* machines.findForChange(update.machineId);
+      const { machineId, enabled } = update;
+
+      const capabilities = (yield* sessions.online).get(machineId)?.capabilities;
+      const targets = collectionTargets(machine, update, capabilities);
+
+      for (const { tool, enabled: current } of targets) {
+        if (current === enabled) {
+          continue;
+        }
+
+        yield* machines.setSessionCollection({ machineId, tool, enabled });
+        yield* recordChange({
+          _tag: "SessionCollectionChanged",
+          machineName: machineLabel(machine),
+          machineId,
+          tool,
+          enabled,
+        });
+      }
+
+      return targets.length > 0;
     }),
     SetDiscoveryRoots: Effect.fnUntraced(function* ({
       machineId,
