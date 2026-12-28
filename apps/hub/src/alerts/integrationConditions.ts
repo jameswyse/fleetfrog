@@ -11,10 +11,9 @@ import type { GithubConnection } from "../github/githubStore.ts";
 import type { AlertAnswer } from "./alertAnswer.ts";
 
 const longestOutage = Duration.hours(1);
-const outageDetail = "Reads have kept failing for over an hour";
 
 export interface ConnectedIntegration {
-  readonly key: "tailscale" | "boat" | "exeDev" | "fly";
+  readonly key: "tailscale" | "github" | "boat" | "exeDev" | "fly";
   readonly name: string;
   readonly secretName: string;
   readonly path: string;
@@ -48,7 +47,7 @@ function integrationAnswer({
       return holding(asked, {
         after: longestOutage,
         title: `${name} isn't working`,
-        detail: outageDetail,
+        detail: "Reads have kept failing for over an hour",
         path,
         machineId: null,
       });
@@ -65,7 +64,10 @@ function integrationAnswer({
 
 export interface ConnectedGithub {
   readonly connections: ReadonlyArray<Pick<GithubConnection, "owner" | "token">>;
-  readonly readings: Pick<GithubReadings, "answering" | "rejected" | "tokenExpiries">;
+  readonly readings: Pick<
+    GithubReadings,
+    "accounts" | "checkedAt" | "failure" | "misses" | "rejected" | "tokenExpiries"
+  >;
 }
 
 const githubPath = "/settings/github";
@@ -78,23 +80,18 @@ function githubAnswers(
     return [];
   }
 
-  const { answering, rejected, tokenExpiries } = readings;
+  const { accounts, checkedAt, failure, misses, rejected, tokenExpiries } = readings;
   const isRejected = (token: string) => rejected.some((each) => sameSecret(each.token, token));
-
-  const everythingFails = connections.every(({ token }) => answering?.get(token) === false);
-  const wholeService = { condition: "integration-not-working", subject: "github" } as const;
   const shown = { path: githubPath, machineId: null };
 
-  const service = everythingFails
-    ? holding(wholeService, {
-        ...shown,
-        after: longestOutage,
-        title: "GitHub isn't working",
-        detail: outageDetail,
-      })
-    : connections.some(({ token }) => isRejected(token) || answering?.get(token))
-      ? clear(wholeService)
-      : unknown(wholeService);
+  const service = integrationAnswer({
+    key: "github",
+    name: "GitHub",
+    secretName: "token",
+    path: githubPath,
+    hasReading: checkedAt !== null && !misses?.size,
+    failure,
+  });
 
   const tokenAnswer = (owner: GithubOwner, token: string): AlertAnswer => {
     const asked = { condition: "integration-not-working", subject: `github/${owner}` } as const;
@@ -107,18 +104,7 @@ function githubAnswers(
       });
     }
 
-    if (answering?.get(token) === false) {
-      return everythingFails
-        ? unknown(asked)
-        : holding(asked, {
-            ...shown,
-            after: longestOutage,
-            title: `GitHub isn't working for ${owner}`,
-            detail: outageDetail,
-          });
-    }
-
-    return answering?.get(token) ? clear(asked) : unknown(asked);
+    return accounts?.has(token) ? clear(asked) : unknown(asked);
   };
 
   const expiryAnswer = (owner: GithubOwner, token: string): AlertAnswer => {

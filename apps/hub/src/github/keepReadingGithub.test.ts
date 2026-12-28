@@ -296,41 +296,30 @@ test(
   ),
 );
 
-const answeringFrom = ({ answering }: { readonly answering?: ReadonlyMap<string, boolean> }) =>
-  Object.fromEntries(answering ?? []);
-
 test(
-  "a token whose repos GitHub keeps failing to read stands out, and is retried within minutes",
+  "with no dashboard open, repos GitHub keeps failing to read are retried within minutes until it says so",
   testEffect(() =>
     Effect.gen(function* () {
-      const paths = Array.from({ length: 21 }, (_, index) => `orchard/tree-${index}`);
-
-      const { answerReadsWith, requests, settled } = yield* setUp(
-        [...paths, "meadow/hive"],
-        [connected("orchard"), connected("meadow")],
+      const { answerReadsWith, status, settled } = yield* setUp(
+        ["orchard/pump", "acorn/hive"],
+        [connected("orchard")],
       );
 
-      assert.deepEqual(answeringFrom(yield* settled(3)), {
-        github_pat_orchard: true,
-        github_pat_meadow: true,
-      });
-
+      yield* settled(1);
       answerReadsWith((asked) =>
-        asked.includes("orchard/tree-20") ? new Response("", { status: 502 }) : null,
+        asked.includes("acorn/hive") ? new Response("", { status: 502 }) : null,
       );
       yield* TestClock.adjust("63 minutes");
-      const failing = requests.length;
-      assert.deepEqual(answeringFrom(yield* settled(failing)), {
-        github_pat_orchard: false,
-        github_pat_meadow: true,
-      });
+      assert.equal((yield* status).failure, null);
+      yield* TestClock.adjust("26 minutes");
+      assert.equal(
+        (yield* status).failure,
+        "Pull requests may be out of date. The hub will try again.",
+      );
 
       answerReadsWith(() => null);
       yield* TestClock.adjust("13 minutes");
-      assert.deepEqual(answeringFrom(yield* settled(failing + 1)), {
-        github_pat_orchard: true,
-        github_pat_meadow: true,
-      });
+      assert.equal((yield* status).failure, null);
     }),
   ),
 );
@@ -341,9 +330,7 @@ test(
     Effect.gen(function* () {
       const refused = connected("orchard", "github_pat_weed");
       const { settled } = yield* setUp([], [refused]);
-      const { answering, rejected } = yield* settled(1);
-      assert.deepEqual(rejected, [refused]);
-      assert.equal(answering?.size, 0);
+      assert.deepEqual((yield* settled(1)).rejected, [refused]);
     }),
   ),
 );

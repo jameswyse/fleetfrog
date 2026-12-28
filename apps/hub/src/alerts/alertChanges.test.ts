@@ -90,8 +90,11 @@ test("a condition has to be seen at every check until it starts, so an unknown a
   assert.equal(check([slow], { minute: 10, pending: again.pending }).started.length, 1);
 });
 
-test("two answers about the same subject start one alert", () => {
+test("two answers about the same subject are one alert, and the more serious one counts", () => {
   assert.equal(check([testAnswer("press"), testAnswer("press")]).started.length, 1);
+  assert.equal(check([clear(press), testAnswer("press")]).started.length, 1);
+  assert.deepEqual(check([testAnswer("press"), clear(press)], { alerts: [open] }).ended, []);
+  assert.deepEqual(check([clear(press), unknown(press)], { alerts: [open] }).ended, []);
 });
 
 test("an open alert is reworded only when its wording changes", () => {

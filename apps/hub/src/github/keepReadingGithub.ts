@@ -61,7 +61,6 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   let requests = 0;
   let failure: ConnectionFailure | null = null;
   let nearLimit = false;
-  let unanswered = false;
 
   for (const batch of repositories.length
     ? Array.chunksOf(repositories, repositoriesPerRequest)
@@ -84,8 +83,6 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     if (problem) {
       const { reason, status } = problem;
 
-      unanswered ||= reason === "Unavailable";
-
       if (reason === "Unavailable" && (status === undefined || status === 408 || status >= 500)) {
         for (const { key } of batch) {
           missed.add(key);
@@ -100,7 +97,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     }
   }
 
-  return { answers, missed, failure, nearLimit, requests, account, unanswered };
+  return { answers, missed, failure, nearLimit, requests, account };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -187,7 +184,6 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   const selected = [...queue.keys()].flatMap((key) => byKey.get(key) ?? []);
 
   const accounts = new Map(earlier.accounts);
-  const answering = new Map(earlier.answering);
   const oldestProof = DateTime.subtract(yield* DateTime.now, { hours: 1 });
   const rejected = new Set(earlier.rejected);
   const answered: Array<GithubConnection> = [];
@@ -254,16 +250,6 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     }
 
     budget -= result.requests;
-
-    const missesOwn = candidates.some(
-      ({ key, owner }) => owner === connection.owner && misses.has(key),
-    );
-
-    if (result.failure?.reason === "TokenRejected") {
-      answering.delete(token);
-    } else if (result.failure?.reason !== "RateLimited") {
-      answering.set(token, !result.unanswered && !missesOwn);
-    }
 
     if (result.account) {
       rejected.delete(connection);
@@ -400,7 +386,6 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     repositories,
     rejected: [...rejected],
     accounts,
-    answering,
     next,
     queue,
     tokenExpiries: earlier.tokenExpiries,
@@ -441,8 +426,7 @@ export const keepReadingGithub = Effect.gen(function* () {
     }),
     freshFor: Effect.succeed(Duration.infinity),
     unwatched: true,
-    isFailing: ({ failure, answering }) =>
-      failure !== null || (answering?.values().some((answers) => !answers) ?? false),
+    isFailing: ({ failure, misses }) => failure !== null || Boolean(misses?.size),
     task: "Reading pull requests from GitHub",
   });
 });

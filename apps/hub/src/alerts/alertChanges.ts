@@ -21,6 +21,11 @@ export interface AlertChanges {
 const keyOf = ({ condition, subject }: { readonly condition: string; readonly subject: string }) =>
   JSON.stringify([condition, subject]);
 
+const seriousness = { clear: 0, unknown: 1, holds: 2 } as const satisfies Record<
+  AlertAnswer["state"],
+  number
+>;
+
 const sameWording = (left: AlertWording, right: AlertWording) =>
   left.title === right.title &&
   left.detail === right.detail &&
@@ -40,7 +45,7 @@ export function alertChanges(
   },
 ): AlertChanges {
   const openByKey = new Map(open.map((alert) => [keyOf(alert), alert]));
-  const answered = new Set<string>();
+  const answerByKey = new Map<string, AlertAnswer>();
   const started: Array<AlertChanges["started"][number]> = [];
   const reworded: Array<AlertChanges["reworded"][number]> = [];
   const ended: Array<AlertChanges["ended"][number]> = [];
@@ -48,13 +53,15 @@ export function alertChanges(
 
   for (const answer of answers) {
     const key = keyOf(answer);
+    const other = answerByKey.get(key);
 
-    if (answered.has(key)) {
-      continue;
+    if (other === undefined || seriousness[answer.state] > seriousness[other.state]) {
+      answerByKey.set(key, answer);
     }
+  }
 
+  for (const [key, answer] of answerByKey) {
     const current = openByKey.get(key);
-    answered.add(key);
 
     if (answer.state !== "holds") {
       if (answer.state === "clear" && current !== undefined) {
@@ -83,7 +90,7 @@ export function alertChanges(
   }
 
   for (const [key, { id }] of openByKey) {
-    if (!answered.has(key)) {
+    if (!answerByKey.has(key)) {
       ended.push({ id, because: "removed" });
     }
   }

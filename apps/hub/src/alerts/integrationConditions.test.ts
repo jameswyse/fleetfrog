@@ -2,6 +2,7 @@ import { DateTime, Duration } from "effect";
 import { assert, test } from "ubqtest";
 
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
 import { backupAnswers } from "./backupConditions.ts";
@@ -15,7 +16,7 @@ const now = DateTime.makeUnsafe("2027-01-10T00:00:00Z");
 
 const noGithub: ConnectedGithub = {
   connections: [],
-  readings: { rejected: [], tokenExpiries: [] },
+  readings: { checkedAt: null, failure: null, rejected: [], tokenExpiries: [] },
 };
 
 const fly = (failure: ConnectionFailure | null, hasReading = true) =>
@@ -50,7 +51,7 @@ const heldFor = (readings: Partial<ConnectedGithub["readings"]>) =>
     [],
     {
       connections: [orchard, barn],
-      readings: { rejected: [], tokenExpiries: [], ...readings },
+      readings: { ...noGithub.readings, ...readings },
     },
     now,
   );
@@ -65,43 +66,27 @@ const states = (answers: ReadonlyArray<AlertAnswer>) =>
     ),
   );
 
-test("GitHub failing for every token is one alert, and for one token names its owner", () => {
-  const everything = heldFor({
-    answering: new Map([
-      [orchard.token, false],
-      [barn.token, false],
-    ]),
-  });
+test("GitHub failing is one alert, which ends only when every repo has been read again", () => {
+  const failing = heldFor({ checkedAt: now, failure: unavailable("Down") });
+  assert.deepEqual(titles(failing), ["GitHub isn't working"]);
 
-  assert.deepEqual(titles(everything), ["GitHub isn't working"]);
-  assert.deepEqual(states(everything), {
-    github: "holds",
-    "github/orchard": "unknown",
-    "github/barn": "unknown",
+  const pump = RepositoryKey.make("remote:github.com/orchard/pump");
+  assert.match(states(heldFor({ checkedAt: now, misses: new Map([[pump, 1]]) })), {
+    github: "unknown",
   });
-
-  const one = heldFor({
-    answering: new Map([
-      [orchard.token, false],
-      [barn.token, true],
-    ]),
-  });
-
-  assert.deepEqual(titles(one), ["GitHub isn't working for orchard"]);
-  assert.deepEqual(states(one), {
-    github: "clear",
-    "github/orchard": "holds",
-    "github/barn": "clear",
-  });
+  assert.match(states(heldFor({ checkedAt: now, misses: new Map() })), { github: "clear" });
+  assert.match(states(heldFor({})), { github: "unknown" });
 });
 
-test("a refused token shows that GitHub answers, which ends an alert about all of GitHub", () => {
-  const refused = heldFor({ answering: new Map([[barn.token, false]]), rejected: [orchard] });
+test("a refused token names its owner until GitHub accepts a token for them", () => {
+  assert.deepEqual(titles(heldFor({ rejected: [orchard] })), [
+    "GitHub refused the token for orchard",
+  ]);
 
-  assert.deepEqual(states(refused), {
-    github: "clear",
-    "github/orchard": "holds",
-    "github/barn": "holds",
+  const accounts = new Map([[barn.token, { id: "bee", readAt: now }]]);
+  assert.match(states(heldFor({ accounts })), {
+    "github/orchard": "unknown",
+    "github/barn": "clear",
   });
 });
 
