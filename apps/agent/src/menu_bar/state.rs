@@ -1,0 +1,420 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+use url::Url;
+
+use super::messages::{HubState, Machine, Snapshot};
+use super::settings::{self, Dashboard, IconStyle, Settings};
+use super::supervisor;
+use crate::log;
+use crate::process::Cancel;
+use crate::protocol::{ActionRequest, MenuBarAccount};
+use crate::time::Utc;
+
+pub const LONG_WITHOUT_HUB: Duration = Duration::from_secs(3 * 60);
+
+#[derive(Clone, Debug, PartialEq)]
+enum Work {
+    Update {
+        version: String,
+    },
+    Action {
+        verb: &'static str,
+        checkout: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct State {
+    pub settings: Settings,
+    pub menu_open: bool,
+    pub machine: Machine,
+    pub limits: Vec<MenuBarAccount>,
+    pub hub_address: String,
+    last_heard: Option<Utc>,
+    unreachable_since: Option<Instant>,
+    work: Vec<(u64, Work)>,
+}
+
+impl State {
+    pub fn dashboard(&self) -> Option<&str> {
+        self.settings
+            .dashboard
+            .as_ref()
+            .filter(|dashboard| dashboard.hub == host_of(&self.hub_address))
+            .map(|dashboard| dashboard.address.as_str())
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let dashboard = self.dashboard();
+
+        Snapshot {
+            visible: self.settings.visible,
+            icon: self.settings.icon,
+            hub: self.hub(),
+            activity: describe_work(&self.work),
+            machine: self.machine.clone(),
+            limits: self.limits.clone(),
+            dashboard: dashboard.map(String::from),
+            hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
+        }
+    }
+
+    fn hub(&self) -> HubState {
+        match (self.unreachable_since, self.last_heard) {
+            (Some(since), last_heard) => HubState::Unreachable {
+                last_heard,
+                for_long: since.elapsed() >= LONG_WITHOUT_HUB,
+            },
+            (None, Some(_)) => HubState::Connected,
+            (None, None) => HubState::Connecting,
+        }
+    }
+
+    pub fn until_unreachable_for_long(&self) -> Option<Duration> {
+        self.unreachable_since
+            .map(|since| LONG_WITHOUT_HUB.saturating_sub(since.elapsed()))
+            .filter(|left| !left.is_zero())
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    state: watch::Sender<State>,
+    visibility: Notify,
+    outdated: Notify,
+    next_work: AtomicU64,
+    stopping: Cancel,
+    supervisor: Mutex<Option<JoinHandle<()>>>,
+}
+
+#[derive(Clone, Default)]
+pub struct MenuBar(Arc<Shared>);
+
+pub struct ShownWork {
+    menu_bar: MenuBar,
+    id: u64,
+}
+
+impl Drop for ShownWork {
+    fn drop(&mut self) {
+        self.menu_bar
+            .update(|state| state.work.retain(|(id, _)| *id != self.id));
+    }
+}
+
+impl MenuBar {
+    pub fn start(hub_address: &str, installed: Option<PathBuf>) -> Self {
+        let menu_bar = Self::default();
+
+        menu_bar.update(|state| {
+            state.settings = settings::load();
+            state.hub_address = hub_address.into();
+        });
+
+        let supervisor = tokio::spawn(supervisor::supervise(
+            menu_bar.clone(),
+            installed,
+            menu_bar.0.stopping.clone(),
+        ));
+
+        *menu_bar.0.supervisor.lock().unwrap() = Some(supervisor);
+        menu_bar
+    }
+
+    pub async fn stop(&self) {
+        self.0.stopping.cancel();
+
+        let supervisor = self.0.supervisor.lock().unwrap().take();
+
+        if let Some(supervisor) = supervisor {
+            let _ = supervisor.await;
+        }
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<State> {
+        self.0.state.subscribe()
+    }
+
+    pub fn update(&self, change: impl FnOnce(&mut State)) {
+        self.0.state.send_if_modified(|state| {
+            let before = state.clone();
+
+            change(state);
+            *state != before
+        });
+    }
+
+    pub fn visible(&self) -> Option<bool> {
+        Some(self.0.state.borrow().settings.visible)
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.change_settings(|settings| settings.visible = visible);
+    }
+
+    pub fn set_icon(&self, icon: IconStyle) {
+        self.change_settings(|settings| settings.icon = icon);
+    }
+
+    pub fn set_dashboard(&self, address: String) {
+        let hub = host_of(&self.0.state.borrow().hub_address);
+
+        self.change_settings(|settings| settings.dashboard = Some(Dashboard { hub, address }));
+    }
+
+    pub fn reload_settings(&self) {
+        self.apply(settings::load());
+    }
+
+    fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
+        match settings::change(change) {
+            Ok(settings) => self.apply(settings),
+            Err(error) => log::warning("Could not save the menu bar settings", error),
+        }
+    }
+
+    fn apply(&self, settings: Settings) {
+        let before = self.visible();
+
+        self.update(|state| state.settings = settings);
+
+        if self.visible() != before {
+            self.0.visibility.notify_one();
+        }
+    }
+
+    pub async fn visibility_changed(&self) {
+        self.0.visibility.notified().await;
+    }
+
+    pub fn heard_from_hub(&self) {
+        self.update(|state| {
+            state.last_heard = Some(Utc::now());
+            state.unreachable_since = None;
+        });
+    }
+
+    pub fn lost_hub(&self) {
+        self.update(|state| {
+            state.unreachable_since.get_or_insert_with(Instant::now);
+        });
+    }
+
+    pub fn read_again(&self) {
+        self.0.outdated.notify_one();
+    }
+
+    pub async fn reading_outdated(&self) {
+        self.0.outdated.notified().await;
+    }
+
+    pub fn show_action(&self, request: &ActionRequest) -> ShownWork {
+        self.show(Work::Action {
+            verb: verb(request),
+            checkout: checkout(request).map(String::from),
+        })
+    }
+
+    pub fn show_update(&self, version: &str) -> ShownWork {
+        self.show(Work::Update {
+            version: version.into(),
+        })
+    }
+
+    fn show(&self, work: Work) -> ShownWork {
+        let id = self.0.next_work.fetch_add(1, Ordering::Relaxed);
+
+        self.update(|state| state.work.push((id, work)));
+        ShownWork {
+            menu_bar: self.clone(),
+            id,
+        }
+    }
+}
+
+fn host_of(address: &str) -> String {
+    let Ok(url) = Url::parse(address) else {
+        return String::new();
+    };
+    let host = url.host_str().unwrap_or_default();
+
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.into(),
+    }
+}
+
+const ANY_ACTION: &str = "Working on";
+
+fn verb(request: &ActionRequest) -> &'static str {
+    match request {
+        ActionRequest::Fetch { .. } => "Fetching",
+        ActionRequest::Pull { .. } | ActionRequest::FastForward { .. } => "Pulling",
+        ActionRequest::Clone { .. } => "Cloning",
+        ActionRequest::Archive { .. } => "Archiving",
+        ActionRequest::Unarchive { .. } => "Unarchiving",
+        _ => ANY_ACTION,
+    }
+}
+
+fn checkout(request: &ActionRequest) -> Option<&str> {
+    match request {
+        ActionRequest::Fetch { path }
+        | ActionRequest::Pull { path, .. }
+        | ActionRequest::FastForward { path, .. }
+        | ActionRequest::Clone {
+            destination: path, ..
+        }
+        | ActionRequest::Switch { path, .. }
+        | ActionRequest::Stash { path }
+        | ActionRequest::Discard { path }
+        | ActionRequest::DeleteBranches { path, .. }
+        | ActionRequest::RemoveWorktree { path, .. }
+        | ActionRequest::DropStashes { path, .. }
+        | ActionRequest::Archive { path }
+        | ActionRequest::Unarchive { path }
+        | ActionRequest::ClearRebuildable { path, .. }
+        | ActionRequest::Trash { path, .. }
+        | ActionRequest::Delete { path, .. } => Some(path),
+        ActionRequest::Restore { .. } | ActionRequest::Purge { .. } => None,
+    }
+}
+
+fn describe_work(work: &[(u64, Work)]) -> Option<String> {
+    let mut verbs = BTreeSet::new();
+    let mut checkouts = BTreeSet::new();
+    let mut unnamed = 0;
+
+    for (_, work) in work {
+        match work {
+            Work::Update { version } => return Some(format!("Updating to {version}")),
+            Work::Action { verb, checkout } => {
+                verbs.insert(*verb);
+
+                match checkout {
+                    Some(checkout) => {
+                        checkouts.insert(checkout);
+                    }
+                    None => unnamed += 1,
+                }
+            }
+        }
+    }
+
+    let verb = match verbs.len() {
+        0 => return None,
+        1 => verbs.first()?,
+        _ => ANY_ACTION,
+    };
+
+    Some(match checkouts.len() + unnamed {
+        1 => format!("{verb} 1 repository"),
+        count => format!("{verb} {count} repositories"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn activity(menu_bar: &MenuBar) -> Option<String> {
+        menu_bar.0.state.borrow().snapshot().activity
+    }
+
+    fn fetch(path: &str) -> ActionRequest {
+        ActionRequest::Fetch { path: path.into() }
+    }
+
+    #[test]
+    fn the_status_names_the_work_until_it_ends() {
+        let menu_bar = MenuBar::default();
+        let orchard = menu_bar.show_action(&fetch("/code/orchard"));
+        let nursery = menu_bar.show_action(&fetch("/code/nursery"));
+
+        assert_eq!(
+            activity(&menu_bar).as_deref(),
+            Some("Fetching 2 repositories")
+        );
+
+        let stash = menu_bar.show_action(&ActionRequest::Stash {
+            path: "/code/orchard".into(),
+        });
+
+        assert_eq!(
+            activity(&menu_bar).as_deref(),
+            Some("Working on 2 repositories")
+        );
+
+        let update = menu_bar.show_update("1.5.0");
+
+        assert_eq!(activity(&menu_bar).as_deref(), Some("Updating to 1.5.0"));
+        drop((update, stash, nursery));
+        assert_eq!(
+            activity(&menu_bar).as_deref(),
+            Some("Fetching 1 repository")
+        );
+        drop(orchard);
+        assert_eq!(activity(&menu_bar), None);
+    }
+
+    #[test]
+    fn a_dashboard_address_belongs_to_the_hub_that_gave_it() {
+        let mut state = State {
+            hub_address: "wss://frog:secret@hub.example.test:7421".into(),
+            ..State::default()
+        };
+
+        assert_eq!(state.snapshot().hub_name, "hub.example.test:7421");
+
+        state.settings.dashboard = Some(Dashboard {
+            hub: "hub.example.test:7421".into(),
+            address: "https://frogs.example.test".into(),
+        });
+        assert_eq!(
+            state.snapshot().dashboard.as_deref(),
+            Some("https://frogs.example.test")
+        );
+        assert_eq!(state.snapshot().hub_name, "frogs.example.test");
+
+        state.hub_address = "wss://new.example.test:7421".into();
+        assert_eq!(state.snapshot().dashboard, None);
+        assert_eq!(state.snapshot().hub_name, "new.example.test:7421");
+    }
+
+    #[test]
+    fn the_hub_is_unreachable_for_long_after_three_minutes() {
+        let menu_bar = MenuBar::default();
+        let hub = || menu_bar.0.state.borrow().snapshot().hub;
+
+        assert_eq!(hub(), HubState::Connecting);
+        menu_bar.heard_from_hub();
+        assert_eq!(hub(), HubState::Connected);
+        menu_bar.lost_hub();
+        assert!(matches!(
+            hub(),
+            HubState::Unreachable {
+                last_heard: Some(_),
+                for_long: false
+            }
+        ));
+
+        menu_bar.update(|state| {
+            state.unreachable_since = state
+                .unreachable_since
+                .and_then(|since| since.checked_sub(LONG_WITHOUT_HUB));
+        });
+        menu_bar.lost_hub();
+        assert!(matches!(
+            hub(),
+            HubState::Unreachable { for_long: true, .. }
+        ));
+        menu_bar.heard_from_hub();
+        assert_eq!(hub(), HubState::Connected);
+    }
+}

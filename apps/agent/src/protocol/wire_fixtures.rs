@@ -105,7 +105,9 @@ fn hub_replies_match_the_agent_decoders() {
                 "ReportLimits" => {
                     assert_eq!(json!(LimitsTurn::deserialize(reply).unwrap()), *reply)
                 }
-                "ReadMenuBar" => assert!(reply["limits"].is_array()),
+                "ReadMenuBar" => {
+                    assert_eq!(json!(MenuBarReading::deserialize(reply).unwrap()), *reply)
+                }
                 "ReportT3Code" => {
                     assert_eq!(json!(T3CodeTurn::deserialize(reply).unwrap()), *reply)
                 }

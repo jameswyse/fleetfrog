@@ -23,6 +23,12 @@ const AGENT: &[(&str, &str, &str)] = &[
         "<tier> [folder]",
         "Block an action tier or keep sessions here",
     ),
+    #[cfg(target_os = "macos")]
+    (
+        "menu-bar",
+        "<show | hide>",
+        "Show or hide FleetFrog in the menu bar",
+    ),
 ];
 
 fn fitted(text: &str, screen: &Screen) -> String {

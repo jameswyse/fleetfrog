@@ -18,6 +18,7 @@ use crate::config::load_policy;
 use crate::git::CheckoutLocation;
 use crate::hub::rpc::HubClient;
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
+use crate::menu_bar::MenuBar;
 use crate::output::ActionOutput;
 use crate::paths::{self, DestinationCheck};
 use crate::process::{Cancel, GitError};
@@ -171,6 +172,7 @@ struct Shared {
     client: Arc<HubClient>,
     folders: Arc<Mutex<Folders>>,
     trash_directory: String,
+    menu_bar: MenuBar,
     home: String,
     slots: Arc<Semaphore>,
     repository_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -240,6 +242,7 @@ impl ActionRunner {
         folders: Arc<Mutex<Folders>>,
         trash_directory: String,
         reports: PendingReports,
+        menu_bar: MenuBar,
     ) -> ActionRunner {
         ActionRunner(Arc::new(Shared {
             reports,
@@ -247,6 +250,7 @@ impl ActionRunner {
             client,
             folders,
             trash_directory,
+            menu_bar,
             home: paths::home(),
             slots: Arc::new(Semaphore::new(NETWORK_CONCURRENCY)),
             repository_locks: Mutex::new(HashMap::new()),
@@ -941,6 +945,7 @@ impl ActionRunner {
         let runner = self.clone();
 
         tokio::spawn(async move {
+            let _shown = runner.0.menu_bar.show_action(&request);
             let inner = runner.clone();
             let id = run_id.clone();
             // A crash still ends the run, so the hub never waits on it forever.

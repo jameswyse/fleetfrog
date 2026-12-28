@@ -77,6 +77,8 @@ An agent whose machine is signed in to the GitHub CLI asks GitHub about github.c
 
 Every 10 minutes the agent looks for each coding agent's program and [reads its version from the files its installer left](../../apps/agent/src/coding_agents/programs.rs). For Grok's npm launcher it checks for the bundled program first, then `$GROK_HOME/bin/grok` (normally `~/.grok/bin/grok`). Some installers leave no version, and Grok's installers number the same build differently. The agent then runs the program with `--version` in an empty temporary home, because several of them write logs or clear caches in the real one, and asks again only once the program changes. It never runs scripts or Kimi Code, which could install something. Installed programs belong to the machine, not to a person's sessions, so anyone who can see the machine sees them.
 
+On a Mac, the agent runs `fleetfrog menu-bar` as [a separate process](../../apps/agent/src/menu_bar/supervisor.rs), so its windows, drawing and any crash stay out of the agent, and hiding the icon ends that process. Both are one binary, so the agent loads AppKit without starting it. The agent sends it everything to draw as JSON lines and gets clicks back the same way. Only the agent reads from the hub and saves the settings. The hub learns whether the icon shows from the agent's capabilities.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ## Records, problems and sessions

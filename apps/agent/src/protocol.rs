@@ -1167,7 +1167,6 @@ pub enum HubCommand {
     Update {
         version: String,
     },
-    #[cfg(test)]
     SetMenuBar {
         visible: bool,
     },
@@ -1685,7 +1684,7 @@ pub enum AgentRequest {
     ReportLimits {
         homes: Vec<HomeLimits>,
     },
-    #[cfg(test)]
+    #[cfg(any(target_os = "macos", test))]
     ReadMenuBar {
         refresh: bool,
     },
@@ -1712,6 +1711,43 @@ pub enum AgentRequest {
         #[serde(skip_serializing_if = "Option::is_none")]
         rolled_back: Option<bool>,
     },
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuBarPace {
+    pub passed: f64,
+    pub difference: i32,
+    pub runs_out_at: Option<Utc>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuBarWindow {
+    pub name: String,
+    pub used_percent: f64,
+    pub resets_at: Option<Utc>,
+    pub pace: Option<MenuBarPace>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuBarAccount {
+    pub tool: String,
+    pub plan: Option<String>,
+    pub read_at: Utc,
+    pub windows: Vec<MenuBarWindow>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize, Clone, Debug)]
+pub struct MenuBarReading {
+    pub dashboard: Option<String>,
+    pub limits: Vec<MenuBarAccount>,
 }
 
 impl AgentRequest {

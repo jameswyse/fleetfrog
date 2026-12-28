@@ -47,7 +47,7 @@ fn place_name<'a>(key: &'a str, path: &'a str) -> &'a str {
     }
 }
 
-fn agent_name(tool: &str) -> &str {
+pub fn agent_name(tool: &str) -> &str {
     match tool {
         "claude-code" => "Claude Code",
         "codex" => "Codex",

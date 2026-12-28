@@ -78,6 +78,12 @@ pub struct Cancel {
     ancestors: Vec<Arc<watch::Sender<bool>>>,
 }
 
+impl Default for Cancel {
+    fn default() -> Cancel {
+        Cancel::new()
+    }
+}
+
 impl Cancel {
     pub fn new() -> Cancel {
         Cancel {
