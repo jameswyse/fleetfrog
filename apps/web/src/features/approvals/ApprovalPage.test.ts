@@ -932,6 +932,22 @@ test("adding a user shows a password row only when no password will be set", () 
   assert(seen(add(false), "None"));
 });
 
+test("an allowance change shows the exact size being approved", () => {
+  const change = Schema.decodeSync(RequestedSetting)({
+    _tag: "UpdateUser",
+    input: {
+      userId: id,
+      displayName: "Ivy",
+      email: "ivy@example.test",
+      storageAllowanceBytes: 2_500_000_001,
+    },
+  });
+
+  const scene = reviewSettings(change);
+  assert(seen(scene, "Library allowance"));
+  assert(seen(scene, "Unlimited → 2.500000001 GB"));
+});
+
 test("enabling or replacing the provider names the sign-in step", () => {
   const change = Schema.decodeSync(RequestedSetting)({
     _tag: "SetOidcSettings",
@@ -1311,4 +1327,19 @@ test("one approval names each build folder, the estimated space and the permanen
 
   assert(partly.query(title("Cleared build files in 1 of 2 copies")));
   assert(!seen(partly, "Trash"));
+  assert(!seen(partly, "Some build files may already be gone."));
+
+  for (const [outcome, reason] of [
+    [ActionOutcome.cases.Interrupted.make({}), "The agent disconnected"],
+    [ActionOutcome.cases.Failed.make({ message: "Permission denied" }), "Permission denied"],
+    [ActionOutcome.cases.Cancelled.make({}), "Cancelled"],
+  ] as const) {
+    const uncertain = open(
+      Approval.cases.Finished.make({ ...finished(outcome), ...about, done: 1 }),
+    );
+
+    assert(uncertain.query(title("Cleared build files in 1 of 2 copies")));
+    assert(seen(uncertain, "Some build files may already be gone."));
+    assert(seen(uncertain, reason));
+  }
 });

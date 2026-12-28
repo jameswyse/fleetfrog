@@ -3,12 +3,18 @@ import { Schema, Struct } from "effect";
 import { SessionCollection } from "../domain/fleet.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
-import { DisplayName, Email, OidcSummary, Role, UserId } from "../domain/user.ts";
+import { DisplayName, Email, OidcSummary, Role, StorageAllowance, UserId } from "../domain/user.ts";
 
 const yes = Schema.Literal(true);
 const plain = Schema.isPattern(/^[^\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]+$/u);
 const name = DisplayName.check(plain);
-const identity = { displayName: name, email: Email };
+
+const identity = {
+  displayName: name,
+  email: Email,
+  storageAllowanceBytes: Schema.optionalKey(StorageAllowance),
+};
+
 const machine = { machineId: MachineId };
 const target = { userId: UserId };
 
@@ -20,7 +26,9 @@ export type NewMachineSettings = typeof NewMachineSettings.Type;
 
 export const adminSettings = {
   CreateUser: { input: Schema.Struct({ ...identity, setPassword: Schema.Boolean }) },
-  UpdateUser: { input: Schema.Struct({ ...target, ...identity }) },
+  UpdateUser: {
+    input: Schema.Struct({ ...target, ...identity, displayName: Schema.optionalKey(name) }),
+  },
   DemoteUser: { input: Schema.Struct({ ...target, demote: yes }) },
   SetUserPassword: { input: Schema.Struct({ ...target, resetPassword: yes }) },
   UnlinkTailscale: { input: Schema.Struct({ ...target, unlinkTailscale: yes }) },
@@ -67,6 +75,7 @@ export const ManagedUser = Schema.Struct({
   displayNameFromProvider: Schema.Boolean,
   email: Schema.String,
   role: Role,
+  storageAllowanceBytes: Schema.optionalKey(StorageAllowance),
   hasPassword: Schema.Boolean,
   linkedToProvider: Schema.Boolean,
   linkedToTailscale: Schema.Boolean,

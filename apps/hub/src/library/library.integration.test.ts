@@ -6,6 +6,7 @@ import { Array as Arr, Effect, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { Email } from "@fleetfrog/protocol/domain/user";
 import {
   libraryPreviewAddress,
   maximumFileBytes,
@@ -391,6 +392,135 @@ test(
         (yield* dashboard("LibraryItems", list)).items.map(({ item }) => item),
         [again.item],
       );
+    }),
+  ),
+);
+
+test(
+  "a person and their editor share one allowance, even while their saves are uploading",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, editor, users, owner, socket, save, sql, libraryUpkeep } =
+        yield* librarySetup;
+
+      const [account] = yield* users.records;
+      assert(account);
+      const userId = account.id;
+      const auth = { headers: { cookie: owner } };
+      const usage = socket.ReadLibraryStorage({ userId }, auth);
+      assert.deepEqual(yield* usage, { used: 0, storageAllowanceBytes: null });
+      yield* socket.UpdateUser(
+        {
+          userId,
+          email: Email.make(account.email),
+          displayName: account.displayName,
+          role: account.role,
+          storageAllowanceBytes: 4,
+        },
+        auth,
+      );
+      const files = { "note.txt": "1234" };
+      const first = newItem(files);
+      const second = newItem(files);
+
+      const replies = yield* Effect.forEach(
+        [dashboard("StartLibrarySave", first), editor.client("StartLibrarySave", second)],
+        (request) =>
+          request.pipe(
+            Effect.catchTag("LibraryAllowanceExceeded", Effect.succeed),
+            Effect.map(({ _tag }) => _tag),
+          ),
+        { concurrency: "unbounded" },
+      );
+
+      assert.deepEqual(replies.toSorted(), ["LibraryAllowanceExceeded", "Uploading"]);
+      assert.deepEqual(yield* usage, { used: 0, storageAllowanceBytes: 4 });
+      const fromDashboard = replies[0] === "Uploading";
+      const client = fromDashboard ? dashboard : editor.client;
+      const input = fromDashboard ? first : second;
+      assert.equal((yield* client("StartLibrarySave", input))._tag, "Uploading");
+      yield* client("CancelLibrarySave", { save: input.save });
+      const abandoned = newItem(files);
+      yield* dashboard("StartLibrarySave", abandoned);
+      yield* sql`update library_versions set expires_at=clock_timestamp()-interval '1 minute' where save_id=${abandoned.save}`;
+      yield* libraryUpkeep.sweep;
+      yield* save(files);
+      assert.deepEqual(yield* usage, { used: 4, storageAllowanceBytes: 4 });
+    }),
+  ),
+);
+
+test(
+  "old versions and trash count until erased and reducing an allowance leaves files intact",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, users, owner, socket, save, signIn, grant, download } =
+        yield* librarySetup;
+
+      const [account] = yield* users.records;
+      assert(account);
+      const userId = account.id;
+      const auth = { headers: { cookie: owner } };
+      const usage = socket.ReadLibraryStorage({ userId }, auth);
+
+      const setAllowance = (storageAllowanceBytes: number | null) =>
+        socket.UpdateUser(
+          {
+            userId,
+            email: Email.make(account.email),
+            displayName: account.displayName,
+            role: account.role,
+            storageAllowanceBytes,
+          },
+          auth,
+        );
+
+      const files = { "note.txt": "1234" };
+      const first = yield* save(files);
+      const item = first.item;
+      yield* save(files, { to: { _tag: "Version", item, expectedVersion: 1 } });
+      yield* setAllowance(3);
+      assert.equal(
+        (yield* Effect.flip(dashboard("StartLibrarySave", newItem(files))))._tag,
+        "LibraryAllowanceExceeded",
+      );
+      assert.equal((yield* download(first, "note.txt")).status, 200);
+      yield* dashboard("TrashFromLibrary", { item, version: null });
+      assert.deepEqual(yield* usage, { used: 8, storageAllowanceBytes: 3 });
+      yield* setAllowance(8);
+      assert.equal(
+        (yield* Effect.flip(dashboard("StartLibrarySave", newItem(files))))._tag,
+        "LibraryAllowanceExceeded",
+      );
+      const cookie = yield* signIn("other", "user");
+      const other = (yield* users.records).find((u) => u.id !== userId);
+      assert(other);
+      assert.equal(
+        (yield* Effect.flip(socket.ReadLibraryStorage({ userId }, { headers: { cookie } })))._tag,
+        "Forbidden",
+      );
+      assert.equal(
+        (yield* Effect.flip(socket.ReadLibraryUsage(undefined, { headers: { cookie } })))._tag,
+        "Forbidden",
+      );
+      yield* save(files, { client: (yield* grant(cookie, "edit")).client });
+
+      for (const headers of [auth.headers, { cookie }]) {
+        assert.deepEqual(yield* socket.ReadLibraryStorage({ userId: other.id }, { headers }), {
+          used: 4,
+          storageAllowanceBytes: null,
+        });
+      }
+
+      yield* dashboard("EraseFromLibrary", { item, version: null });
+      assert.deepEqual(yield* usage, { used: 0, storageAllowanceBytes: 8 });
+      yield* setAllowance(0);
+      assert.equal(
+        (yield* Effect.flip(dashboard("StartLibrarySave", newItem(files))))._tag,
+        "LibraryAllowanceExceeded",
+      );
+      yield* setAllowance(null);
+      yield* save(files);
     }),
   ),
 );

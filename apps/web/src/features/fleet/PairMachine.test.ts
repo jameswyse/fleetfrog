@@ -20,6 +20,8 @@ import {
 } from "./testFleet.ts";
 
 const props = { route: AppRoute.Pair() };
+const yes = HtmlLocator.role("radio", { name: "Yes" });
+const no = HtmlLocator.role("radio", { name: "No" });
 const other = { ...machine, id: MachineId.make(crypto.randomUUID()), customName: "Office" };
 
 const pairedAgain = (paired: typeof machine) => ({
@@ -109,6 +111,7 @@ test(
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(PairMachine, props);
       yield* play.expect(Locator.tag("form")).toExist();
+      yield* play.change(no, { checked: true });
       yield* play.submit(Locator.tag("form"));
       assert(play.root.query(Locator.text(unconfirmed)));
       yield* play
@@ -126,17 +129,20 @@ test("a clock update after sleep hides the expired command and leaves a way to c
 
   const expiresAt = DateTime.makeUnsafe("2026-09-01T00:10:00Z");
   scene.loaded("now", DateTime.toEpochMillis(expiresAt) - 1000);
-  scene.submit(Locator.tag("form")).resolve(
-    CreateOffer,
-    PairMessage.CreatedCode({
-      offer: {
-        expiresAt,
-        pairingString: Redacted.make(crypto.randomUUID()),
-        tailnet: false,
-        loopback: false,
-      },
-    }),
-  );
+  scene
+    .change(yes, { checked: true })
+    .submit(Locator.tag("form"))
+    .resolve(
+      CreateOffer,
+      PairMessage.CreatedCode({
+        offer: {
+          expiresAt,
+          pairingString: Redacted.make(crypto.randomUUID()),
+          tailnet: false,
+          loopback: false,
+        },
+      }),
+    );
   assert(scene.query(Locator.tag("code")));
   assert(scene.query(Locator.text("Waiting for the machine to pair")));
   scene.loaded("now", DateTime.toEpochMillis(expiresAt) + 1000);
@@ -147,10 +153,9 @@ test("a clock update after sleep hides the expired command and leaves a way to c
 
 const purpose = HtmlLocator.role("combobox", { name: "Purpose" });
 const repositories = HtmlLocator.role("switch", { name: "Repositories" });
-const sessions = HtmlLocator.role("switch", { name: "Agent sessions" });
 
 test(
-  "a new machine's purpose suggests its features, and the code carries what was chosen",
+  "a new machine needs a session choice and changing purpose preserves the answer",
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, hub } = yield* controlledHub;
@@ -158,9 +163,16 @@ test(
         const play = yield* HtmlPlay.make(PairMachine, props);
 
         yield* play.expect(repositories).toHaveAttribute("aria-checked", "true");
+        const create = HtmlLocator.role("button", { name: "Create pairing code" });
+        yield* play.expect(create).toHaveAttribute("aria-disabled", "true");
+        yield* play.change(purpose, { value: "development" });
+        yield* play.expect(create).toHaveAttribute("aria-disabled", "true");
+        yield* play.submit(Locator.tag("form"));
+        assert.equal(yield* Queue.size(sent), 0);
+        yield* play.change(no, { checked: true });
         yield* play.change(purpose, { value: "storage" });
         yield* play.expect(repositories).toHaveAttribute("aria-checked", "false");
-        yield* play.expect(sessions).toHaveAttribute("aria-checked", "false");
+        assert.equal(play.root.get(create).attrs?.["aria-disabled"], undefined);
         yield* play.click(repositories);
         yield* play.submit(Locator.tag("form"));
 
@@ -182,19 +194,22 @@ test("changing a new machine's settings asks for a new code, and pairing again o
     .loaded("fleet", live(fleet))
     .loaded("now", DateTime.toEpochMillis(expiresAt) - 1000);
 
-  scene.submit(Locator.tag("form")).resolve(
-    CreateOffer,
-    PairMessage.CreatedCode({
-      offer: {
-        expiresAt,
-        pairingString: Redacted.make(crypto.randomUUID()),
-        tailnet: false,
-        loopback: false,
-      },
-    }),
-  );
+  scene
+    .change(yes, { checked: true })
+    .submit(Locator.tag("form"))
+    .resolve(
+      CreateOffer,
+      PairMessage.CreatedCode({
+        offer: {
+          expiresAt,
+          pairingString: Redacted.make(crypto.randomUUID()),
+          tailnet: false,
+          loopback: false,
+        },
+      }),
+    );
   assert(scene.query(Locator.tag("code")));
-  scene.click(sessions);
+  scene.change(no, { checked: true });
   assert.equal(scene.query(Locator.tag("code")), undefined);
   assert.match(
     Locator.textOf(scene.get(HtmlLocator.role("status"))),
@@ -208,5 +223,5 @@ test("changing a new machine's settings asks for a new code, and pairing again o
 
   assert(again.query(Locator.tag("form")));
   assert.equal(again.query(purpose), undefined);
-  assert.equal(again.query(sessions), undefined);
+  assert.equal(again.query(yes), undefined);
 });

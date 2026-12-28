@@ -22,7 +22,7 @@ import {
   UserNotFound,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
-import { Role, UserId } from "@fleetfrog/protocol/domain/user";
+import { Role, StorageAllowance, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { isStorageError, type StorageError } from "../persistence/storageFailure.ts";
@@ -40,6 +40,7 @@ const UserRow = Schema.Struct({
   email: Schema.String,
   display_name: Schema.String,
   role: Role,
+  allowance: StorageAllowance,
   password_hash: Schema.NullOr(Schema.String),
   oidc_issuer: Schema.NullOr(Schema.String),
   oidc_subject: Schema.NullOr(Schema.String),
@@ -60,6 +61,7 @@ export interface UserRecord {
   readonly email: string;
   readonly displayName: string;
   readonly role: Role;
+  readonly storageAllowanceBytes: number | null;
   readonly passwordHash: string | null;
   readonly oidc: { readonly issuer: string; readonly subject: string } | null;
   readonly providerName: string | null;
@@ -116,6 +118,7 @@ function toRecord(row: typeof UserRow.Type) {
     email: row.email,
     displayName: row.display_name,
     role: row.role,
+    storageAllowanceBytes: row.allowance,
     passwordHash: row.password_hash,
     oidc:
       row.oidc_issuer === null || row.oidc_subject === null
@@ -165,6 +168,7 @@ export function describeUser(
     email: record.email,
     displayName: providerName ?? record.displayName,
     role: record.role,
+    storageAllowanceBytes: record.storageAllowanceBytes,
     avatar: avatarOf(record, picture, settings.gravatar),
     displayNameFromProvider: providerName !== null,
     hasPassword: record.passwordHash !== null,
@@ -204,6 +208,7 @@ export class UserStore extends Context.Service<
       readonly email: Email;
       readonly displayName: string;
       readonly role: Role;
+      readonly storageAllowanceBytes?: number | null;
       readonly passwordHash: string | null;
     }) => Effect.Effect<UserRecord, StorageError | EmailTaken>;
     readonly update: (update: {
@@ -211,6 +216,7 @@ export class UserStore extends Context.Service<
       readonly email: Email;
       readonly displayName: string | undefined;
       readonly role: Role;
+      readonly storageAllowanceBytes?: number | null;
       readonly actorId: UserId | null;
     }) => Effect.Effect<
       ReadonlyArray<AccountField>,
@@ -284,7 +290,7 @@ export class UserStore extends Context.Service<
       const audit = yield* AuditLog;
 
       const selectUsers = sql`
-        select users.*, user_avatars.id as avatar_id
+        select users.*, users.storage_allowance_bytes::float8 as allowance, user_avatars.id as avatar_id
         from users left join user_avatars on user_avatars.user_id = users.id
       `;
 
@@ -318,7 +324,7 @@ export class UserStore extends Context.Service<
       });
 
       const insertUser = Effect.fnUntraced(function* (
-        user: { readonly id: UserId } & Readonly<Record<string, string | null>>,
+        user: { readonly id: UserId } & Readonly<Record<string, string | number | null>>,
       ) {
         yield* sql`insert into users ${sql.insert(user)}`;
         yield* sql`update machines set owner = ${user.id}
@@ -575,6 +581,7 @@ export class UserStore extends Context.Service<
                 email: user.email,
                 display_name: user.displayName,
                 role: user.role,
+                storage_allowance_bytes: user.storageAllowanceBytes ?? null,
                 password_hash: user.passwordHash,
                 created_at: yield* now,
               });
@@ -583,42 +590,49 @@ export class UserStore extends Context.Service<
             }),
           ),
         ),
-        update: Effect.fn("UserStore.update")(({ userId, email, displayName, role, actorId }) =>
-          write(
-            Effect.gen(function* () {
-              const record = yield* find(userId);
+        update: Effect.fn("UserStore.update")(
+          ({ userId, email, displayName, role, actorId, storageAllowanceBytes }) =>
+            write(
+              Effect.gen(function* () {
+                const record = yield* find(userId);
 
-              if (yield* emailTaken(email, userId)) {
-                return yield* new EmailTaken();
-              }
+                if (yield* emailTaken(email, userId)) {
+                  return yield* new EmailTaken();
+                }
 
-              const roleChanged = record.role !== role;
-              const shown = describe(record, yield* auth.current);
+                const allowance =
+                  storageAllowanceBytes === undefined
+                    ? record.storageAllowanceBytes
+                    : storageAllowanceBytes;
 
-              if (roleChanged && actorId !== null && (yield* rolesManagedByGroup)) {
-                return yield* new RoleManagedByGroup();
-              }
+                const roleChanged = record.role !== role;
+                const shown = describe(record, yield* auth.current);
 
-              if (roleChanged && actorId === userId) {
-                return yield* new CannotChangeOwnRole();
-              }
+                if (roleChanged && actorId !== null && (yield* rolesManagedByGroup)) {
+                  return yield* new RoleManagedByGroup();
+                }
 
-              if (roleChanged && record.role === "admin" && (yield* otherAdmins(userId)) === 0) {
-                return yield* new LastAdmin();
-              }
+                if (roleChanged && actorId === userId) {
+                  return yield* new CannotChangeOwnRole();
+                }
 
-              yield* sql`
-                update users set email = ${email}, display_name = ${displayName ?? record.displayName}, role = ${role}
+                if (roleChanged && record.role === "admin" && (yield* otherAdmins(userId)) === 0) {
+                  return yield* new LastAdmin();
+                }
+
+                yield* sql`
+                update users set email = ${email}, display_name = ${displayName ?? record.displayName}, role = ${role},storage_allowance_bytes=${allowance}
                 where id = ${userId}
               `;
 
-              return changedFields([
-                ["Name", displayName !== undefined && shown.displayName !== displayName],
-                ["Email", record.email !== email],
-                ["Role", roleChanged],
-              ]);
-            }),
-          ),
+                return changedFields([
+                  ["Name", displayName !== undefined && shown.displayName !== displayName],
+                  ["Email", record.email !== email],
+                  ["Role", roleChanged],
+                  ["StorageAllowance", record.storageAllowanceBytes !== allowance],
+                ]);
+              }),
+            ),
         ),
         setPasswordHash: Effect.fn("UserStore.setPasswordHash")(({ userId, passwordHash }) =>
           write(

@@ -33,7 +33,7 @@ export const UserHandlers = UserRpcs.toLayer(
         }).pipe(rpcStorage),
       UpdateUser: (input) =>
         edit.pipe(
-          Effect.flatMap((actions) => actions.update(input)),
+          Effect.flatMap((actions) => actions.update({ ...input, displayName: input.displayName })),
           rpcStorage,
         ),
       SetUserPassword: ({ userId, password }) =>

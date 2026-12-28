@@ -8,6 +8,7 @@ import {
   addressUnder,
   LibraryItem,
   libraryFileAddress,
+  LibraryVersionOutOfDate,
   type LibrarySave,
 } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -103,10 +104,11 @@ const makeSaveText = Effect.gen(function* () {
     { owner, item, path }: TextPlace,
     change: (latest: LatestText) => Effect.Effect<string | null, E>,
   ) {
-    const { shown, versions } = yield* api
+    const readItem = api
       .request(owner, (client) => client("LibraryItem", { item }))
       .pipe(Effect.retry({ schedule: reconnecting, while: mayPass }));
 
+    const { shown, versions } = yield* readItem;
     const { version, kind } = versions[0];
     const current = shown.files.find((file) => file.path === path);
 
@@ -125,7 +127,9 @@ const makeSaveText = Effect.gen(function* () {
     });
 
     if (text === null) {
-      return version;
+      const latest = (yield* readItem).versions[0].version;
+
+      return latest === version ? version : yield* new LibraryVersionOutOfDate({ latest });
     }
 
     const file = new File([text], path.split("/").at(-1) ?? path);

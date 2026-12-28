@@ -196,6 +196,7 @@ test("[deterministic] the pairing command copies over plain HTTP, where browsers
 }) => {
   await browser.addInitScript("delete Navigator.prototype.clipboard");
   await app.open("/fleet/pair");
+  await screen.getByRole("radio", { name: "Yes", exact: true }).check();
   await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
   await screen.getByRole("button", { name: "Copy command", exact: true }).click();
   await expect(screen.getByText("Copied the command", { exact: true })).toBeVisible();
@@ -213,11 +214,20 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   const purpose = screen.getByRole("combobox", { name: "Purpose", exact: true });
   const repositories = screen.getByRole("switch", { name: "Repositories", exact: true });
   const sessions = screen.getByRole("switch", { name: "Agent sessions", exact: true });
+  const create = screen.getByRole("button", { name: "Create pairing code", exact: true });
+  const no = screen.getByRole("radio", { name: "No", exact: true });
   await expect(repositories).toBeChecked();
+  await expect(create).toBeDisabled();
+  await expect(create).toHaveAttribute("aria-describedby", "sessions-required");
+  await purpose.selectOption("Development");
+  await expect(screen.getByRole("radio", { name: "Yes", exact: true })).not.toBeChecked();
+  await expect(no).not.toBeChecked();
+  await no.check();
   await purpose.selectOption("Server");
+  await expect(no).toBeChecked();
   await expect(repositories).not.toBeChecked();
   await repositories.click();
-  await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
+  await create.click();
 
   const readInvitation = async () =>
     (await browser.locator("code").allTextContents())

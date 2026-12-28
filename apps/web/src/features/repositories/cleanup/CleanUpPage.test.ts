@@ -1,10 +1,12 @@
-import { DateTime } from "effect";
+import { DateTime, Effect, Exit } from "effect";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator, Story } from "effect/ui/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { RunId, type BatchDetail } from "@fleetfrog/protocol/domain/activity";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
   checkoutWith,
@@ -13,11 +15,14 @@ import {
   mainGit,
   repository,
 } from "../../actions/testActionTargets.ts";
-import { batchId, button, live } from "../../cleanup/testCleanupDialog.ts";
+import { batchId, button, connectedFleet, live } from "../../cleanup/testCleanupDialog.ts";
+import { clean } from "../../cleanup/testInspections.ts";
 import { revealSearch } from "../../overview/revealSearch.ts";
 import { CleanUpPage, focusStep } from "./CleanUpPage.ts";
 import { afterCleanup, MeasureCopies } from "./measureCopies.ts";
-import { FollowCleanup } from "./ReviewRemoval.ts";
+
+import type { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
+import type { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
 assert(machine.connection._tag === "Online");
 
@@ -34,7 +39,7 @@ const online = {
   },
 };
 
-test("one click selects finished worktrees and leaves main copies for manual selection", () => {
+function folders() {
   const measuredAt = machine.pairedAt;
 
   const git = {
@@ -66,13 +71,20 @@ test("one click selects finished worktrees and leaves main copies for manual sel
     },
   }));
 
+  return {
+    snapshot: { ...fleet, machines: [online], repositories: [{ ...repository, checkouts }] },
+    sizes,
+    measuredAt,
+  };
+}
+
+test("one click selects finished worktrees and leaves main copies for manual selection", () => {
+  const { snapshot, sizes, measuredAt } = folders();
+
   const scene = HtmlScene.start(CleanUpPage, {
     route: AppRoute.CleanUp({ search: { machine: machine.id, show: "finished" } }),
   })
-    .loaded(
-      "hub",
-      live({ ...fleet, machines: [online], repositories: [{ ...repository, checkouts }] }),
-    )
+    .loaded("hub", live(snapshot))
     .click(button("Measure 1 machine"))
     .resolve(focusStep, { found: true })
     .resolve(MeasureCopies, {
@@ -141,39 +153,12 @@ test("an incomplete or failed scan offers a retry without using yesterday's size
   assert(!scene.query(Locator.text("0 folders")));
 });
 
-test("closing a running review follows removals until the list reflects the result", () => {
-  const page = Story.start(CleanUpPage, { route: AppRoute.CleanUp({ search: {} }) })
-    .loaded("hub", live({ ...fleet, machines: [online] }))
-    .send({ _tag: "Started", ids: [machine.id] })
-    .resolve(focusStep, { found: true })
-    .keepPending(Router.PatchSearch)
-    .resolve(MeasureCopies, {
-      _tag: "Measured",
-      machineId: machine.id,
-      measuredAt: machine.pairedAt,
-      incomplete: false,
-      checkouts: ["kept", "removed"].map((path) => ({
-        path,
-        bytes: 1,
-        rebuildableBytes: 0,
-        changedAt: null,
-        incomplete: false,
-      })),
-    })
-    .send({ _tag: "ClosedReview", submitted: true, completed: [], watch: batchId })
-    .resolve(focusStep, { found: true })
-    .resolve(FollowCleanup, [{ machineId: machine.id, path: "removed", builds: false }]);
+test("cleanup drops removed copies, keeps skipped ones and subtracts the remaining build folders", () => {
+  const [original] = folders().sizes;
+  assert(original);
 
-  const scan = page.model.scans[0]?.result;
-  assert(scan?._tag === "Measured");
-  assert.deepEqual(
-    scan.checkouts.map((item) => item.path),
-    ["kept"],
-  );
-});
-
-test("returning from results drops successful removals and keeps skipped and cleared folders", () => {
   const base = {
+    ...original,
     bytes: 100,
     privateBytes: 70,
     rebuildableBytes: 20,
@@ -198,8 +183,13 @@ test("returning from results drops successful removals and keeps skipped and cle
       },
     ],
     [
-      { machineId: machine.id, path: "removed", builds: false },
-      { machineId: machine.id, path: "cleared", builds: true },
+      { machineId: machine.id, path: "removed", target: original.cleanup, folders: [] },
+      {
+        machineId: machine.id,
+        path: "cleared",
+        target: original.cleanup,
+        folders: [...original.rebuildableFolders, { path: "dist", stamp: "other" }],
+      },
     ],
   );
 
@@ -239,4 +229,179 @@ test("a checkout outside the measured disk is listed separately from failures", 
   assert(!scene.query(button("Try again")));
   assert(!scene.query(Locator.text("0 folders")));
   assert(scene.query(button("Back to Measure")));
+});
+
+const chooseBuilds = Effect.gen(function* () {
+  const { snapshot, sizes, measuredAt } = folders();
+  const { context, next, write } = yield* connectedFleet(snapshot);
+
+  const play = yield* HtmlPlay.make(CleanUpPage, {
+    route: AppRoute.CleanUp({ search: { machine: machine.id } }),
+  }).pipe(
+    Effect.provide(Router.PatchSearch.toLayer(() => Effect.succeed("navigated" as const))),
+    Effect.provide(context),
+  );
+
+  const reply = Effect.fnUntraced(function* (
+    tag: "StartBatch" | "InspectCheckout" | "MeasureCopies",
+    value: CopyScan | InspectionResult | { batchId: typeof batchId },
+  ) {
+    const request = yield* next;
+    assert.equal(request.tag, tag);
+    yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.succeed(value) });
+    yield* TestHost.settle.pipe(Effect.provide(context));
+  });
+
+  const measurement = {
+    _tag: "Measured" as const,
+    machineId: machine.id,
+    measuredAt,
+    incomplete: false,
+    checkouts: sizes,
+  };
+
+  yield* play.click(button("Measure 1 machine"));
+  yield* reply("MeasureCopies", measurement);
+  yield* play.click(button("Clear build files"));
+  const main = HtmlLocator.role("checkbox", { name: /shop/ });
+
+  return { play, main, reply, write, next, measurement, context };
+});
+
+test(
+  "Clear returns keyboard focus to the last selected folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, main } = yield* chooseBuilds;
+      yield* play.click(HtmlLocator.role("checkbox", { name: /feature/ }));
+      yield* play.click(main);
+      yield* play.focus(button("Clear"));
+      yield* play.click(button("Clear"));
+      yield* play.expect(main).toBeFocused();
+    }),
+  ),
+);
+
+function clearedBuildFiles(startedAt: DateTime.Utc, finishedAt: DateTime.Utc): BatchDetail {
+  const path = "/src/shop";
+
+  return {
+    batch: {
+      id: batchId,
+      kind: "CleanUp",
+      scope: { _tag: "Machine", machineName: "studio" },
+      requestedAt: startedAt,
+      finishedAt,
+      counts: {
+        Queued: 0,
+        Running: 0,
+        Succeeded: 1,
+        Failed: 0,
+        Skipped: 0,
+        Cancelled: 0,
+        Interrupted: 0,
+        MachineOffline: 0,
+      },
+      machineNames: ["studio"],
+      requestedBy: null,
+    },
+    runs: [
+      {
+        output: [],
+        run: {
+          id: RunId.make("aaaaaaaa-0000-4000-8000-000000000079"),
+          batchId,
+          machineName: "studio",
+          repositoryKey: repository.key,
+          repositoryName: "shop",
+          machineId: machine.id,
+          path,
+          request: {
+            _tag: "ClearRebuildable",
+            path,
+            folders: [{ path: "target", stamp: "build" }],
+          },
+          state: {
+            _tag: "Finished",
+            startedAt,
+            finishedAt,
+            outcome: { _tag: "Succeeded", result: { _tag: "RebuildableCleared" } },
+          },
+        },
+      },
+    ],
+  };
+}
+
+for (const timing of ["before", "after"] as const) {
+  test(
+    `deleted files disappear when the rescan arrives ${timing} the cleanup result`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, main, reply, write, next, measurement, context } = yield* chooseBuilds;
+        yield* play.click(main);
+        yield* play.click(button("Review 1 folder"));
+        yield* reply("InspectCheckout", { _tag: "Inspected", inspection: clean });
+        yield* play.click(button("Delete 1 build folder"));
+        yield* reply("StartBatch", { batchId });
+        assert.equal((yield* next).tag, "WatchBatch");
+        yield* play.click(button("Close"));
+        const watch = yield* next;
+        assert.equal(watch.tag, "WatchBatch");
+        yield* play.click(button("Rescan"));
+        const measuredAt = DateTime.add(measurement.measuredAt, { seconds: 1 });
+        const rescan = reply("MeasureCopies", { ...measurement, measuredAt });
+
+        if (timing === "before") {
+          yield* rescan;
+          yield* play.expect(main).toBeDisabled(false);
+        }
+
+        const finishedAt = DateTime.add(measuredAt, { seconds: 1 });
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: watch.id,
+          values: [clearedBuildFiles(measurement.measuredAt, finishedAt)],
+        });
+        yield* TestHost.settle.pipe(Effect.provide(context));
+
+        if (timing === "after") {
+          yield* rescan;
+        }
+
+        yield* play.expect(main).toBeDisabled();
+      }),
+    ),
+  );
+}
+
+test("a finished cleanup leaves rebuilt files from a newer scan alone", () => {
+  const { sizes, measuredAt } = folders();
+  const [use] = sizes;
+  assert(use);
+
+  const rebuilt = { ...use, rebuildableFolders: [{ path: "target", stamp: "rebuilt" }] };
+
+  const result = {
+    _tag: "Measured" as const,
+    machineId: machine.id,
+    incomplete: false,
+    measuredAt,
+    checkouts: [rebuilt],
+  };
+
+  const [scan] = afterCleanup(
+    [{ machineId: machine.id, result, elapsed: 1, skipped: [] }],
+    [
+      {
+        machineId: machine.id,
+        path: use.path,
+        target: use.cleanup,
+        folders: use.rebuildableFolders,
+      },
+    ],
+  );
+
+  assert.deepEqual(scan?.result, result);
 });

@@ -89,12 +89,12 @@ testOwner(
 
     await browser.goto(`${fleet.url}/fleet/pair`);
 
-    const sessions = screen.getByRole("switch", { name: "Agent sessions" });
+    const keepLocal = screen.getByRole("radio", { name: "No", exact: true });
 
-    await sessions.click();
-    await expect(sessions).not.toBeChecked();
+    await keepLocal.check();
+    await expect(keepLocal).toBeChecked();
     await updateHub({ fleet, browser, screen });
-    await expect(sessions).not.toBeChecked();
+    await expect(keepLocal).toBeChecked();
     expect(await runsOldVersion(browser)).toBe(true);
   },
 );

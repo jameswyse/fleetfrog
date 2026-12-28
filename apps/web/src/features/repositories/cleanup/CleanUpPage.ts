@@ -1,4 +1,4 @@
-import { DateTime, Predicate, Schema, Stream } from "effect";
+import { Predicate, Schema, Stream } from "effect";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Check } from "lucide";
@@ -21,7 +21,7 @@ import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { fileSize } from "../folderSize.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
-import { folderList, initialOpen, repoGroups } from "./FolderSizes.ts";
+import { folderList, folderRef, initialOpen, repoGroups, repoRef } from "./FolderSizes.ts";
 import {
   afterCleanup,
   finishedScan,
@@ -30,8 +30,8 @@ import {
   Scan,
   scanStatus,
 } from "./measureCopies.ts";
-import { Completed, FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
-import { Choice, choice } from "./selection.ts";
+import { FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
+import { Choice, Completed, choice } from "./selection.ts";
 
 const Message = UiSchema.TaggedEnum({
   Picked: { machineId: MachineId },
@@ -45,11 +45,14 @@ const Message = UiSchema.TaggedEnum({
   Expanded: { keys: Schema.Array(Schema.String) },
   Toggled: { id: Schema.String, open: Schema.Array(Schema.String) },
   Selected: { ids: Schema.Array(Schema.String), open: Schema.Array(Schema.String) },
+  ClearedSelection: {
+    repo: Schema.NullOr(Schema.String),
+    folder: Schema.NullOr(Schema.Struct({ machineId: MachineId, path: Schema.String })),
+  },
   Reviewed: { items: Schema.Array(Choice), open: Schema.Array(Schema.String) },
   ClosedReview: reviewClosed,
   ClearedFolders: {
     completed: Schema.Array(Completed),
-    scans: Schema.Record(Schema.String, Schema.Finite),
   },
   Searched: { query: Schema.String },
   FocusedSearch: {},
@@ -187,6 +190,17 @@ export const CleanUpPage = Html.component({
             : [...$.model.ids, id],
         }),
       Selected: ($, { ids, open }) => $.evolve({ ids, open }),
+      ClearedSelection: ($, { repo, folder }) => {
+        const focus =
+          repo && !folder
+            ? HtmlCommand.focus(repoRef.at(repo), () => Component.noop)
+            : HtmlCommand.focus(
+                folder ? folderRef(folder.machineId, folder.path) : searchRef,
+                () => Component.noop,
+              );
+
+        return $.evolve({ ids: [] }).run(focus);
+      },
       Reviewed: ($, { items, open }) => $.evolve({ review: items, open }).run(focusStep),
       ClosedReview: ($, { submitted, completed, watch }) => {
         const next = $.evolve({
@@ -195,25 +209,17 @@ export const CleanUpPage = Html.component({
           scans: afterCleanup($.model.scans, completed),
         });
 
-        const scans = Object.fromEntries(
-          $.model.scans.flatMap(({ machineId, result }) =>
-            result?._tag === "Measured"
-              ? [[machineId, DateTime.toEpochMillis(result.measuredAt)]]
-              : [],
-          ),
-        );
-
         return watch
           ? next.run(
               focusStep,
-              FollowCleanup.make({ batchId: watch }).pipe(
-                Command.map((items) => Message.ClearedFolders({ completed: items, scans })),
+              FollowCleanup.make({ batchId: watch, items: $.model.review ?? [] }).pipe(
+                Command.map((items) => Message.ClearedFolders({ completed: items })),
               ),
             )
           : next.run(focusStep);
       },
-      ClearedFolders: ($, { completed, scans }) =>
-        $.evolve({ scans: afterCleanup($.model.scans, completed, scans) }),
+      ClearedFolders: ($, { completed }) =>
+        $.evolve({ scans: afterCleanup($.model.scans, completed) }),
       Searched: ($, { query }) =>
         $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
@@ -383,6 +389,7 @@ export const CleanUpPage = Html.component({
       const selectedItems: Choice[] = [];
       const suggested: string[] = [];
       let hidden = 0;
+      const visibleSelections = new Map<string, Choice>();
 
       for (const [copy, item] of choices) {
         if (Predicate.isString(item)) {
@@ -393,6 +400,7 @@ export const CleanUpPage = Html.component({
           selectedItems.push(item);
 
           if (visible.has(copy)) {
+            visibleSelections.set(item.id, item);
             const key = copy.repository.key;
             selectedPerRepo.set(key, (selectedPerRepo.get(key) ?? 0) + 1);
           } else {
@@ -407,6 +415,9 @@ export const CleanUpPage = Html.component({
           suggested.push(item.id);
         }
       }
+
+      const lastVisible = ids.findLast((id) => visibleSelections.has(id));
+      const visibleSelection = lastVisible ? visibleSelections.get(lastVisible) : undefined;
 
       const summariseMachines =
         scans.length > 1 &&
@@ -604,7 +615,13 @@ export const CleanUpPage = Html.component({
                 ),
               Button(h, {
                 tone: "quiet",
-                onPress: Message.Selected({ ids: [], open: openKeys }),
+                onPress: Message.ClearedSelection({
+                  repo: visibleSelection?.target.repositoryKey ?? null,
+                  folder:
+                    visibleSelection && open.has(visibleSelection.target.repositoryKey)
+                      ? { machineId: visibleSelection.machineId, path: visibleSelection.path }
+                      : null,
+                }),
               }).children("Clear"),
               Button(h, {
                 tone: "primary",

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { DateTime, Effect, Redacted, type Schema } from "effect";
 import { assert, test } from "ubqtest";
 
+import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
@@ -60,8 +61,8 @@ test(
   "only an admin can propose user changes and the approval page takes the password",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, ask, run, approve, page, read } = yield* setup;
-      const create = { ...identity, setPassword: true };
+      const { hub, owner, ask, run, approve, page, read } = yield* setup;
+      const create = { ...identity, setPassword: true, storageAllowanceBytes: 1234 };
       const credential = Redacted.make("orchard-account-passphrase");
 
       for (const extra of [{ role: "admin" }, { password: "unsafe" }]) {
@@ -79,6 +80,7 @@ test(
       const user = (yield* hub.users.records).find((u) => u.email === identity.email);
       assert(user?.passwordHash);
       assert.equal(user.role, "user");
+      assert.equal(user.storageAllowanceBytes, 1234);
 
       const visible = JSON.stringify([
         yield* read("users"),
@@ -89,6 +91,35 @@ test(
       assert(!visible.includes(user.passwordHash));
       assert(!visible.includes(Redacted.value(credential)));
       const userId = user.id;
+
+      const removeLimit = yield* ask("users", "UpdateUser", {
+        userId,
+        email: identity.email,
+        storageAllowanceBytes: null,
+      });
+
+      assert.equal((yield* hub.users.find(userId)).storageAllowanceBytes, 1234);
+      assert.equal((yield* page.approve(removeLimit.id, removeLimit.revision))._tag, "Finished");
+      assert.equal((yield* hub.users.find(userId)).storageAllowanceBytes, null);
+
+      const waitingEdit = yield* ask("users", "UpdateUser", {
+        userId,
+        ...identity,
+        storageAllowanceBytes: 0,
+      });
+
+      yield* hub.dashboard.UpdateUser(
+        {
+          userId,
+          ...identity,
+          email: Email.make(identity.email),
+          role: "user",
+          storageAllowanceBytes: 2000,
+        },
+        { headers: { cookie: owner } },
+      );
+      assert.equal((yield* page.approve(waitingEdit.id, waitingEdit.revision))._tag, "Waiting");
+      assert.equal((yield* hub.users.find(userId)).storageAllowanceBytes, 2000);
       const reset = yield* ask("users", "SetUserPassword", { userId, resetPassword: true });
 
       const edit = yield* ask("users", "UpdateUser", {
@@ -98,6 +129,7 @@ test(
       });
 
       assert.equal((yield* page.approve(edit.id, edit.revision))._tag, "Finished");
+      assert.equal((yield* hub.users.find(userId)).storageAllowanceBytes, 2000);
       assert.equal(
         (yield* approve({ id: reset.id, revision: reset.revision, credential }))._tag,
         "Waiting",
@@ -145,9 +177,15 @@ test(
   "pairing gives only the deciding browser the endpoint and never returns the code",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, ask, approve, page } = yield* setup;
+      const { hub, ask, approve, page, run } = yield* setup;
       const code = "browser-only-code";
       const tokenHash = createHash("sha256").update(code).digest("hex");
+
+      const missing = { purpose: "development", features: { repositories: true } };
+      assert.equal(
+        (yield* Effect.flip(run("pairing", "PairMachine", missing)))._tag,
+        "InvalidAction",
+      );
 
       const { id, revision } = yield* ask("pairing", "PairMachine", {
         purpose: "development",

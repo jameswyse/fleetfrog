@@ -15,7 +15,7 @@ import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 export type MachineRemoval = Extract<ApprovalFindings, { _tag: "RemoveMachine" }>;
 
 export const removalNote = ({ machine }: MachineRemoval) =>
-  `You can't undo this. To use ${machine} with FleetFrog again, you have to pair it again. It then starts with the default settings, including collecting sessions from every coding agent.`;
+  `You can't undo this. To use ${machine} with FleetFrog again, you have to pair it again. You choose whether to send its sessions.`;
 
 export function machineFacts({ machine, hostname, online, lastSeenAt }: MachineRemoval) {
   const lastSeen = lastSeenAt === null ? "Never" : dateAndTime.format(DateTime.toDate(lastSeenAt));

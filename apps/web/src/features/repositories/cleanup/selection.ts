@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate, Schema } from "effect";
+import { Array as Arr, Predicate, Schema, Struct } from "effect";
 
 import { plural } from "#/ui/plural.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
@@ -27,6 +27,11 @@ export const Choice = Schema.Struct({
   folders: Schema.Array(BuildFolder),
 });
 export type Choice = typeof Choice.Type;
+
+export const Completed = Schema.Struct(
+  Struct.pick(Choice.fields, ["machineId", "path", "target", "folders"]),
+);
+export type Completed = typeof Completed.Type;
 
 export function choice(copy: Copy, { builds }: { builds: boolean }): Choice | string {
   const { machine, checkout, repository } = copy;

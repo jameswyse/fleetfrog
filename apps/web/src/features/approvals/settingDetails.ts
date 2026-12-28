@@ -11,6 +11,7 @@ import {
   exeDevGuide,
   flyGuide,
 } from "../settings/connections/credentialGuide.ts";
+import { describeAllowance } from "../settings/library/storageAllowance.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -281,6 +282,12 @@ export function settingDetails(review: Review) {
         ["Name", change.input.displayName],
         ["Email", change.input.email],
         ["Role", "User"],
+        ...(change.input.storageAllowanceBytes === undefined ||
+        change.input.storageAllowanceBytes === null
+          ? []
+          : [
+              ["Library allowance", describeAllowance(change.input.storageAllowanceBytes)] as const,
+            ]),
         ...(!change.input.setPassword ? [["Password", "None"] as const] : []),
       ]);
 
@@ -293,13 +300,28 @@ export function settingDetails(review: Review) {
         ["email", "Email"],
       ] as const) {
         const before = previous?.[field];
-        const next = change.input[field];
+        const next = change.input[field] ?? before;
+
+        if (next === undefined) {
+          continue;
+        }
 
         if (before === next) {
           rows.push([label, next, "quiet"]);
         } else {
           rows.unshift([label, before ? changeTo(before, next) : next, "changed"]);
         }
+      }
+
+      const allowance = change.input.storageAllowanceBytes;
+      const before = previous?.storageAllowanceBytes ?? null;
+
+      if (allowance !== undefined && allowance !== before) {
+        rows.unshift([
+          "Library allowance",
+          changeTo(describeAllowance(before), describeAllowance(allowance)),
+          "changed",
+        ]);
       }
 
       if (previous?.role === "admin") {

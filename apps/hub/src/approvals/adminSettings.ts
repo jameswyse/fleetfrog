@@ -13,6 +13,7 @@ import { describeUser, UserStore, type UserRecord } from "../auth/userStore.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
 import { settingsPage, revisionOf } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { libraryStorageByUser } from "../library/libraryBytes.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { distinguishingPrefix, showUnseen } from "./untrustedText.ts";
 
@@ -102,6 +103,7 @@ export const adminSettings = Effect.gen(function* () {
 
     return {
       userId,
+      storageAllowanceBytes: record.storageAllowanceBytes,
       email,
       displayName,
       displayNameFromProvider,
@@ -118,7 +120,7 @@ export const adminSettings = Effect.gen(function* () {
         s.settings,
         s.icon,
         s.records.map(
-          ({ id, role, email, displayName, passwordHash, oidc, providerName, tailscaleLogin }) => [
+          ({
             id,
             role,
             email,
@@ -127,6 +129,17 @@ export const adminSettings = Effect.gen(function* () {
             oidc,
             providerName,
             tailscaleLogin,
+            storageAllowanceBytes,
+          }) => [
+            id,
+            role,
+            email,
+            displayName,
+            passwordHash,
+            oidc,
+            providerName,
+            tailscaleLogin,
+            storageAllowanceBytes,
           ],
         ),
       ]);
@@ -143,12 +156,17 @@ export const adminSettings = Effect.gen(function* () {
       const origin = yield* currentOrigin;
       const { passwords, provider, tailscale, oidc, gravatar } = saved.settings;
 
+      const storage = area === "users" ? yield* libraryStorageByUser("all") : undefined;
+
       const current =
         area === "users"
           ? {
               self: owner,
               passwords,
-              users: saved.records.map((record) => visible(record, saved.settings)),
+              users: saved.records.map((record) => ({
+                ...visible(record, saved.settings),
+                storageUsedBytes: storage?.get(record.id)?.used ?? 0,
+              })),
               manage: origin + "/settings/authentication/users",
             }
           : {
@@ -316,6 +334,7 @@ export const adminSettings = Effect.gen(function* () {
             problem = "Change an admin’s email in Settings → Users.";
           } else if (
             user.displayNameFromProvider &&
+            change.input.displayName !== undefined &&
             change.input.displayName !== user.displayName
           ) {
             problem = "The sign-in provider manages this name.";

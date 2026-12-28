@@ -27,6 +27,7 @@ const accountFields = {
   Password: "password",
   Provider: "OpenID Connect sign-in",
   Tailscale: "Tailscale sign-in",
+  StorageAllowance: "Library storage allowance",
 } satisfies Record<AccountField, string>;
 
 const oidcFields = {

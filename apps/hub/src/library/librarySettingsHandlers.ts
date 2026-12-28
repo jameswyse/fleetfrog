@@ -1,7 +1,12 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { LibrarySettingsRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  CurrentViewer,
+  Forbidden,
+  LibrarySettingsRpcs,
+  UserNotFound,
+} from "@fleetfrog/protocol/dashboard/rpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -9,6 +14,7 @@ import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { LibrarySettingsStore, saveLibrarySettings } from "../settings/librarySettingsStore.ts";
 import { readInstalled } from "./installedLibrary.ts";
+import { libraryStorageByUser } from "./libraryBytes.ts";
 import { readStatus } from "./libraryHandlers.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 
@@ -28,6 +34,18 @@ export const LibrarySettingsHandlers = LibrarySettingsRpcs.toLayer(
     }).pipe(Effect.catchTag("LibraryUnavailable", () => Effect.succeed(null)));
 
     return {
+      ReadLibraryStorage: ({ userId }) =>
+        Effect.gen(function* () {
+          const viewer = yield* CurrentViewer;
+
+          if (viewer._tag !== "SignedIn" || (viewer.role !== "admin" && viewer.userId !== userId)) {
+            return yield* new Forbidden();
+          }
+
+          const usage = (yield* libraryStorageByUser(userId)).get(userId);
+
+          return usage ?? (yield* new UserNotFound({ userId }));
+        }).pipe(rpcStorage),
       ReadLibraryUsage: () =>
         Effect.gen(function* () {
           const status = yield* readStatus;

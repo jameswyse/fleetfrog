@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { testDashboard } from "#/rpc/testDashboard.ts";
+import { testDashboard, admin } from "#/rpc/testDashboard.ts";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -30,7 +30,7 @@ const openSettings = Effect.fnUntraced(function* (
     ),
   );
 
-  const play = yield* HtmlPlay.make(LibrarySettings, { owner: "tester" }).pipe(
+  const play = yield* HtmlPlay.make(LibrarySettings, { owner: admin.id, admin: true }).pipe(
     Effect.provide(context),
   );
 
@@ -41,7 +41,12 @@ const openSettings = Effect.fnUntraced(function* (
 
     return {
       payload: request.payload,
-      answer: (exit: Exit.Exit<void | typeof LibraryUsage.Type, StorageUnavailable>) =>
+      answer: (
+        exit: Exit.Exit<
+          void | typeof LibraryUsage.Type | { used: number; storageAllowanceBytes: number | null },
+          StorageUnavailable
+        >,
+      ) =>
         write({ _tag: "Exit", clientId: 0, requestId: request.id, exit }).pipe(
           Effect.andThen(TestHost.settle),
         ),
@@ -68,8 +73,50 @@ const openSettings = Effect.fnUntraced(function* (
     }),
   );
 
+  const storage = yield* next("ReadLibraryStorage");
+  yield* storage.answer(
+    Exit.succeed({ used: gigabytes(12.5), storageAllowanceBytes: gigabytes(12.6) }),
+  );
+  yield* play.expect(Locator.text("12.5 GB of 12.6 GB")).toExist();
+
   return { play, shown, locked, setLimit, next };
 });
+
+test(
+  "a user sees only their own Library use, with no hub controls",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, write, hub } = yield* testDashboard;
+
+      const context = yield* Layer.build(
+        Layer.mergeAll(
+          Reactivity.layer,
+          Layer.mock(Hub, hub),
+          Layer.mock(OwnerClient, {
+            request: () => Effect.die("unexpected missing files request"),
+          }),
+        ),
+      );
+
+      const play = yield* HtmlPlay.make(LibrarySettings, { owner: admin.id, admin: false }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* TestHost.settle;
+      const request = yield* Queue.take(requests);
+      assert.equal(request.tag, "ReadLibraryStorage");
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.succeed({ used: gigabytes(3), storageAllowanceBytes: null }),
+      });
+      yield* play.expect(Locator.text("3 GB · Unlimited")).toExist();
+      yield* play.expect(Locator.text("Maximum upload size")).toBeAbsent();
+      assert.equal(yield* Queue.size(requests), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "the size can't change again until its save is answered, and a refused size goes back",
@@ -101,6 +148,8 @@ test(
       assert.equal(shown(), "5");
 
       yield* TestClock.adjust("30 seconds");
+      const personal = yield* next("ReadLibraryStorage");
+      yield* personal.answer(Exit.succeed({ used: 0, storageAllowanceBytes: null }));
       const reading = yield* next("ReadLibraryUsage");
       yield* reading.answer(Exit.fail(new StorageUnavailable()));
       assert.equal(shown(), "5");
