@@ -5,6 +5,11 @@ import { McpProtocol } from "effect/ai";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import {
+  deletionAreas,
+  fleetAreas,
+  requestsArea,
+} from "@fleetfrog/protocol/dashboard/clientActions";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -705,16 +710,10 @@ test(
         "actions-run",
         "target",
         "revision",
-        "pull",
         "scanning",
-        "batch",
-        "inspection",
-        "requests",
-        "delete-project",
-        "delete-record",
-        "delete-session",
-        "library-item",
-        "library-version",
+        ...fleetAreas,
+        ...deletionAreas,
+        requestsArea,
       ]);
 
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);

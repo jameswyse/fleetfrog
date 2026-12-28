@@ -40,7 +40,7 @@ Anyone who can open the project can read what you record or report, so leave out
 
 - Give the link that comes with each session, prompt or file, so they can open it. A saved file's link opens its newest version and updates while it's open. When the exact version matters, such as one you tested, give the link beside that result, or call \`library-show\` with \`version\` and give its link. To put a saved file in the chat, call \`library-display\`.
 - For what someone said, call \`sessions-search\` with \`saidBy\` set to \`person\`, and compare \`at\` to find the latest. Set \`from\` and \`to\` when you know roughly when it was.
-- For cost, \`usage-show\` ranks sessions and \`sessions-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on.
+- For cost, \`usage-show\` ranks sessions and \`sessions-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on and, with repo and machine access, how busy the machine was.
 - For what fails, is denied or repeats, or how agents and models compare, \`insights-show\` counts it across sessions. Give the unknown count with any rate. To see why, \`insights-failures\` counts the reasons, with an example of each, and lists the calls.
 - Use \`repos-local\` to check where work is still uncommitted or unpushed. If you find the work on another machine, tell the person which machine has it before continuing. Use \`repos-pulls\` for open pull requests.
 - For machines, their disks and whether they're connected, call \`machines-list\`. For what's left of each plan, call \`limits-show\`.
@@ -54,6 +54,10 @@ Use \`actions-list\` and \`actions-run\` only for changes the person asked for. 
 3. Call \`actions-run\` with the action, the \`revision\` and the input. If something changed since you looked, list it again and check it before you retry.
 4. If it returns a batch, list the \`batch\` area with that ID until it finishes, then report what failed or was skipped as well as what worked, and where anything you moved went. If it returns an \`inspectionId\`, list the \`inspection\` area with it for what that copy holds.
 5. If it returns a link, nothing has changed yet. Give the person the link and a short line saying what approving it will do, and what they couldn't get back. The page checks again when they open it, so it can list more than you saw. Later, list the \`requests\` area with that ID to see what they decided.
+
+To clone a GitHub repo that no machine has yet, list \`clone\` with \`github:owner/repo\` as the target.
+
+To free up disk space, run \`disk-use\` on the machine to measure it, which can take several minutes. List \`disk-use\` until it finishes, then list \`disk-use-copies\` for the largest repo folders. Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied. You can't clear build files and keep the code, but the person can in **Repos → Clean up**.
 
 If \`actions-run\` is missing or refused, the person can allow it for this client in **Settings › Clients**. Tell them which access it needs.
 
