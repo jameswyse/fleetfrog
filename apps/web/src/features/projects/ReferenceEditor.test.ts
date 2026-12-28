@@ -26,18 +26,18 @@ function pendingChange(scene: HtmlScene.Steps<typeof ReferenceEditor>) {
 test("Jira project and board links retain their separate destinations", () => {
   const project = start()
     .type(HtmlLocator.role("textbox", { name: "Title" }), "Planning")
-    .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } });
+    .emitted({ _tag: "ChangedDraft", dirty: true });
 
   const field = HtmlLocator.role("textbox", { name: "Jira project or board URL" });
   project
     .type(field, "https://user@garden.atlassian.net/browse/APP")
-    .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } })
+    .emitted({ _tag: "ChangedDraft", dirty: true })
     .click("Save service");
   assert(project.query(Locator.and(field, Locator.attr("aria-invalid", "true"))));
   project
     .resolve(HtmlCommand.Focus, { found: true })
     .type(field, "https://garden.atlassian.net/browse/APP")
-    .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } })
+    .emitted({ _tag: "ChangedDraft", dirty: true })
     .click("Save service");
   assert.match(pendingChange(project), {
     _tag: "AddReference",
@@ -46,14 +46,14 @@ test("Jira project and board links retain their separate destinations", () => {
 
   const board = start()
     .type(HtmlLocator.role("textbox", { name: "Title" }), "Review")
-    .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } });
+    .emitted({ _tag: "ChangedDraft", dirty: true });
 
   board
     .type(
       field,
       "https://garden.atlassian.net/jira/software/projects/APP/boards/42?selectedIssue=APP-7",
     )
-    .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } })
+    .emitted({ _tag: "ChangedDraft", dirty: true })
     .click("Save service");
   assert.match(pendingChange(board), {
     _tag: "AddReference",
@@ -69,12 +69,12 @@ for (const path of [
   test("link a Jira project from " + path, () => {
     const scene = start()
       .type(HtmlLocator.role("textbox", { name: "Title" }), "Review")
-      .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } })
+      .emitted({ _tag: "ChangedDraft", dirty: true })
       .type(
         HtmlLocator.role("textbox", { name: "Jira project or board URL" }),
         "https://garden.atlassian.net/jira/" + path,
       )
-      .emitted({ _tag: "ChangedFeedback", edit: { _tag: "Idle" } })
+      .emitted({ _tag: "ChangedDraft", dirty: true })
       .click("Save service");
 
     assert.match(pendingChange(scene), {

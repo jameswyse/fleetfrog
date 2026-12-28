@@ -11,7 +11,7 @@ import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -423,6 +423,10 @@ export const UsageView = Html.component({
     }
 
     if (period === null || projectsLoading) {
+      if (project !== null) {
+        return page.children(paneLoadingMark(h, "Hub"));
+      }
+
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h, "Hub"));
     }
 
