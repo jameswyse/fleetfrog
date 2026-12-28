@@ -281,7 +281,7 @@ test(
       const update = dashboard("SavePageStorage", { item, change });
       assert.equal((yield* Effect.flip(update))._tag, "Denied");
       yield* setScripts(true);
-      assert.equal(yield* update, true);
+      assert.equal(yield* update, 1);
       const { address, storage } = yield* openInDashboard();
       assert.equal(storage?.item, item);
 
@@ -338,8 +338,8 @@ test(
       const set = (key: string) =>
         client("SavePageStorage", { item, change: { _tag: "Set", key, value: "a".repeat(16500) } });
 
-      assert.equal(yield* set("first"), true);
-      assert.equal(yield* set("second"), false);
+      assert.equal(yield* set("first"), 1);
+      assert.equal(yield* set("second"), null);
       const read = reader.client("LibraryItem", { item });
       assert.deepEqual(
         (yield* read).pageStorage?.map(([key]) => key),
@@ -353,7 +353,7 @@ test(
         "LibraryItemMissing",
       );
       yield* client("SavePageStorage", { item, change: { _tag: "Remove", key: "first" } });
-      assert.equal(yield* set("second"), true);
+      assert.equal(yield* set("second"), 3);
       yield* client("SavePageStorage", { item, change: { _tag: "Clear" } });
       assert.deepEqual((yield* read).pageStorage, []);
     }),

@@ -26,7 +26,7 @@ test(
   "an existing item starts with empty page storage",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* readPageStorage(owner, item), []);
+      assert.deepEqual(yield* readPageStorage(owner, item), { entries: [], revision: 0 });
     }).pipe(Effect.provide(upgrade)),
   ),
 );

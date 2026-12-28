@@ -504,12 +504,12 @@ export const libraryOperations = [
           ]);
         }
 
-        const saved = yield* client("SavePageStorage", {
+        const revision = yield* client("SavePageStorage", {
           item,
           change: { _tag: "Set", key: pageKey, value: pageValue },
         }).pipe(requestResult);
 
-        if (!saved) {
+        if (revision === null) {
           return yield* invalid([
             {
               argument: "pageValue",

@@ -36,7 +36,7 @@ test(
       const { port1, port2 } = new MessageChannel();
 
       const open = yield* queue
-        .receive({ _tag: "Open", port: port1 })
+        .receive({ _tag: "Open", port: port1, revision: 0 })
         .pipe(Effect.forkChild({ startImmediately: true }));
 
       const refresh = yield* client.idle.pipe(Effect.forkChild({ startImmediately: true }));

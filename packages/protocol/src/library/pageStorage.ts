@@ -22,6 +22,7 @@ export const SavePageStorage = Schema.Struct({ item: Id, change: PageChange });
 
 export const OpenPageStorage = Schema.Struct({
   type: Schema.Literal("fleetfrog-page-storage"),
+  revision: Schema.Int,
   item: Id,
 });
 

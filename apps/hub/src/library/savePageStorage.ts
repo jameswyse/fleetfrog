@@ -15,16 +15,17 @@ import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { libraryEditor } from "./libraryAccess.ts";
 
 const decode = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ entries: JsonColumn(PageEntries) })),
+  Schema.Array(Schema.Struct({ entries: JsonColumn(PageEntries), revision: Schema.Int })),
 );
 
 export const readPageStorage = Effect.fnUntraced(function* (owner: string, item: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql`select page_storage as entries from library_items
+  const [row] =
+    yield* sql`select page_storage as entries, page_storage_revision::float8 as revision from library_items
     where owner=${owner} and id=${item}`.pipe(Effect.flatMap(decode));
 
-  return row?.entries ?? [];
+  return row ?? { entries: [], revision: 0 };
 });
 
 export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
@@ -43,10 +44,11 @@ export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
 
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql`select page_storage as entries from library_items
+  const [row] =
+    yield* sql`select page_storage as entries, page_storage_revision::float8 as revision from library_items
     where owner=${caller.owner} and id=${item} and last_version>0 and trashed_at is null for update`.pipe(
-    Effect.flatMap(decode),
-  );
+      Effect.flatMap(decode),
+    );
 
   if (!row) {
     return yield* new LibraryItemMissing();
@@ -69,10 +71,11 @@ export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
   const encoded = JSON.stringify([...values]);
 
   if (Buffer.byteLength(encoded) > pageStorageLimit) {
-    return false;
+    return null;
   }
 
-  yield* sql`update library_items set page_storage=${encoded} where id=${item}`;
+  const revision = row.revision + 1;
+  yield* sql`update library_items set page_storage=${encoded}, page_storage_revision=${revision} where id=${item}`;
 
-  return true;
+  return revision;
 }, transaction);

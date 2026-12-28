@@ -978,7 +978,7 @@ testOwner(
       await expect(box).toBeChecked();
       assert.equal(await browser.evaluate(() => localStorage.getItem("primed")), null);
 
-      const release = Promise.withResolvers<void>();
+      let release = Promise.withResolvers<void>();
       const client = /\/client\/$/;
       await browser.route(client, async (route) => {
         if (route.request.postData?.includes("SavePageStorage")) {
@@ -1005,13 +1005,30 @@ testOwner(
       }
 
       await lastSave;
-      await browser.unroute(client);
       await expect(heading).toContainText("own file open");
       await expect(box).toBeChecked();
 
       assert.deepEqual(otherSite.requests, []);
       assert.equal(new URL(await browser.url()).pathname, new URL(address).pathname);
 
+      release = Promise.withResolvers<void>();
+
+      try {
+        await box.click();
+        await page.getByRole("link", { name: "About" }).click();
+        await expect(page.getByRole("status")).toHaveText("Loading page…");
+        const returning = browser.waitForResponse(/\/index\.html$/);
+        await browser.evaluate("history.back()");
+        await returning;
+        await expect(page.getByRole("status")).toHaveText("Loading page…");
+      } finally {
+        release.resolve();
+      }
+
+      await expect(heading).toContainText("own file open");
+      await expect(box).not.toBeChecked();
+      await browser.unroute(client);
+      await box.click();
       await page.getByRole("button", { name: "Next step" }).click();
       await expect(heading).toHaveText("Step 99");
 

@@ -15,7 +15,7 @@ const decodeChange = Schema.decodeUnknownOption(PageStorageMessage, { onExcessPr
 
 type FrameMessage =
   | typeof PageStorageMessage.Type
-  | { readonly _tag: "Open"; readonly port: MessagePort };
+  | { readonly _tag: "Open"; readonly port: MessagePort; readonly revision: number };
 
 const queues = new Map<string, ReturnType<typeof makeQueue>>();
 
@@ -27,7 +27,7 @@ export function makeQueue(
   const ordered = Semaphore.makeUnsafe(1);
   const pending = Semaphore.makeUnsafe(64);
   let users = 0;
-  let needsReload = false;
+  let latestRevision = 0;
   let lastSet: { change: PageChange } | undefined;
 
   const retain = () => {
@@ -50,8 +50,7 @@ export function makeQueue(
 
       return yield* ordered.withPermit(
         Effect.sync(() => {
-          change.port.postMessage(needsReload ? "reload" : "ready", []);
-          needsReload = false;
+          change.port.postMessage(change.revision < latestRevision ? "reload" : "ready", []);
 
           return "Saved" as const;
         }),
@@ -94,15 +93,15 @@ export function makeQueue(
 
                 const { request } = yield* connect;
 
-                const accepted = yield* request((client) =>
+                const revision = yield* request((client) =>
                   client("SavePageStorage", { item, change: job.change }),
                 );
 
-                if (!accepted) {
+                if (revision === null) {
                   return yield* new InvalidSelection();
                 }
 
-                needsReload = true;
+                latestRevision = revision;
 
                 return "Saved" as const;
               }),
@@ -154,7 +153,7 @@ const frameMessages = (frame: HTMLIFrameElement, item: string) =>
         }
       });
       port.start();
-      Queue.offerUnsafe(messages, { _tag: "Open", port });
+      Queue.offerUnsafe(messages, { _tag: "Open", port, revision: request.value.revision });
     };
 
     return Effect.acquireRelease(

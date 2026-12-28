@@ -1,6 +1,10 @@
 import { pageStorageLimit, type PageEntries } from "@fleetfrog/protocol/library/pageStorage";
 
-export function withPageStorage(html: string, item: string, entries: PageEntries) {
+export function withPageStorage(
+  html: string,
+  item: string,
+  { entries, revision }: { entries: PageEntries; revision: number },
+) {
   const initial = JSON.stringify(entries).replaceAll("<", "\\u003c");
   const source = JSON.stringify(html).replaceAll("<", "\\u003c");
 
@@ -57,7 +61,7 @@ export function withPageStorage(html: string, item: string, entries: PageEntries
       document.close();
     };
     parent.postMessage({
-      type: "fleetfrog-page-storage", item: ${JSON.stringify(item)}
+      type: "fleetfrog-page-storage", item: ${JSON.stringify(item)}, revision: ${revision}
     }, new URL(location.href).origin, [port2]);
   })();</script>`;
 }
