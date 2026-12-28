@@ -1148,9 +1148,13 @@ pub enum HubCommand {
         path: String,
         #[serde(deserialize_with = "Option::deserialize")]
         worktree: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        local_only: Option<bool>,
     },
     MeasureDiskUse {
         request_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        repositories_only: Option<bool>,
     },
     StopMeasuringDiskUse {},
     /// Replaces the agent with the release of `version`, the hub's own, then restarts on it.

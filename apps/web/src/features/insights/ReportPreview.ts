@@ -4,7 +4,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { agentName, compactNumber, percent } from "../usage/usageLabels.ts";
-import { change, duration, failureRate, sampleSize } from "./measures.ts";
+import { type Change, change, compared, duration, failureRate, sampleSize } from "./measures.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -14,9 +14,10 @@ interface Finding {
   readonly label: string;
   readonly name: string;
   readonly detail: string;
+  readonly delta?: Change | null;
 }
 
-export function turnFindings({ current, previous }: InsightsReport) {
+export function turnFindings({ current, previous }: InsightsReport, period: string) {
   const total = current.time.find((row) => row.by === "total");
 
   const before = new Map(
@@ -38,7 +39,7 @@ export function turnFindings({ current, previous }: InsightsReport) {
         return [];
       }
 
-      const delta = change(row.median, prior.median);
+      const delta = change("median", row.median, prior.median, period, duration);
 
       return row.median / prior.median >= 1.005
         ? [{ name: row.model, row, delta, increase: row.median - prior.median }]
@@ -53,7 +54,8 @@ export function turnFindings({ current, previous }: InsightsReport) {
     findings.push({
       label: "Longer median turn",
       name: slower.name,
-      detail: `${duration(slower.row.median)} · ${slower.delta} · ${agentName(slower.row.agent)}`,
+      delta: slower.delta,
+      detail: `${duration(slower.row.median)} · ${slower.delta?.text} · ${agentName(slower.row.agent)}`,
     });
   } else if (most) {
     findings.push({
@@ -160,18 +162,25 @@ export function ReportPreview<M>(
     empty,
   }: { label: string; href: string; findings: Finding[] | null; failed: boolean; empty?: string },
 ) {
-  return h.a
+  const hasChange = findings?.some(({ delta }) => delta);
+  const card = hasChange ? h.div : h.a.attr("href", href);
+
+  return card
     .key(label)
-    .attr("href", href)
     .class(
-      "group flex min-w-0 flex-col rounded-xl border border-line bg-surface p-4 hover:border-accent sm:p-5",
+      "group relative flex min-w-0 flex-col rounded-xl border border-line bg-surface p-4 hover:border-accent sm:p-5",
     )
     .children(
       h.h2
         .class(
           "flex items-center justify-between gap-2 text-base font-semibold text-accent-text group-hover:underline",
         )
-        .children(label, Icon(h, ArrowRight)),
+        .children(
+          hasChange
+            ? h.a.attr("href", href).class("after:absolute after:inset-0").children(label)
+            : label,
+          Icon(h, ArrowRight),
+        ),
       h.div
         .class(
           "mt-3 flex min-h-[9.25rem] flex-1 flex-col justify-end gap-3 tabular-nums @max-[21rem]/page:min-h-[10.5rem]",
@@ -182,7 +191,7 @@ export function ReportPreview<M>(
               .class("text-sm text-ink-muted")
               .children(failed ? "Preview unavailable" : "Loading…"),
           findings?.length === 0 && empty && h.p.class("text-sm text-ink-muted").children(empty),
-          findings?.map(({ label: title, name, detail }, i) =>
+          findings?.map(({ label: title, name, detail, delta }, i) =>
             h.div
               .key(title)
               .class(i ? "border-t border-line pt-3" : "")
@@ -192,7 +201,9 @@ export function ReportPreview<M>(
                   .class("line-clamp-2 text-base font-semibold wrap-anywhere")
                   .attr("title", name)
                   .children(name),
-                h.p.class("text-[0.8125rem] text-ink-muted wrap-anywhere").children(detail),
+                h.div
+                  .class("text-[0.8125rem] text-ink-muted wrap-anywhere")
+                  .children(compared(h, detail, delta ?? null)),
               ),
           ),
         ),

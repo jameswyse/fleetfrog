@@ -70,9 +70,9 @@ export function AcrossMachines<M>(
         RepositoryLink(h, { identity: repository.identity }),
         admin &&
           h.a
-            .attr("href", AppRoute.CleanUp.href({ search: { repo: repository.key } }))
+            .attr("href", AppRoute.CleanUp.href({ search: { q: repository.label } }))
             .class("text-accent-text hover:underline")
-            .children("Folder sizes"),
+            .children("Clean up"),
       ),
       actions: RepositoryActions(h, { key: repository.key, props: { fleet, repository } }),
       onClose,

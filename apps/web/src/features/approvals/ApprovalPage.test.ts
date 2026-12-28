@@ -890,6 +890,28 @@ const reviewSettings = (
 const retentionWarning =
   "Backups can count towards multiple limits. Older backups may be deleted now.";
 
+test("the approval button is red when older backups or saved credentials could be deleted", () => {
+  const red = Locator.and(button("Approve"), Locator.className("bg-danger-soft"));
+  const run = reviewSettings({ _tag: "BackUpNow", input: { runNow: true } });
+
+  assert(run.query(red));
+  const set = { _tag: "SetBackups", input: { ...backups, replaceKeys: true } } as const;
+  assert(reviewSettings(set, { backups: null }).query(red));
+  assert(reviewSettings(set, { backups: { ...backups, folder: "previous" } }).query(red));
+  assert(reviewSettings(set, { backups: { ...backups, hour: 5 } }).query(red));
+  assert(reviewSettings({ _tag: "TurnOffBackups", input: { turnOff: true } }).query(red));
+  assert(!reviewSettings({ _tag: "ShowBackupKey", input: { showKey: true } }).query(red));
+
+  for (const keep of [1, 7, 9]) {
+    const scene = reviewSettings({
+      _tag: "SetBackups",
+      input: { ...backups, keep, replaceKeys: false },
+    });
+
+    assert.equal(Boolean(scene.query(red)), keep < backups.keep);
+  }
+});
+
 test("removing daily retention shows how many recent backups still survive", () => {
   for (const keep of [1, 7]) {
     const current = { ...backups, keep };
@@ -1001,6 +1023,9 @@ test("a request that is already satisfied reports the actual state", () => {
     { backups: null },
   );
 
+  const signIn = reviewSettings({ _tag: "DisableSignIn", input: { disable: "tailscale" } });
+  assert(!seen(signIn, "On → Off"));
+  assert(!seen(signIn, "Everyone except this session will be signed out."));
   assert(!seen(off, "Saved → Removed"));
   const encrypted = reviewSettings({ _tag: "SetBackupEncryption", input: { encrypted: true } });
   assert(!seen(encrypted, "Off → On"));

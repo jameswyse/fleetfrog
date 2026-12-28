@@ -97,11 +97,11 @@ export const CellPanel = Html.component({
               .attr(
                 "href",
                 AppRoute.CleanUp.href({
-                  search: { repo: repository.key, on: machine.id, path: entry.checkout.path },
+                  search: { machine: machine.id, q: repository.label },
                 }),
               )
               .class("text-accent-text hover:underline")
-              .children("Folder sizes"),
+              .children("Clean up"),
           fetchedAt !== null &&
             h.span
               .class("shrink-0")

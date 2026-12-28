@@ -296,7 +296,7 @@ test(
   "only the approver supplies OpenID Connect credentials and activation stays with a person",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, ask, run, read, approve } = yield* setup;
+      const { hub, ask, run, read, approve, page } = yield* setup;
 
       const provider = yield* Effect.acquireRelease(
         Effect.promise(() => startIdentityProvider("provider@e2e.example.test")),
@@ -330,6 +330,8 @@ test(
       yield* run("sign-in", "SetProviderIcon", { providerIcon: icon });
       assert.match((yield* read("sign-in")).current, { icon: { source: "uploaded" } });
       const { id, revision } = yield* ask("sign-in", "SetOidcSettings", settings);
+      yield* hub.auth.update((latest) => ({ ...latest, gravatar: !latest.gravatar }));
+      assert.match(waiting(yield* page.show(id)).findings, { changedSinceAsked: false });
       assert.equal((yield* Effect.flip(approve({ id, revision })))._tag, "SettingRejected");
       const credential = Redacted.make(provider.clientSecret);
       const answer = yield* approve({ id, revision, credential });

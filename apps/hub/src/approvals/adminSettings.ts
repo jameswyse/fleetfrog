@@ -69,7 +69,7 @@ const machineNames = Schema.decodeUnknownEffect(
 );
 
 const pairing = { command: "Only available on the approval page" };
-type Review = Partial<Schema.Struct.Type<typeof AdminReview>>;
+type Review = Partial<Schema.Struct.Type<typeof AdminReview>> & { readonly connected?: boolean };
 
 export const adminSettings = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -358,7 +358,7 @@ export const adminSettings = Effect.gen(function* () {
           return result(
             method,
             signInRevision,
-            {},
+            { connected: settings[method] },
             !settings[method]
               ? "This method is already off."
               : lockoutReason(settings, self, method, { tailscaleAvailable }),
@@ -392,10 +392,13 @@ export const adminSettings = Effect.gen(function* () {
                 ? lockoutReason(settings, self, "provider", { tailscaleAvailable })
                 : null;
 
-          return signIn(problem, {
-            provider: old && Struct.omit(old, ["clientSecret"]),
-            turnsOffProvider,
-          });
+          return result(
+            change._tag,
+            signInRevision,
+            { provider: old && Struct.omit(old, ["clientSecret"]), turnsOffProvider },
+            problem,
+            [old, settings.provider, problem],
+          );
         }
 
         default:

@@ -122,6 +122,7 @@ fn ignored_in(status: &[u8]) -> IgnoredEntries {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fetch {
     Allowed,
+    LocalOnly,
     NotAllowed,
 }
 
@@ -457,8 +458,12 @@ async fn check_remotes(
         return Ok((RemoteCheck::NoRemote, refs));
     }
 
-    if fetch == Fetch::NotAllowed {
-        let message = "Git actions are turned off on this machine, so its remotes weren't fetched";
+    if fetch != Fetch::Allowed {
+        let message = if fetch == Fetch::LocalOnly {
+            "This check only covers local files."
+        } else {
+            "Git actions are turned off on this machine, so its remotes weren't fetched"
+        };
 
         return Ok((
             RemoteCheck::Unreachable {

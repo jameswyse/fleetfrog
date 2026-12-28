@@ -1,8 +1,8 @@
 import { sameSecret } from "../auth/sameSecret.ts";
+import { isReadable, type Readings } from "./githubReadings.ts";
 
 import type { GithubOwnerStatus, GithubStatus } from "@fleetfrog/protocol/domain/github";
 
-import type { Readings } from "./githubReadings.ts";
 import type { GithubSettings } from "./githubStore.ts";
 
 export function githubStatus(
@@ -11,7 +11,7 @@ export function githubStatus(
 ): GithubStatus {
   const readings = [...repositories.values()].map((reading) => ({
     ...reading,
-    readable: reading.readable || reading.retained,
+    readable: isReadable(reading),
     renamedTo: reading.renamedTo ?? reading.pullRequests?.renamedTo,
   }));
 

@@ -38,7 +38,7 @@ import {
 } from "./approvalCopy.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { facts, linkClass, lossHeading, whatIsLost, whereItIs } from "./findingsView.ts";
-import { credentialFields } from "./settingDetails.ts";
+import { credentialFields, destructiveSetting } from "./settingDetails.ts";
 
 import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings";
 
@@ -375,7 +375,10 @@ function decision(
       }).children("Decline"),
       !(shown.checking && shown.findings === null) &&
         Button(h, {
-          tone: change ? "primary" : "danger",
+          tone:
+            shown.findings?._tag === "ChangeSettings" && !destructiveSetting(shown.findings)
+              ? "primary"
+              : "danger",
           className: "min-h-11 flex-auto",
           disabled: answering || current.problem !== null || current.revision !== shown.revision,
           focusableWhenDisabled: true,

@@ -18,7 +18,7 @@ Agents can use what's in FleetFrog:
 - read a project's decisions, results and known problems before they start
 - search and read earlier sessions, including those from other agents
 - find and open files in the Library
-- check your machines, usage and plan limits
+- check your machines, usage, plan limits and which commands fail most
 
 They can also add to it:
 
@@ -27,7 +27,18 @@ They can also add to it:
 - report problems they run into, and mark them as fixed
 - save the files they make to the Library
 
-You choose what each agent can do. Reading sessions and making changes are off until you allow them, and no agent can delete your projects, sessions or files.
+And they can look after things for you:
+
+- fetch, pull and clone repos across your machines
+- find what fills a disk, and remove worktrees you've finished with
+- change FleetFrog's settings
+- ask you to review client permissions, change your password or confirm a project result
+- ask an admin to manage users, configure sign-in, pair machines or change session collection
+- ask you to approve connecting other services, scheduling backups or running one now
+
+You choose what each agent can do. Reading sessions and making changes are off until you allow them. An agent needs your approval to delete a project, session or Library file for good. An admin can also approve deleting a user account and all its data.
+
+Prefer a terminal? The [`fleetfrog` command](docs/cli.md) does the same things.
 
 ## Fleet
 
@@ -63,7 +74,9 @@ Agents can record the decisions they make and the problems they hit, so the next
 
 ## Repos
 
-See every Git repo on every computer, with its branch, uncommitted changes and commits to push or pull. You can fetch, pull and clone from here.
+See every Git repo on every computer, with its branch, uncommitted changes and commits to push or pull. You can fetch, pull and clone from here, including GitHub repos that aren't on any of your computers yet.
+
+When a disk fills up, use **Clean up** to measure your repo folders, then remove old worktrees or clear build files on several computers at once.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.webp">
@@ -79,7 +92,7 @@ Keep the things your agents make, such as documents, images, videos and 3D model
   <img alt="The Library page, with a grid of saved documents, images, videos and models." src="docs/images/library-light.webp">
 </picture>
 
-Open an item to view or download it. FleetFrog keeps every version and shows which session made it.
+Open an item to view or download it. FleetFrog keeps every version and shows which session made it. Saved web pages can remember what you change, such as ticked boxes, on all your devices.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-item-dark.webp">
@@ -95,7 +108,7 @@ Find and read your Codex, Claude Code, DeepSeek Harness, Grok Build, Pi, OpenCod
   <img alt="The Sessions page, with a searchable list of sessions from several machines and tools." src="docs/images/sessions-light.webp">
 </picture>
 
-Open a session to read the conversation, or see how long each prompt took and what it cost.
+Open a session to read the conversation, or see how long each prompt took, what it cost and how busy the computer was.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
@@ -110,6 +123,10 @@ See what your coding agents would cost at API prices, by project, machine, model
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
   <img alt="The Usage page, with a chart of daily cost by project." src="docs/images/usage-light.webp">
 </picture>
+
+## Insights
+
+See where your agents spend their time, which tools fail most and how models compare. Most numbers show how they changed from the period before. [Read more about Insights](docs/insights.md).
 
 ## Settings
 
