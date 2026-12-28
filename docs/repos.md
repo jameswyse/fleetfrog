@@ -78,6 +78,8 @@ To keep the code, clear build files instead. This permanently deletes everything
 
 Each machine checks again before it removes anything and skips busy or changed folders. If you lose the connection, check the audit log for results. Rescan a machine to include new or changed folders. When the agent can identify shared files, it excludes them from the estimated saving. On a Mac, Time Machine snapshots can hold space until they expire.
 
+On Linux, if Clean up says `/var/lib/snapd/hostfs` is mounted, close any running Snap apps and try again.
+
 To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.

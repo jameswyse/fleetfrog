@@ -466,7 +466,7 @@ impl CleanupTarget {
 #[cfg(target_os = "linux")]
 async fn check_bind_mounts(path: String) -> Result<(), GitError> {
     let mounted = tokio::task::spawn_blocking(move || {
-        let aliases_checkout = crate::disks::checkout_aliases(Path::new(&path))?;
+        let find_alias = crate::disks::checkout_aliases(Path::new(&path))?;
         let mut seen = std::collections::HashSet::new();
         for process in std::fs::read_dir("/proc").ok()? {
             let process = process.ok()?;
@@ -490,8 +490,8 @@ async fn check_bind_mounts(path: String) -> Result<(), GitError> {
             match std::fs::read(process.path().join("mountinfo")) {
                 Ok(mounts) => {
                     seen.extend(namespace);
-                    if aliases_checkout(&String::from_utf8_lossy(&mounts)) {
-                        return Some(true);
+                    if let Some(point) = find_alias(&String::from_utf8_lossy(&mounts)) {
+                        return Some(Some(point));
                     }
                 }
                 Err(err)
@@ -502,16 +502,16 @@ async fn check_bind_mounts(path: String) -> Result<(), GitError> {
                 Err(_) => return None,
             }
         }
-        Some(false)
+        Some(None)
     })
     .await
     .ok()
     .flatten();
     match mounted {
-        Some(false) => Ok(()),
-        Some(true) => Err(refuse(
-            "This worktree is mounted elsewhere. Unmount it before removing it.",
-        )),
+        Some(None) => Ok(()),
+        Some(Some(point)) => Err(GitError::Failed(format!(
+            "Can't remove this worktree while {point} is mounted. Close the app that mounted it, or unmount it if you mounted it yourself."
+        ))),
         None => Err(refuse(
             "The agent couldn't check whether this worktree is mounted elsewhere.",
         )),
