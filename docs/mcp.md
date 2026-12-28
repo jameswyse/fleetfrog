@@ -6,6 +6,7 @@ Connect your coding agents to FleetFrog over MCP, and they can:
 - search and read your earlier sessions
 - save files to the Library and find them again
 - check your machines, usage and plan limits
+- pull and clone repos, free up disk space and change settings, if you allow it
 
 You don't need to install anything on the agent's computer.
 
@@ -48,7 +49,7 @@ Every client you allow can read all your projects, everything in your Library an
 
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
-- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
+- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
 To clone a GitHub repo even when no machine has a copy, call `actions-list` with area `clone` and target `github:owner/repo`. Use the returned revision, repo key and machine IDs with `actions-run` for `Clone`. Give the same target and a new destination folder for each machine.
@@ -102,6 +103,7 @@ Ask in your own words, such as:
 - "What are the most common reasons my agents' commands fail?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
+- "Which worktrees take up the most space on this machine, and which can go?"
 
 Session search matches an exact phrase, so a word or two that someone probably used works better than a description.
 
