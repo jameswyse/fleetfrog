@@ -105,10 +105,8 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await expect(filters).toBeVisible();
   await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeFocused();
   await openPage(screen, "Settings");
-  await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeFocused();
-  await expect(
-    screen.getByRole("spinbutton", { name: "Git status when a dashboard is on screen" }),
-  ).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "FleetFrog", exact: true })).toBeFocused();
+  await expect(screen.getByText("PostgreSQL", { exact: true })).toBeVisible();
   const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
   const cleanup = settings.getByRole("link", { name: "Cleanup", exact: true });
   await expect(cleanup).toBeHidden();
@@ -179,7 +177,7 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/cleanup", "Trash"],
     ["/trash", "Trash"],
     ["/repos/archive", "Archive"],
-    ["/settings", "Scanning"],
+    ["/settings", "FleetFrog"],
     ["/", "Fleet"],
     ["/repos", "Repos"],
     ["/fleet", "Fleet"],

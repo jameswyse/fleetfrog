@@ -294,6 +294,14 @@ export const MachineGroups = Schema.Struct({
   sandboxesBefore: Schema.optionalKey(Schema.NullOr(MachineGroupId)),
 });
 
+export const Installation = Schema.Struct({
+  installedAt: Schema.DateTimeUtc,
+  postgresVersion: Schema.String,
+  databaseBytes: Count,
+  people: Schema.NullOr(Count),
+});
+export type Installation = typeof Installation.Type;
+
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchGridSessions", { success: Schema.Array(GridSession), stream: true }).annotate(
@@ -371,6 +379,7 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
+  Rpc.make("ReadInstallation", { success: Installation }),
   Rpc.make("MeasureCopies", { payload: { machineId: MachineId }, success: CopyScan }),
   Rpc.make("WatchDiskUse", {
     payload: { machineId: MachineId },

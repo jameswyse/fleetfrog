@@ -4,10 +4,11 @@ import { Icon } from "./Icon.ts";
 
 import type { Html } from "effect/ui/html";
 
-const guides = "https://github.com/jameswyse/fleetfrog/blob/HEAD/docs/";
+export const repositoryUrl = "https://github.com/jameswyse/fleetfrog";
 
-export const releaseNotes = (version: string) =>
-  `https://github.com/jameswyse/fleetfrog/releases/tag/v${version}`;
+export const guideUrl = (page: string) => `${repositoryUrl}/blob/HEAD/docs/${page}`;
+
+export const releaseNotes = (version: string) => `${repositoryUrl}/releases/tag/v${version}`;
 
 export function externalLink<M>(h: Html.H<M>, text: string, href: string) {
   return h.a
@@ -21,4 +22,4 @@ export function externalLink<M>(h: Html.H<M>, text: string, href: string) {
 }
 
 export const guideLink = <M>(h: Html.H<M>, text: string, page: string) =>
-  externalLink(h, text, guides + page);
+  externalLink(h, text, guideUrl(page));

@@ -21,7 +21,7 @@ for (const [account, pages] of [
       "/usage",
       "/limits",
       "/insights",
-      "/settings/scanning",
+      "/settings/about",
     ],
   ],
   [
@@ -34,10 +34,10 @@ for (const [account, pages] of [
       "/usage",
       "/limits",
       "/insights",
-      "/settings/clients",
+      "/settings/about",
     ],
   ],
-  ["Open", ["/fleet", "/repos", "/settings/scanning"]],
+  ["Open", ["/fleet", "/repos", "/settings/about"]],
 ] as const) {
   test(`the menu lists only the pages open to ${account} access`, () => {
     const scene = HtmlScene.start(MainNavigation, { route: AppRoute.Repositories(), account });

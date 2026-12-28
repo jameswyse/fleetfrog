@@ -178,10 +178,12 @@ export const areaOf = {
   DeleteMachineGroup: "machine-groups",
 } as const satisfies Record<SettingAction["_tag"], string>;
 
-export type Area = (typeof areaOf)[SettingAction["_tag"]];
-export const areas = [...new Set(Object.values(areaOf))];
+export type Area = (typeof areaOf)[SettingAction["_tag"]] | "about";
+export const areas: readonly Area[] = ["about", ...new Set(Object.values(areaOf))];
 
 const help: Record<Area, string> = {
+  about:
+    "Facts about this FleetFrog hub, for someone running it or reporting a problem. You can't change them here. newerVersion is null when the hub knows of no newer release. Only admins see it, installedAt, people and the database.",
   users:
     "Use a userId from users. UpdateUser preserves the role. For CreateUser and UpdateUser, set storageAllowanceBytes to a whole number of Library bytes or null for unlimited. Omit it to keep the current allowance. To change an admin’s email or grant admin access, give the person the manage link. Omit displayName to keep the current name, including when displayNameFromProvider is true. For CreateUser, set setPassword to true when passwords is true. A person enters passwords on the approval page. Never send a password.",
   "sign-in":

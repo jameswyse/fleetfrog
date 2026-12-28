@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 
 fn about(area: &str) -> &'static str {
     match area {
+        "about" => "This hub's version, machines and database",
         "users" => "Users and roles",
         "sign-in" => "Sign-in methods, OpenID Connect and Gravatar",
         "pairing" => "Pair a new machine",
@@ -141,6 +142,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             values(page, current.as_object()?, &["users"]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
         }
+        ("about", _) => values(page, current.as_object()?, &[]),
         ("pairing" | "sign-in", _) => {
             values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);

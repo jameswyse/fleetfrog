@@ -34,16 +34,12 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "ClientSettings",
 ];
 
-const everyonesSettings: ReadonlyArray<AppRoute["_tag"]> = ["AuditLog", "Running"];
+const everyonesSettings: ReadonlyArray<AppRoute["_tag"]> = ["About", "AuditLog", "Running"];
 
 const adminPath = /^\/(settings|fleet|repos\/(archive|clean-up))(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
-}
-
-export function settingsPage(access: Role | "Open") {
-  return access === "user" ? AppRoute.ClientSettings.href() : AppRoute.Scanning.href();
 }
 
 function sessionsAddress(route: AppRoute) {
@@ -142,7 +138,7 @@ export function redirectFor(
   }
 
   if (route._tag === "Settings") {
-    return settingsPage(access);
+    return AppRoute.About.href();
   }
 
   const path = AppRoute.printPath(route);

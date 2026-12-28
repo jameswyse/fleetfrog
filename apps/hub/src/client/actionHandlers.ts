@@ -28,6 +28,7 @@ import { readingsFrom as githubReadingsFrom, GithubReadings } from "../github/gi
 import { githubStatus } from "../github/githubStatus.ts";
 import { GithubStore, saveIgnoredOwners, type GithubSettings } from "../github/githubStore.ts";
 import { collectionCounts } from "../history/manageHistory.ts";
+import { readInstallation } from "../installation/readInstallation.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -65,8 +66,8 @@ import {
 } from "./settingActions.ts";
 
 import type { OwnerEvent, SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
 
+import type { Grant } from "../approvals/approvalRequests.ts";
 import type { MachineRecord } from "../machines/machineStore.ts";
 
 const decodeAction = Schema.decodeUnknownEffect(Schema.toCodecJson(SettingAction), {
@@ -139,7 +140,7 @@ const requireSettings = Effect.fnUntraced(function* (area: Area) {
 
 const encodeSandboxReading = Schema.encodeOption(Schema.toCodecJson(SandboxReading));
 
-const ownAreas: readonly Area[] = ["repos", "clients", "preferences", "account"];
+const ownAreas: readonly Area[] = ["about", "repos", "clients", "preferences", "account"];
 
 const member = (machine: MachineRecord) => ({
   machineId: machine.id,
@@ -175,6 +176,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const runnerPrices = yield* RunnerPriceStore;
     const modelPrices = yield* PriceStore;
     const automation = yield* AutomationStore;
+    const installation = yield* readInstallation;
 
     const availableOwners = Effect.fnUntraced(function* (saved: GithubSettings) {
       const { owners } = githubStatus(
@@ -198,8 +200,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
     const read = Effect.fnUntraced(function* (
       area: Area,
-      owner: UserId,
-      requester: string,
+      { owner, role, id: requester }: Pick<Grant, "owner" | "role" | "id">,
       target?: string,
     ) {
       if (
@@ -215,6 +216,30 @@ export const ActionHandlers = ActionRpcs.toLayer(
       }
 
       switch (area) {
+        case "about": {
+          const {
+            hubVersion,
+            hubCommit,
+            newerVersion,
+            machines: paired,
+          } = yield* feed.current(role);
+
+          const visible = { hubVersion, hubCommit, machines: paired.length };
+
+          if (role !== "admin") {
+            return settingsPage(area, visible);
+          }
+
+          const { installedAt, ...details } = yield* installation;
+
+          return settingsPage(area, {
+            ...visible,
+            newerVersion,
+            installedAt: DateTime.formatIso(installedAt),
+            ...details,
+          });
+        }
+
         case "users":
         case "sign-in":
         case "pairing":
@@ -968,7 +993,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return yield* new Denied();
           }
 
-          return { areas: available, ...(yield* read(area, caller.owner, caller.id, target)) };
+          return { areas: available, ...(yield* read(area, caller, target)) };
         }).pipe(rpcStorage),
       Act: ({ action, revision, input }) => {
         if (Object.hasOwn(PersonalDeletion.cases, action)) {

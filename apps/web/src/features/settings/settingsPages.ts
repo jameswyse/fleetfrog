@@ -2,6 +2,7 @@ import {
   BrushCleaning,
   CircleDollarSign,
   DatabaseBackup,
+  Info,
   KeyRound,
   LibraryBig,
   MessagesSquare,
@@ -69,6 +70,18 @@ const profile: SettingsPage = {
 };
 
 const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => [
+  {
+    name: "FleetFrog",
+    pages: [
+      {
+        route: AppRoute.About(),
+        name: "About",
+        icon: Info,
+        synonyms: "version build release notes help support website guide database",
+        settings: [{ name: "Report a problem", synonyms: "bug issue feedback" }],
+      },
+    ],
+  },
   {
     name: "Personal",
     pages: [

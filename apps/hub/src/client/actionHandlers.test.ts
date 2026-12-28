@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Option, Predicate, Stream } from "effect";
+import { DateTime, Effect, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
@@ -8,6 +8,7 @@ import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLa
 import { RunnerType, runnerRates } from "@fleetfrog/protocol/domain/runnerPrices";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { hubCommit, hubVersion } from "../hubBuild.ts";
 import { installationWithMachine } from "./testInstallation.ts";
 import { connect, reply } from "./testMcpClient.ts";
 
@@ -126,6 +127,44 @@ test(
       );
       assert.equal((yield* allow(owner, grant.id, false, 2)).outcome, "Success");
       assert.equal((yield* Effect.flip(grant.client("Act", update)))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "a settings client reads about the hub, and only an admin's sees the installation",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, allow, read } = yield* setup;
+      const member = yield* hub.signIn("member", "user");
+      const personal = yield* hub.grant(member, "read");
+      yield* allow(member, personal.id);
+
+      const shared = { hubVersion, hubCommit, machines: 1 };
+
+      const installation = yield* hub.dashboard.ReadInstallation(undefined, {
+        headers: { cookie: owner },
+      });
+
+      assert.equal(installation.people, 2);
+      assert(installation.databaseBytes > 0);
+      assert.match(installation.postgresVersion, /^\d+\.\d+$/);
+
+      assert.match((yield* read("about")).current, {
+        ...shared,
+        newerVersion: null,
+        installedAt: DateTime.formatIso(installation.installedAt),
+        postgresVersion: installation.postgresVersion,
+        people: 2,
+      });
+
+      assert.deepEqual((yield* personal.client("Actions", { area: "about" })).current, shared);
+      assert.equal(
+        (yield* Effect.flip(
+          hub.dashboard.ReadInstallation(undefined, { headers: { cookie: member } }),
+        ))._tag,
+        "Forbidden",
+      );
     }),
   ),
 );
