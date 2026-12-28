@@ -38,6 +38,7 @@ import { changeSettings } from "../settings/changeSettings.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { LibrarySettingsStore, saveLibrarySettings } from "../settings/librarySettingsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { PriceStore } from "../settings/priceStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { RunnerPriceStore, saveRunnerPrice } from "../settings/runnerPriceStore.ts";
@@ -117,14 +118,18 @@ function invalidInput({ issue }: Schema.SchemaError) {
 
 const changed = () => new ActionChanged();
 
-const requireSettings = Effect.gen(function* () {
+const requireSettings = Effect.fnUntraced(function* (area: Area) {
   const caller = yield* CurrentCaller;
 
   if (caller._tag !== "Grant") {
     return yield* new Denied();
   }
 
-  yield* caller.settings;
+  if (area === "confirm-result") {
+    yield* libraryEditor;
+  } else {
+    yield* caller.settings;
+  }
 
   return caller;
 });
@@ -148,6 +153,8 @@ function machineSettings(machine: MachineRecord) {
   };
 }
 
+const ownAreas: readonly Area[] = ["repos", "clients", "preferences", "account"];
+
 const member = (machine: MachineRecord) => ({
   machineId: machine.id,
   name: machineLabel(machine),
@@ -164,6 +171,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const groups = yield* MachineGroupStore;
+    const preferences = yield* PreferencesStore;
     const layouts = yield* RepositoryLayoutStore;
     const library = yield* LibrarySettingsStore;
     const review = yield* reviewSettings;
@@ -202,12 +210,28 @@ export const ActionHandlers = ActionRpcs.toLayer(
       return { groups: yield* groups.all, machines: (yield* machines.all).map(member) };
     });
 
-    const read = Effect.fnUntraced(function* (area: Area, owner: UserId, target?: string) {
-      if (target !== undefined && area !== "machines" && area !== "prices") {
-        return yield* invalid("Only machines and prices take a target.");
+    const read = Effect.fnUntraced(function* (
+      area: Area,
+      owner: UserId,
+      requester: string,
+      target?: string,
+    ) {
+      if (
+        target !== undefined &&
+        area !== "machines" &&
+        area !== "prices" &&
+        area !== "confirm-result"
+      ) {
+        return yield* invalid("Only machines, prices and confirm-result take a target.");
       }
 
       switch (area) {
+        case "clients":
+        case "preferences":
+        case "account":
+        case "confirm-result":
+          return yield* review.personal.read(area, owner, requester, target);
+
         case "repos": {
           const saved = yield* layouts.get(owner);
 
@@ -380,10 +404,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
       action: SettingAction,
       revision: string,
     ) {
-      const caller = yield* requireSettings;
       const area = areaOf[action._tag];
+      const caller = yield* requireSettings(area);
 
-      if (area !== "repos" && caller.role !== "admin") {
+      if (!ownAreas.includes(area) && area !== "confirm-result" && caller.role !== "admin") {
         return yield* new Denied();
       }
 
@@ -414,6 +438,33 @@ export const ActionHandlers = ActionRpcs.toLayer(
       const edit = machineChanges(record);
 
       switch (action._tag) {
+        case "SetDisplay":
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`select id from users where id=${owner} for update`;
+              yield* caller.settings;
+
+              if (
+                revision !== privateRevision("preferences", yield* review.personal.display(owner))
+              ) {
+                return yield* changed();
+              }
+
+              yield* preferences.update(owner, action.input);
+              yield* note("preferences");
+
+              return yield* sql.afterCommit(notices.publish(owner, ["preferences"]));
+            }),
+          );
+        case "CreateToken":
+        case "UpdateClient":
+        case "RevokeClient":
+        case "ChangePassword":
+        case "LinkGithub":
+        case "UnlinkGithub":
+        case "EnableLibraryScripts":
+        case "ShowPersonalDetails":
+        case "ConfirmResult":
         case "ConnectGithub":
         case "DisconnectGithub":
         case "ConnectTailscale":
@@ -428,8 +479,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* lockRequests(owner);
-              yield* caller.settings;
-              const found = yield* review.inspect(action, "forDecision");
+              yield* requireSettings(area);
+              const found = yield* review.inspect(owner, caller.id, action, "forDecision");
 
               if (revision !== found.revision) {
                 return yield* changed();
@@ -778,12 +829,17 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const sessionsAllowed = editing && (yield* allowed(Effect.asVoid(caller.history)));
 
           const available = [
-            ...(canChangeSettings ? (caller.role === "admin" ? areas : ["repos"]) : []),
+            ...(canChangeSettings
+              ? caller.role === "admin"
+                ? areas.filter((a) => a !== "confirm-result")
+                : ownAreas
+              : []),
+            ...(editing ? ["confirm-result"] : []),
             ...(fleet ? fleetAreasFor(caller.role) : []),
             ...(editing
               ? deletionAreas.filter((area) => area !== "delete-session" || sessionsAllowed)
               : []),
-            ...(fleet || editing || caller.role === "admin" ? [requestsArea] : []),
+            requestsArea,
           ];
 
           if (requested === requestsArea) {
@@ -825,7 +881,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return yield* new Denied();
           }
 
-          return { areas: available, ...(yield* read(area, caller.owner, target)) };
+          return { areas: available, ...(yield* read(area, caller.owner, caller.id, target)) };
         }).pipe(rpcStorage),
       Act: ({ action, revision, input }) => {
         if (Object.hasOwn(PersonalDeletion.cases, action)) {

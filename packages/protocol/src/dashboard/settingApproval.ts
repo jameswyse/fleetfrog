@@ -1,7 +1,10 @@
 import { Schema, SchemaTransformation, Struct } from "effect";
 
 import { BackupSummary } from "../domain/backup.ts";
+import { ColorScheme } from "../domain/preferences.ts";
 import { SandboxProvider } from "../domain/sandbox.ts";
+import { Id } from "../projects/projectFields.ts";
+import { ClientGrant, ClientLabel, ProjectSelection } from "./clientGrants.ts";
 
 const owner = Schema.String.check(
   Schema.isPattern(/^(?!github_pat_|gh[pousr]_)[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
@@ -13,7 +16,59 @@ const yes = Schema.Literal(true);
 export const BackupPlan = BackupSummary.mapFields(Struct.omit(["accessKeyId"]));
 export type BackupPlan = typeof BackupPlan.Type;
 
+const access = {
+  label: ClientLabel.check(
+    Schema.isPattern(
+      /^(?!.*(?:github_pat_|gh[pousr]_|[A-Za-z0-9_-]{43}))[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u,
+    ),
+  ),
+  projects: ProjectSelection,
+  settingsWrite: Schema.Boolean,
+  fleetActions: Schema.Boolean,
+};
+
+export const personalSettings = {
+  CreateToken: { input: Schema.Struct(access) },
+  UpdateClient: {
+    input: Schema.Struct({
+      clientId: Id,
+      ...access,
+      label: Schema.optionalKey(access.label),
+      historyRead: Schema.Boolean,
+    }),
+  },
+  RevokeClient: { input: Schema.Struct({ clientId: Id }) },
+  ChangePassword: { input: Schema.Struct({ change: yes }) },
+  LinkGithub: { input: Schema.Struct({ link: yes }) },
+  UnlinkGithub: { input: Schema.Struct({ unlink: yes }) },
+  ConfirmResult: { input: Schema.Struct({ recordId: Id }) },
+  ShowPersonalDetails: { input: Schema.Struct({ show: yes }) },
+  EnableLibraryScripts: { input: Schema.Struct({ enable: yes }) },
+};
+
+export const PersonalSetting = Schema.TaggedUnion(personalSettings);
+export type PersonalSetting = typeof PersonalSetting.Type;
+
+export const DisplayChange = Schema.Struct({
+  colorScheme: Schema.optionalKey(ColorScheme),
+  fahrenheit: Schema.optionalKey(Schema.Boolean),
+  blurPersonal: Schema.optionalKey(yes),
+  libraryScripts: Schema.optionalKey(Schema.Literal(false)),
+}).check(Schema.makeFilter((patch) => Object.keys(patch).length > 0));
+
+export const ClientAccess = ClientGrant.mapFields(Struct.omit(["lastUsedAt"]));
+
+export const ResultClaim = Schema.Struct({
+  projectId: Id,
+  project: Schema.String,
+  title: Schema.String,
+  explanation: Schema.NullOr(Schema.String),
+  item: Schema.NullOr(Id),
+  version: Schema.NullOr(Schema.Int),
+});
+
 export const requestedSettings = {
+  ...personalSettings,
   ConnectGithub: { input: Schema.Struct({ owner: Schema.NullOr(owner) }) },
   DisconnectGithub: { input: Schema.Struct({ disconnectOwner: owner }) },
   ConnectTailscale: { input: Schema.Struct({ connect: yes }) },
@@ -42,10 +97,17 @@ export const SettingReview = {
   ignored: Schema.Int,
   backups: Schema.NullOr(BackupPlan),
   encrypted: Schema.Boolean,
+  requesterHint: Schema.optionalKey(Schema.String),
+  clientHint: Schema.optionalKey(Schema.String),
+  client: Schema.optionalKey(ClientAccess),
+  projectNames: Schema.optionalKey(Schema.Record(Id, Schema.String)),
+  result: Schema.optionalKey(ResultClaim),
   changedSinceAsked: Schema.Boolean,
 };
 
 export const ApprovalFields = {
+  currentPassword: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
+  tokenHash: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   credential: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   accessKeyId: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   recipient: Schema.optionalKey(Schema.String),

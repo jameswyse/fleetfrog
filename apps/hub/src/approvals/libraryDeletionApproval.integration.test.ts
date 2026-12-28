@@ -201,6 +201,7 @@ test(
       const refused = yield* Effect.flip(stranger.client("Act", request));
       assert(refused._tag === "InvalidAction" && refused.reason.includes("library-search"));
       assert.deepEqual((yield* stranger.client("Actions", {})).areas, [
+        "confirm-result",
         "library-item",
         "delete-project",
         "delete-record",

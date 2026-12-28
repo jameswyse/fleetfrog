@@ -184,3 +184,49 @@ test(
     }),
   ),
 );
+
+test(
+  "an older refresh cannot undo a save and the next refresh can turn scripts off again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let answer: Effect.Effect<Session> = Effect.succeed(signedIn);
+      const { session } = yield* startSession(() => answer);
+      const saved = { ...defaultPreferences, libraryScripts: true, blurPersonal: true };
+
+      const scripts = yield* session.changes.pipe(
+        Stream.filter((state) => state._tag === "SignedIn"),
+        Stream.map((state) => state.preferences.libraryScripts),
+        Stream.changes,
+        Stream.take(3),
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true }),
+      );
+
+      answer = Effect.sleep("1 second").pipe(Effect.as(signedIn));
+      const old = yield* Effect.forkChild(session.refresh(), { startImmediately: true });
+      yield* session.replacePreferences(admin.id, saved);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(old);
+      assert.match(yield* session.current, { preferences: saved });
+      answer = Effect.succeed(signedIn);
+      yield* session.refresh();
+      assert.deepEqual(yield* Fiber.join(scripts), [false, true, false]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "saving preferences during a refresh still lets the hub end the session",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let answer: Effect.Effect<Session> = Effect.succeed(signedIn);
+      const { session } = yield* startSession(() => answer);
+      answer = Effect.sleep("1 second").pipe(Effect.as({ _tag: "SignedOut" as const, methods }));
+      const old = yield* Effect.forkChild(session.refresh(), { startImmediately: true });
+      yield* session.replacePreferences(admin.id, { ...defaultPreferences, blurPersonal: true });
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(old);
+      assert.equal((yield* session.current)._tag, "SignedOut");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

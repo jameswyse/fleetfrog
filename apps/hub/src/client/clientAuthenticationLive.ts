@@ -66,7 +66,11 @@ const signedIn = Effect.fn("Projects.session")(function* (
     Effect.catchTag("NotSignedIn", () => Effect.fail(denied)),
     Effect.flatMap((viewer) =>
       viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
-        ? Effect.succeed({ owner: viewer.userId, role: viewer.role })
+        ? Effect.succeed({
+            owner: viewer.userId,
+            role: viewer.role,
+            sessionHash: viewer.sessionHash,
+          })
         : Effect.fail(denied),
     ),
   );
@@ -93,7 +97,7 @@ const authenticateBrowser = Effect.fn(
   diagnostic("step"),
 )(function* (headers: Headers.Headers) {
   const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
-  const { owner, role } = yield* signedIn(headers);
+  const { owner, role, sessionHash } = yield* signedIn(headers);
 
   const check = (intent?: "write") =>
     signedIn(headers, intent).pipe(
@@ -109,6 +113,7 @@ const authenticateBrowser = Effect.fn(
 
   return CurrentCaller.of({
     _tag: "Owner",
+    sessionHash,
     owner,
     role,
     projects,

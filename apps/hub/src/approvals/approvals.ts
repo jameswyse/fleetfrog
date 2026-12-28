@@ -13,6 +13,7 @@ import {
 import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
+import { PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
 
@@ -186,7 +187,9 @@ export const approvals = Effect.gen(function* () {
     lock?: "forDecision",
   ) {
     if (request.action === "ChangeSettings") {
-      if (!request.permitted || request.role !== "admin") {
+      const { change } = yield* decodeRequestedSetting(request.input_json);
+
+      if (!request.permitted || (request.role !== "admin" && !Schema.is(PersonalSetting)(change))) {
         return {
           title: undefined,
           machine: undefined,
@@ -196,9 +199,7 @@ export const approvals = Effect.gen(function* () {
         };
       }
 
-      const { change } = yield* decodeRequestedSetting(request.input_json);
-
-      return yield* settingReview.inspect(change, lock);
+      return yield* settingReview.inspect(owner, request.client, change, lock);
     }
 
     if (Object.hasOwn(PersonalDeletion.cases, request.action)) {
@@ -335,6 +336,8 @@ export const approvals = Effect.gen(function* () {
           request.action,
           request.input_json,
           request.reason,
+          request.label,
+          request.role,
           found.facts,
         ]),
         findings: found.describe(new Set(request.seen_json)),
@@ -492,6 +495,29 @@ export const approvals = Effect.gen(function* () {
           } else if (problem === null && current.revision === revision) {
             const batchId = yield* act(owner, request, found);
             yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
+
+            if (current.findings?._tag === "ChangeSettings") {
+              const { change } = current.findings;
+
+              if (
+                change._tag === "CreateToken" ||
+                (change._tag === "RevokeClient" && change.input.clientId === request.client)
+              ) {
+                return Approval.cases.Finished.make({
+                  name,
+                  machine,
+                  client: current.client,
+                  action: current.action,
+                  revision,
+                  decidedAt: yield* DateTime.now,
+                  batchId: null,
+                  outcome: null,
+                  done: 1,
+                  kept: 0,
+                  ...(change._tag === "CreateToken" && { tokenCreated: true as const }),
+                });
+              }
+            }
           } else {
             return current;
           }
@@ -531,12 +557,7 @@ export const approvals = Effect.gen(function* () {
             return null;
           }
 
-          return yield* prepare(
-            caller.owner,
-            current.findings.change,
-            input,
-            recordFor(caller.owner, pending),
-          );
+          return yield* prepare(caller, current.findings, input, recordFor(caller.owner, pending));
         });
 
         const prepared = yield* prepareChange;
@@ -598,13 +619,20 @@ export const approvals = Effect.gen(function* () {
         );
       },
       Effect.catchTags({
+        UserNotFound: () => Effect.fail(rejectSetting("Sign in again.")),
+        WrongPassword: () => Effect.fail(rejectSetting("Check your current password.")),
+        TooManyAttempts: ({ retryAfterSeconds }) =>
+          Effect.fail(rejectSetting(`Try again in ${retryAfterSeconds} seconds.`)),
         BackupKeyLost: () =>
           Effect.fail(rejectSetting("The hub can't find the matching backup key.")),
         GithubRejected: ({ message }) => Effect.fail(rejectSetting(message)),
         SandboxKeyRejected: ({ message }) => Effect.fail(rejectSetting(message)),
         TailscaleRejected: ({ message }) => Effect.fail(rejectSetting(message)),
         BucketRejected: ({ message }) => Effect.fail(rejectSetting(message)),
-        Conflict: Effect.die,
+        Conflict: () =>
+          Effect.fail(rejectSetting("This changed. Ask the client for a new request.")),
+        InvalidSelection: () =>
+          Effect.fail(rejectSetting("Choose available projects and ask for a new request.")),
         ProjectsUnavailable: () => Effect.fail(new StorageUnavailable()),
         ActionChanged: Effect.die,
         InvalidAction: Effect.die,

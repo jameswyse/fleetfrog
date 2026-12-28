@@ -37,7 +37,7 @@ export const refreshOnChange = Layer.effectDiscard(
         return;
       }
 
-      if (topics.includes("repositoryLayout")) {
+      if (topics.includes("repositoryLayout") || topics.includes("preferences")) {
         yield* session.refresh();
       }
 

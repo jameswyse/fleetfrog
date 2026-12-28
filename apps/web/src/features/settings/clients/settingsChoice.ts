@@ -35,7 +35,7 @@ export function settingsChoice<M>(
     h,
     "settings",
     "Allow changing settings",
-    "Can organise your Repos page. If you’re an admin, it can also change settings for everyone, including prices, scanning and automatic agent updates.",
+    "Can organise Repos, change display preferences, see linked accounts and client permissions, and ask you to approve changes to your account or client access. If you’re an admin, it can also change settings for everyone, including prices, scanning and automatic agent updates.",
     settingsWrite,
     change,
   );
