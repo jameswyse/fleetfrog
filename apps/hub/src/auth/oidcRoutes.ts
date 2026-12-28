@@ -120,7 +120,7 @@ const callback = HttpRouter.add(
 
     const pending = request.cookies[oidcStateCookie];
 
-    if (state === null || pending === undefined) {
+    if (state === null) {
       return yield* failed({
         intent: "SignIn",
         kind: "OtherBrowser",
@@ -152,6 +152,10 @@ const callback = HttpRouter.add(
     }
 
     const { token, redirect, refreshIcon } = finished.success;
+
+    if (finished.success.resumed) {
+      return HttpServerResponse.redirect(redirect);
+    }
 
     if (refreshIcon !== undefined) {
       yield* useProviderIcon(refreshIcon).pipe(Effect.catch(logStorageFailure), Effect.forkDetach);
