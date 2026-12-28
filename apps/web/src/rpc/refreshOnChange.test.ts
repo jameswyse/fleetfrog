@@ -19,6 +19,7 @@ import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { OpenPage } from "../features/library/preview/page/OpenPage.ts";
+import { refreshPageScripts } from "../features/library/preview/page/refreshPageScripts.ts";
 import { testSessionHub } from "../features/sessions/testSessions.ts";
 import { Hub } from "./Hub.ts";
 import { makeOwnerClient, OwnerClient } from "./OwnerClient.ts";
@@ -75,9 +76,10 @@ const setup = Effect.gen(function* () {
       CountSaves.toLayer(() =>
         OwnerClient.use((api) => api.request("ada", () => answer)).pipe(Effect.orDie),
       ),
-      Query.layer(),
+      refreshPageScripts,
       refreshOnChange,
     ).pipe(
+      Layer.provideMerge(Query.layer()),
       Layer.provide([
         client,
         Reactivity.layer,

@@ -14,6 +14,7 @@ import { FileUpload } from "./features/library/adding/FileUpload.ts";
 import { SaveText } from "./features/library/editing/SaveText.ts";
 import { TaskTicks } from "./features/library/editing/TaskTicks.ts";
 import { warnUnsavedTicks } from "./features/library/editing/warnUnsavedTicks.ts";
+import { refreshPageScripts } from "./features/library/preview/page/refreshPageScripts.ts";
 import {
   CurrentPreferences,
   LoadedPreferences,
@@ -75,7 +76,8 @@ const initialLocation = Effect.gen(function* () {
 BrowserHost.mount(
   App.pipe(
     Component.provide(
-      Layer.mergeAll(hubQueryCache, reportPresence, refreshOnChange).pipe(
+      Layer.mergeAll(refreshPageScripts, reportPresence, refreshOnChange).pipe(
+        Layer.provideMerge(hubQueryCache),
         Layer.provide(Reactivity.layer),
       ),
     ),

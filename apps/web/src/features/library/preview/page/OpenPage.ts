@@ -13,7 +13,6 @@ export class OpenPage extends Query.Service<OpenPage>()("Library/page", {
   args: { source: Schema.String },
   success: SavedPage,
   error: PageUnopened,
-  reactivityKeys: () => ["libraryScripts"],
   staleTime: "Infinity",
   idleTimeToLive: 0,
 }) {
