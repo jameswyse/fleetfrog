@@ -203,6 +203,33 @@ const addedCopy = {
   sources: [{ agent: "claude-code", machine: null, loads: 0 }],
 } as const;
 
+test("empty Skills waits for the session count and offers a retry if it fails", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: { tab: "skills" } }),
+  }).loaded("skills", { from: report.from, to: report.to, scope: report.scope, skills: [] });
+
+  const empty = Locator.text("No skill loads in this period. Try a longer date range.");
+  assert.equal(page.query(empty), undefined);
+  assert(page.query(Locator.attr("data-loading", "pane")));
+
+  page.loadFailed("insights", new StorageUnavailable());
+  assert.equal(page.query(empty), undefined);
+  page
+    .keepPending("fleet")
+    .keepPending("projects")
+    .keepPending("day")
+    .keepPending("stored")
+    .expectMount(keepTabInView({ current: "Skills" }))
+    .childEmit(LoadFailed, "failure", { _tag: "Retried" })
+    .keepPending(refreshInsights);
+
+  page.loaded("insights", report);
+  assert(page.query(Locator.text("Insights will appear as sessions are read.")));
+  page.loaded("insights", { ...report, uncounted: 0 });
+  assert(page.query(empty));
+});
+
 test("Skills only shows matching results and a partial total never stands in for the average", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",

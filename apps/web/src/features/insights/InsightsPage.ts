@@ -510,6 +510,13 @@ export const InsightsView = Html.component({
       );
     }
 
+    const unavailableReport = () =>
+      page.children(
+        failed
+          ? failure("failure", "Unable to load insights.", insights.waiting)
+          : paneLoadingMark(h, "Hub"),
+      );
+
     if (tab === "skills") {
       if (!skillReport) {
         const message = datesDiffer
@@ -523,6 +530,10 @@ export const InsightsView = Html.component({
               : paneLoadingMark(h, "Hub"),
           ),
         );
+      }
+
+      if (!skillReport.skills.length && !matching) {
+        return unavailableReport();
       }
 
       return page.children(
@@ -542,11 +553,7 @@ export const InsightsView = Html.component({
     }
 
     if (!report) {
-      return page.children(
-        failed
-          ? failure("failure", "Unable to load insights.", insights.waiting)
-          : paneLoadingMark(h, "Hub"),
-      );
+      return unavailableReport();
     }
 
     const { current, previous } = report;
