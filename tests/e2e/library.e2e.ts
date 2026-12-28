@@ -752,7 +752,11 @@ testOwner(
     await button(screen, "Save").click();
     await expect(button(screen, "Saving…")).toBeVisible();
     await browser.setNetwork("online");
-    await expect(editor).toBeHidden({ timeout: 60_000 });
+    const mine = screen.getByRole("radio", { name: "Your draft" });
+    await expect(mine).toBeVisible({ timeout: 60_000 });
+    await mine.check();
+    await button(screen, "Save version").click();
+    await expect(mine).toBeHidden({ timeout: 60_000 });
     await expect(screen.getByText("All done on Friday.")).toBeVisible();
     await expect(button(screen, "Edit")).toBeVisible();
     await browser.goto(`${fleet.url}/library/${item}/versions/3`);

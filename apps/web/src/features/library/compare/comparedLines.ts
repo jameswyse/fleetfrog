@@ -10,7 +10,7 @@ const markLooks = {
   added: "bg-inserted/25",
 };
 
-function lineContent<M>(h: Html.H<M>, line: ComparedLine) {
+export function lineContent<M>(h: Html.H<M>, line: ComparedLine) {
   if (line.kind === "skipped") {
     return [`${line.count.toLocaleString()} unchanged lines`];
   }
