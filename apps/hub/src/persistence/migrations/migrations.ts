@@ -133,8 +133,8 @@ import { mergedProblems } from "./0133_mergedProblems.ts";
 import { oauthTokens } from "./0134_oauthTokens.ts";
 import { servicesOrdered } from "./0135_servicesOrdered.ts";
 import { insightVisits } from "./0136_insightVisits.ts";
-import { oidcCallbacks } from "./0138_oidcCallbacks.ts";
 import { upgradeClone } from "./0137_upgradeClone.ts";
+import { oidcCallbacks } from "./0138_oidcCallbacks.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -272,6 +272,6 @@ export const migrations = {
   "0134_oauthTokens": oauthTokens,
   "0135_servicesOrdered": servicesOrdered,
   "0136_insightVisits": insightVisits,
-  "0138_oidcCallbacks": oidcCallbacks,
   "0137_upgradeClone": upgradeClone,
+  "0138_oidcCallbacks": oidcCallbacks,
 };
