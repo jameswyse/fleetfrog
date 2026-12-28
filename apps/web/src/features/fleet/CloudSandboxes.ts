@@ -150,7 +150,8 @@ export const CloudSandboxes = Html.component({
                     now,
                     endedThisMonth:
                       since !== undefined &&
-                      DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since),
+                      (sandbox.estimatedEnd === true ||
+                        DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since)),
                   },
                 );
               }

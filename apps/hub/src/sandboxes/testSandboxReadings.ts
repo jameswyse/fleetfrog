@@ -3,7 +3,7 @@ import { FetchHttpClient } from "effect/http";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { keepReadingSandboxes } from "./keepReadingSandboxes.ts";
-import { nothingRead, SandboxConnections, type SandboxReadings } from "./sandboxConnections.ts";
+import { snapshot, SandboxConnections, type SandboxReadings } from "./sandboxConnections.ts";
 
 import type { SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 
@@ -37,7 +37,7 @@ export const testSandboxReadings = Effect.fnUntraced(function* (providers: TestP
       key === undefined ? null : { key },
     );
 
-    const readings = yield* SubscriptionRef.make(nothingRead);
+    const readings = yield* SubscriptionRef.make(snapshot(null));
 
     const until = (matches: (current: SandboxReadings) => boolean) =>
       SubscriptionRef.changes(readings).pipe(
