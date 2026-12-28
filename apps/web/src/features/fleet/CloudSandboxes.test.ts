@@ -173,19 +173,29 @@ test(
 );
 
 test(
-  "a sandbox that ended last month leaves out this month's cost",
+  "only a confirmed stop last month rules out a reported cost this month",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, rows } = yield* open({
         ...boatReading,
         awake: [],
-        ended: [{ ...compost, endedAt: DateTime.makeUnsafe("2026-11-30T23:59:00Z") }],
+        ended: [
+          { ...compost, endedAt: DateTime.makeUnsafe("2026-11-30T23:59:00Z") },
+          {
+            ...compost,
+            id: "stopping",
+            name: "stopping",
+            estimatedEnd: true,
+            endedAt: DateTime.makeUnsafe("2026-11-30T23:59:00Z"),
+          },
+        ],
       });
 
       assert.equal(rows().length, 0);
       yield* play.click(inactiveFold);
       contains(rows()[0], ["compost", "Ended"]);
       assert.notContains(rows()[0] ?? "", "this month");
+      contains(rows()[1], ["stopping", "$0.25"]);
     }),
   ),
 );
