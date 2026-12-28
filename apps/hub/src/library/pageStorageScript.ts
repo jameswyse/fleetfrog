@@ -9,9 +9,8 @@ export function withPageStorage(html: string, item: string, entries: PageEntries
   <div role="status">Loading page…</div>
   <script>(() => {
     const values = new Map(${initial});
-    const send = (change, ports = []) => parent.postMessage({
-      type: "fleetfrog-page-storage", item: ${JSON.stringify(item)}, change
-    }, new URL(location.href).origin, ports);
+    const { port1, port2 } = new MessageChannel();
+    const send = port1.postMessage.bind(port1);
     const storage = {
       get length() { return values.size; },
       key(index) { return Array.from(values.keys())[index >>> 0] ?? null; },
@@ -47,9 +46,8 @@ export function withPageStorage(html: string, item: string, entries: PageEntries
         ? { value: values.get(key), configurable: true, enumerable: true, writable: true }
         : undefined
     }) });
-    const { port1, port2 } = new MessageChannel();
     port1.onmessage = ({ data }) => {
-      port1.close();
+      port1.onmessage = null;
       if (data === "reload") {
         location.reload();
         return;
@@ -58,6 +56,8 @@ export function withPageStorage(html: string, item: string, entries: PageEntries
       document.write(${source});
       document.close();
     };
-    send({ _tag: "Open", started: performance.timeOrigin }, [port2]);
+    parent.postMessage({
+      type: "fleetfrog-page-storage", item: ${JSON.stringify(item)}
+    }, new URL(location.href).origin, [port2]);
   })();</script>`;
 }

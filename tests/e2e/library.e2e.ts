@@ -1032,10 +1032,12 @@ testOwner(
       });
       await expect(heading).toHaveText("New pumps");
       await expect(box).toBeChecked();
-      await page.getByRole("button", { name: "Count" }).click();
-      await expect(page.getByRole("status")).toHaveText("Count 1, visit 2");
-      await page.getByRole("button", { name: "Count" }).click();
-      await expect(page.getByRole("status")).toHaveText("Count 2, visit 3");
+
+      for (let count = 1; count <= 5; count++) {
+        await page.getByRole("button", { name: "Count" }).click();
+        await expect(page.getByRole("status")).toHaveText(`Count ${count}, visit ${count + 1}`);
+      }
+
       await page.getByRole("button", { name: "Fill storage" }).click();
       await expect(page.getByRole("button", { name: "QuotaExceededError" })).toBeVisible();
       await expect(screen.getByText(/Your change wasn’t saved/)).toBeVisible();

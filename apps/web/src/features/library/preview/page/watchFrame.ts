@@ -1,12 +1,21 @@
-import { Effect, Option, Result, Schema, Semaphore, Stream } from "effect";
+import { Effect, Option, Queue, Schema, Semaphore, Stream } from "effect";
 import { Mount } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { PageMessage, type PageChange } from "@fleetfrog/protocol/library/pageStorage";
+import {
+  OpenPageStorage,
+  type PageChange,
+  PageStorageMessage,
+} from "@fleetfrog/protocol/library/pageStorage";
 import { PageTarget } from "@fleetfrog/protocol/library/savedPage";
 
-const decode = Schema.decodeUnknownResult(PageMessage, { onExcessProperty: "error" });
+const decodeOpen = Schema.decodeUnknownOption(OpenPageStorage, { onExcessProperty: "error" });
+const decodeChange = Schema.decodeUnknownOption(PageStorageMessage, { onExcessProperty: "error" });
+
+type FrameMessage =
+  | typeof PageStorageMessage.Type
+  | { readonly _tag: "Open"; readonly port: MessagePort };
 
 const queues = new Map<string, ReturnType<typeof makeQueue>>();
 
@@ -18,7 +27,7 @@ export function makeQueue(
   const ordered = Semaphore.makeUnsafe(1);
   const pending = Semaphore.makeUnsafe(64);
   let users = 0;
-  let lastSave = 0;
+  let needsReload = false;
   let lastSet: { change: PageChange } | undefined;
 
   const retain = () => {
@@ -31,10 +40,7 @@ export function makeQueue(
     }
   };
 
-  const receive = Effect.fnUntraced(function* (
-    change: (typeof PageMessage.Type)["change"],
-    reply: MessagePort | undefined,
-  ) {
+  const receive = Effect.fnUntraced(function* (change: FrameMessage) {
     if (change._tag === "Full") {
       return "Full" as const;
     }
@@ -44,8 +50,8 @@ export function makeQueue(
 
       return yield* ordered.withPermit(
         Effect.sync(() => {
-          reply?.postMessage(change.started < lastSave ? "reload" : "ready", []);
-          reply?.close();
+          change.port.postMessage(needsReload ? "reload" : "ready", []);
+          needsReload = false;
 
           return "Saved" as const;
         }),
@@ -96,7 +102,7 @@ export function makeQueue(
                   return yield* new InvalidSelection();
                 }
 
-                lastSave = performance.timeOrigin + performance.now();
+                needsReload = true;
 
                 return "Saved" as const;
               }),
@@ -116,21 +122,61 @@ export function makeQueue(
   return { receive, retain, release };
 }
 
+const frameMessages = (frame: HTMLIFrameElement, item: string) =>
+  Stream.callback<FrameMessage>((messages) => {
+    let active: MessagePort | undefined;
+
+    const open = (event: MessageEvent<unknown>) => {
+      if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") {
+        return;
+      }
+
+      const request = decodeOpen(event.data);
+      const [port] = event.ports;
+
+      if (
+        !port ||
+        event.ports.length !== 1 ||
+        Option.isNone(request) ||
+        request.value.item !== item
+      ) {
+        return;
+      }
+
+      active?.close();
+      active = port;
+
+      port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+        const change = decodeChange(data);
+
+        if (Option.isSome(change)) {
+          Queue.offerUnsafe(messages, change.value);
+        }
+      });
+      port.start();
+      Queue.offerUnsafe(messages, { _tag: "Open", port });
+    };
+
+    return Effect.acquireRelease(
+      Effect.sync(() => window.addEventListener("message", open)),
+      () =>
+        Effect.sync(() => {
+          window.removeEventListener("message", open);
+          active?.close();
+        }),
+    );
+  });
+
 function changes(frame: HTMLIFrameElement, target: typeof PageTarget.Type) {
   const key = target.owner + "/" + target.item;
   const queue = queues.get(key) ?? makeQueue(key, target, window);
   queues.set(key, queue);
   queue.retain();
 
-  return Stream.fromEventListener<MessageEvent<unknown>>(window, "message").pipe(
-    Stream.filter((event) => event.source === frame.contentWindow && event.origin === "null"),
-    Stream.filterMap(({ data, ports }) =>
-      Result.map(decode(data), (message) => ({ ...message, reply: ports[0] })),
-    ),
-    Stream.filter((message) => message.item === target.item),
+  return frameMessages(frame, target.item).pipe(
     Stream.mapEffect(
-      ({ change, reply }) =>
-        queue.receive(change, reply).pipe(
+      (change) =>
+        queue.receive(change).pipe(
           Effect.catchTag("InvalidSelection", () => Effect.succeed("Full" as const)),
           Effect.orElseSucceed(() => "Failed" as const),
         ),

@@ -27,14 +27,16 @@ test(
       const events = new EventTarget();
       const queue = makeQueue("person/page", { owner: "person", item: "page" }, events);
 
-      const save = yield* queue.receive({ _tag: "Set", key: "step", value: "99" }, undefined).pipe(
+      const save = yield* queue.receive({ _tag: "Set", key: "step", value: "99" }).pipe(
         Effect.provideService(OwnerClient, client),
         Effect.catchTag("InvalidSelection", () => Effect.succeed("Full")),
         Effect.forkChild({ startImmediately: true }),
       );
 
+      const { port1, port2 } = new MessageChannel();
+
       const open = yield* queue
-        .receive({ _tag: "Open", started: 0 }, undefined)
+        .receive({ _tag: "Open", port: port1 })
         .pipe(Effect.forkChild({ startImmediately: true }));
 
       const refresh = yield* client.idle.pipe(Effect.forkChild({ startImmediately: true }));
@@ -46,6 +48,8 @@ test(
       yield* Deferred.succeed(connecting, undefined);
       assert.equal(yield* Fiber.join(save), "Full");
       assert.equal(yield* Fiber.join(open), "Saved");
+      port1.close();
+      port2.close();
       assert(ready);
       assert.equal(early, undefined);
       assert.equal(leaving.defaultPrevented, true);
