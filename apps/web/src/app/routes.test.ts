@@ -101,6 +101,7 @@ test("a signed-in owner can open projects, sessions, usage, limits and insights 
     "/limits",
     "/insights",
     "/settings/clients",
+    "/settings/library",
     "/projects",
   ]) {
     assert.equal(redirectFor(parse(path), "user"), null);
@@ -111,7 +112,6 @@ test("a signed-in owner can open projects, sessions, usage, limits and insights 
   assert.equal(redirectFor(parse("/settings"), "admin"), "/settings/scanning");
 
   for (const path of [
-    "/settings/library",
     "/settings/backups",
     "/settings/github",
     "/settings/boat",
@@ -125,7 +125,6 @@ test("a signed-in owner can open projects, sessions, usage, limits and insights 
   }
 
   for (const path of [
-    "/settings/library",
     "/settings/backups",
     "/settings/github",
     "/settings/boat",

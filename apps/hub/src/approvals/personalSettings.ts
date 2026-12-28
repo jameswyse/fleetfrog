@@ -13,6 +13,7 @@ import { listGrants } from "../client/clientGrants.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
 import { settingsPage } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { libraryStorageByUser } from "../library/libraryBytes.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { distinguishingPrefix, shownClient, showUnseen } from "./untrustedText.ts";
 
@@ -134,10 +135,18 @@ export const personalSettings = Effect.gen(function* () {
 
         case "account": {
           const saved = yield* account(owner);
+          const storage = (yield* libraryStorageByUser(owner)).get(owner);
 
           return settingsPage(
             area,
-            { ...saved.current, profile: (yield* currentOrigin) + "/account" },
+            {
+              ...saved.current,
+              ...(storage && {
+                storageAllowanceBytes: storage.storageAllowanceBytes,
+                storageUsedBytes: storage.used,
+              }),
+              profile: (yield* currentOrigin) + "/account",
+            },
             revision(area, saved),
           );
         }

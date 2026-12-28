@@ -13,6 +13,7 @@ import {
   LibraryFolderMissing,
   LibraryFolderNeedsProject,
   LibraryFolderTaken,
+  LibraryAllowanceExceeded,
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
@@ -80,6 +81,7 @@ const LibraryRefusal = Schema.Union([
   LibraryFolderMissing,
   LibraryFolderNeedsProject,
   LibraryFolderTaken,
+  LibraryAllowanceExceeded,
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
@@ -153,6 +155,8 @@ const messages = {
   LibraryFolderTaken: "This project already has a folder with that name.",
   LibraryFolderNeedsProject:
     "Folders belong to a project, and this item has none, so give a project too. Nothing was changed.",
+  LibraryAllowanceExceeded:
+    "This save would exceed your Library allowance. Free space by deleting items permanently, or ask an admin to raise it.",
   LibraryFull:
     "The hub doesn't have enough free space. Tell the owner, because nothing else can be saved until there is.",
   LibraryItemArchived:

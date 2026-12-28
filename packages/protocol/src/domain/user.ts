@@ -1,5 +1,7 @@
 import { Schema, SchemaTransformation, Struct } from "effect";
 
+import { Count } from "./count.ts";
+
 import type { Tier } from "./action.ts";
 
 export const UserId = Schema.String.pipe(Schema.check(Schema.isUUID()), Schema.brand("UserId"));
@@ -48,11 +50,14 @@ export const Avatar = Schema.TaggedUnion({
 });
 export type Avatar = typeof Avatar.Type;
 
+export const StorageAllowance = Schema.NullOr(Count);
+
 export const User = Schema.Struct({
   id: UserId,
   email: Schema.String,
   displayName: Schema.String,
   role: Role,
+  storageAllowanceBytes: Schema.optionalKey(StorageAllowance),
   avatar: Avatar,
   displayNameFromProvider: Schema.Boolean,
   hasPassword: Schema.Boolean,

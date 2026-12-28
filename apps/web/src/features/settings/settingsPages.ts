@@ -120,8 +120,13 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         icon: LibraryBig,
         synonyms: "files",
         settings: [
-          { name: "Maximum upload size", synonyms: "limit" },
-          { name: "Storage used", synonyms: "disk space free" },
+          ...(access === "admin"
+            ? [
+                { name: "Maximum upload size", synonyms: "limit" },
+                { name: "All Libraries", synonyms: "disk space free" },
+              ]
+            : []),
+          { name: "Storage used", synonyms: "allowance space" },
         ],
       },
       {

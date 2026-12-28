@@ -91,6 +91,7 @@ export function requestResult<
         case "LibraryFolderMissing":
         case "LibraryFolderTaken":
         case "LibraryFolderNeedsProject":
+        case "LibraryAllowanceExceeded":
         case "LibraryFull":
         case "LibraryItemArchived":
         case "LibraryItemMissing":

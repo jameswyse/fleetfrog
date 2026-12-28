@@ -32,6 +32,7 @@ export const AccountField = Schema.Literals([
   "Password",
   "Provider",
   "Tailscale",
+  "StorageAllowance",
 ]);
 export type AccountField = typeof AccountField.Type;
 

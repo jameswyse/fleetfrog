@@ -130,6 +130,7 @@ import { accountApprovals } from "./0130_accountApprovals.ts";
 import { storedInsights } from "./0131_storedInsights.ts";
 import { adminApprovals } from "./0132_adminApprovals.ts";
 import { mergedProblems } from "./0133_mergedProblems.ts";
+import { storageAllowance } from "./0139_storageAllowance.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -264,4 +265,5 @@ export const migrations = {
   "0131_storedInsights": storedInsights,
   "0132_adminApprovals": adminApprovals,
   "0133_mergedProblems": mergedProblems,
+  "0139_storageAllowance": storageAllowance,
 };

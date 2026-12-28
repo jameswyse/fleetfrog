@@ -7,6 +7,7 @@ import { Conflict, type CurrentCaller } from "@fleetfrog/protocol/dashboard/clie
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
+  LibraryAllowanceExceeded,
   LibraryChecksumNeeded,
   LibraryFileTooLarge,
   LibraryFileUnexpected,
@@ -240,9 +241,23 @@ const refuseUnsuitable = Effect.fnUntraced(function* (
   return undefined;
 });
 
-const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
+const requireSpace = Effect.fnUntraced(function* (owner: UserId, { files }: LibrarySave) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
+
+  const incoming = files.reduce((sum, { size }) => sum + size, 0);
+
+  const over =
+    yield* sql`select 1 from users where id=${owner} and storage_allowance_bytes is not null
+    and ${incoming} + (
+      select coalesce(sum(f.size),0) from library_items i
+      join library_versions v on v.item_id=i.id join library_files f using(save_id)
+      where i.owner=${owner}
+    ) > storage_allowance_bytes`;
+
+  if (over.length > 0) {
+    return yield* new LibraryAllowanceExceeded();
+  }
 
   const [reserved] = yield* sql`select coalesce(sum(f.size),0)::float8 as bytes,
     coalesce(json_agg(json_build_object('folder',v.folder,'path',f.path,'size',f.size))
@@ -264,7 +279,7 @@ const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
   );
 
   const storage = yield* LibraryStorage;
-  let needed = files.reduce((sum, { size }) => sum + size, reserved.bytes);
+  let needed = incoming + reserved.bytes;
 
   for (const { folder, path, size } of reserved.large) {
     needed -= Math.min(size, yield* storage.offset(folder, path, "reserve"));
@@ -543,7 +558,7 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
         return latest.progress;
       }
 
-      yield* requireSpace(input);
+      yield* requireSpace(latest.caller.owner, input);
 
       return yield* insertSave(latest.caller, input, request);
     }),

@@ -40,12 +40,14 @@ export function SettingsRow<M, R = never>(
     title,
     description,
     htmlFor,
+    alignEnd,
     control,
     children,
   }: {
     title: string | View.Content<M, R>;
     description?: string | View.Content<M, R>;
     htmlFor?: string;
+    alignEnd?: boolean;
     control?: View.Content<M, R>;
     children?: View.Children<M, R>;
   },
@@ -63,7 +65,8 @@ export function SettingsRow<M, R = never>(
             .class("mt-0.5 text-sm text-ink-muted")
             .children(description),
       ),
-      control !== undefined && h.div.class("max-w-full shrink-0").children(control),
+      control !== undefined &&
+        h.div.class("max-w-full shrink-0", alignEnd && "ms-auto").children(control),
       children !== undefined && h.div.class("min-w-0 basis-full").children(children),
     );
 }

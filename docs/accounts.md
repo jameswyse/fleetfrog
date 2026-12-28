@@ -12,7 +12,7 @@ The first account is an admin. Admins can add more people in **Settings › User
 | Open Fleet and add machines                                    | No    | Yes    |
 | Manage people and hub settings                                 | No    | Yes    |
 
-Projects, sessions, Library items and connected clients are private to each person. Admins can't open another person's.
+Projects, sessions, Library items and connected clients are private to each person. Admins can see how much [Library storage](library.md#storage) each person uses, but can't open their files.
 
 You stay signed in for 30 days after your last visit.
 

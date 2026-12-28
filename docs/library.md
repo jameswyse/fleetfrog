@@ -74,6 +74,10 @@ An agent can ask to delete an item or one version for good, which skips the tras
 
 ## Storage
 
-Files can be up to 2 GB each. Admins can change the limit in **Settings › Library**, which also shows how much space the Library uses.
+Check **Settings › Library** for your storage use and allowance. Every version of a file counts, including archived items and anything in the trash. Uploads reserve space until they finish, are cancelled or FleetFrog clears them after expiry. If a save won't fit, save fewer files, permanently delete items you no longer need or ask an admin to raise your allowance.
+
+Admins can set an allowance in **Settings › Users**. Leave it blank for unlimited storage, the default. Lowering it below current use stops new saves but keeps existing files.
+
+Each file can be up to 2 GB. Admins can change this separate limit in **Settings › Library**.
 
 The files are kept in the hub's Docker volume. You can [keep them in another folder](hosting.md#keep-library-files-in-a-folder), such as one on a NAS.

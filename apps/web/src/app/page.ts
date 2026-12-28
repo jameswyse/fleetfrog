@@ -208,7 +208,9 @@ export function page<M>(
     AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),
     SessionSettings: () => owner && SessionSettings(h, { fallback, key, props: { owner } }),
     PriceSettings: () => owner && PriceSettings(h, { fallback, key, props: { owner } }),
-    LibrarySettings: () => owner && LibrarySettings(h, { fallback, key, props: { owner } }),
+    LibrarySettings: () =>
+      owner &&
+      LibrarySettings(h, { fallback, key, props: { owner, admin: user?.role === "admin" } }),
     BackupSettings: () => BackupsPage(h, { fallback, key, props: {} }),
     GithubSettings: () => GithubPage(h, { fallback, key, props: {} }),
     BoatSettings: () => BoatPage(h, { fallback, key, props: {} }),
