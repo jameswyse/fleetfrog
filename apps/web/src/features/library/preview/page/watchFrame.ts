@@ -13,9 +13,10 @@ import { PageTarget } from "@fleetfrog/protocol/library/savedPage";
 const decodeOpen = Schema.decodeUnknownOption(OpenPageStorage, { onExcessProperty: "error" });
 const decodeChange = Schema.decodeUnknownOption(PageStorageMessage, { onExcessProperty: "error" });
 
-type FrameMessage =
-  | typeof PageStorageMessage.Type
-  | { readonly _tag: "Open"; readonly port: MessagePort; readonly revision: number };
+interface FrameMessage {
+  readonly page: { revision: number; readonly port: MessagePort };
+  readonly change: typeof PageStorageMessage.Type | { readonly _tag: "Open" };
+}
 
 const queues = new Map<string, ReturnType<typeof makeQueue>>();
 
@@ -28,7 +29,7 @@ export function makeQueue(
   const pending = Semaphore.makeUnsafe(64);
   let users = 0;
   let latestRevision = 0;
-  let lastSet: { change: PageChange } | undefined;
+  let lastSet: { page: FrameMessage["page"]; change: PageChange } | undefined;
 
   const retain = () => {
     users++;
@@ -40,7 +41,7 @@ export function makeQueue(
     }
   };
 
-  const receive = Effect.fnUntraced(function* (change: FrameMessage) {
+  const receive = Effect.fnUntraced(function* ({ page, change }: FrameMessage) {
     if (change._tag === "Full") {
       return "Full" as const;
     }
@@ -50,16 +51,17 @@ export function makeQueue(
 
       return yield* ordered.withPermit(
         Effect.sync(() => {
-          change.port.postMessage(change.revision < latestRevision ? "reload" : "ready", []);
+          page.port.postMessage(page.revision < latestRevision ? "reload" : "ready", []);
 
-          return "Saved" as const;
+          return "Opened" as const;
         }),
       );
     }
 
     if (
       change._tag === "Set" &&
-      lastSet?.change._tag === "Set" &&
+      lastSet?.page === page &&
+      lastSet.change._tag === "Set" &&
       lastSet.change.key === change.key
     ) {
       lastSet.change = change;
@@ -74,7 +76,7 @@ export function makeQueue(
     }
 
     const warn = (event: Event) => event.preventDefault();
-    const job = { change };
+    const job = { page, change };
 
     const saved = yield* api.value
       .writeQueued(owner, (connect) =>
@@ -94,13 +96,18 @@ export function makeQueue(
                 const { request } = yield* connect;
 
                 const revision = yield* request((client) =>
-                  client("SavePageStorage", { item, change: job.change }),
+                  client("SavePageStorage", {
+                    item,
+                    change: job.change,
+                    expectedRevision: page.revision,
+                  }),
                 );
 
                 if (revision === null) {
                   return yield* new InvalidSelection();
                 }
 
+                page.revision = revision;
                 latestRevision = revision;
 
                 return "Saved" as const;
@@ -144,16 +151,17 @@ const frameMessages = (frame: HTMLIFrameElement, item: string) =>
 
       active?.close();
       active = port;
+      const page = { revision: request.value.revision, port };
 
       port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
         const change = decodeChange(data);
 
         if (Option.isSome(change)) {
-          Queue.offerUnsafe(messages, change.value);
+          Queue.offerUnsafe(messages, { page, change: change.value });
         }
       });
       port.start();
-      Queue.offerUnsafe(messages, { _tag: "Open", port, revision: request.value.revision });
+      Queue.offerUnsafe(messages, { page, change: { _tag: "Open" } });
     };
 
     return Effect.acquireRelease(
@@ -174,10 +182,20 @@ function changes(frame: HTMLIFrameElement, target: typeof PageTarget.Type) {
 
   return frameMessages(frame, target.item).pipe(
     Stream.mapEffect(
-      (change) =>
-        queue.receive(change).pipe(
-          Effect.catchTag("InvalidSelection", () => Effect.succeed("Full" as const)),
+      (message) =>
+        queue.receive(message).pipe(
+          Effect.catchTags({
+            Conflict: () => Effect.succeed("Conflict" as const),
+            InvalidSelection: () => Effect.succeed("Full" as const),
+          }),
           Effect.orElseSucceed(() => "Failed" as const),
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              if (result === "Failed" && message.change._tag === "Set") {
+                message.page.port.postMessage(message.change.key, []);
+              }
+            }),
+          ),
         ),
       { concurrency: "unbounded", unordered: true },
     ),

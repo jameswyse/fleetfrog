@@ -1051,6 +1051,27 @@ test(
 );
 
 test(
+  "a reloaded page can report new save failures after a conflict",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), { ...website, page: savedPage("on") });
+      yield* play.fire(pageFrame, "load", {});
+      yield* play.mounted(watchFrame, "Conflict");
+      assert.equal(play.root.all(button("Load latest")).length, 1);
+      yield* play.mounted(watchFrame, "Opened");
+      assert.equal(play.root.all(button("Load latest")).length, 0);
+      yield* play.mounted(watchFrame, "Failed");
+      yield* play.fire(pageFrame, "load", {});
+      yield* play.expect(Locator.text("Couldn’t confirm a save")).toExist();
+      yield* play.mounted(watchFrame, "Full");
+      yield* play.expect(Locator.text("run out of space")).toExist();
+      yield* play.mounted(watchFrame, "Conflict");
+      yield* play.expect(Locator.text("Check what was saved")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a page that tries to open another site is replaced until the person goes back to it",
   testEffect(() =>
     Effect.gen(function* () {
