@@ -1,11 +1,12 @@
+use aws_lc_rs::digest::{Context, Digest, SHA256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::ops::ControlFlow;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use super::listing::{Entry, Folder};
+use super::listing::{Entry, FileSize, Folder};
 use crate::inspect::cache_folder_name;
 use crate::process::{Cancel, ignored_by_git};
 use crate::protocol::BuildFolder;
@@ -121,11 +122,74 @@ fn count_rebuildable(
     }
 }
 
+struct SharedFile {
+    changed: (i64, i64),
+    digest: Digest,
+}
+
+#[derive(Default)]
+struct SharedFiles(HashMap<(u64, u64), SharedFile>);
+
+impl SharedFiles {
+    fn digest(
+        &mut self,
+        path: &Path,
+        device: u64,
+        size: &FileSize,
+        stop: &Cancel,
+    ) -> Option<&Digest> {
+        let key = (device, size.inode);
+        if !self
+            .0
+            .get(&key)
+            .is_some_and(|file| file.changed == size.changed)
+        {
+            let digest = read_shared_file(path, device, size, stop)?;
+            self.0.insert(
+                key,
+                SharedFile {
+                    changed: size.changed,
+                    digest,
+                },
+            );
+        }
+        self.0.get(&key).map(|file| &file.digest)
+    }
+}
+
+fn read_shared_file(path: &Path, device: u64, size: &FileSize, stop: &Cancel) -> Option<Digest> {
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let info = file.metadata().ok()?;
+    if !info.is_file() || info.dev() != device || info.ino() != size.inode {
+        return None;
+    }
+    let mut digest = Context::new(&SHA256);
+    let mut buffer = [0; 32 * 1024];
+    while !stop.is_cancelled() {
+        let n = file.read(&mut buffer).ok()?;
+        if n == 0 {
+            let current = file.metadata().ok()?;
+            return ((current.ctime(), current.ctime_nsec()) == size.changed)
+                .then(|| digest.finish());
+        }
+        digest.update(&buffer[..n]);
+    }
+    None
+}
+
 pub struct Walk {
     stop: Cancel,
     started_seconds: i64,
     claimed: HashSet<PathBuf>,
     counted_by_device: HashMap<u64, HashSet<u64>>,
+    shared_files: SharedFiles,
 }
 
 impl Walk {
@@ -135,6 +199,7 @@ impl Walk {
             started_seconds: Utc::now().millis() / 1000,
             claimed,
             counted_by_device: HashMap::new(),
+            shared_files: SharedFiles::default(),
         }
     }
 
@@ -152,14 +217,23 @@ impl Walk {
     }
 
     fn measure(&mut self, start: &Path, part: Part) -> Result<CheckoutUse, Stopped> {
-        self.measure_from(start, start, part, Vec::new())
+        self.measure_from(start, start, part, Vec::new(), &HashSet::new())
     }
 
-    pub fn recheck(&mut self, root: &Path, path: &Path) -> Option<BuildFolder> {
+    pub fn shared_inodes(self) -> HashSet<(u64, u64)> {
+        self.shared_files.0.into_keys().collect()
+    }
+
+    pub fn recheck(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        linked: &HashSet<(u64, u64)>,
+    ) -> Option<BuildFolder> {
         let name = cache_folder_name(path.file_name()?.to_str()?)?;
         let candidate = Candidate::new(path.to_owned(), name);
         let mut found = self
-            .measure_from(root, path, Part::Candidate(0), vec![candidate])
+            .measure_from(root, path, Part::Candidate(0), vec![candidate], linked)
             .ok()?;
         if found.incomplete {
             return None;
@@ -173,6 +247,7 @@ impl Walk {
         start: &Path,
         part: Part,
         mut candidates: Vec<Candidate>,
+        linked: &HashSet<(u64, u64)>,
     ) -> Result<CheckoutUse, Stopped> {
         let mut found = CheckoutUse::default();
         let mut pending = vec![(start.to_path_buf(), part)];
@@ -224,15 +299,28 @@ impl Walk {
                         }
 
                         if let Part::Candidate(index) = part {
+                            let contents = &mut candidates[index].contents;
                             (
                                 &name,
                                 size.logical_bytes,
                                 size.modified_seconds,
                                 size.modified_nanos,
                                 size.inode,
-                                size.unshared_change,
                             )
-                                .hash(&mut candidates[index].contents);
+                                .hash(contents);
+                            if size.linked || linked.contains(&(folder.device, size.inode)) {
+                                match self.shared_files.digest(
+                                    &path.join(&name),
+                                    folder.device,
+                                    &size,
+                                    &self.stop,
+                                ) {
+                                    Some(digest) => digest.as_ref().hash(contents),
+                                    None => found.incomplete = true,
+                                }
+                            } else {
+                                size.changed.hash(contents);
+                            }
                         }
                         if name != FINDER_SETTINGS {
                             note_change(size.modified_seconds);

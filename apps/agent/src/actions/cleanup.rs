@@ -71,13 +71,17 @@ impl CleanupTarget {
             .then_some(target)
     }
 
-    pub async fn verify(&self, path: &str, common: &str) -> Result<CheckoutLocation, GitError> {
+    pub async fn verify(
+        &self,
+        path: &str,
+        common: &str,
+    ) -> Result<(CheckoutLocation, Vec<String>), GitError> {
         let location = self.verify_location(path, common).await?;
         if location.common_directory == location.git_directory {
             check_remote_locations(path, common).await?;
         }
-        check_files(path, false).await?;
-        Ok(location)
+        let ignored = check_files(path, false).await?;
+        Ok((location, ignored))
     }
 
     async fn verify_location(
@@ -259,7 +263,8 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
     Ok(())
 }
 
-async fn check_files(path: &str, build_only: bool) -> Result<(), GitError> {
+async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitError> {
+    let mut ignored = Vec::new();
     let (status, hidden) = tokio::try_join!(
         run_tool_bytes(
             "git",
@@ -296,6 +301,7 @@ async fn check_files(path: &str, build_only: bool) -> Result<(), GitError> {
                 .and_then(cache_folder_name)
                 .is_some()
         {
+            ignored.push(folder.to_owned());
             continue;
         }
         if !build_only {
@@ -304,7 +310,7 @@ async fn check_files(path: &str, build_only: bool) -> Result<(), GitError> {
             )));
         }
     }
-    Ok(())
+    Ok(ignored)
 }
 
 pub(super) async fn clear_rebuildable(
@@ -338,22 +344,18 @@ pub(super) async fn clear_rebuildable(
             inner,
         )));
     }
-    let current = target.verify_location(path, common).await?;
-    check_idle(&current).await?;
-    if crate::disk_use::build_folders(path, repositories.into_iter().collect())
-        .await
-        .as_deref()
-        != Some(folders)
-    {
+    let Some(scan) = crate::disk_use::build_folders(path, repositories.into_iter().collect()).await
+    else {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    };
+    if scan.folders != folders {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
+    let current = target.verify_location(path, common).await?;
+    check_idle(&current).await?;
     for folder in folders {
         let dir = Path::new(path).join(&folder.path);
-        if (folders.len() > 1
-            && crate::disk_use::current_build_folder(path, &dir)
-                .await
-                .as_ref()
-                != Some(folder))
+        if (folders.len() > 1 && scan.recheck(path, &dir).await.as_ref() != Some(folder))
             || dir.canonicalize().ok().as_ref() != Some(&dir)
         {
             return Err(refuse(
@@ -373,19 +375,32 @@ pub(super) async fn clear_rebuildable(
 
 impl CleanupTarget {
     pub async fn before_removal(&self, path: &str, common: &str) -> Result<(), GitError> {
-        let location = self.verify(path, common).await?;
-        check_idle(&location).await?;
-        if let Some(expected) = &self.build_stamp {
-            let current = crate::disk_use::build_folders(path, Default::default()).await;
-            if current
-                .as_deref()
-                .map(crate::disk_use::build_stamp)
-                .as_ref()
-                != Some(expected)
-            {
+        let scan = if let Some(expected) = &self.build_stamp {
+            let Some(scan) = crate::disk_use::build_folders(path, Default::default()).await else {
+                return Err(refuse("Couldn't check the build files."));
+            };
+            if crate::disk_use::build_stamp(&scan.folders) != *expected {
                 return Err(refuse(
                     "Build files changed since the disk scan. Measure this folder again.",
                 ));
+            }
+            Some(scan)
+        } else {
+            None
+        };
+        let (location, ignored) = self.verify(path, common).await?;
+        check_idle(&location).await?;
+        if let Some(scan) = scan {
+            for folder in ignored {
+                if scan
+                    .folders
+                    .binary_search_by(|item| item.path.cmp(&folder))
+                    .is_err()
+                {
+                    return Err(GitError::Failed(format!(
+                        "Couldn't verify {folder}. Check its contents before removing this worktree."
+                    )));
+                }
             }
         }
         Ok(())
@@ -450,7 +465,7 @@ impl CleanupTarget {
         cancel: &crate::process::Cancel,
     ) -> Result<(), GitError> {
         let common = crate::paths::join(path, ".git");
-        let location = self.verify(path, &common).await?;
+        let (location, _) = self.verify(path, &common).await?;
         let inspection =
             crate::inspect::inspect_checkout(&location, super::runner::inspection_fetch(), cancel)
                 .await?;

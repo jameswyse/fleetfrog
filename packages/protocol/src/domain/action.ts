@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
 import { BuildFolder } from "./diskUse.ts";
-import { ReportedList, ReportedText } from "./reported.ts";
+import { maximumReportedItems, ReportedList, ReportedText } from "./reported.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 import { TrashId } from "./trash.ts";
 
@@ -65,7 +65,7 @@ export const ActionRequest = Schema.TaggedUnion({
   Unarchive: { path: Schema.String },
   ClearRebuildable: {
     path: Schema.NonEmptyString,
-    folders: Schema.NonEmptyArray(BuildFolder).check(Schema.isMaxLength(5000)),
+    folders: Schema.NonEmptyArray(BuildFolder).check(Schema.isMaxLength(maximumReportedItems)),
   },
   Trash: { path: Schema.String, fingerprint: Schema.String, removeCaches: Schema.Boolean },
   Delete: {

@@ -8,6 +8,7 @@ mod walk;
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::disks::{HomeDisk, read_disks_with};
@@ -271,14 +272,22 @@ async fn measure_folders(
     measured.await.ok()
 }
 
-pub async fn current_build_folder(root: &str, path: &Path) -> Option<crate::protocol::BuildFolder> {
-    let root = PathBuf::from(root);
-    let path = path.to_owned();
-    tokio::task::spawn_blocking(move || {
-        Walk::new(Cancel::new(), HashSet::new()).recheck(&root, &path)
-    })
-    .await
-    .ok()?
+pub struct BuildScan {
+    pub folders: Vec<crate::protocol::BuildFolder>,
+    linked: Arc<HashSet<(u64, u64)>>,
+}
+
+impl BuildScan {
+    pub async fn recheck(&self, root: &str, path: &Path) -> Option<crate::protocol::BuildFolder> {
+        let linked = self.linked.clone();
+        let root = PathBuf::from(root);
+        let path = path.to_owned();
+        tokio::task::spawn_blocking(move || {
+            Walk::new(Cancel::new(), HashSet::new()).recheck(&root, &path, &linked)
+        })
+        .await
+        .ok()?
+    }
 }
 
 pub fn build_stamp(folders: &[crate::protocol::BuildFolder]) -> String {
@@ -287,16 +296,15 @@ pub fn build_stamp(folders: &[crate::protocol::BuildFolder]) -> String {
     )
 }
 
-pub async fn build_folders(
-    path: &str,
-    claimed: HashSet<PathBuf>,
-) -> Option<Vec<crate::protocol::BuildFolder>> {
+pub async fn build_folders(path: &str, claimed: HashSet<PathBuf>) -> Option<BuildScan> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
-        let found = Walk::new(Cancel::new(), claimed)
-            .measure_checkout(Path::new(&path))
-            .ok()?;
-        (!found.incomplete).then_some(found.build_folders)
+        let mut walk = Walk::new(Cancel::new(), claimed);
+        let found = walk.measure_checkout(Path::new(&path)).ok()?;
+        (!found.incomplete).then(|| BuildScan {
+            folders: found.build_folders,
+            linked: Arc::new(walk.shared_inodes()),
+        })
     })
     .await
     .ok()?

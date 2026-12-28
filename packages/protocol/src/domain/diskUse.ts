@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Amount } from "./count.ts";
 import { FilesystemDisk } from "./disk.ts";
 import { MachineId } from "./machine.ts";
-import { ReportedList, ReportedText } from "./reported.ts";
+import { maximumReportedItems, ReportedList, ReportedText } from "./reported.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 
 export const DiskUseKind = Schema.Literals([
@@ -44,7 +44,7 @@ export const BuildFolder = Schema.Struct({
 });
 
 export const CheckoutDiskUse = Schema.Struct({
-  rebuildableFolders: Schema.optionalKey(ReportedList(BuildFolder)),
+  rebuildableFolders: Schema.optionalKey(ReportedList(BuildFolder, maximumReportedItems + 1)),
   cleanup: Schema.optionalKey(CleanupTarget),
   path: ReportedText,
   bytes: Amount,

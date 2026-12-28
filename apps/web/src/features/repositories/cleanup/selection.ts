@@ -4,6 +4,7 @@ import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { BuildFolder, CleanupTarget } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { maximumReportedItems } from "@fleetfrog/protocol/domain/reported";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 
@@ -99,6 +100,10 @@ export function choice(copy: Copy, { builds }: { builds: boolean }): Choice | st
   }
 
   const folders = builds ? (use.rebuildableFolders ?? []) : [];
+
+  if (folders.length > maximumReportedItems) {
+    return "Over 5,000 build folders";
+  }
 
   return {
     id: JSON.stringify([machine.id, checkout.path, target, folders]),

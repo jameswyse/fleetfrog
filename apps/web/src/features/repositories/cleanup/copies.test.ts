@@ -1,6 +1,7 @@
-import { DateTime } from "effect";
+import { DateTime, Predicate, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
+import { CheckoutDiskUse } from "@fleetfrog/protocol/domain/diskUse";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import {
@@ -13,6 +14,7 @@ import {
   repository,
 } from "../../actions/testActionTargets.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
+import { choice } from "./selection.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 
@@ -133,4 +135,61 @@ test("Finished leaves out incomplete measurements, recent files, edits and unava
   );
   assert.equal(finished({ ...checkout, unavailable: true }), 0);
   assert.equal(finished({ ...checkout, status: { _tag: "Failed", message: "Missing" } }), 0);
+});
+
+test("a folder list over the action limit cannot be cleared as a partial selection", () => {
+  assert(machine.connection._tag === "Online");
+
+  const online = {
+    ...machine,
+    connection: {
+      ...machine.connection,
+      capabilities: {
+        ...machine.connection.capabilities,
+        checksCleanup: true,
+        clearsRebuildable: true,
+      },
+    },
+  };
+
+  const copy = checkoutWith({
+    ...mainGit,
+    lastCommit: { sha: "abc", subject: "first", committedAt: measuredAt },
+  });
+
+  const [row] = workingCopies(
+    {
+      ...fleet,
+      machines: [online],
+      repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout: copy }] }],
+    },
+    [],
+  );
+
+  assert(row);
+
+  const select = (length: number) =>
+    choice(
+      {
+        ...row,
+        use: Schema.decodeSync(CheckoutDiskUse)({
+          ...use,
+          changedAt: null,
+          cleanup: {
+            folderId: "dir",
+            branch: "current",
+            commit: "abc",
+            repositoryKey: repository.key,
+          },
+          rebuildableFolders: Array.from({ length }, (_, i) => ({
+            path: String(i) + "/target",
+            stamp: "file",
+          })),
+        }),
+      },
+      { builds: true },
+    );
+
+  assert(!Predicate.isString(select(5000)));
+  assert(select(5001) === "Over 5,000 build folders");
 });

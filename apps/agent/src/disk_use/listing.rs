@@ -13,7 +13,8 @@ pub struct FileSize {
     pub modified_nanos: i64,
     pub inode: u64,
     pub logical_bytes: u64,
-    pub unshared_change: Option<(i64, i64)>,
+    pub linked: bool,
+    pub changed: (i64, i64),
 }
 
 pub enum Entry {
@@ -73,8 +74,8 @@ mod system {
                 modified_nanos: metadata.mtime_nsec(),
                 inode: metadata.ino(),
                 logical_bytes: metadata.len(),
-                unshared_change: (metadata.nlink() == 1)
-                    .then_some((metadata.ctime(), metadata.ctime_nsec())),
+                linked: metadata.nlink() > 1,
+                changed: (metadata.ctime(), metadata.ctime_nsec()),
             },
         })
     }
@@ -189,7 +190,8 @@ mod system {
                 modified_nanos,
                 inode,
                 logical_bytes,
-                unshared_change: (links == 1).then_some((changed_seconds, changed_nanos)),
+                linked: links > 1,
+                changed: (changed_seconds, changed_nanos),
             },
         }
     }
