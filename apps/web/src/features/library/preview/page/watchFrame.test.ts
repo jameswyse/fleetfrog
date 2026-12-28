@@ -26,17 +26,21 @@ test(
 
       const events = new EventTarget();
       const queue = makeQueue("person/page", { owner: "person", item: "page" }, events);
-
-      const save = yield* queue.receive({ _tag: "Set", key: "step", value: "99" }).pipe(
-        Effect.provideService(OwnerClient, client),
-        Effect.catchTag("InvalidSelection", () => Effect.succeed("Full")),
-        Effect.forkChild({ startImmediately: true }),
-      );
-
       const { port1, port2 } = new MessageChannel();
 
+      const save = yield* queue
+        .receive({
+          page: { revision: 0, port: port1 },
+          change: { _tag: "Set", key: "step", value: "99" },
+        })
+        .pipe(
+          Effect.provideService(OwnerClient, client),
+          Effect.catchTag("InvalidSelection", () => Effect.succeed("Full")),
+          Effect.forkChild({ startImmediately: true }),
+        );
+
       const open = yield* queue
-        .receive({ _tag: "Open", port: port1, revision: 0 })
+        .receive({ page: { revision: 0, port: port2 }, change: { _tag: "Open" } })
         .pipe(Effect.forkChild({ startImmediately: true }));
 
       const refresh = yield* client.idle.pipe(Effect.forkChild({ startImmediately: true }));
@@ -47,7 +51,7 @@ test(
       events.dispatchEvent(leaving);
       yield* Deferred.succeed(connecting, undefined);
       assert.equal(yield* Fiber.join(save), "Full");
-      assert.equal(yield* Fiber.join(open), "Saved");
+      assert.equal(yield* Fiber.join(open), "Opened");
       port1.close();
       port2.close();
       assert(ready);

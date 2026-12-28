@@ -18,7 +18,11 @@ export const PageChange = Schema.TaggedUnion({
 });
 export type PageChange = typeof PageChange.Type;
 
-export const SavePageStorage = Schema.Struct({ item: Id, change: PageChange });
+export const SavePageStorage = Schema.Struct({
+  item: Id,
+  change: PageChange,
+  expectedRevision: Schema.optionalKey(Schema.Int),
+});
 
 export const OpenPageStorage = Schema.Struct({
   type: Schema.Literal("fleetfrog-page-storage"),

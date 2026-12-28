@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   PageEntries,
@@ -31,13 +31,14 @@ export const readPageStorage = Effect.fnUntraced(function* (owner: string, item:
 export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
   item,
   change,
+  expectedRevision,
 }: typeof SavePageStorage.Type) {
   const caller = yield* libraryEditor;
 
   if (caller._tag === "Owner") {
     const preferences = yield* PreferencesStore;
 
-    if (!(yield* preferences.get(caller.owner)).libraryScripts) {
+    if (expectedRevision === undefined || !(yield* preferences.get(caller.owner)).libraryScripts) {
       return yield* new Denied();
     }
   }
@@ -54,10 +55,18 @@ export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
     return yield* new LibraryItemMissing();
   }
 
+  if (expectedRevision !== undefined && expectedRevision !== row.revision) {
+    return yield* new Conflict();
+  }
+
   const values = new Map(row.entries);
 
   switch (change._tag) {
     case "Set":
+      if (values.get(change.key) === change.value) {
+        return row.revision;
+      }
+
       values.set(change.key, change.value);
       break;
     case "Remove":

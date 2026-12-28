@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { expect } from "e2e";
 import { Predicate } from "effect";
+import { chromium } from "playwright";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { openPage } from "./testFleet.ts";
@@ -909,6 +910,68 @@ Promise.all([read("${otherSite}/fetch"), read("/auth/session", { credentials: "i
   },
 );
 `;
+
+testOwner(
+  "[deterministic] a checklist left open on another device cannot overwrite a newer tick",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump checks", {
+      "index.html": `<label><input type="checkbox">Primed</label>
+        <label><input type="checkbox">Tested</label><output></output>
+        <script>
+          const boxes = [...document.querySelectorAll("input")];
+          const ticks = JSON.parse(localStorage.getItem("ticks") ?? "[]");
+          boxes.forEach((box, index) => box.checked = ticks[index]);
+          document.onchange = () => {
+            localStorage.setItem("ticks", JSON.stringify(boxes.map(box => box.checked)));
+            if (!boxes[0].checked) location.href = "?next";
+          };
+          document.querySelector("output").textContent = location.search === "?next" ? "Next" : "Ready";
+        </script>`,
+    });
+    await button(screen, "Enable scripts").click();
+    const frame = "iframe[title='Pump checks: index.html']";
+    const checklist = browser.frameLocator(frame);
+    await expect(checklist.getByRole("status")).toHaveText("Ready");
+
+    const other = await chromium.launch();
+
+    try {
+      const phone = await other.newPage({ viewport: { width: 390, height: 844 } });
+      await phone.context().addCookies(await browser.cookies(fleet.url));
+      await phone.goto(await browser.url());
+
+      const saved = phone.waitForResponse(
+        (response) => response.request().postData()?.includes("SavePageStorage") === true,
+      );
+
+      await phone.frameLocator(frame).getByRole("checkbox", { name: "Primed" }).check();
+      await saved;
+    } finally {
+      await other.close();
+    }
+
+    const primed = checklist.getByRole("checkbox", { name: "Primed" });
+    const tested = checklist.getByRole("checkbox", { name: "Tested" });
+    await tested.click();
+    await expect(checklist.getByRole("status")).toHaveText("Next");
+    await expect(screen.getByRole("alert")).toContainText("changed elsewhere");
+    await button(screen, "Load latest").click();
+    await expect(checklist.getByRole("status")).toHaveText("Ready");
+    await expect(screen.getByRole("alert")).toHaveCount(0);
+    await expect(primed).toBeChecked();
+    await expect(tested).not.toBeChecked();
+
+    const saved = browser.waitForResponse(
+      ({ request }) => request.postData?.includes("SavePageStorage") === true,
+    );
+
+    await tested.click();
+    await saved;
+    await browser.reload();
+    await expect(primed).toBeChecked();
+    await expect(tested).toBeChecked();
+  },
+);
 
 testOwner(
   "[deterministic] a saved web page shows with its own files, and can't reach the dashboard or another site",

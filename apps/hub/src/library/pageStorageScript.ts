@@ -13,6 +13,7 @@ export function withPageStorage(
   <div role="status">Loading page…</div>
   <script>(() => {
     const values = new Map(${initial});
+    const retry = new Set();
     const { port1, port2 } = new MessageChannel();
     const send = port1.postMessage.bind(port1);
     const storage = {
@@ -22,20 +23,23 @@ export function withPageStorage(
       setItem(key, value) {
         key = String(key).toWellFormed();
         value = String(value).toWellFormed();
-        if (values.get(key) === value) return;
+        if (values.get(key) === value && !retry.has(key)) return;
         const next = new Map(values).set(key, value);
         if (new TextEncoder().encode(JSON.stringify([...next])).length > ${pageStorageLimit}) {
           send({ _tag: "Full" });
           throw new DOMException("Page storage is full", "QuotaExceededError");
         }
+        retry.delete(key);
         values.set(key, value);
         send({ _tag: "Set", key, value });
       },
       removeItem(key) {
         key = String(key).toWellFormed();
+        retry.delete(key);
         if (values.delete(key)) send({ _tag: "Remove", key });
       },
       clear() {
+        retry.clear();
         values.clear();
         send({ _tag: "Clear" });
       }
@@ -51,7 +55,7 @@ export function withPageStorage(
         : undefined
     }) });
     port1.onmessage = ({ data }) => {
-      port1.onmessage = null;
+      port1.onmessage = ({ data: key }) => { if (values.has(key)) retry.add(key); };
       if (data === "reload") {
         location.reload();
         return;
