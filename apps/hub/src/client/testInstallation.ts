@@ -99,6 +99,12 @@ function* serveInstallation(
   const fs = yield* FileSystem.FileSystem;
   const dataDirectory = yield* fs.makeTempDirectoryScoped();
   const libraryDirectory = path.join(dataDirectory, "library");
+
+  const backupFolder = {
+    directory: path.join(dataDirectory, "backups"),
+    mounts: path.join(dataDirectory, "mountinfo"),
+  };
+
   const database = Layer.succeedContext(yield* Layer.build(TestDatabase));
 
   yield* AuthSettingsStore.use((auth) =>
@@ -117,7 +123,13 @@ function* serveInstallation(
       Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
       Layer.provideMerge(database),
       Layer.provideMerge(
-        testHubConfig({ dataDirectory, libraryDirectory, projects: "memory", authModeOverride }),
+        testHubConfig({
+          backupFolder,
+          dataDirectory,
+          libraryDirectory,
+          projects: "memory",
+          authModeOverride,
+        }),
       ),
     ),
   );
@@ -315,6 +327,7 @@ function* serveInstallation(
     users,
     sessions,
     libraryDirectory,
+    backupFolder,
     backups: Context.get(context, BucketBackups),
     librarySettings: Context.get(context, LibrarySettingsStore),
     libraryUpkeep: Context.get(context, LibraryUpkeep),

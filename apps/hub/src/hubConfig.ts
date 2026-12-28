@@ -4,6 +4,8 @@ import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Config, Context, Effect, FileSystem, Layer, Schema, SchemaTransformation } from "effect";
 
+import type { FolderLocation } from "./backups/mountedFolder.ts";
+
 const WebSocketUrl = Schema.String.check(
   Schema.makeFilter(
     (url) =>
@@ -52,6 +54,7 @@ export class HubConfig extends Context.Service<
   HubConfig,
   {
     readonly dataDirectory: string;
+    readonly backupFolder?: FolderLocation;
     readonly libraryDirectory: string;
     readonly host: string | null;
     readonly dashboardPort: number;
@@ -105,6 +108,11 @@ export class HubConfig extends Context.Service<
 
         return {
           ...config,
+          dataDirectory: yield* fs.makeTempDirectoryScoped({ prefix: "fleetfrog-demo-hub-" }),
+          backupFolder: {
+            directory: path.join(libraryDirectory, "backups"),
+            mounts: "/proc/self/mountinfo",
+          },
           libraryDirectory,
           projects: "memory" as const,
           authModeOverride: null,

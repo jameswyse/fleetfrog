@@ -1,3 +1,4 @@
+import { NodeFileSystem } from "@effect/platform-node";
 import { DateTime, Effect, Redacted, SubscriptionRef, type Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
@@ -5,6 +6,7 @@ import { assert, test } from "ubqtest";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { prepareBackupFolder } from "../backups/testBackupFolder.ts";
 import { testStorage } from "../backups/testStorage.ts";
 import { installation } from "../client/testInstallation.ts";
 import { testGithub } from "../github/testGithub.ts";
@@ -256,6 +258,48 @@ test(
       }
     });
   }),
+);
+
+test(
+  "folder approval is bound to the attached drive, and a shared schedule change invalidates a pending run",
+  { skip: process.platform !== "linux" && "Requires Linux mount information." },
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, ask, read, admin, grant } = yield* setup();
+      const { fs, volume, marker } = yield* prepareBackupFolder(hub.backupFolder);
+      const { identity } = yield* hub.dashboard.InspectBackupFolder(undefined, admin);
+
+      const policy = {
+        every: "day",
+        hour: 3,
+        timeZone: "Australia/Brisbane",
+        keep: 3,
+        keepDaily: 0,
+        keepWeekly: 0,
+        keepMonthly: 0,
+        keepYearly: 0,
+      };
+
+      assert.match(
+        (yield* grant.client("Actions", { area: "backups", target: "folder" })).current,
+        { drive: { volume, identity } },
+      );
+      const add = yield* ask("backups", "SetBackupFolder", { volume, identity, ...policy });
+      yield* fs.writeFileString(marker, "869fe7e0-7dae-49c3-ace2-01c7b6301130");
+      assert.equal((yield* Effect.flip(add.approve()))._tag, "SettingRejected");
+      yield* fs.writeFileString(marker, volume);
+      assert.equal((yield* add.approve())._tag, "Finished");
+      assert.match((yield* read("backups")).current, { mounted: { policy } });
+      const stale = yield* ask("backups", "BackUpToFolder", { runFolder: true });
+      const schedule = yield* ask("backups", "SetBackupSchedule", { ...policy, hour: 7 });
+      assert.equal((yield* schedule.approve())._tag, "Finished");
+      assert.equal((yield* stale.approve())._tag, "Waiting");
+      const run = yield* ask("backups", "BackUpToFolder", { runFolder: true });
+      assert.equal((yield* run.approve())._tag, "Finished");
+      const disable = yield* ask("backups", "DisableBackupFolder", { disableFolder: true });
+      assert.equal((yield* disable.approve())._tag, "Finished");
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  ),
 );
 
 test(

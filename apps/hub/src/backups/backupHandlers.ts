@@ -20,13 +20,26 @@ export const BackupHandlers = BackupRpcs.toLayer(
 
     return {
       WatchBackups: () => backups.watch,
-      SetBackups: ({ settings }, { headers }) =>
+      SetBackups: ({ settings, preserveSchedule }, { headers }) =>
         change(record(headers))
-          .set(settings)
+          .set(settings, preserveSchedule)
           .pipe(
             Effect.flatMap(({ save }) => save),
             rpcStorage,
           ),
+      InspectBackupFolder: (_, { headers }) => change(record(headers)).inspect,
+      SetBackupFolder: ({ drive, policy }, { headers }) =>
+        change(record(headers))
+          .folder(drive, policy)
+          .pipe(
+            Effect.flatMap(({ save }) => save),
+            rpcStorage,
+          ),
+      DisableBackupFolder: (_, { headers }) =>
+        change(record(headers)).disableFolder().pipe(rpcStorage),
+      SetBackupSchedule: ({ policy }, { headers }) =>
+        change(record(headers)).schedule(policy).pipe(rpcStorage),
+      BackUpToFolder: () => backups.backUpToFolder(),
       TurnOffBackups: (_, { headers }) => change(record(headers)).turnOff().pipe(rpcStorage),
       BackUpNow: () => backups.backUpNow(),
       ShowBackupKey: () =>

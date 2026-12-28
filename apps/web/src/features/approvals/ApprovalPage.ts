@@ -493,7 +493,7 @@ function doneWords({ action, findings }: WaitingApproval) {
 
     return {
       text:
-        change._tag === "BackUpNow"
+        change._tag === "BackUpNow" || change._tag === "BackUpToFolder"
           ? "Backup requested"
           : change._tag === "ShowBackupKey"
             ? "Approved for you only"

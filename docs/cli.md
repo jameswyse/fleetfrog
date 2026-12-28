@@ -67,6 +67,8 @@ A project editor can ask you to confirm a result with `fleetfrog settings set co
 
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.
 
+Use `fleetfrog settings list backups --target folder` to check the [drive mounted at /backups](backups.md#mounted-folder). Use `fleetfrog settings set backups run-folder=true` for the folder or `run-now=true` for the bucket. Check each destination for a new successful backup.
+
 To [restore a backup](backups.md#restore), use the hub host. Change [machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine.
 
 When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.

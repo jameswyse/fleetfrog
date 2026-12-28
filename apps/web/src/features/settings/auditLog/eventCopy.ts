@@ -314,6 +314,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BackupEncryptionChanged: ({ encrypted }) =>
       encrypted ? "Turned on backup encryption" : "Turned off backup encryption",
     BackupKeyShown: () => "Viewed the backup key",
+    BackupFolderChanged: ({ enabled }) =>
+      enabled ? "Set up backups to a mounted folder" : "Turned off backups to the mounted folder",
+    BackupScheduleChanged: () => "Changed the backup schedule",
+    FolderBackupFinished: ({ bytes }) =>
+      `Saved a ${formatBytes(bytes)} backup to the mounted folder`,
+    FolderBackupFailed: ({ reason }) => `Couldn’t save a folder backup. ${reason}`,
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
     GithubConnected: ({ login, owner, replaced }) => {

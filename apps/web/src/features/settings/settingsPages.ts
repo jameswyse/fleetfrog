@@ -249,6 +249,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "restore",
         settings: [
           { name: "Bucket", synonyms: "s3 object storage" },
+          { name: "Mounted folder", synonyms: "NAS disk volume backup drive" },
           { name: "Endpoint" },
           { name: "Region" },
           { name: "Folder" },

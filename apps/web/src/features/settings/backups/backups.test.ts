@@ -11,7 +11,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { BackupEncryption } from "./BackupEncryption.ts";
 import { BackupsPage } from "./BackupsPage.ts";
-import { BucketForm, ClearSecret, SaveBucket } from "./BucketForm.ts";
+import { BucketForm, ClearSecret, SaveBucket, SaveSchedule } from "./BucketForm.ts";
 import { RecentBackups, RequestBackup } from "./RecentBackups.ts";
 
 const saved = {
@@ -57,7 +57,7 @@ const submitted = (fields: Partial<typeof typed> = {}) => ({
 test("saving keeps the stored secret when it's left blank, and sends a new one when it's typed", () => {
   const settings = { ...saved, endpoint: typed.endpoint, keep: 30 };
 
-  const kept = HtmlScene.start(BucketForm, { saved, part: "Bucket", lastBytes: null })
+  const kept = HtmlScene.start(BucketForm, { saved, part: "Bucket" })
     .expectMount(ClearSecret({ saves: 0 }))
     .fire(form, "submit", submitted())
     .expectExact(SaveBucket.make({ settings: { ...settings, secretAccessKey: null } }))
@@ -65,7 +65,7 @@ test("saving keeps the stored secret when it's left blank, and sends a new one w
 
   assert(kept.query(Locator.text("Saved")));
 
-  HtmlScene.start(BucketForm, { saved, part: "Bucket", lastBytes: null })
+  HtmlScene.start(BucketForm, { saved, part: "Bucket" })
     .expectMount(ClearSecret({ saves: 0 }))
     .fire(form, "submit", submitted({ secretAccessKey: "seed" }))
     .expectExact(
@@ -74,7 +74,7 @@ test("saving keeps the stored secret when it's left blank, and sends a new one w
 });
 
 test("saving the schedule keeps the bucket and its secret", () => {
-  const scene = HtmlScene.start(BucketForm, { saved, part: "Schedule", lastBytes: null });
+  const scene = HtmlScene.start(BucketForm, { saved, part: "Schedule" });
   assert(!scene.query(HtmlLocator.label("Bucket")));
 
   scene
@@ -83,14 +83,16 @@ test("saving the schedule keeps the bucket and its secret", () => {
       entries: [],
     })
     .expectExact(
-      SaveBucket.make({
-        settings: {
-          ...saved,
+      SaveSchedule.make({
+        policy: {
           every: "Sunday",
           hour: 22,
+          timeZone: saved.timeZone,
           keep: 30,
+          keepDaily: 0,
+          keepWeekly: 0,
           keepMonthly: 12,
-          secretAccessKey: null,
+          keepYearly: 0,
         },
       }),
     );
@@ -100,28 +102,19 @@ test("the schedule says what it keeps as its numbers change, before it's saved",
   const scene = HtmlScene.start(BucketForm, {
     saved,
     part: "Schedule",
-    lastBytes: 1_000_000_000,
   });
 
   const says = (text: string) => scene.query(Locator.text(text)) !== undefined;
 
-  assert(
-    says(
-      "Keeps about 7 backups from roughly the last 6 days and deletes the rest. If they're all as big as the newest, that's about 7 GB.",
-    ),
-  );
+  assert(says("Keeps about 7 backups in each destination."));
 
   scene.type(HtmlLocator.label("Yearly"), "3");
 
-  assert(
-    says(
-      "Keeps about 9 backups from roughly the last 2 years and deletes the rest. If they're all as big as the newest, that's about 9 GB.",
-    ),
-  );
+  assert(says("Keeps about 9 backups in each destination."));
 
   scene.type(HtmlLocator.label("Yearly"), "0");
   scene.type(HtmlLocator.label("Latest"), "1");
-  assert(says("Keeps only the latest backup, which is about 1 GB."));
+  assert(says("Keeps only the latest backup in each destination."));
 });
 
 const refusal = "There's no bucket named orchard at s3.example.test.";
@@ -130,7 +123,7 @@ test(
   "setting up a bucket names each field to correct, then shows why the hub refused it",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(BucketForm, { saved: null, part: "All", lastBytes: null });
+      const play = yield* HtmlPlay.make(BucketForm, { saved: null, part: "Bucket" });
       const shows = (text: string) => play.root.query(Locator.text(text)) !== undefined;
 
       yield* play.fire(
@@ -139,8 +132,7 @@ test(
         submitted({ endpoint: "https://s3.example.test/orchard", keep: "0", keepDaily: "" }),
       );
       assert(shows("Enter the secret access key."));
-      assert(shows("Enter 1 to 365."));
-      assert(shows("Enter 0 to 365."));
+
       assert(!shows("Enter 0 to 50."));
       assert(
         shows(
@@ -164,6 +156,25 @@ test(
   ),
 );
 
+test("a folder-only installation saves a schedule without a bucket or its credentials", () => {
+  const policy = {
+    every: "day",
+    hour: 4,
+    timeZone: saved.timeZone,
+    keep: 7,
+    keepDaily: 0,
+    keepWeekly: 0,
+    keepMonthly: 0,
+    keepYearly: 0,
+  } as const;
+
+  const scene = HtmlScene.start(BucketForm, { saved: null, part: "Schedule", policy });
+  assert(!scene.query(HtmlLocator.label("Bucket")));
+  scene
+    .fire(form, "submit", { fields: { hour: "8" }, entries: [] })
+    .expectExact(SaveSchedule.make({ policy: { ...policy, hour: 8 } }));
+});
+
 test("a failed backup shows its reason beside the last good one, and another can't start during a run", () => {
   const at = DateTime.makeUnsafe("2026-12-20T18:00:00Z");
 
@@ -180,7 +191,7 @@ test("a failed backup shows its reason beside the last good one, and another can
   const scene = HtmlScene.start(RecentBackups, { status });
   assert(scene.query(Locator.text("There's no space left for the backup in orchard.")));
   assert(scene.query(Locator.text(" · 1.2 GB")));
-  scene.click(button("Back up now")).expectExact(RequestBackup);
+  scene.click(button("Try again")).expectExact(RequestBackup);
 
   const running = HtmlScene.start(RecentBackups, {
     status: {
@@ -196,7 +207,7 @@ test("a failed backup shows its reason beside the last good one, and another can
     status: { ...status, checked: { at } },
   });
 
-  assert(checked.query(Locator.text(" · Downloaded a backup and read all of it")));
+  assert(checked.query(Locator.text("Checked ")));
 
   running.click(button("Back up now")).expectNone();
 });
@@ -220,14 +231,15 @@ test(
         },
       }).pipe(Effect.provide([Router.memory(routing), Layer.mock(Hub, hub)]));
 
-      const dialog = HtmlLocator.role("dialog", { name: "Change the bucket" });
+      const dialog = HtmlLocator.role("dialog", { name: "Manage bucket" });
       assert(!play.root.query(form));
-      yield* play.click(button("Change bucket"));
+      yield* play.click(button("Manage"));
       yield* play.type(HtmlLocator.label("Bucket"), "meadow");
       yield* play.submit(form);
 
       const { id: requestId, payload } = yield* Queue.take(requests);
       assert.deepEqual<unknown>(payload, {
+        preserveSchedule: true,
         settings: { ...saved, bucket: "meadow", secretAccessKey: null },
       });
 
@@ -235,13 +247,13 @@ test(
       yield* play.expect(button("Close")).toBeAbsent();
       yield* write({ _tag: "Exit", clientId: 0, requestId, exit: Exit.void });
       yield* play.expect(dialog).toBeAbsent();
-      yield* play.expect(button("Change bucket")).toBeFocused();
+      yield* play.expect(button("Manage")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "setting up a bucket from one of its fields leaves focus on Save once the fields are gone",
+  "adding a bucket closes its dialog and shows the shared schedule",
   testEffect(() =>
     Effect.gen(function* () {
       const { requests, hub, write } = yield* testDashboard;
@@ -267,6 +279,7 @@ test(
       const { id: watching } = yield* Queue.take(requests);
       yield* write({ _tag: "Chunk", clientId: 0, requestId: watching, values: [status] });
 
+      yield* play.click(button("Add bucket"));
       yield* play.focus(HtmlLocator.label("Secret access key"));
       yield* play.fire(form, "submit", submitted({ secretAccessKey: "seed" }));
       const { id: saving } = yield* Queue.take(requests);
@@ -277,11 +290,10 @@ test(
         requestId: watching,
         values: [{ ...status, settings: saved }],
       });
-      yield* play.expect(HtmlLocator.label("Secret access key")).toBeAbsent();
       yield* write({ _tag: "Exit", clientId: 0, requestId: saving, exit: Exit.void });
 
-      yield* play.expect(button("Save")).toBeFocused();
-      assert(play.root.query(Locator.text("Saved")));
+      yield* play.expect(HtmlLocator.label("Secret access key")).toBeAbsent();
+      assert(play.root.query(button("Save schedule")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

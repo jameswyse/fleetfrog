@@ -2,7 +2,6 @@ import path from "node:path";
 
 import { NodeHttpClient, NodeServices } from "@effect/platform-node";
 import {
-  Cause,
   Context,
   DateTime,
   Duration,
@@ -14,38 +13,20 @@ import {
   Option,
   Queue,
   Schedule,
-  Schema,
   Stream,
   Struct,
   SubscriptionRef,
 } from "effect";
 import { HttpClient } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
-import { SqlClient, SqlError } from "effect/sql";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { isWholeArchive, prepareArchive } from "../installation/archive.ts";
-import { dumpFile } from "../installation/databaseBackup.ts";
-import { InstallationFailure } from "../installation/installationFailure.ts";
-import { newestMigration } from "../persistence/migrationHistory.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
-import {
-  isDatabaseUnavailable,
-  isStorageError,
-  logStorageFailure,
-  type StorageError,
-} from "../persistence/storageFailure.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
-import { encryptedTo, type AgeFailure } from "./ageFiles.ts";
+import { archiveOf, progressAfter, reasonFor } from "./backupArchive.ts";
 import { BackupEncryption } from "./backupEncryption.ts";
 import { backupNames, installationId } from "./backupNames.ts";
-import {
-  BackupStore,
-  type BackupCheck,
-  type BackupRun,
-  type StoredBackups,
-} from "./backupStore.ts";
+import { BackupStore, type BackupCheck, type StoredBackups } from "./backupStore.ts";
 import {
   findBucket,
   longestTransfer,
@@ -53,7 +34,6 @@ import {
   type Bucket,
   type BucketLocation,
 } from "./bucket.ts";
-import { BucketFailure } from "./bucketFailure.ts";
 import {
   fingerprinted,
   isCheckDue,
@@ -62,104 +42,31 @@ import {
   readWholeBackup,
   unreadable,
 } from "./checkBackup.ts";
+import { folderBackups, type FolderRequest } from "./folderBackups.ts";
 import { nextBackup } from "./nextBackup.ts";
 
-import type { PlatformError } from "effect/PlatformError";
+import type { ChildProcessSpawner } from "effect/process";
+import type { SqlClient } from "effect/sql";
 
-import type { BackupStatus } from "@fleetfrog/protocol/domain/backup";
+import type {
+  BackupStatus,
+  BackupProgress as Progress,
+  BackupVolume,
+} from "@fleetfrog/protocol/domain/backup";
 
 import type { LibraryStorage } from "../library/libraryStorage.ts";
+import type { BucketFailure } from "./bucketFailure.ts";
 
 const longestWait = Duration.minutes(5);
-
-type Progress = Omit<BackupStatus, "settings" | "encrypted">;
-
-const decodeLibrarySize = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ bytes: Schema.Finite })]),
-);
-
-const archiveOf = Effect.fnUntraced(function* (directory: string, recipient: string | null) {
-  const sql = yield* SqlClient.SqlClient;
-  const fs = yield* FileSystem.FileSystem;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-
-  const { write } = yield* prepareArchive(directory, {
-    migration: yield* newestMigration,
-  });
-
-  const dump = yield* fs.stat(path.join(directory, dumpFile));
-
-  const [library] =
-    yield* sql`select coalesce(sum(size),0)::float8 as bytes from library_files where received`.pipe(
-      Effect.flatMap(decodeLibrarySize),
-    );
-
-  const tar = yield* spawner.spawn(write("pipe"));
-
-  const requireWhole = tar.exitCode.pipe(
-    Effect.filterOrFail(
-      isWholeArchive,
-      () =>
-        new InstallationFailure({
-          message: "The hub couldn't read all of its files. Its log says which.",
-        }),
-    ),
-  );
-
-  const bytes: Stream.Stream<Uint8Array, PlatformError | AgeFailure> =
-    recipient === null ? tar.stdout : yield* encryptedTo(recipient)(tar.stdout);
-
-  return {
-    content: Stream.concat(bytes, Stream.fromEffectDrain(requireWhole)),
-    expectedBytes: Number(dump.size) + library.bytes,
-  };
-});
-
-const isExplained = Schema.is(Schema.Union([BucketFailure, InstallationFailure]));
-
-const reasonFor = Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
-  const error = Cause.squash(cause);
-
-  if (isExplained(error)) {
-    return error.message;
-  }
-
-  if (isStorageError(error)) {
-    yield* logStorageFailure(error);
-
-    return "The hub couldn't read its database.";
-  }
-
-  yield* Effect.logError("A backup failed.", cause);
-
-  return "The hub couldn't make the backup. Its log says why.";
-});
-
-function progressAfter(
-  runs: ReadonlyArray<BackupRun>,
-): Pick<Progress, "running" | "finished" | "failed"> {
-  const newest = runs.find(({ endedAt }) => endedAt !== null);
-  const finished = runs.find(({ bytes }) => bytes !== null);
-
-  return {
-    running: null,
-    finished:
-      finished?.endedAt && finished.bytes !== null
-        ? { at: finished.endedAt, bytes: finished.bytes }
-        : null,
-    failed:
-      newest?.endedAt && newest.failure !== null
-        ? { at: newest.endedAt, reason: newest.failure }
-        : null,
-  };
-}
-
 type BackupRequest = { readonly settings: StoredBackups; readonly recipient: string | null };
 
 export class BucketBackups extends Context.Service<
   BucketBackups,
   {
     readonly progress: SubscriptionRef.SubscriptionRef<Progress>;
+    readonly folderProgress: SubscriptionRef.SubscriptionRef<Progress>;
+    readonly inspect: Effect.Effect<BackupVolume, BucketFailure>;
+    readonly backUpToFolder: (request?: FolderRequest) => Effect.Effect<void>;
     readonly watch: Stream.Stream<BackupStatus>;
     readonly find: (
       settings: Omit<BucketLocation, "addressing"> & Pick<StoredBackups, "folder">,
@@ -170,7 +77,6 @@ export class BucketBackups extends Context.Service<
 >()("fleetfrog/BucketBackups") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
       const store = yield* BackupStore;
       const { recipient: currentRecipient, key: backupKey } = yield* BackupEncryption;
       const audit = yield* AuditLog;
@@ -188,6 +94,7 @@ export class BucketBackups extends Context.Service<
       >();
 
       const installation = yield* installationId;
+      const folderRuns = yield* folderBackups(installation);
       const directory = path.join(path.resolve(dataDirectory), "scheduled-backup");
       const requests = yield* Queue.sliding<BackupRequest | undefined>(1);
 
@@ -197,17 +104,8 @@ export class BucketBackups extends Context.Service<
         next: null,
       });
 
-      const record = (saved: Effect.Effect<void, StorageError>) =>
-        saved.pipe(
-          sql.withTransaction,
-          Effect.retry({
-            schedule: Schedule.spaced("5 seconds"),
-            while: (error) => SqlError.isSqlError(error) && isDatabaseUnavailable(error),
-          }),
-        );
-
       const recordFailure = (key: string, reason: string) =>
-        record(
+        store.record(
           Effect.andThen(
             store.fail(key, reason),
             audit.record({ _tag: "BackupFailed", reason }, null),
@@ -366,7 +264,7 @@ export class BucketBackups extends Context.Service<
 
         const { bytes } = transferred.value;
 
-        yield* record(
+        yield* store.record(
           Effect.andThen(
             store.finish(key, bytes),
             audit.record({ _tag: "BackupFinished", bytes }, null),
@@ -471,12 +369,18 @@ export class BucketBackups extends Context.Service<
 
       return {
         progress,
+        folderProgress: folderRuns.progress,
+        inspect: folderRuns.inspect,
+        backUpToFolder: folderRuns.now,
         watch: Stream.zipLatestAll(
+          SubscriptionRef.changes(store.folder),
+          SubscriptionRef.changes(folderRuns.progress),
           SubscriptionRef.changes(store.settings),
           SubscriptionRef.changes(progress),
           SubscriptionRef.changes(currentRecipient),
         ).pipe(
-          Stream.map(([settings, latest, recipient]) => ({
+          Stream.map(([folder, folderProgress, settings, latest, recipient]) => ({
+            mounted: folder ? { ...folder, ...folderProgress } : undefined,
             ...latest,
             encrypted: recipient !== null,
             settings: settings && Struct.omit(settings, ["secretAccessKey", "addressing"]),
@@ -498,7 +402,7 @@ export class BucketBackups extends Context.Service<
         keepBackingUp: projects.available.pipe(
           Effect.retry(Schedule.spaced("5 seconds")),
           Effect.orDie,
-          Effect.andThen(Effect.forever(untilChanged)),
+          Effect.andThen(Effect.raceFirst(Effect.forever(untilChanged), folderRuns.run)),
           Effect.provideContext(context),
         ),
       };

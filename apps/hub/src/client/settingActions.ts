@@ -142,6 +142,10 @@ export const areaOf = {
   ConnectSandboxes: "sandboxes",
   DisconnectSandboxes: "sandboxes",
   PlaceSandboxes: "sandboxes",
+  SetBackupFolder: "backups",
+  DisableBackupFolder: "backups",
+  BackUpToFolder: "backups",
+  SetBackupSchedule: "backups",
   SetBackups: "backups",
   TurnOffBackups: "backups",
   BackUpNow: "backups",
@@ -204,7 +208,7 @@ const help: Record<Area, string> = {
   sandboxes:
     "PlaceSandboxes moves Cloud sandboxes before a machine group ID, or last with null. Connecting, replacing a credential and disconnecting need approval. Never send credentials. Your person enters them on the approval page.",
   backups:
-    "Every action needs approval. BackUpNow only requests a run. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
+    "Every action needs approval. Use target folder to inspect the drive at /backups. For SetBackupFolder give its volume and identity, plus a schedule for the first destination. Only the host selects the path. SetBackupSchedule and encryption affect both destinations. BackUpNow and TurnOffBackups affect only the bucket. BackUpToFolder and DisableBackupFolder affect only the folder. A run request only queues work. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
     "Use folders to change scan roots. Pairing again and changing session collection for the machine or one tool require approval. Only the host can change permission tiers. Run fleetfrog agent allow <tier> or fleetfrog agent deny <tier> on that machine. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything.",
   "machine-groups":

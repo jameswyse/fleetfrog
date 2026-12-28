@@ -1,19 +1,41 @@
-import { Context, DateTime, Effect, Layer, Schema, SubscriptionRef } from "effect";
-import { SqlClient } from "effect/sql";
+import {
+  Schedule,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Schema,
+  Struct,
+  SubscriptionRef,
+  Equal,
+} from "effect";
+import { SqlClient, SqlError } from "effect/sql";
 
-import { BackupSettings } from "@fleetfrog/protocol/domain/backup";
+import { BackupSettings, BackupPolicy, BackupVolume } from "@fleetfrog/protocol/domain/backup";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { JsonColumn } from "../persistence/database.ts";
+import { isDatabaseUnavailable, type StorageError } from "../persistence/storageFailure.ts";
 import { reloadSettings } from "../settings/storedSettings.ts";
-
-import type { StorageError } from "../persistence/storageFailure.ts";
 
 const StoredBackups = Schema.Struct({
   ...BackupSettings.fields,
   addressing: Schema.Literals(["path", "host"]),
 });
 export type StoredBackups = typeof StoredBackups.Type;
+
+export const FolderSettings = Schema.Struct({ drive: BackupVolume, policy: BackupPolicy });
+export type FolderSettings = typeof FolderSettings.Type;
+
+export const policyOf = (settings: BackupPolicy) =>
+  Struct.pick(settings, Struct.keys(BackupPolicy.fields));
+
+const FolderJson = JsonColumn(FolderSettings);
+const encodeFolder = Schema.encodeSync(FolderJson);
+
+const decodeFolder = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ backup_folder_json: Schema.NullOr(FolderJson) })),
+);
 
 const StoredJson = JsonColumn(StoredBackups);
 const encodeStored = Schema.encodeSync(StoredJson);
@@ -62,6 +84,19 @@ const holdsSameBackups = (previous: StoredBackups | null, next: StoredBackups | 
 export class BackupStore extends Context.Service<
   BackupStore,
   {
+    readonly record: (
+      saved: Effect.Effect<void, StorageError>,
+    ) => Effect.Effect<void, StorageError>;
+    readonly folder: SubscriptionRef.SubscriptionRef<FolderSettings | null>;
+    readonly readFolder: Effect.Effect<FolderSettings | null, StorageError>;
+    readonly setFolder: <E, R>(
+      next: FolderSettings | null,
+      report: Effect.Effect<void, E, R>,
+    ) => Effect.Effect<void, E | StorageError, R>;
+    readonly schedule: <E, R>(
+      policy: BackupPolicy,
+      report: Effect.Effect<void, E, R>,
+    ) => Effect.Effect<void, E | StorageError, R>;
     readonly readForUpdate: Effect.Effect<StoredBackups | null, StorageError>;
     readonly settings: SubscriptionRef.SubscriptionRef<StoredBackups | null>;
     readonly save: <E, R>(
@@ -84,12 +119,70 @@ export class BackupStore extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
+      const record = Effect.fn("BackupStore.record")((saved: Effect.Effect<void, StorageError>) =>
+        saved.pipe(
+          sql.withTransaction,
+          Effect.retry({
+            schedule: Schedule.spaced("5 seconds"),
+            while: (error) => SqlError.isSqlError(error) && isDatabaseUnavailable(error),
+          }),
+        ),
+      );
+
       const read = sql`select backup_json from settings where id=1 for update`.pipe(
         Effect.flatMap(decodeSettings),
         Effect.map(([stored]) => stored?.backup_json ?? null),
       );
 
       const settings = yield* SubscriptionRef.make(yield* read);
+
+      const readFolder = sql`select backup_folder_json from settings where id=1 for update`.pipe(
+        Effect.flatMap(decodeFolder),
+        Effect.map(([stored]) => stored?.backup_folder_json ?? null),
+      );
+
+      const folder = yield* SubscriptionRef.make(yield* readFolder);
+
+      const writeFolder = Effect.fnUntraced(function* (next: FolderSettings | null) {
+        yield* sql`update settings set backup_folder_json=${next && encodeFolder(next)} where id=1`;
+        yield* sql.afterCommit(reloadSettings(folder, readFolder));
+      });
+
+      const shareSchedule = Effect.fnUntraced(function* (policy: BackupPolicy) {
+        const mounted = yield* readFolder;
+
+        if (mounted && !Equal.equals(mounted.policy, policy)) {
+          yield* writeFolder({ ...mounted, policy });
+        }
+      });
+
+      const setFolder = Effect.fnUntraced(
+        function* <E, R>(next: FolderSettings | null, report: Effect.Effect<void, E, R>) {
+          yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
+          const bucket = yield* read;
+          const policy = bucket ? policyOf(bucket) : (yield* readFolder)?.policy;
+          yield* writeFolder(next && policy ? { ...next, policy } : next);
+          yield* report;
+        },
+        sql.withTransaction,
+        Effect.uninterruptible,
+      );
+
+      const schedule = Effect.fnUntraced(
+        function* <E, R>(policy: BackupPolicy, report: Effect.Effect<void, E, R>) {
+          const bucket = yield* read;
+
+          if (bucket) {
+            yield* sql`update settings set backup_json=${encodeStored({ ...bucket, ...policy })} where id=1`;
+            yield* sql.afterCommit(reloadSettings(settings, read));
+          }
+
+          yield* shareSchedule(policy);
+          yield* report;
+        },
+        sql.withTransaction,
+        Effect.uninterruptible,
+      );
 
       const save = Effect.fn("BackupStore.save")(
         <E, R>(
@@ -99,14 +192,17 @@ export class BackupStore extends Context.Service<
           Effect.gen(function* () {
             yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
             const previous = yield* read;
+            yield* recordChange(previous);
             const encoded = next === null ? null : encodeStored(next);
             yield* sql`update settings set backup_json=${encoded} where id=1`;
+
+            if (next) {
+              yield* shareSchedule(policyOf(next));
+            }
 
             if (!holdsSameBackups(previous, next)) {
               yield* sql`delete from backup_runs`;
             }
-
-            yield* recordChange(previous);
 
             yield* sql.afterCommit(reloadSettings(settings, read));
           }).pipe(sql.withTransaction),
@@ -114,6 +210,11 @@ export class BackupStore extends Context.Service<
       );
 
       return {
+        record,
+        folder,
+        readFolder,
+        setFolder,
+        schedule,
         readForUpdate: read,
         settings,
         save,

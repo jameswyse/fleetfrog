@@ -220,6 +220,13 @@
       "encrypted": true
     },
     {
+      "_tag": "BackupFolderChanged",
+      "enabled": true
+    },
+    { "_tag": "BackupScheduleChanged" },
+    { "_tag": "FolderBackupFinished", "bytes": 1000 },
+    { "_tag": "FolderBackupFailed", "reason": "Reconnect the drive." },
+    {
       "_tag": "BackupKeyShown"
     },
     {

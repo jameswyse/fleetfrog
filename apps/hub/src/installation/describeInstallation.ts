@@ -85,6 +85,9 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     from (select (to_jsonb(s)->>'backup_json')::jsonb as stored from settings s where id=1) s
     where stored is not null`.pipe(Effect.flatMap(decodeBucket));
 
+  const folder =
+    yield* sql`select 1 from settings s where id=1 and to_jsonb(s)->>'backup_folder_json' is not null`;
+
   return Array.make(
     `Restored the backup from ${describeTime(details.takenAt)}, ${age(details, now)} ago, with ${count(totals.projects, "project", "projects")}, ${count(totals.sessions, "session", "sessions")} and ${count(totals.items, "Library item", "Library items")}.`,
     list("People (Settings › Users)", people),
@@ -94,6 +97,11 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     ...(backups
       ? [
           `This installation backs up to the bucket ${backups.bucket} from the moment it starts. If it's only a copy, turn that off in Settings › Backups. It never deletes the backups that are already there, so delete them yourself when you no longer need them.`,
+        ]
+      : []),
+    ...(folder.length
+      ? [
+          "Folder backups resume with the original drive mounted at /backups. Earlier copies stay there. For a separate installation, turn off the folder in Settings › Backups.",
         ]
       : []),
     "Start the hub with docker compose up -d --wait. Everyone has to sign in again.",

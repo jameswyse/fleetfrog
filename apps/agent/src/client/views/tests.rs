@@ -1768,6 +1768,17 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
         backups.contains("fruit") && backups.contains("run-now=true"),
         "{backups}"
     );
+    let folder = list(
+        "backups",
+        json!({"settings":null,"mounted":{"drive":{"type":"nfs4"}}}),
+    );
+    assert!(
+        folder.contains("nfs4")
+            && folder.contains("run-folder=true")
+            && !folder.contains("run-now=true")
+            && !folder.contains("Automatic backups are off"),
+        "{folder}"
+    );
     let requests = list(
         "requests",
         json!([{"requestId":"r","action":"ChangeSettings","name":"Back up now","state":"BackupRequested","requestedAt":"2026-06-10T01:00:00Z"}]),
