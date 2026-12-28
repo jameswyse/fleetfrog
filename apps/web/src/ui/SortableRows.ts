@@ -20,7 +20,7 @@ export function rearranged<Item>(items: ReadonlyArray<Item>, { from, to }: Move)
 
 export const moveAnnouncements = {
   PickedUp: ({ name, place }: { name: string; place: string }) =>
-    `${name} picked up, ${place}. Use the arrow keys to move it, Enter to drop it or Escape to cancel.`,
+    `${name} picked up, ${place}. Select the destination handle, or use the arrow keys and Enter. Escape cancels.`,
   Moved: ({ name, place }: { name: string; place: string }) => `${name}, ${place}.`,
   Dropped: ({ name, place }: { name: string; place: string }) => `${name} dropped, ${place}.`,
   Cancelled: ({ name, place }: { name: string; place: string }) =>
@@ -85,6 +85,8 @@ export function SortableRows<Id extends string, M, R = never>(
   options: {
     readonly rows: ReadonlyArray<SortableRow<Id, M, R>>;
     readonly className: string;
+    readonly disabled?: boolean;
+    readonly revision?: number;
     readonly listClass: string;
     readonly rowClass: string;
     readonly heading: (movingByHandle: string | null) => View.Children<M, R>;
@@ -93,12 +95,13 @@ export function SortableRows<Id extends string, M, R = never>(
 ) {
   const { rows, className, listClass, rowClass, heading, onOrder } = options;
   const ids = rows.map(({ id }) => id);
+  const handleId = (id: Id) => (options.revision === undefined ? id : `${options.revision}:${id}`);
   const several = rows.length > 1;
-  const nameOf = (id: string) => rows.find((row) => row.id === id)?.name ?? "";
+  const nameOf = (id: string) => rows.find((row) => handleId(row.id) === id)?.name ?? "";
   const handle = h.button.forward((node) => node.attr("style", undefined));
 
   return SortableList(h, {
-    props: { items: ids, disabled: !several },
+    props: { items: ids.map(handleId), disabled: !several || options.disabled === true },
     onEmit: (move) => onOrder(rearranged(ids, move)),
     view: (sortable) => {
       const { moving, dragging, announcement } = sortable;
@@ -122,7 +125,8 @@ export function SortableRows<Id extends string, M, R = never>(
                   : { row: "", content: "" };
 
               return sortable
-                .item({ element: h.li, id })
+                .item({ element: h.li, id: handleId(id) })
+                .key(id)
                 .onMount(limitDragToList({ above: index, below: rows.length - 1 - index }))
                 .class(
                   "group/row relative has-focus-visible:z-10 data-dragging:z-10 data-dragging:translate-y-[clamp(-100%*var(--rows-above),var(--sortable-drag-y),100%*var(--rows-below))] " +
@@ -140,7 +144,9 @@ export function SortableRows<Id extends string, M, R = never>(
                     .children(
                       several &&
                         sortable
-                          .handle({ element: handle, id })
+                          .handle({ element: handle, id: handleId(id) })
+                          .disabled(false)
+                          .attr("aria-disabled", options.disabled ? "true" : undefined)
                           .attr("aria-label", `Move ${name}`)
                           .class(
                             "grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-ink-muted select-none hover:bg-surface-raised hover:text-ink",
@@ -152,7 +158,9 @@ export function SortableRows<Id extends string, M, R = never>(
             }),
           ),
         sortable.status(h.p.class("sr-only")).children(
-          announcement === undefined
+          announcement === undefined ||
+            options.disabled ||
+            (announcement._tag === "Dropped" && options.revision !== undefined)
             ? ""
             : moveAnnouncements[announcement._tag]({
                 name: nameOf(announcement.id),

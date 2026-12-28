@@ -623,6 +623,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       AddReference: unexpected,
       EditReference: unexpected,
       RemoveReference: unexpected,
+      OrderServices: unexpected,
       SaveGroup: unexpected,
       SaveGroups: unexpected,
       ArrangeGroups: unexpected,

@@ -127,6 +127,7 @@ import { pageStorage } from "./0127_pageStorage.ts";
 import { cleanupBatches } from "./0128_cleanupBatches.ts";
 import { settingApprovals } from "./0129_settingApprovals.ts";
 import { accountApprovals } from "./0130_accountApprovals.ts";
+import { servicesOrdered } from "./0135_servicesOrdered.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -258,4 +259,5 @@ export const migrations = {
   "0128_cleanupBatches": cleanupBatches,
   "0129_settingApprovals": settingApprovals,
   "0130_accountApprovals": accountApprovals,
+  "0135_servicesOrdered": servicesOrdered,
 };

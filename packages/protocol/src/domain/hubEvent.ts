@@ -197,6 +197,7 @@ export const ProjectChange = Schema.Literals([
   "ReferenceAdded",
   "ReferenceChanged",
   "ReferenceRemoved",
+  "ServicesOrdered",
   "RecordAdded",
   "RecordConfirmed",
   "RecordDeleted",

@@ -377,7 +377,7 @@ export const Projects = Html.component({
 
         return arranged.run(created === null ? focusPage(route) : openProject(created));
       },
-      Committed: ($, { receipt }) => {
+      Committed: ($, { receipt, orderedServices }) => {
         const { route } = $.props;
         const { page, pending } = $.model;
         const creating = page._tag === "Create";
@@ -407,7 +407,7 @@ export const Projects = Html.component({
         }).run(
           ...(creating
             ? [openProject(receipt.projectId)]
-            : startedInList($.model)
+            : orderedServices || startedInList($.model)
               ? []
               : focusLeft(page)),
         );

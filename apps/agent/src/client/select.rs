@@ -337,12 +337,13 @@ impl Account {
         if matches!(
             command,
             "projects-rename"
+                | "projects-order-services"
                 | "projects-edit-reference"
                 | "projects-remove-reference"
                 | "projects-edit-link"
                 | "projects-unlink"
         ) {
-            let link = command != "projects-rename";
+            let link = !matches!(command, "projects-rename" | "projects-order-services");
             if input.get("revision").is_some()
                 && (!link || input["linkId"].as_str().is_some_and(config::is_uuid))
             {

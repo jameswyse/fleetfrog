@@ -74,6 +74,7 @@ const projectChanges = {
   ReferenceAdded: (project) => `Added a reference to the project ${project}`,
   ReferenceChanged: (project) => `Changed a reference in the project ${project}`,
   ReferenceRemoved: (project) => `Removed a reference from the project ${project}`,
+  ServicesOrdered: (project) => `Changed the service order in the project ${project}`,
   RecordAdded: (project) => `Added a record to the project ${project}`,
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,

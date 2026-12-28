@@ -202,6 +202,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       AddReference: (input) => edit({ ...input, _tag: "AddReference" }),
       EditReference: (input) => edit({ ...input, _tag: "EditReference" }),
       RemoveReference: (input) => edit({ ...input, _tag: "RemoveReference" }),
+      OrderServices: (input) => edit({ ...input, _tag: "OrderServices" }),
       SaveGroups: (input) => arrange({ ...input, _tag: "SaveGroups" }),
       SaveGroup: (input) => arrange({ ...input, _tag: "SaveGroup" }),
       ArrangeGroups: (input) => arrange({ ...input, _tag: "ArrangeGroups" }),

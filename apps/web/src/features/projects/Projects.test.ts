@@ -92,6 +92,7 @@ test("deleting the last project waits for the directory to catch up", () => {
   scene.resolve(
     Save,
     Message.Committed({
+      orderedServices: false,
       receipt: {
         commandId: command.commandId,
         projectId: other,
@@ -120,6 +121,7 @@ test("deleting a project elsewhere releases the view waiting for a rename", () =
     .resolve(
       Save,
       Message.Committed({
+        orderedServices: false,
         receipt: { projectId: other, commandId: command.commandId, revision: 2, status: "Saved" },
       }),
     )
@@ -166,6 +168,7 @@ test("first creation focuses the project when it appears", () => {
     .resolve(
       Save,
       Message.Committed({
+        orderedServices: false,
         receipt: { projectId: createdId, commandId, revision: 1, status: "Saved" },
       }),
     )

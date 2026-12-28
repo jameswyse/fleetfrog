@@ -28,6 +28,7 @@ import { DeleteProject } from "@fleetfrog/domain/Project/DeleteProject.command";
 import { EditReference } from "@fleetfrog/domain/Project/EditReference.command";
 import { EraseProject } from "@fleetfrog/domain/Project/EraseProject.rewrite";
 import { LinkRepository } from "@fleetfrog/domain/Project/LinkRepository.command";
+import { OrderServices } from "@fleetfrog/domain/Project/OrderServices.command";
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
 import { Project, evolveProject } from "@fleetfrog/domain/Project/Project.aggregate";
 import { projectKey } from "@fleetfrog/domain/Project/Project.id";
@@ -113,6 +114,8 @@ function commandFor(user: UserId, edit: ProjectCommand) {
         revision: edit.revision,
         reference: Struct.omit(edit, ["_tag", "projectId", "commandId", "revision"]),
       });
+    case "OrderServices":
+      return new OrderServices({ ...address, revision: edit.revision, linkIds: edit.linkIds });
     case "RemoveReference":
       return new RemoveReference({ ...address, revision: edit.revision, linkId: edit.linkId });
 

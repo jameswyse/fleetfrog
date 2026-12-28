@@ -1238,3 +1238,82 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a keyboard move sends the service order at the current project revision",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const references = ["Staging", "Production"].map((label, index) => ({
+        linkId: crypto.randomUUID(),
+        label,
+        purpose: "",
+        revision: index + 2,
+        target: {
+          _tag: "AwsAccount" as const,
+          accountId: index === 0 ? "123456789012" : "210987654321",
+        },
+      }));
+
+      const withServices = yield* SubscriptionRef.make<Snapshot>({
+        ...snapshot,
+        projects: [{ projectId, name: "Orchard", revision: 3, links: [], references }],
+      });
+
+      const sent: ProjectCommand[] = [];
+
+      const services = projectLayer({
+        watch: () => SubscriptionRef.changes(withServices),
+        save: (command) => {
+          sent.push(command);
+
+          return Effect.succeed({
+            commandId: command.commandId,
+            projectId,
+            revision: 4,
+            status: "Saved" as const,
+          });
+        },
+      });
+
+      const { play } = yield* openPage(services, projectRoute(projectId, { tab: "resources" }));
+      const handle = button("Move Staging");
+      yield* play.focus(handle);
+      yield* play.click(handle);
+      yield* play.keydown(handle, "ArrowDown");
+      yield* play.keydown(handle, "Escape");
+      assert.deepEqual(sent, []);
+      yield* play.click(handle);
+      yield* play.keydown(handle, "ArrowDown");
+      yield* play.click(handle);
+      yield* TestHost.settle;
+      assert.match(sent, [
+        {
+          _tag: "OrderServices",
+          revision: 3,
+          projectId,
+          linkIds: references.map((ref) => ref.linkId).toReversed(),
+        },
+      ]);
+      yield* SubscriptionRef.update(withServices, (data) => ({
+        ...data,
+        projects: data.projects.map((project) => ({
+          ...project,
+          revision: 4,
+          references: references.toReversed(),
+        })),
+      }));
+      yield* TestHost.settle;
+      yield* play.expect(handle).toBeFocused();
+      yield* play.click(handle);
+      yield* SubscriptionRef.update(withServices, (data) => ({
+        ...data,
+        projects: data.projects.map((project) => ({ ...project, revision: 5, references })),
+      }));
+      yield* TestHost.settle;
+      yield* play.expect(handle).toBeFocused();
+      yield* play.click(handle);
+      yield* TestHost.settle;
+      assert.equal(sent.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

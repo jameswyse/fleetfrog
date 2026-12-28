@@ -123,6 +123,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `projects-list`, `projects-show`                                                 | List projects, and read one                                       |
 | `projects-create`, `projects-rename`                                             | Create and rename projects                                        |
 | `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
+| `projects-order-services`                                                        | Put services first by link ID at the project revision             |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
 | `problems-report`, `problems-list`, `problems-fix`                               | Report, list and fix problems                                     |
