@@ -5,13 +5,13 @@
 
 FleetFrog is a self-hosted dashboard that helps you manage your fleet of computers, coding agents, repos and artefacts.
 
-You run the hub on one machine and a small agent on each computer. Everything they collect stays on your hub.
+You run the hub on one machine and a small agent on each computer. The agents send what they collect to your hub.
 
 [Try the demo](#try-the-demo) · [Install](#install) · [Documentation](docs/README.md)
 
 ## Share it with your agents
 
-Connect Claude Code, Codex and your other agents over [MCP](docs/mcp.md), and they all share the same projects, sessions and files, whichever computer they run on. You can start something with one agent and continue with another, and the second can look up what the first one did.
+Connect Claude Code, Codex and your other agents over [MCP](docs/mcp.md), and they can share the projects, sessions and files you allow, whichever computer they run on. You can start something with one agent and continue with another, and the second can look up what the first one did.
 
 Agents can use what's in FleetFrog:
 
@@ -74,7 +74,7 @@ Agents can record the decisions they make and the problems they hit, so the next
 
 ## Repos
 
-See every Git repo on every computer, with its branch, uncommitted changes and commits to push or pull. You can fetch, pull and clone from here, including GitHub repos that aren't on any of your computers yet.
+For each Git repo FleetFrog finds on your computers, see its branch, uncommitted changes and commits to push or pull. You can fetch, pull and clone from here, including GitHub repos that aren't on any of your computers yet.
 
 When a disk fills up, use **Clean up** to measure your repo folders, then remove old worktrees or clear build files on several computers at once.
 
@@ -92,7 +92,7 @@ Keep the things your agents make, such as documents, images, videos and 3D model
   <img alt="The Library page, with a grid of saved documents, images, videos and models." src="docs/images/library-light.webp">
 </picture>
 
-Open an item to view or download it. FleetFrog keeps every version and shows which session made it. Saved web pages can remember what you change, such as ticked boxes, on all your devices.
+Open an item to view or download it. FleetFrog keeps earlier versions and shows which session made each one when known. Saved web pages can remember what you change, such as ticked boxes, on all your devices.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-item-dark.webp">

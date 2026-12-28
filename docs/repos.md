@@ -27,7 +27,7 @@ To select text in a repo name or group heading, hold **Alt** while you drag acro
 
 ## Show pull requests from GitHub
 
-**Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps those requests visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
+**Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
 
 If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, choose **Profile › Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
 
@@ -55,12 +55,12 @@ In a machine's working trees, use **Pull working trees** to review a pull for ev
 
 Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.
 
-- **Pull** only fast-forwards. It skips a copy with uncommitted changes, commits to push or no upstream branch.
+- **Pull** only fast-forwards. It skips copies with changes to tracked files, commits to push or no upstream branch. **Pull working trees** also skips copies with untracked files.
 - **Clone** puts a repo onto a machine that doesn't have it, inside one of that machine's [repository folders](fleet.md#choose-where-it-looks-for-repos).
 
 To start with a repo that no machine has yet, choose **Fleet actions › Clone from GitHub** in the grid. Enter `owner/repo` or paste the repo's HTTPS URL, then choose the machines and folders. Each machine needs Git access to that repo over HTTPS.
 
-Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off, so a pull or clone never runs scripts from a repo.
+Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off. Only scan repos you trust, because Git can still run programs named in their configuration.
 
 You can also switch branches and stash changes on the repo page. In **Other branches**, choose **Fast-forward** to update a parked branch from its locally recorded upstream. Fetch first to refresh the upstream.
 
@@ -68,7 +68,7 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
-**Finished** means no local edits and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
+**Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. It excludes copies with incomplete measurements. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
 Review the paths before confirming. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
 
@@ -86,7 +86,7 @@ When you confirm a discard, the agent checks the branch, commit and list of chan
 
 Finish or abort a paused Git operation before removing a worktree. If only that worktree holds a commit, you can restore it from Trash as a branch named `detached-` followed by the short commit ID.
 
-Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after it went to the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
+Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
 To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
 
@@ -100,7 +100,7 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 ## Change how often it checks
 
-While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds, and a new clone within about 30. A machine with many copies can take longer to show changes in the ones that have been quiet.
+While the dashboard is on screen, a saved file, commit or new branch usually shows within about 10 seconds. The agent searches for new clones less often when a search takes longer. A machine with many copies can take longer to show changes in the ones that have been quiet.
 
 Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. After a restart the hub reads the repos again, so a large collection can take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
 

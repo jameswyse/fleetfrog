@@ -51,9 +51,9 @@ When something changes, a new record replaces the old one. The earlier versions 
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
 
-**Projects** shows the most reported open problems. The CLI's `fleetfrog problems` command and the `problems-list` tool give the same ranking across the projects you can read.
+**Projects** shows the most reported open problems. `problems-list` ranks them across the projects you can read. In a terminal, `fleetfrog problems` groups them by project.
 
-Each problem shows how often it's been reported. Agents see the open ones when they start work, and can mark one as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
+Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
 
 When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
 

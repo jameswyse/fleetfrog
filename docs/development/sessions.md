@@ -50,7 +50,7 @@ Use a session's FleetFrog ID for every read and deletion. It stays the same afte
 
 - Codex keeps its own ID.
 - A Claude Code ID can match a Codex one, so the [hub](../../apps/hub/src/history/historyIngest.ts) hashes `fleetfrog:claude-code:` and the lowercase UUID with SHA-256 and makes a version 8 UUID from the first 16 bytes.
-- A subagent's ID hashes `fleetfrog`, the tool, the parent's original ID and the subagent's ID, separated by colons.
+- When a tool gives a recording a separate subagent key, the hub hashes `fleetfrog`, the tool, the recording ID and the subagent key, separated by colons.
 
 ## Matching a project
 
@@ -113,13 +113,13 @@ Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sess
 
 ## T3 Code threads
 
-`t3 thread show <id> --json` gives a thread's title and its link in T3 Code. The agent runs it on the machine that recorded the session, so FleetFrog holds no T3 sign-in and reads none of T3's files.
+`t3 thread show <id> --json --messages 0` gives a thread's title and its link in T3 Code. The agent runs it on the machine that recorded the session, so FleetFrog holds no T3 sign-in and reads none of T3's files.
 
 1. While the agent is connected, it sends `ReportT3Code` with T3's version, or null when there's no `t3` command. A hub that knows the request says so with `readsT3Threads` in `Configure`.
 2. The hub replies with the [next thread to read](../../apps/hub/src/history/apps/t3CodeThreads.ts), or how long to wait. It chooses from sessions the machine sent, the most recently active first.
 3. The [agent](../../apps/agent/src/t3_code.rs) checks that the ID looks like a thread's, runs the command and sends the title and link with its next `ReportT3Code`. It drops everything else in the output, which can include messages. It reads threads only while it may collect sessions, and checks that again right before each read.
 
-Each read starts T3's command, which takes about a second of processor time, so the agent rests for 40 times as long as the read took. The hub asks again after 15 minutes, or after as long as the thread had been quiet when it last asked, whichever is longer, and at least once every 30 days. A failed read waits an hour, then twice as long each time.
+Each read starts T3's command, which takes about a second of processor time, so the agent rests for 40 times as long as the read took. The hub asks again after 15 minutes, or after as long as the thread had been quiet when it last asked, whichever is longer, and at least once every 30 days. After a failure the hub waits an hour, then doubles the wait up to 256 hours.
 
 `history_threads` holds the threads a session proved it ran in. A session can move to another thread, so [`placeThreads`](../../apps/hub/src/history/currentThreads.ts) marks one as `current`, from the latest call that named the session's own thread. A fork's transcript includes the calls its original made, and those don't count for the fork when the hub also holds the original. Without a current thread, a session has no button and keeps its own title. A [copy](#copies-of-a-conversation) without one takes the thread of another copy, but only when everyone who can read the session can read that copy too.
 

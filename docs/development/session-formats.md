@@ -104,7 +104,7 @@ The same database holds the sign-ins for people's model providers. [`opencode_da
 
 Never select anything else, copy the file or put a row in an error. Reasoning stays in the database. SQLite may still create or update the `-wal` and `-shm` files beside the database, which is how readers and writers share it. The agent reads a session in short pages, so it doesn't hold up OpenCode's own writes.
 
-A session's `event_sequence` number stands in for a file's size, so the agent reads messages only when it changes. OpenCode edits a reply in place until its tools finish. The agent waits for the last reply to finish, or for the session to be quiet for 10 minutes.
+The agent checks the session's `event_sequence` and update time. It reads an active session again when it goes quiet. OpenCode edits a reply in place until its tools finish. The agent waits for the last reply to finish, or for the session to be quiet for 10 minutes.
 
 FleetFrog's recording key is a UUID made from a hash of `fleetfrog:opencode:` and the ID, so the app doesn't show OpenCode's ID. A subagent is a session of its own that names its parent.
 
@@ -120,7 +120,7 @@ A fork starts with copied messages. They keep their times, so they are older tha
 
 OpenCode stores reasoning apart from output, so the agent adds them together. It marks a compaction's tokens as `background`. `opencode stats` leaves compactions out, so its totals are lower. Neither counts the request that names a session, because OpenCode adds its tokens to the session's total without saying when or with which model.
 
-A model from a provider other than Anthropic, Fireworks, OpenAI or xAI has the provider in front of its name, [as with Pi](#tokens-and-models), and no price. The agent sends no usage for the `claude-agent` provider. It runs Claude Code, whose own log already counts those tokens.
+A model from a provider other than Anthropic, Fireworks, OpenAI or xAI has the provider in front of its name, [as with Pi](#tokens-and-models). The hub looks up the price using the full name. The agent sends no usage for the `claude-agent` provider. It runs Claude Code, whose own log already counts those tokens.
 
 ## Kimi Code
 
@@ -137,7 +137,7 @@ A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. 
 
 The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder, a finished background task or a skill's instructions, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
 
-A provider can reuse a tool call's ID in one session, so the agent identifies each call by the row's own `uuid`.
+A provider can reuse a tool call's ID in one session, so the agent identifies each call by the row's own `uuid` when available, otherwise by the call ID.
 
 ### Undo, forks and subagents
 
@@ -147,9 +147,9 @@ A fork starts with a copy of the original's rows, with their IDs and times, and 
 
 ### Kimi Code's tokens and models
 
-Ordinary input, cache reads and cache writes are separate, and reasoning is part of output without a count of its own. Kimi Code writes a reply's usage before its text. The agent holds the usage until the text has gone, so both belong to the same reply. If Kimi Code is killed between the two, that reply's usage arrives only when the session continues. Usage that isn't for a reply, such as a compaction's, is marked as `background`.
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output without a count of its own. When Kimi Code writes a reply's usage before its text, the agent holds the usage until the text has gone, so both belong to the same reply. If Kimi Code is killed between the two, that reply's usage arrives only when the session continues. Usage that isn't for a reply, such as a compaction's, is marked as `background`.
 
-A model that someone set up with their own key has the provider in front of its name, and a price only [as with Pi](#tokens-and-models). Models from a Kimi account start with `kimi-code/`. FleetFrog has prices for the ones on Kimi's price list. `kimi-for-coding` has none, because the name covers whichever model Kimi serves.
+[As with Pi](#tokens-and-models), the agent drops the provider prefix for Anthropic, Fireworks, OpenAI and xAI. Models from a Kimi account start with `kimi-code/`. FleetFrog has prices for the ones on Kimi's price list. `kimi-for-coding` has none, because the name covers whichever model Kimi serves.
 
 ### Kimi Code's activity
 
@@ -179,7 +179,7 @@ For a `RUN_COMMAND` step marked `RUNNING`, the agent adds the task output to the
 
 Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. Some tokens are only in the metadata of the reply's row in `steps`. When both have them, the agent keeps the larger counts. A retry has its own usage, marked as `background`, but the response's own usage can be the sum of its retries. The agent then sends the retries and leaves the sum out, so each prompt keeps the price for its own size. The database can be saved after the log, so the agent reads a session once more after both files have been quiet for 10 minutes, to put late tokens in their place.
 
-A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
+A response without an ID gets a key from its reply's time, step, attempt number and output, which are the same in a fork, so the hub counts it once.
 
 The model is the name people see, such as Gemini 3.8 Flash, without its effort. When that is missing, FleetFrog uses the internal name, also without the effort of a Gemini model.
 

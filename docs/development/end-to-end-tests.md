@@ -44,9 +44,9 @@ pnpm build --filter=@fleetfrog/web --filter=@fleetfrog/hub --filter=@fleetfrog/a
   printf '%s\n' 1/3 2/3 3/3 | xargs -P 3 -n 1 pnpm test:e2e:deterministic --shard
 ```
 
-Each shard starts one PostgreSQL container before Chromium opens. Each demo test starts a fresh hub with its own schema on that server, so preferences stay separate. Tests run with one worker per job. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet with a fresh database on that server and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
+Each shard starts one PostgreSQL container before Chromium opens. Each demo test starts a fresh hub with its own schema on that server, so preferences stay separate. Tests run with one worker per job. Tests that share a sandbox run with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet with a fresh database on that server and sets up an owner in the browser with a code from `node apps/hub/dist/command.mjs set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
 
-Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
+Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions. If a recording no longer replays, `--strict-cache` fails the step instead of asking the model. Steps without recordings can still use the model.
 
 ## Inspect results
 
@@ -74,4 +74,4 @@ Add isolated repositories in [tools/e2e/repositories.ts](../../tools/e2e/reposit
 
 Fleets with an owner start with `clean-project`, `dirty-project` and `clone-project`. To give the agents files to discover on their first scan, pass a function that writes them to [`createOwnerTest`](../../tests/e2e/testOwner.ts). It runs after account setup and before the agents pair.
 
-List the current tests with `rg '^test\w*[(]' tests/e2e`.
+List the current tests with `rg '^\s*test\w*[(]' tests/e2e`.

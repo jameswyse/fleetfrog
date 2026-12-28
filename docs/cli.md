@@ -4,7 +4,7 @@
 
 ## Install and sign in
 
-If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer from the release that matches your hub. The account menu shows the version. Leave out the pairing string to install just the program.
+If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer. If your hub is on an older release, export `FLEETFROG_VERSION` with the version in the account menu before running `sh install.sh`. Leave out the pairing string to install just the program.
 
 ```sh
 curl -fsSLO https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh
@@ -32,7 +32,7 @@ fleetfrog sessions search 'calibration error'
 fleetfrog library search 'bed drawing'
 ```
 
-`fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
+`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full workarounds for open ones. Use `--limit` to see more.
 
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
@@ -86,7 +86,7 @@ fleetfrog actions list batch --target "$batch"
 
 Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
-For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls every copy that's ready, only fast-forwards and leaves copies with unfinished work alone.
+For `pull`, use a repo name or key, a machine name or ID, or `all`. It only fast-forwards and skips copies with changes to tracked files or commits to push.
 
 For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 
@@ -124,7 +124,7 @@ fleetfrog actions run remove-machine --target studio
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
 - `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `disk-use-copies` lists working copies by size. **Private** estimates how much belongs to the copy alone, excluding shared files. Snapshots can keep that space in use after deletion.
-- `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
+- `update-agent` takes a machine name or ID, or `all` for older agents. Name a machine to retry a failed update. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. If a scan changes which copies only one folder covers, list the folders again before changing them. The result lists the copies FleetFrog stops tracking until you add the folder again.
 - `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. When one copy is ready, give its repo or machine as `--target`. To pick from several, pass the choices from the list, such as `'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'`. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
 - `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes. When one item is ready, give its repo or machine as `--target`. To pick from several, pass `items` from the list.
