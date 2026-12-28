@@ -599,3 +599,43 @@ test(
     }),
   ),
 );
+
+test(
+  "Fly shows each Sprite's cost and labels the month's total as an estimate",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const failure of [null, expired]) {
+        const { play, rows } = yield* openAll(
+          [
+            {
+              provider: "fly",
+              failure,
+              reading: {
+                ...boatReading,
+                awake: [{ ...trellis, dollarsThisMonth: 1.25 }],
+                notAwake: [
+                  {
+                    ...trellis,
+                    id: "nursery",
+                    name: "nursery",
+                    state: "asleep",
+                    dollarsThisMonth: 0.75,
+                  },
+                ],
+                thisMonth: { since: DateTime.makeUnsafe("2026-12-01T00:00:00Z"), dollars: 2 },
+              },
+            },
+          ],
+          undefined,
+          { narrowed: true },
+        );
+
+        contains(rows()[0], ["trellis", "$1.25", "Estimated"]);
+        contains(rows()[1], ["nursery", "$0.75", "Estimated"]);
+        assert(
+          play.root.query(Locator.text("$2.00 estimated for listed Fly.io Sprites in December")),
+        );
+      }
+    }),
+  ),
+);

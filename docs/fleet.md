@@ -74,7 +74,7 @@ Fleet puts awake CI runners and inactive sandboxes in separate rows and keeps en
 
 exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fleet shows no VMs, compare `ssh exe.dev ls` with the VMs the token can see. A token made with `--tag` can only see VMs with that tag.
 
-A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. FleetFrog doesn't collect live usage, cost or uptime for Sprites.
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. When Fly.io reports a Sprite's estimated cost for the current UTC month, Fleet shows it in US dollars. The total covers only the Sprites in the last list Fly.io returned and appears when each has an estimate. Estimates use list prices before credits and exclude cold storage and outbound traffic.
 
 Reorder this group with your own in **View › Groups**.
 
