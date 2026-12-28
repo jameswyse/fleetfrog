@@ -335,6 +335,7 @@ export const noLibrary = {
   LibraryNeighbours: unexpected,
   LibraryStatus: unexpected,
   ReadLibraryFile: unexpected,
+  SavePageStorage: unexpected,
   DownloadFromLibrary: unexpected,
   ShowFromLibrary: unexpected,
   StartLibrarySave: unexpected,

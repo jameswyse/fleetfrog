@@ -73,7 +73,15 @@ export const PagePreview = Html.component({
           .children(
             PageFrame(h, {
               key: `${resolved} ${scripts}`,
-              props: { address: resolved, scripts, title, fileName, place },
+              props: {
+                address: resolved,
+                scripts,
+                title,
+                fileName,
+                place,
+                storage:
+                  place === "dashboard" && scripts === "on" ? (page.value.storage ?? null) : null,
+              },
               onEmit: { Measured: ({ height }) => Message.Measured({ height }) },
             }),
           ),

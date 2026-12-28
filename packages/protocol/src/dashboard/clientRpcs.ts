@@ -72,6 +72,7 @@ import {
   LibraryVersionOutOfDate,
   MissingLibraryFiles,
 } from "../library/libraryItem.ts";
+import { SavePageStorage } from "../library/pageStorage.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import {
   OpenProblems,
@@ -465,6 +466,11 @@ export const LibraryRpcs = RpcGroup.make(
     error: SearchTimeout,
   }),
   Rpc.make("LibraryItem", { payload: LibraryRead.Item, success: LibraryItem, error: missing }),
+  Rpc.make("SavePageStorage", {
+    payload: SavePageStorage,
+    success: Schema.NullOr(Schema.Int),
+    error: LibraryItemMissing,
+  }),
   Rpc.make("ReadLibraryFile", {
     payload: LibraryRead.File,
     success: Schema.NullOr(LibraryFileContent),

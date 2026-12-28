@@ -9,6 +9,7 @@ import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import { Id } from "../projects/projectFields.ts";
 import { Checksum, FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
+import { PageEntries } from "./pageStorage.ts";
 
 const text = (limit: number) =>
   Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(limit), isStorableText);
@@ -177,6 +178,7 @@ const SavedVersion = Schema.Struct({
 });
 
 export const LibraryItem = Schema.Struct({
+  pageStorage: Schema.optionalKey(PageEntries),
   item: Id,
   title: Title,
   project: Project,

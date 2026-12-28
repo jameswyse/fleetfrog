@@ -15,6 +15,8 @@ import { requestOrigin } from "../http/requestOrigin.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { hasScripts, inertHtml } from "./inertHtml.ts";
 import { clientReader } from "./libraryDownloads.ts";
+import { withPageStorage } from "./pageStorageScript.ts";
+import { readPageStorage } from "./savePageStorage.ts";
 import { isSigned, sign } from "./signedAddress.ts";
 import { readBytes, VersionAddress } from "./versionFiles.ts";
 
@@ -28,7 +30,7 @@ const pageLifetime = Duration.hours(1);
 
 const PageHolder = Schema.Union([
   Schema.Struct({
-    by: Schema.Literal("person"),
+    by: Schema.Literals(["person", "scripted"]),
     id: UserId,
     expires: Schema.FiniteFromString,
   }),
@@ -126,9 +128,19 @@ export const describeSavedPage = Effect.fnUntraced(function* (
       : "none";
 
   const path = file.path.split("/").map(encodeURIComponent).join("/");
-  const address = `${pageFolder(version, holder)}/${path}`;
 
-  return yield* encodeSavedPage(SavedPage.cases.Page.make({ address, scripts }));
+  const preview =
+    scripts === "on" && holder.by === "person" ? { ...holder, by: "scripted" as const } : holder;
+
+  const address = `${pageFolder(version, preview)}/${path}`;
+
+  return yield* encodeSavedPage(
+    SavedPage.cases.Page.make({
+      address,
+      scripts,
+      ...(preview.by === "scripted" && { storage: { item: version.item, owner: preview.id } }),
+    }),
+  );
 });
 
 function pagePolicy(folder: string, scripts: PageScripts) {
@@ -154,7 +166,7 @@ export const renderSavedPage = Effect.fnUntraced(function* (
   version: LibraryVersion,
   holder: PageHolder,
 ) {
-  const runsScripts = yield* scriptsFor(holder);
+  const runsScripts = holder.by === "scripted" && (yield* scriptsFor(holder));
   const html = inertHtml(yield* readHtml(file), { runsScripts });
 
   const folder = requestOrigin(yield* HttpServerRequest.HttpServerRequest).pipe(
@@ -162,7 +174,11 @@ export const renderSavedPage = Effect.fnUntraced(function* (
     Option.getOrElse(() => ""),
   );
 
-  return HttpServerResponse.text(html, {
+  const page = runsScripts
+    ? withPageStorage(html, version.item, yield* readPageStorage(holder.id, version.item))
+    : html;
+
+  return HttpServerResponse.text(page, {
     contentType: "text/html; charset=utf-8",
     headers: {
       "cache-control": "no-store",

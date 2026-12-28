@@ -7,6 +7,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { connect, reply } from "../client/testMcpClient.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { openSavedPage } from "./savedPages.ts";
 import { librarySetup } from "./testLibrary.ts";
@@ -177,6 +178,10 @@ test(
       assert.equal((yield* openInDashboard("about.html")).scripts, "none");
 
       yield* setScripts(true);
+      const linked = yield* inFrame(before.address.replace("index.html", "about.html"));
+      assert.equal(policyOf(linked).get("sandbox"), "");
+      assert.equal(yield* Effect.promise(() => linked.text()), site["about.html"]);
+
       const after = yield* openInDashboard();
       assert.equal(after.scripts, "on");
       const policy = policyOf(yield* inFrame(after.address));
@@ -217,6 +222,7 @@ test(
         [other.item, version, by, holder, expires, signature],
         [item, "2", by, holder, expires, signature],
         [item, version, "client", holder, expires, signature],
+        [item, version, "scripted", holder, expires, signature],
         [item, version, by, editor.id, expires, signature],
         [item, version, by, holder, String(Number(expires) + 1), signature],
         [item, version, by, holder, expires, "wrong"],
@@ -243,6 +249,113 @@ test(
       assert.equal((yield* inFrame(shown.address)).status, 200);
       yield* sql`delete from project_grants where id=${reader.id}`;
       assert.equal((yield* inFrame(shown.address)).status, 404);
+    }),
+  ),
+);
+
+test(
+  "a page keeps values across versions, separate from the source and chat",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        dashboard,
+        saved,
+        save,
+        reader,
+        editor,
+        openInDashboard,
+        openPage,
+        setScripts,
+        inFrame,
+        download,
+      } = yield* setup;
+
+      const { item } = saved;
+
+      const change = {
+        _tag: "Set",
+        key: "__proto__",
+        value: "</script><p>typed</p>\u0000",
+      } as const;
+
+      const update = dashboard("SavePageStorage", { item, change });
+      assert.equal((yield* Effect.flip(update))._tag, "Denied");
+      yield* setScripts(true);
+      assert.equal(yield* update, 1);
+      const { address, storage } = yield* openInDashboard();
+      assert.equal(storage?.item, item);
+
+      const text = (target: string) =>
+        inFrame(target).pipe(Effect.flatMap((response) => Effect.promise(() => response.text())));
+
+      const page = yield* text(address);
+      assert.notContains(page, "<p>typed</p>");
+      assert.contains(page, "\\u003c/script>");
+      const source = yield* download(saved, "index.html");
+      assert.equal(yield* Effect.promise(() => source.text()), site["index.html"]);
+
+      const chat = yield* reader.client("ShowFromLibrary", { item, version: 1 });
+      const shown = yield* openPage(`${chat.address}/index.html`, {});
+      assert.equal(shown.storage, undefined);
+      assert.notContains(yield* text(shown.address), "typed");
+
+      yield* save(site, { to: { _tag: "Version", item, expectedVersion: 1 } });
+      const { call } = yield* connect(editor.env);
+      yield* call("library-edit", { item, pageKey: "done", pageValue: "yes" });
+      const read = yield* connect(reader.env);
+      assert.match(reply(yield* read.call("library-show", { item, only: "details" })), {
+        version: 2,
+        pageStorage: [
+          [change.key, change.value],
+          ["done", "yes"],
+        ],
+      });
+      assert.equal(
+        (yield* Effect.flip(reader.client("SavePageStorage", { item, change })))._tag,
+        "Denied",
+      );
+      yield* setScripts(false);
+      assert.notContains(yield* text(address), "typed");
+      assert.equal((yield* Effect.flip(update))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "the item limit applies to the combined values and a refused write leaves them intact",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        saved: { item },
+        editor: { client },
+        reader,
+        save,
+        grant,
+        owner,
+        project,
+      } = yield* setup;
+
+      const set = (key: string) =>
+        client("SavePageStorage", { item, change: { _tag: "Set", key, value: "a".repeat(16500) } });
+
+      assert.equal(yield* set("first"), 1);
+      assert.equal(yield* set("second"), null);
+      const read = reader.client("LibraryItem", { item });
+      assert.deepEqual(
+        (yield* read).pageStorage?.map(([key]) => key),
+        ["first"],
+      );
+      const other = yield* save(site);
+      assert.deepEqual((yield* reader.client("LibraryItem", { item: other.item })).pageStorage, []);
+      const limited = yield* grant(owner, "read", [project]);
+      assert.equal(
+        (yield* Effect.flip(limited.client("LibraryItem", { item })))._tag,
+        "LibraryItemMissing",
+      );
+      yield* client("SavePageStorage", { item, change: { _tag: "Remove", key: "first" } });
+      assert.equal(yield* set("second"), 3);
+      yield* client("SavePageStorage", { item, change: { _tag: "Clear" } });
+      assert.deepEqual((yield* read).pageStorage, []);
     }),
   ),
 );
