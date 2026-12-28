@@ -185,7 +185,7 @@ const help: Record<Area, string> = {
   account:
     "Ask your person to change their password or link or unlink GitHub on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
   preferences:
-    "SetDisplay changes theme or units, turns on blurring or stops scripts directly. Showing personal details or allowing Library scripts needs approval.",
+    "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
   "confirm-result":
     "Give an unconfirmed result's record ID as target. Only your person can confirm the result. Give them the approval link.",
   scanning: "Set only the intervals to change, in seconds.",
@@ -213,14 +213,16 @@ const help: Record<Area, string> = {
 
 const inputs = Struct.keys(SettingAction.cases).map((action) => {
   const schema = SettingAction.cases[action];
-  const { schema: input, definitions } = Schema.toJsonSchemaDocument(schema.fields.input);
+
+  const { schema: input, definitions } = Schema.toJsonSchemaDocument(schema.fields.input, {
+    onExcessProperty: "error",
+  });
 
   return {
     action,
     area: areaOf[action],
     input: {
       ...input,
-      additionalProperties: false,
       ...(Object.keys(definitions).length && { $defs: definitions }),
     },
   };

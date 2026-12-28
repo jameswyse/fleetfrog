@@ -184,6 +184,13 @@ impl Checkpoint {
         }
     }
 
+    pub fn parser_version(&self) -> u32 {
+        match self.transcript {
+            Transcript::Zcode(_) => 4,
+            _ => 3,
+        }
+    }
+
     pub fn is_in(&self, form: EventForm) -> bool {
         self.form == form
     }

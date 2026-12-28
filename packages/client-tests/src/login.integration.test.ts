@@ -29,7 +29,7 @@ const start = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv, args: string[
   const done = Promise.all([
     once(child, "exit"),
     text(child.stdout),
-    args[0] === "status" ? text(child.stderr) : "",
+    args[0] === "login" ? "" : text(child.stderr),
   ]);
 
   const finish = Effect.promise(async () => {
@@ -135,9 +135,24 @@ for (const manual of [true, false]) {
         assert(!(yield* fs.exists(path.join(folder, "agent.json"))));
         const contents = yield* fs.readFileString(file);
 
-        const account = yield* Schema.decodeEffect(
-          Schema.fromJsonString(Schema.Struct({ token: Schema.String })),
-        )(contents);
+        const decodeAccount = Schema.decodeEffect(
+          Schema.fromJsonString(
+            Schema.Struct({
+              hub: Schema.String,
+              token: Schema.String,
+              refresh: Schema.Struct({
+                client_id: Schema.String,
+                expires_at: Schema.Int,
+                login: Schema.String,
+                token: Schema.String,
+              }),
+            }),
+          ),
+        );
+
+        const account = yield* decodeAccount(contents);
+        assert(account.refresh.expires_at > 0);
+        assert(account.refresh.token !== account.token);
 
         const status = yield* run("status");
         assert.equal(status.errors, "");
@@ -177,6 +192,26 @@ for (const manual of [true, false]) {
         assert((yield* run("check-update")).success);
         assert(!(yield* fs.exists(path.join(folder, "agent.json"))));
 
+        const expired = JSON.stringify({
+          ...account,
+          refresh: { ...account.refresh, expires_at: 0 },
+        });
+
+        yield* fs.writeFileString(file, expired);
+
+        const results = yield* Effect.all([run("projects"), run("projects")], {
+          concurrency: "unbounded",
+        });
+
+        assert(results.every(({ success }) => success));
+        const renewed = yield* decodeAccount(yield* fs.readFileString(file));
+        assert(renewed.token !== account.token && renewed.refresh.token !== account.refresh.token);
+        assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
+        yield* fs.writeFileString(file, expired);
+        assert((yield* run("projects")).success);
+        const retried = yield* decodeAccount(yield* fs.readFileString(file));
+        assert(retried.refresh.token === renewed.refresh.token && retried.token === renewed.token);
+
         const elsewhere = yield* start({ ...env, FLEETFROG_HUB_URL: "http://127.0.0.1:9" }, [
           "projects",
         ]);
@@ -191,6 +226,11 @@ for (const manual of [true, false]) {
         );
 
         assert(!(yield* revoked.finish).success);
+        yield* fs.writeFileString(file, expired, { mode: 0o600 });
+        const denied = yield* run("projects");
+        assert(!denied.success);
+        assert.contains(denied.errors, "Denied");
+        assert.contains(denied.errors, "fleetfrog login");
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
   );

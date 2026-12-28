@@ -331,7 +331,7 @@ export class DiskUseMeasurements extends Context.Service<
             (scan) =>
               Deferred.await(scan).pipe(
                 Effect.timeoutOrElse({
-                  duration: "10 minutes",
+                  duration: "61 minutes",
                   orElse: () =>
                     Effect.succeed(
                       CopyScan.cases.Failed.make({

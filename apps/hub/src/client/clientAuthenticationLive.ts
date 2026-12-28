@@ -20,6 +20,7 @@ import { diagnostic } from "../hubTracing.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { hashGrant } from "./clientGrants.ts";
 import { mcpResource } from "./mcpResource.ts";
+import { accessCondition, isRotatingAccess } from "./oauth/oauthTokens.ts";
 
 import type { Headers } from "effect/http";
 
@@ -32,6 +33,7 @@ const decodeGrant = Schema.decodeUnknownEffect(
       access: ClientGrant.fields.access,
       projects: ProjectSelection,
       use_due: Schema.Boolean,
+      confirm: Schema.Boolean,
     }),
   ),
 );
@@ -135,7 +137,12 @@ export const authenticateClient = Effect.fn(
   }
 
   const sql = yield* SqlClient.SqlClient;
-  const digest = hashGrant(token);
+  const matches = accessCondition(sql, token);
+  const rotating = isRotatingAccess(token);
+
+  const confirm = rotating
+    ? sql`exists(select 1 from oauth_tokens where access_hash=${hashGrant(token)} and confirmed_at is null)`
+    : sql`false`;
 
   const useDue = sql`(last_used_at is null or last_used_at < now() - ${usesRecordedEvery}::interval)`;
 
@@ -155,8 +162,8 @@ export const authenticateClient = Effect.fn(
         : sql`for share of project_grants`;
 
     const [grant] = yield* sql`select project_grants.id,owner,role,access,
-      coalesce(to_json(project_ids),'"all"'::json) as projects,${useDue} as use_due from project_grants join users on users.id=project_grants.owner
-       where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} ${lock}`.pipe(
+      coalesce(to_json(project_ids),'"all"'::json) as projects,${useDue} as use_due, ${confirm} as confirm from project_grants join users on users.id=project_grants.owner
+       where ${matches} and (resource is null or resource=${resource}) ${permission} ${lock}`.pipe(
       Effect.flatMap(decodeGrant),
     );
 
@@ -167,10 +174,22 @@ export const authenticateClient = Effect.fn(
     return grant;
   });
 
-  const { id, owner, role, access, projects, use_due: isUseDue } = yield* lookup("projects");
+  const {
+    id,
+    owner,
+    role,
+    access,
+    projects,
+    use_due: isUseDue,
+    confirm: firstUse,
+  } = yield* lookup("projects");
 
   if (access === "edit" && projects !== "all") {
     return yield* denied;
+  }
+
+  if (firstUse) {
+    yield* sql`update oauth_tokens set confirmed_at=clock_timestamp() where access_hash=${hashGrant(token)} and confirmed_at is null`;
   }
 
   if (isUseDue) {
@@ -192,8 +211,9 @@ export const authenticateClient = Effect.fn(
       rpcStorage,
     );
 
-  return CurrentCaller.of({
-    _tag: "Grant",
+  return {
+    _tag: "Grant" as const,
+    rotating,
     id,
     owner,
     role,
@@ -202,7 +222,7 @@ export const authenticateClient = Effect.fn(
     history: check("history"),
     settings: check("settings").pipe(Effect.asVoid),
     fleetActions: check("fleet").pipe(Effect.asVoid),
-  });
+  };
 });
 
 export const authenticate = (headers: Headers.Headers, signedInResource: string | null = null) =>

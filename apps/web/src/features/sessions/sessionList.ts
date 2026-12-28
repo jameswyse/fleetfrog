@@ -56,7 +56,10 @@ type TypedResult = AsyncResult.AsyncResult<typeof SearchText.Type, unknown>;
 export const settledText = (typed: TypedResult) =>
   AsyncResult.isSuccess(typed) ? typed.value : noText;
 
-export const settled = (listing: SessionListing, typed: TypedResult): SessionListing => ({
+export const settled = <Listing extends Pick<SessionListing, "text">>(
+  listing: Listing,
+  typed: TypedResult,
+) => ({
   ...listing,
   text: settledText(typed),
 });

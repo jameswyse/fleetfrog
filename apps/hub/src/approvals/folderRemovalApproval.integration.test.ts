@@ -213,6 +213,31 @@ test(
 );
 
 test(
+  "a report waiting for approval to commit stops deletion of a replacement repo",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { ask, open, page, copy, report, reportDuringDispatch } = yield* setup;
+      const { requestId } = yield* ask(ofCopy());
+      const { revision } = yield* open(requestId, ofCopy());
+
+      yield* reportDuringDispatch(
+        report({
+          ...copy,
+          identity: { _tag: "Remote", host: "example.test", path: "replacement" },
+          originUrl: "https://example.test/replacement",
+        }),
+        page.approve(requestId, revision),
+      );
+
+      assert.match(yield* page.show(requestId), {
+        _tag: "Finished",
+        outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } },
+      });
+    }),
+  ),
+);
+
+test(
   "a machine that stops because the copy changed deletes nothing, and the client hears so",
   liveEffect(() =>
     Effect.gen(function* () {

@@ -425,6 +425,10 @@
       "reason": "CodeReused"
     },
     {
+      "_tag": "ClientRevoked",
+      "reason": "RefreshTokenReused"
+    },
+    {
       "_tag": "SessionDeleted"
     },
     {
@@ -510,6 +514,10 @@
     {
       "name": "Garden",
       "change": "ReferenceRemoved"
+    },
+    {
+      "name": "Garden",
+      "change": "ServicesOrdered"
     },
     {
       "name": "Garden",

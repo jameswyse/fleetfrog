@@ -45,7 +45,7 @@ Open the dashboard at the hub's private address, such as `http://192.168.1.20:74
 
 The computer appears in Fleet within a few seconds. [Fleet](fleet.md#add-a-machine) covers what the computer needs and what to do if it doesn't appear.
 
-The agent also sends the hub that computer's coding agent sessions, unless you turn off **Agent sessions** when you add it. It always reports which coding agents are installed, and their versions.
+The agent sends the hub that computer's coding sessions if **Agent sessions** is on. It's on by default for development computers. It always reports which coding agents are installed, and their versions.
 
 ## Next steps
 
@@ -63,7 +63,7 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-The hub saves a copy of the database before it changes how data is stored. That can take several minutes with a large database, and the dashboard shows a message until it's ready. Pages you left open load the new version by themselves, or when you next open another part of the dashboard. If you were in the middle of something, such as filling in a form, finish it first.
+The hub saves a copy of the database before it changes how data is stored. PostgreSQL can temporarily need as much free space as the database already takes up. If it can't make a quick copy, the dashboard shows a message while you wait. Pages you left open load the new version by themselves, or when you next open another part of the dashboard. If you were in the middle of something, such as filling in a form, finish it first.
 
 Then update the agents. Use the update button at the top of Fleet, or run `fleetfrog update` on each computer. FleetFrog can also [do it for you](fleet.md#update-an-agent).
 

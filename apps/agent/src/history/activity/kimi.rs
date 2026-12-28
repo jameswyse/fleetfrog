@@ -9,6 +9,7 @@ use super::{
     Emitted, Fact, Files, Outcome, SettingsInUse, Turn, Unread, line_count, replaced_lines,
     shortened, update,
 };
+use crate::sha256_hex;
 use crate::time::Utc;
 
 const KNOWN_ROWS: [&str; 51] = [
@@ -269,13 +270,14 @@ impl Reader {
             return;
         };
         let outcome = match row["reason"].as_str() {
-            Some("completed") => "finished",
-            Some("cancelled") => "interrupted",
-            _ => "failed",
+            Some("completed") => Some("finished"),
+            Some("cancelled") => Some("interrupted"),
+            Some("failed") => Some("failed"),
+            _ => None,
         };
         let error = row["error"]["message"]
             .as_str()
-            .filter(|_| outcome == "failed");
+            .filter(|_| outcome == Some("failed"));
 
         facts.push(
             turn.fact()
@@ -477,7 +479,13 @@ impl Reader {
         let call = row["parentToolCallId"]
             .as_str()
             .and_then(|id| self.calls.get(id));
-        let fact = Fact::new("subagent", id, at)
+        let run = identifier(&row["taskId"])
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                let spawn = json!([id, row["parentToolCallUuid"], row["parentToolCallId"], at]);
+                sha256_hex(spawn.to_string().as_bytes())
+            });
+        let fact = Fact::new("subagent", &run, at)
             .with("event", call.map(|call| call.event))
             .with("turn", self.turn_id())
             .with("call", call.map(|call| &call.id))

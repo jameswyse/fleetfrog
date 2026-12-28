@@ -10,6 +10,16 @@ use url::Url;
 pub struct Account {
     pub hub: String,
     pub token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<Refresh>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Refresh {
+    pub login: String,
+    pub client_id: String,
+    pub token: String,
+    pub expires_at: i64,
 }
 
 pub fn path() -> String {
@@ -60,7 +70,7 @@ pub fn saved() -> Result<Option<Account>, String> {
     Ok(Some(account))
 }
 
-fn safe_header(s: &str) -> bool {
+pub(super) fn safe_header(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -78,6 +88,7 @@ pub fn account() -> Result<Account, String> {
         return Ok(Account {
             hub: hub.ok_or("Set FLEETFROG_HUB_URL with FLEETFROG_TOKEN.")?,
             token,
+            refresh: None,
         });
     }
     let account = saved()?.ok_or("Run `fleetfrog login <hub-url>` to sign in.")?;
@@ -114,6 +125,16 @@ pub async fn send(
 const VERSION: &str = "2026-07-28";
 const INVALID: &str = "The hub returned an unexpected response.";
 
+fn refused(message: &Value, reason: &str, detail: &str) -> Result<Option<Value>, String> {
+    if message["method"] != "tools/call" {
+        return Err(detail.into());
+    }
+    let error = json!({"reason":reason,"message":detail});
+    Ok(Some(
+        json!({"jsonrpc":"2.0","id":message["id"],"result":{"isError":true,"content":[{"type":"text","text":error.to_string()}]}}),
+    ))
+}
+
 impl Account {
     async fn rpc(
         &self,
@@ -121,7 +142,24 @@ impl Account {
         session: &mut Option<String>,
     ) -> Result<Option<Value>, String> {
         let url = Url::parse(&format!("{}/mcp", self.hub)).map_err(|_| "Invalid hub address.")?;
-        let auth = format!("Bearer {}", self.token);
+        let token = match super::sign_in::access_token(self).await {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                return refused(
+                    message,
+                    "Denied",
+                    "Your sign-in has ended. Run `fleetfrog logout`, then `fleetfrog login` to sign in again.",
+                );
+            }
+            Err(reason) => {
+                return refused(
+                    message,
+                    "Unavailable",
+                    &format!("{reason} The request wasn't sent."),
+                );
+            }
+        };
+        let auth = format!("Bearer {token}");
         let mut headers = vec![
             ("Authorization", auth.as_str()),
             ("Accept", "application/json, text/event-stream"),
@@ -157,14 +195,12 @@ impl Account {
             *session = Some(handle);
         }
         match response.status {
-            401 | 403 if message["method"] == "tools/call" => {
-                let error = json!({"reason":"Denied","message":"The hub refused access. Sign in again with `fleetfrog login`, or check FLEETFROG_TOKEN if you set it."});
-                return Ok(Some(
-                    json!({"jsonrpc":"2.0","id":message["id"],"result":{"isError":true,"content":[{"type":"text","text":error.to_string()}]}}),
-                ));
-            }
             401 | 403 => {
-                return Err("The hub refused access. Sign in again with `fleetfrog login`, or check FLEETFROG_TOKEN if you set it.".into());
+                return refused(
+                    message,
+                    "Denied",
+                    "The hub refused access. Sign in again with `fleetfrog login`, or check FLEETFROG_TOKEN if you set it.",
+                );
             }
             202 | 204 => return Ok(None),
             200 | 400 | 404 => {}
@@ -175,7 +211,12 @@ impl Account {
             .lines()
             .find_map(|line| line.strip_prefix("data:"))
             .unwrap_or(raw);
-        let value: Value = serde_json::from_str(data).map_err(|_| INVALID)?;
+        let mut value: Value = serde_json::from_str(data).map_err(|_| INVALID)?;
+        if value["result"]["isError"] == true
+            && let Some(Value::String(text)) = value.pointer_mut("/result/content/0/text")
+        {
+            *text = text.replace(&token, "[redacted]");
+        }
         if value["jsonrpc"] != "2.0" || value["id"] != message["id"] {
             return Err(INVALID.into());
         }

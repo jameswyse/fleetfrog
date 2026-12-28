@@ -228,5 +228,82 @@
       }
     ],
     "state": "deleted"
+  },
+  {
+    "events": [
+      {
+        "_tag": "ProjectCreated",
+        "owner": "3033b4ae",
+        "projectId": "garden",
+        "name": "Garden"
+      },
+      {
+        "_tag": "ReferenceAdded",
+        "owner": "3033b4ae",
+        "projectId": "garden",
+        "reference": {
+          "linkId": "api",
+          "label": "Api",
+          "purpose": "",
+          "target": {
+            "_tag": "JiraProject",
+            "site": "garden",
+            "key": "API"
+          }
+        }
+      },
+      {
+        "_tag": "ReferenceAdded",
+        "owner": "3033b4ae",
+        "projectId": "garden",
+        "reference": {
+          "linkId": "web",
+          "label": "Web",
+          "purpose": "",
+          "target": {
+            "_tag": "JiraProject",
+            "site": "garden",
+            "key": "WEB"
+          }
+        }
+      },
+      {
+        "_tag": "ServicesOrdered",
+        "owner": "3033b4ae",
+        "projectId": "garden",
+        "linkIds": ["web"]
+      }
+    ],
+    "state": {
+      "projectId": "garden",
+      "name": "Garden",
+      "revision": 4,
+      "links": [],
+      "references": [
+        {
+          "linkId": "web",
+          "label": "Web",
+          "purpose": "",
+          "target": {
+            "_tag": "JiraProject",
+            "site": "garden",
+            "key": "WEB"
+          },
+          "revision": 3
+        },
+        {
+          "linkId": "api",
+          "label": "Api",
+          "purpose": "",
+          "target": {
+            "_tag": "JiraProject",
+            "site": "garden",
+            "key": "API"
+          },
+          "revision": 2
+        }
+      ],
+      "retired": []
+    }
   }
 ]
