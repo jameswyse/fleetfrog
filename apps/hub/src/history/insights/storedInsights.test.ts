@@ -468,3 +468,36 @@ test(
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );
+
+test(
+  "preparing a cleared report waits for a purge to commit",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const input = yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+
+      const report = yield* makeInsightRefresh(() =>
+        sql`select 1 from history_sessions where not purged`.pipe(
+          Effect.map((rows) => rows.length),
+        ),
+      );
+
+      assert.equal(yield* report.read(input, "tools", Effect.die("unexpected live read")), 1);
+      yield* sql`update history_sessions set project='orchard'`;
+      assert.deepEqual(yield* sql`select report from insight_reports`, [{ report: null }]);
+
+      yield* overlapWrites(
+        sql`update history_sessions set purged=true,project=null,events=0,target=0`,
+        prepareInsights({
+          overview: report,
+          tools: report,
+          turns: report,
+          skills: report,
+          filters: report,
+        }),
+      );
+
+      assert.deepEqual(yield* sql`select report from insight_reports`, [{ report: '{"tools":0}' }]);
+    }).pipe(Effect.provideService(CurrentCaller, caller), Effect.provide(TestDatabase)),
+  ),
+);

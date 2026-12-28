@@ -213,11 +213,7 @@ export const makeInsightRefresh = Effect.fnUntraced(function* <A>(
   return {
     read,
     idle: RcMap.keys(running).pipe(Effect.map(Iterable.isEmpty)),
-    prepare: (request: Refresh) =>
-      run(request).pipe(
-        Effect.asVoid,
-        Effect.catchTag("Denied", () => Effect.void),
-      ),
+    prepare: (request: Refresh) => run(request).pipe(Effect.asVoid),
   };
 });
 
@@ -237,7 +233,9 @@ const decodeRecent = Schema.decodeUnknownEffect(
 
 interface Preparer {
   readonly idle: Effect.Effect<boolean>;
-  readonly prepare: (request: Refresh) => Effect.Effect<void, StorageError, SqlClient.SqlClient>;
+  readonly prepare: (
+    request: Refresh,
+  ) => Effect.Effect<void, StorageError | Denied, SqlClient.SqlClient>;
 }
 
 type Preparation = "startup" | "rollover" | "retry";
@@ -271,12 +269,17 @@ export const prepareInsights = Effect.fnUntraced(function* (
     );
 
     const prepare = Effect.gen(function* () {
-      const [entry] = yield* sql`update insight_reports r set day=${to}, version=${version},
-        report=case when (day,version)=(${to}::date,${version}) then report end,
-        revision=case when (day,version)=(${to}::date,${version}) then revision else gen_random_uuid() end
-        from users u where r.owner=u.id and u.role in ('admin','user')
-          and r.owner=${row.owner} and r.revision=${row.revision}
-        returning revision`.pipe(Effect.flatMap(decodePrepared));
+      const [entry] = yield* sql.withTransaction(
+        Effect.andThen(
+          lockReports(row.owner),
+          sql`update insight_reports r set day=${to}, version=${version},
+            report=case when (day,version)=(${to}::date,${version}) then report end,
+            revision=case when (day,version)=(${to}::date,${version}) then revision else gen_random_uuid() end
+            from users u where r.owner=u.id and u.role in ('admin','user')
+              and r.owner=${row.owner} and r.revision=${row.revision}
+            returning revision`,
+        ).pipe(Effect.flatMap(decodePrepared)),
+      );
 
       if (entry) {
         yield* reports[row.part].prepare(
@@ -290,6 +293,7 @@ export const prepareInsights = Effect.fnUntraced(function* (
     });
 
     yield* prepare.pipe(
+      Effect.catchTag("Denied", () => Effect.void),
       Effect.catch(logStorageFailure),
       Effect.catchDefect((defect) =>
         Effect.logError("Preparing an Insights report failed unexpectedly.").pipe(
