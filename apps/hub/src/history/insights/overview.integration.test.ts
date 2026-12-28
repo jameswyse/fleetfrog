@@ -13,23 +13,26 @@ const finished = "2026-06-09T14:02:00.000Z";
 const model = "gpt-6.2-sol";
 const counts = { input: 1000, cached: 300, output: 45, reasoning: 3 };
 
-const session = {
+const sessionWithReply = (body: string) => ({
   at: started,
   events: [
     { kind: "user", body: "Check the orchard", at: started },
     { kind: "usage", at: finished, model, request: null, last: counts, total: counts },
-    { kind: "assistant", body: "Done", at: finished },
+    { kind: "assistant", body, at: finished },
   ],
-};
+});
+
+const session = sessionWithReply("Done");
 
 test(
   "working time splits at local midnight and both periods count the active conversation once",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { record, reader, project, otherProject, usageCounter, sql } = yield* sessionLibrary;
+      const { record, reader, project, otherProject, usageCounter, copyFinder } =
+        yield* sessionLibrary;
 
-      const [first, copy] = yield* record([session, session]);
-      yield* sql`update history_sessions set copy_of=${copy} where session=${first}`;
+      yield* record([session, session]);
+      yield* copyFinder.findCopies;
       yield* usageCounter.countStale;
       const { current, previous, days } = yield* reader.client("InsightOverview", period);
 
@@ -47,7 +50,7 @@ test(
       assert.match(previous, { sessions: 1, worked: 60000, tokens: 0, cost: null });
       assert.match(days, [{ start: period.from, worked: 120000 }]);
       yield* record([
-        { ...session, project: otherProject },
+        { ...sessionWithReply("The orchard is clear"), project: otherProject },
         { ...session, tool: "claude-code" },
       ]);
       yield* usageCounter.countStale;
