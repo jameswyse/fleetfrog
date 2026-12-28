@@ -1,6 +1,6 @@
 # End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) on every pull request and push to `main`, separately from `pnpm verify`. At each width, job 3 runs the [session tests](../../tests/e2e/sessions.e2e.ts), which start a fresh fleet for each test. Jobs 1 and 2 split the rest. Model-driven tests run locally only.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) on every pull request and push to `main`, separately from `pnpm verify`. At each width, job 1 runs the tests that share a fleet and any new test files, one test at a time. Jobs 2 and 3 use two workers each for files where every test starts its own signed-in fleet. Model-driven tests run locally only.
 
 ## Set up
 
@@ -44,7 +44,7 @@ pnpm build --filter=@fleetfrog/web --filter=@fleetfrog/hub --filter=@fleetfrog/a
   printf '%s\n' 1/3 2/3 3/3 | xargs -P 3 -n 1 pnpm test:e2e:deterministic --shard
 ```
 
-Each shard starts one PostgreSQL container before Chromium opens. Each demo test starts a fresh hub with its own schema on that server, so preferences stay separate. Tests run with one worker per job. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet with a fresh database on that server and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
+Each shard starts one PostgreSQL container before Chromium opens. Each demo test starts a fresh hub with its own schema on that server, so preferences stay separate. Local runs default to one worker. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet with a fresh copy of the migrated template database on that server and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 

@@ -1,4 +1,4 @@
-import { DateTime, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Queue, Schedule, Stream } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -473,6 +473,32 @@ test(
       });
       const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
       assert.equal(state?.latest?.groups[0]?.bytes, 40);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "Clean up allows an hour to scan and a minute to report before stopping the scan",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+      const sessions = yield* AgentSessions;
+      yield* sessions
+        .heartbeat(machineId)
+        .pipe(Effect.repeat(Schedule.spaced("15 seconds")), Effect.forkScoped);
+
+      const slow = yield* measurements.measureCopies(machineId).pipe(Effect.forkScoped);
+      const request = yield* nextMeasuring(commands);
+      yield* TestClock.adjust("1 hour");
+      yield* report(request, 90);
+      assert.equal((yield* Fiber.join(slow))._tag, "Measured");
+
+      const stuck = yield* measurements.measureCopies(machineId).pipe(Effect.forkScoped);
+      yield* nextMeasuring(commands);
+      yield* TestClock.adjust("61 minutes");
+      assert.equal((yield* Fiber.join(stuck))._tag, "Failed");
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );

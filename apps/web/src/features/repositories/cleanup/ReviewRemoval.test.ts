@@ -72,6 +72,24 @@ test("only inspected worktrees can be submitted and a lost reply leaves an audit
   assert.deepEqual(closed.completed, []);
 });
 
+test("the confirmation counts each action and excludes folders that must be kept", () => {
+  const kept = { ...tree, id: "kept", path: "/src/kept" };
+  const inspectedMain = { _tag: "Inspected", inspection: clean } as const;
+  const failed = { _tag: "Failed", message: "Folder changed" } as const;
+  const mixed = HtmlScene.start(ReviewRemoval, { builds: false, items: [tree, main, kept] });
+  mixed.resolve(CheckFolders, [
+    { _tag: "WorktreeInspected", inspection: inspected },
+    inspectedMain,
+    failed,
+  ]);
+  assert(mixed.query(button("Delete 1 and move 1 to Trash")));
+  assert(mixed.query(Locator.text("Folder changed")));
+
+  const trash = HtmlScene.start(ReviewRemoval, { builds: false, items: [main, kept] });
+  trash.resolve(CheckFolders, [inspectedMain, failed]);
+  assert(trash.query(button("Move 1 main copy to Trash")));
+});
+
 test("reviewing 120 copies across three machines shows the last path and clears only measured folders", () => {
   const items = Array.from({ length: 120 }, (_, index) => ({
     ...tree,
@@ -79,7 +97,10 @@ test("reviewing 120 copies across three machines shows the last path and clears 
     machineId: MachineId.make("aaaaaaaa-0000-4000-8000-00000000000" + String(index % 3)),
     machine: "laptop-" + String(index % 3),
     path: "/src/" + String(index),
-    folders: [{ path: "packages/" + String(index) + "/dist", stamp: "original" }] as const,
+    folders: [
+      { path: "packages/" + String(index) + "/dist", stamp: "original" },
+      { path: "target", stamp: "target" },
+    ] as const,
   }));
 
   const scene = HtmlScene.start(ReviewRemoval, { builds: true, items });
@@ -99,7 +120,7 @@ test("reviewing 120 copies across three machines shows the last path and clears 
     request: { _tag: "ClearRebuildable", path: last.path, folders: last.folders },
   });
   scene
-    .click(button("Delete build files"))
+    .click(button("Delete 240 build folders"))
     .resolve(StartBatch, batchId)
     .resolve(focusProgress, { found: true });
   assert(scene.query(Locator.text("View in the audit log")));

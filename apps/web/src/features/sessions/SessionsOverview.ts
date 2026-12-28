@@ -129,7 +129,7 @@ function listing({
   queries,
 }: {
   readonly model: { readonly viewing: typeof Viewing.Type };
-  readonly props: Parameters<typeof settled>[0];
+  readonly props: Parameters<typeof listArgs>[0];
   readonly queries: Parameters<typeof listArgs>[1] & {
     readonly typed: Parameters<typeof settled>[1];
   };
@@ -368,7 +368,10 @@ export const SessionsOverview = Html.component({
         search,
         counts:
           searchable && /\s/u.test(typed)
-            ? describeCounts(null, search, places ?? noPlaces, project)
+            ? describeCounts(null, search, places ?? noPlaces, project, [
+                ...counted.machines.map(({ value }) => value),
+                ...(loadedValue(sessions)?.items.map(({ machine }) => machine) ?? []),
+              ])
             : counted,
         places: places ?? noPlaces,
         project,

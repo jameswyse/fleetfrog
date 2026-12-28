@@ -9,7 +9,7 @@ import {
 } from "@fleetfrog/protocol/domain/github";
 
 import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
-import { isReadable, readingsFrom } from "./githubReadings.ts";
+import { githubAccount, isReadable, personalPullRequests, readingsFrom } from "./githubReadings.ts";
 
 import type { DateTime } from "effect";
 
@@ -162,35 +162,10 @@ export function pullRequestPage(
 ): PullRequestPage {
   const connections = settings?.connections ?? [];
   const connected = demo || connections.length > 0;
-  const { repositories, rejected, accounts, tokenExpiries } = readingsFrom(settings, latest);
+  const readings = readingsFrom(settings, latest);
+  const { repositories, rejected } = readings;
 
-  const expired = new Set(
-    tokenExpiries
-      .filter(({ expiresAt }) => expiresAt && expiresAt.epochMilliseconds <= now.epochMilliseconds)
-      .map(({ token }) => token),
-  );
-
-  const working = connections.filter(
-    (connection) => !rejected.includes(connection) && !expired.has(connection.token),
-  );
-
-  const owners = new Set(
-    working.map(({ token, verified }) => verified?.id ?? accounts?.get(token)?.id),
-  );
-
-  const [candidate] = owners;
-
-  const automatic =
-    viewer?.sole &&
-    owners.size === 1 &&
-    candidate &&
-    !connections.some(
-      ({ verified }) => verified?.id === candidate && verified.user !== viewer.user,
-    );
-
-  const account = viewer?.id ?? (automatic ? candidate : undefined);
-
-  const id = demo ? "visitor" : account;
+  const id = demo ? "visitor" : githubAccount(viewer, connections, readings, now);
   const identified = demo || (connected && Boolean(id));
   const selected = input.repositories && new Set(input.repositories);
 
@@ -240,14 +215,7 @@ export function pullRequestPage(
     const reading = repositories.get(hub?.key ?? repo.key);
     const details = reading?.details;
 
-    const personalExtras =
-      id && details
-        ? details.restricted.filter(({ number }) => {
-            const detail = details.byNumber.get(number);
-
-            return detail?.authorId === id || detail?.reviewers.includes(id);
-          })
-        : [];
+    const personalExtras = personalPullRequests(details, id);
 
     const summary = openPullRequests(
       hub && personalExtras.length

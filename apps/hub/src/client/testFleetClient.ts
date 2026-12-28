@@ -1,4 +1,4 @@
-import { Context, Effect, Option, Predicate, Stream, type Schema } from "effect";
+import { Effect, Option, Predicate, Stream, type Schema } from "effect";
 import { assert } from "ubqtest";
 
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -61,29 +61,10 @@ export const fleetClientFor = Effect.fnUntraced(function* (
     report: ReturnType<typeof hub.checkouts.apply>,
     action: Effect.Effect<A, E, R>,
   ) {
-    const { sql } = hub;
-
     const [, result] = yield* overlapWrites(
-      sql`lock table action_batches in access exclusive mode`,
+      hub.sql`lock table machines in row share mode`,
       action,
-      Effect.gen(function* () {
-        const writer = yield* report.pipe(
-          Effect.updateContext((context: Context.Context<never>) =>
-            Context.omit(sql.transactionService)(context),
-          ),
-          Effect.forkScoped,
-        );
-
-        yield* sql`select 1 from pg_locks l where not l.granted and exists (
-            select 1 from pg_locks blocked where not blocked.granted
-            and pg_backend_pid() = any(pg_blocking_pids(blocked.pid))
-            and blocked.pid = any(pg_blocking_pids(l.pid))
-          )`.pipe(
-          Effect.repeat({
-            until: (locks) => locks.length > 0 || writer.pollUnsafe() !== undefined,
-          }),
-        );
-      }),
+      report,
     ).pipe(Effect.provide(hub.database));
 
     return result;
