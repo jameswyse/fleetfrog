@@ -18,7 +18,7 @@ import { chosenSessions, visibleHistory } from "../visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { InsightsRead } from "@fleetfrog/protocol/domain/insights";
+import type { InsightsRead, StoredInsights } from "@fleetfrog/protocol/domain/insights";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 
@@ -105,7 +105,7 @@ const insightContext = Effect.fnUntraced(function* (reader: HistoryReader, read:
   return { context, sessions };
 });
 
-export const readInsightFilters = Effect.fnUntraced(function* (
+const readInsightFilters = Effect.fnUntraced(function* (
   reader: HistoryReader,
   read: InsightsRead,
   skills: boolean,
@@ -205,3 +205,18 @@ export function insightsReport({
     previous: period(false),
   };
 }
+
+export const readInsightSection = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  scope: InsightsRead,
+  part: keyof StoredInsights,
+) {
+  return insightsReport({
+    tools:
+      part === "tools" ? yield* readToolInsights(reader, scope) : { tools: [], modelChoices: [] },
+    turns:
+      part === "turns"
+        ? yield* readTurnInsights(reader, scope)
+        : yield* readInsightFilters(reader, scope, part === "filters"),
+  });
+});

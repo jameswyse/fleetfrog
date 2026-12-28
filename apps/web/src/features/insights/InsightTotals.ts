@@ -48,8 +48,8 @@ export function InsightTotals<M>(
     h.div.class("min-h-5 text-[0.8125rem] text-ink-muted").children(difference(h, value));
 
   const pending = h.span
-    .class("inline-block h-5 w-16 rounded bg-fill-hover")
-    .children(h.span.class("sr-only").children("Loading"));
+    .class("text-sm font-normal tracking-normal text-ink-muted")
+    .children("Loading…");
 
   const count = (
     label: string,

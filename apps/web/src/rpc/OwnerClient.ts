@@ -62,9 +62,11 @@ function connectionError<E extends ClientError>(
 
 export function connection(client: Client, checkSession: Effect.Effect<void>) {
   const request = Effect.fn("OwnerClient.call")(
-    <A>(call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>) =>
-      call(client).pipe(
-        Effect.timeout("15 seconds"),
+    <A>(
+      call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
+      lifetime: "standard" | "page" = "standard",
+    ) =>
+      (lifetime === "page" ? call(client) : Effect.timeout(call(client), "15 seconds")).pipe(
         Effect.mapError(connectionError),
         Effect.tapErrorTag("Denied", () => checkSession),
       ),
@@ -100,18 +102,25 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
   const clients = yield* ScopedCache.make({ capacity: 1, lookup });
   const inFlight = yield* SubscriptionRef.make(0);
 
-  const request = Effect.fn("OwnerClient.request")(
-    <A>(
-      owner: string,
-      call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
-    ) =>
-      Effect.acquireUseRelease(
-        SubscriptionRef.update(inFlight, (count) => count + 1),
-        () =>
-          ScopedCache.get(clients, owner).pipe(Effect.flatMap((client) => client.request(call))),
-        () => SubscriptionRef.update(inFlight, (count) => count - 1),
-      ),
-  );
+  const request = Effect.fn("OwnerClient.request")(<A>(
+    owner: string,
+    call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
+    lifetime: "standard" | "page" = "standard",
+  ) => {
+    const run = ScopedCache.get(clients, owner).pipe(
+      Effect.flatMap((client) => client.request(call, lifetime)),
+    );
+
+    if (lifetime === "page") {
+      return run;
+    }
+
+    return Effect.acquireUseRelease(
+      SubscriptionRef.update(inFlight, (count) => count + 1),
+      () => run,
+      () => SubscriptionRef.update(inFlight, (count) => count - 1),
+    );
+  });
 
   const persist = <A, E extends ClientError | { readonly error: ClientError }>(
     operation: Effect.Effect<A, E>,
