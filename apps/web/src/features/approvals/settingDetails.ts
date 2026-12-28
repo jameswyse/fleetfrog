@@ -44,24 +44,30 @@ const limits = [
   ["keepYearly", "Yearly"],
 ] as const;
 
-export function destructiveSetting({ change, backups }: Review) {
+const dangerLabels: Partial<Record<RequestedSetting["_tag"], string>> = {
+  DeleteUser: "Delete user",
+  RevokeClient: "Revoke access",
+  DisconnectGithub: "Disconnect GitHub",
+  DisconnectTailscale: "Disconnect Tailscale",
+  TurnOffBackups: "Turn off backups",
+  BackUpNow: "Back up now",
+};
+
+export function destructiveLabel({ change, backups }: Review) {
   if (change._tag === "SetBackups") {
-    return (
-      !backups ||
+    return !backups ||
       destination(backups) !== destination(change.input) ||
       schedule(backups) !== schedule(change.input) ||
       limits.some(([key]) => change.input[key] < backups[key])
-    );
+      ? "Save backup settings"
+      : null;
   }
 
-  return (
-    change._tag === "DeleteUser" ||
-    change._tag === "DisconnectGithub" ||
-    change._tag === "DisconnectTailscale" ||
-    change._tag === "DisconnectSandboxes" ||
-    change._tag === "TurnOffBackups" ||
-    change._tag === "BackUpNow"
-  );
+  if (change._tag === "DisconnectSandboxes") {
+    return "Disconnect " + sandboxProviderNames[change.input.disconnectProvider];
+  }
+
+  return dangerLabels[change._tag] ?? null;
 }
 
 function retention(plan: BackupPlan) {
@@ -262,7 +268,7 @@ export function settingDetails(review: Review) {
         ["Name", change.input.displayName],
         ["Email", change.input.email],
         ["Role", "User"],
-        ["Password", change.input.setPassword ? "Set now" : "None"],
+        ...(!change.input.setPassword ? [["Password", "None"] as const] : []),
       ]);
 
     case "UpdateUser": {

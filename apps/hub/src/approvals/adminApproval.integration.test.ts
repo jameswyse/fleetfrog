@@ -481,7 +481,14 @@ test(
       yield* hub.sql`create table retained_user (id text references users(id))`;
       yield* hub.sql`insert into retained_user values (${user.id})`;
       const result = yield* page.approve(deletion.id, deletion.revision);
-      assert.match(result, { _tag: "Finished", done: 0, outcome: { _tag: "Failed" } });
+      assert.match(result, {
+        _tag: "Finished",
+        done: 0,
+        outcome: {
+          _tag: "Failed",
+          message: "This request didn’t delete the account. Some projects may have been deleted.",
+        },
+      });
       assert.match((yield* read("requests")).current, [{ state: "Failed" }]);
       assert.equal((yield* hub.sql`select 1 from projects where owner=${user.id}`).length, 0);
       assert.equal((yield* hub.users.find(user.id)).role, "user");

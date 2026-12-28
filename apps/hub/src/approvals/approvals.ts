@@ -398,7 +398,7 @@ export const approvals = Effect.gen(function* () {
               message:
                 request.action === "DeleteProject"
                   ? "The project is still there."
-                  : "The account is still there. Some projects may have been deleted.",
+                  : "This request didn’t delete the account. Some projects may have been deleted.",
             }
           : null,
         done: failed ? 0 : 1,

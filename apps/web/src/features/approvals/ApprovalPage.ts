@@ -38,7 +38,7 @@ import {
 } from "./approvalCopy.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { facts, linkClass, lossHeading, whatIsLost, whereItIs } from "./findingsView.ts";
-import { credentialFields, destructiveSetting } from "./settingDetails.ts";
+import { credentialFields, destructiveLabel } from "./settingDetails.ts";
 
 import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings";
 
@@ -309,17 +309,17 @@ function lineAbove(
 
 const approveLabels = {
   Discard: "Approve and discard",
-  DeleteLibraryItem: "Approve and delete",
-  DeleteProject: "Approve and delete",
-  DeleteRecord: "Approve and delete",
-  DeleteSession: "Approve and delete",
-  DeleteLibraryVersion: "Approve and delete",
-  DeleteCopy: "Approve and delete",
-  RemoveWorktree: "Approve and remove",
-  EmptyTrash: "Approve and delete",
+  DeleteLibraryItem: "Delete Library item",
+  DeleteProject: "Delete project",
+  DeleteRecord: "Delete record",
+  DeleteSession: "Delete session",
+  DeleteLibraryVersion: "Delete version",
+  DeleteCopy: "Delete copy",
+  RemoveWorktree: "Remove worktree",
+  EmptyTrash: "Delete permanently",
   ChangeSettings: "Approve",
-  EmptyTrashAutomatically: "Approve and save",
-  RemoveMachine: "Approve and remove",
+  EmptyTrashAutomatically: "Set Trash schedule",
+  RemoveMachine: "Remove machine",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -350,13 +350,21 @@ function decision(
   const { text, tone, showsChange } = lineAbove(model, current, connection);
   const answering = model.sending !== null || connection !== null;
 
-  const change = shown.findings?._tag === "ChangeSettings" ? shown.findings.change : null;
+  const setting = shown.findings?._tag === "ChangeSettings" ? shown.findings : null;
+  const change = setting?.change;
   const turnsOn = change?._tag === "SetBackupEncryption" && change.input.encrypted;
   const ready = current.problem === null && current.revision === shown.revision;
-  const signIn = shown.findings?._tag === "ChangeSettings" && shown.findings.providerSignIn;
+  const signIn = setting?.providerSignIn;
   const fields = change && ready ? credentialFields(h, change, { disabled: answering, email }) : [];
 
-  const approveLabel = signIn === "Enable" ? "Approve and sign in" : approveLabels[current.action];
+  const actionLabel =
+    shown.findings?._tag === "EmptyTrashAutomatically"
+      ? `Set ${shown.findings.days}-day retention`
+      : approveLabels[shown.action];
+
+  const destructive = setting ? destructiveLabel(setting) : actionLabel;
+
+  const approveLabel = destructive ?? (signIn ? "Approve and sign in" : actionLabel);
 
   const controls = [
     statusRow(
@@ -379,10 +387,7 @@ function decision(
       }).children("Decline"),
       !(shown.checking && shown.findings === null) &&
         Button(h, {
-          tone:
-            shown.findings?._tag === "ChangeSettings" && !destructiveSetting(shown.findings)
-              ? "primary"
-              : "danger",
+          tone: destructive ? "danger" : "primary",
           className: "min-h-11 flex-auto",
           disabled: answering || current.problem !== null || current.revision !== shown.revision,
           focusableWhenDisabled: true,
