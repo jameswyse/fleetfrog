@@ -6,7 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { Button } from "#/ui/Button.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
 import { notice } from "#/ui/notice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -26,6 +26,7 @@ import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { choiceFilter } from "../overview/filters/pageFilters.ts";
 import { activeAlertRow, alertSection, pastAlertRow } from "./alertRows.ts";
 import { DismissAlert } from "./dismissAlert.ts";
+import { FocusOlderAlert, showOlderId } from "./focusOlderAlert.ts";
 import { alertsQuery } from "./liveAlerts.ts";
 import { LivePastAlerts } from "./pastAlerts.ts";
 
@@ -39,7 +40,9 @@ const Message = UiSchema.TaggedEnum({
   ChangedMenu: { id: Schema.NullOr(AlertId) },
   Dismissed: AlertDismissal.fields,
   FinishedDismissing: { state: SaveState },
-  RequestedOlder: {},
+  Revealed: { id: AlertId },
+  RequestedOlder: { after: AlertId, shown: Schema.Int },
+  ReceivedPast: {},
 });
 
 const dismissing = notice("dismiss-alert");
@@ -47,7 +50,12 @@ const dismissing = notice("dismiss-alert");
 export const AlertsView = Html.component({
   name: "AlertsView",
   props: Schema.Struct({ route: AppRoute.subset(["Alerts"]) }),
-  model: Schema.Struct({ menu: Schema.NullOr(AlertId), limit: Schema.Int }),
+  model: Schema.Struct({
+    menu: Schema.NullOr(AlertId),
+    revealed: Schema.NullOr(AlertId),
+    limit: Schema.Int,
+    olderThan: Schema.NullOr(AlertId),
+  }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
@@ -60,13 +68,15 @@ export const AlertsView = Html.component({
 
         return { conditions, machines, including: alert, limit: model.limit };
       },
+      onChange: (past) =>
+        AsyncResult.isSuccess(past) && !past.waiting ? Message.ReceivedPast() : undefined,
     },
   },
 }).make({
-  init: () => ({ menu: null, limit: pastAlertsPageSize }),
+  init: () => ({ menu: null, revealed: null, limit: pastAlertsPageSize, olderThan: null }),
   update: {
     Filtered: ($, { patch }) =>
-      $.evolve({ limit: pastAlertsPageSize }).run(
+      $.evolve({ limit: pastAlertsPageSize, olderThan: null }).run(
         Router.patchSearch(AppRoute, $.props.route, { ...patch, alert: undefined }).pipe(
           Command.asNoop,
         ),
@@ -84,16 +94,32 @@ export const AlertsView = Html.component({
       state._tag === "Failed"
         ? $.evolve({}).send(ToastProvider, dismissing.failed(state.message))
         : $.model,
-    RequestedOlder: ($) =>
-      $.evolve({ limit: (limit) => Math.min(limit + pastAlertsPageSize, pastAlertsLimit) }),
+    Revealed: ($, { id }) => $.evolve({ revealed: id }),
+    RequestedOlder: ($, { after, shown }) =>
+      $.evolve({
+        limit: (limit) => Math.min(Math.max(limit, shown) + pastAlertsPageSize, pastAlertsLimit),
+        olderThan: after,
+      }),
+    ReceivedPast: ($) => {
+      const { olderThan } = $.model;
+
+      return olderThan === null
+        ? $.model
+        : $.evolve({ olderThan: null }).run(
+            FocusOlderAlert.make({ after: olderThan }).pipe(Command.asNoop),
+          );
+    },
   },
-  view: (h, { menu, limit }) => {
+  view: (h, { menu, revealed, limit, olderThan }) => {
     const { conditions = [], machines = [], alert: marked } = h.props.route.search;
     const fleet = currentFleet(h.queries.fleet);
 
     const loaded = AsyncResult.isSuccess(h.queries.active) ? h.queries.active.value : null;
     const history = AsyncResult.isSuccess(h.queries.past) ? h.queries.past.value : null;
     const past = history?._tag === "Ready" ? history.value : { alerts: [], hasMore: false };
+
+    const oldest = past.alerts.at(-1);
+    const loadingOlder = olderThan !== null;
 
     const filtered = conditions.length > 0 || machines.length > 0;
 
@@ -106,6 +132,11 @@ export const AlertsView = Html.component({
         (conditions.length === 0 || conditions.some((chosen) => chosen === condition)) &&
         (machines.length === 0 || (machineId !== null && machines.includes(machineId))),
     );
+
+    const marking = (id: AlertId) => ({
+      marked: id === marked,
+      onReveal: id === marked && id !== revealed ? Message.Revealed({ id }) : null,
+    });
 
     const filters = FilterBar(h, {
       key: "filters",
@@ -149,7 +180,7 @@ export const AlertsView = Html.component({
               ? h.ul.children(
                   active.map((alert) =>
                     activeAlertRow(h, alert, {
-                      marked: alert.id === marked,
+                      ...marking(alert.id),
                       menuOpen: alert.id === menu,
                       onMenu: (open) => Message.ChangedMenu({ id: open ? alert.id : null }),
                       onDismiss: (dismissed) => Message.Dismissed({ id: alert.id, dismissed }),
@@ -165,42 +196,43 @@ export const AlertsView = Html.component({
             h,
             "Past",
             ["Started", "Ended", "Lasted"],
-            [
-              h.ul.children(
-                past.alerts.map((alert) => pastAlertRow(h, alert, { marked: alert.id === marked })),
-              ),
-            ],
+            [h.ul.children(past.alerts.map((alert) => pastAlertRow(h, alert, marking(alert.id))))],
           ).class("border-t border-line first:border-t-0"),
       );
 
     const alerts = active.length === 0 && past.alerts.length === 0 ? nothingShown : sections;
 
-    return h.div
-      .class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6")
-      .children(
-        h.div
-          .class("flex min-w-0 items-center gap-4")
-          .children(
-            h.h1
-              .attrs({ tabindex: "-1", autofocus: "" })
-              .class("text-lg font-semibold tracking-tight")
-              .children("Alerts"),
-            h.div.class("min-w-0 flex-1").children(filters),
-          ),
-        history?._tag === "Failed" &&
-          h.p.attr("role", "alert").class("text-sm text-danger").children(history.message),
-        loaded === null || history === null
-          ? waitingForHub(h, h.queries.fleet, "page", "Hub")
-          : alerts,
-        past.hasMore &&
-          limit < pastAlertsLimit &&
-          h.div
-            .class("flex justify-center")
-            .children(Button(h, { onPress: Message.RequestedOlder() }).children("Show older")),
-      );
+    return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
+      h.div
+        .class("flex min-w-0 items-center gap-4")
+        .children(
+          h.h1
+            .attrs({ tabindex: "-1", autofocus: "" })
+            .class("text-lg font-semibold tracking-tight")
+            .children("Alerts"),
+          h.div.class("min-w-0 flex-1").children(filters),
+        ),
+      history?._tag === "Failed" &&
+        h.p.attr("role", "alert").class("text-sm text-danger").children(history.message),
+      loaded === null || history === null
+        ? waitingForHub(h, h.queries.fleet, "page", "Hub")
+        : alerts,
+      past.hasMore &&
+        oldest !== undefined &&
+        limit < pastAlertsLimit &&
+        h.div.class("flex justify-center").children(
+          Button(h, {
+            disabled: loadingOlder,
+            focusableWhenDisabled: true,
+            onPress: Message.RequestedOlder({ after: oldest.id, shown: past.alerts.length }),
+          })
+            .attr("id", showOlderId)
+            .children(loadingOlder && Spinner(h), "Show older"),
+        ),
+    );
   },
 });
 
 export const AlertsPage = AlertsView.pipe(
-  Component.provide([LivePastAlerts.layer, DismissAlert.layer]),
+  Component.provide([LivePastAlerts.layer, DismissAlert.layer, FocusOlderAlert.layer]),
 );

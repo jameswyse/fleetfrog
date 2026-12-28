@@ -355,7 +355,7 @@ test(
       assert.match(alert, {
         condition: "integration-not-working",
         title: "GitHub refused the token for gardener",
-        path: "/settings/github",
+        fixPath: "/settings/github",
       });
 
       const copy = newerOnGithub("orchard/pump", yield* DateTime.now);

@@ -736,14 +736,21 @@ export const ActionHandlers = ActionRpcs.toLayer(
             Effect.andThen(notices.publish("everyone", ["librarySettings"])),
           );
 
-        case "DismissAlert": {
-          const active = yield* alerts.withDismissed(alertReader);
-          yield* check({ alerts: active.map(dismissable) });
+        case "DismissAlert":
+          return yield* alerts.dismiss(
+            alertReader,
+            action.input,
+            record,
+            Effect.fnUntraced(function* (active) {
+              yield* check({ alerts: active.map(dismissable) });
 
-          return active.some(({ id }) => id === action.input.id)
-            ? yield* alerts.dismiss(alertReader, action.input, record)
-            : yield* invalid("Choose an alert ID from the alerts area.");
-        }
+              if (!active.some(({ id }) => id === action.input.id)) {
+                return yield* invalid("Choose an alert ID from the alerts area.");
+              }
+
+              return undefined;
+            }),
+          );
 
         case "ChangeIgnoredGithubOwners":
           return yield* saveIgnoredOwners(

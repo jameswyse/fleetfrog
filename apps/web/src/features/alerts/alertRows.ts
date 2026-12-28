@@ -1,4 +1,5 @@
 import { DateTime } from "effect";
+import { Mount } from "effect/ui";
 import { ChevronRight, Ellipsis, Eye, EyeOff } from "lucide";
 
 import { dateAndTime, dayAndTime } from "#/ui/dateFormats.ts";
@@ -9,7 +10,7 @@ import { MenuItem } from "#/ui/MenuItem.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { alertIcons, alertTones } from "./alertLevels.ts";
-import { revealAlert } from "./revealAlert.ts";
+import { alertRowId, revealAlert } from "./revealAlert.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -23,8 +24,12 @@ const columns =
 
 const cell = "text-ink-muted max-md:hidden";
 
-interface Shown {
+interface Marking<M> {
   readonly marked: boolean;
+  readonly onReveal: M | null;
+}
+
+interface Shown<M> extends Marking<M> {
   readonly muted: boolean;
   readonly linked: boolean;
 }
@@ -56,7 +61,7 @@ export function alertSection<M, R>(
 function alertRow<M, R>(
   h: Html.H<M>,
   { id, level, title, detail, fixPath }: ActiveAlert | PastAlert,
-  { marked, muted, linked }: Shown,
+  { marked, onReveal, muted, linked }: Shown<M>,
   summary: View.Children<M, R>,
   cells: View.Children<M, R>,
 ) {
@@ -64,13 +69,21 @@ function alertRow<M, R>(
 
   return h.li
     .key(id)
-    .attr("aria-current", marked ? "true" : undefined)
+    .attrs({
+      id: alertRowId(id),
+      tabindex: "-1",
+      "aria-current": marked ? "true" : undefined,
+    })
     .class(
-      `${columns} relative items-center border-t border-line py-3 md:min-h-17 md:py-2 ${marked ? "bg-accent-soft" : ""} ${linked ? "group hover:bg-fill-hover" : ""}`,
+      `${columns} relative scroll-mt-20 items-center border-t border-line py-3 focus-visible:-outline-offset-2 md:min-h-17 md:py-2 ${marked ? "bg-accent-soft" : ""} ${linked ? "group hover:bg-fill-hover" : ""}`,
     )
     .children(
       h.div.class("flex min-w-0 items-start gap-3").children(
-        marked && h.span.key("mark").class("absolute").onMount(revealAlert()),
+        onReveal !== null &&
+          h.span
+            .key("mark")
+            .class("absolute")
+            .onMount(revealAlert().pipe(Mount.map(() => onReveal))),
         Icon(h, alertIcons[level], `mt-0.5 ${muted ? "text-ink-muted" : alertTones[level]}`),
         h.div.class("min-w-0").children(
           h.span.class("sr-only").children(`${levelNames[level]}: `),
@@ -95,26 +108,31 @@ function alertRow<M, R>(
     );
 }
 
+const spoken = <M>(h: Html.H<M>, label: string) => h.span.class("sr-only").children(`${label} `);
+
 export function activeAlertRow<M>(
   h: Html.H<M>,
   alert: ActiveAlert,
-  options: {
-    readonly marked: boolean;
+  options: Marking<M> & {
     readonly menuOpen: boolean;
     readonly onMenu: (open: boolean) => M;
     readonly onDismiss: (dismissed: boolean) => M;
   },
 ) {
   const { id, title, startedAt, dismissed } = alert;
-  const started = (key: string) => RelativeTime(h, { key, props: { at: startedAt } });
+
+  const started = (key: string) => [
+    spoken(h, "Started"),
+    RelativeTime(h, { key: `${id}-${key}`, props: { at: startedAt } }),
+  ];
 
   return alertRow(
     h,
     alert,
-    { marked: options.marked, muted: dismissed, linked: true },
-    [started("summary"), dismissed && " · Dismissed"],
+    { ...options, muted: dismissed, linked: true },
+    [...started("summary"), dismissed && " · Dismissed"],
     [
-      h.span.class(cell).children(started("started")),
+      h.span.class(cell).children(...started("started")),
       h.span.class(`${cell} md:col-span-2`).children(dismissed && "Dismissed"),
       Menu(h, {
         key: id,
@@ -147,7 +165,7 @@ function moment<M>(h: Html.H<M>, at: DateTime.Utc) {
     .children(dayAndTime.format(date));
 }
 
-export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, { marked }: Pick<Shown, "marked">) {
+export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, marking: Marking<M>) {
   const { startedAt, endedAt, endedBecause } = alert;
   const lasted = formatMinutes(DateTime.toEpochMillis(endedAt) - DateTime.toEpochMillis(startedAt));
   const ending = endings[endedBecause];
@@ -155,17 +173,24 @@ export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, { marked }: Pick
   return alertRow(
     h,
     alert,
-    { marked, muted: true, linked: endedBecause !== "removed" },
-    [moment(h, startedAt), ` · ${ending ?? lasted}`],
+    { ...marking, muted: true, linked: endedBecause !== "removed" },
     [
-      h.span.class(cell).children(moment(h, startedAt)),
+      spoken(h, "Started"),
+      moment(h, startedAt),
+      " · ",
+      ending === null && spoken(h, "Lasted"),
+      ending ?? lasted,
+    ],
+    [
+      h.span.class(cell).children(spoken(h, "Started"), moment(h, startedAt)),
       h.span
         .class(cell)
         .children(
+          spoken(h, "Ended"),
           moment(h, endedAt),
           ending !== null && h.span.class("block text-[0.8125rem]").children(ending),
         ),
-      h.span.class(cell).children(lasted),
+      h.span.class(cell).children(spoken(h, "Lasted"), lasted),
     ],
   );
 }

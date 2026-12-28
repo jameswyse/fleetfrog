@@ -202,7 +202,7 @@ test(
         {
           condition: "integration-not-working",
           title: "Tailscale refused the client secret",
-          path: "/settings/tailscale",
+          fixPath: "/settings/tailscale",
         },
       ]);
       assert.deepEqual(yield* latest(dashboard.WatchAlerts(undefined, admin)), alerts);

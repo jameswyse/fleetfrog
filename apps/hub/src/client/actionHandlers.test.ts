@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Option, Predicate, Stream } from "effect";
+import { DateTime, Effect, Option, Predicate, Result, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
@@ -711,6 +711,19 @@ test(
         event: { _tag: "AlertDismissalChanged", title, dismissed: true },
         detail: { viaClient: "Workshop" },
       });
+
+      const restores = yield* revision("alerts").pipe(
+        Effect.flatMap((current) =>
+          Effect.forEach(
+            [1, 2],
+            () => Effect.result(change("DismissAlert", current, { id, dismissed: false })),
+            { concurrency: "unbounded" },
+          ),
+        ),
+      );
+
+      assert.equal(restores.filter(Result.isSuccess).length, 1);
+      yield* change("DismissAlert", yield* revision("alerts"), { id, dismissed: true });
 
       const stale = yield* Effect.flip(change("DismissAlert", first, { id, dismissed: false }));
       assert.equal(stale._tag, "ActionChanged");

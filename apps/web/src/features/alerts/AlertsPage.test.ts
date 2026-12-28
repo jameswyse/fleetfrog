@@ -12,8 +12,10 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { fleet, live } from "../fleet/testFleet.ts";
 import { AlertsView } from "./AlertsPage.ts";
 import { DismissAlert } from "./dismissAlert.ts";
+import { FocusOlderAlert } from "./focusOlderAlert.ts";
 import { LiveAlerts } from "./liveAlerts.ts";
 import { LivePastAlerts } from "./pastAlerts.ts";
+import { revealAlert } from "./revealAlert.ts";
 import { pastTestAlert, testAlert } from "./testAlerts.ts";
 
 import type { SaveState } from "#/ui/SaveState.ts";
@@ -42,8 +44,10 @@ const openAlerts = Effect.fnUntraced(function* ({
 }) {
   yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-09-01T07:00:00Z")));
   const reported = yield* SubscriptionRef.make(active);
+  const history = yield* SubscriptionRef.make(past);
   const queries: Array<PastAlertsQuery> = [];
   const dismissals: Array<AlertDismissal> = [];
+  const focused: Array<string> = [];
 
   const route = Option.getOrThrow(AppRoute.parse(path));
   assert(route._tag === "Alerts");
@@ -55,8 +59,8 @@ const openAlerts = Effect.fnUntraced(function* ({
       LivePastAlerts.toLayer((query) => {
         queries.push(query);
 
-        return Stream.make({ _tag: "Ready", value: { alerts: past, hasMore } } as const).pipe(
-          Stream.concat(Stream.never),
+        return SubscriptionRef.changes(history).pipe(
+          Stream.map((alerts) => ({ _tag: "Ready", value: { alerts, hasMore } }) as const),
         );
       }),
       DismissAlert.toLayer((dismissal) =>
@@ -66,6 +70,7 @@ const openAlerts = Effect.fnUntraced(function* ({
           return answer;
         }),
       ),
+      FocusOlderAlert.toLayer(({ after }) => Effect.sync(() => void focused.push(after))),
       Router.memory({ ...routing, history: Router.memoryHistory(path) }),
     ),
   );
@@ -73,7 +78,7 @@ const openAlerts = Effect.fnUntraced(function* ({
   const play = yield* HtmlPlay.make(AlertsView, { route }).pipe(Effect.provide(context));
   yield* TestHost.settle;
 
-  return { play, reported, queries, dismissals };
+  return { play, reported, history, queries, dismissals, focused };
 });
 
 const kept = testAlert(1, { title: "Disk nearly full on barn", fixPath: "/fleet/barn" });
@@ -90,7 +95,21 @@ test(
       assert.equal(play.root.get(link("GitHub isn't working")).attrs?.href, "/settings/github");
       assert.equal(play.root.query(link("press is offline")), undefined);
       yield* play.expect(section("Active")).toHaveText(/Disk nearly full on barn/u);
-      yield* play.expect(section("Past")).toHaveText(/3 hrs.*press is offline.*Removed/u);
+      yield* play.expect(section("Past")).toHaveText(/working.*press is offline.*Removed/u);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "every active alert is listed with its own time, labelled for screen readers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const second = testAlert(4, { title: "Atlas is offline", level: "warning" });
+      const { play } = yield* openAlerts({ active: [kept, second], past: [ended] });
+
+      assert.equal(play.root.all(HtmlLocator.role("listitem")).length, 3);
+      yield* play.expect(section("Active")).toHaveText(/barn.*Started .*Atlas.*Started /u);
+      yield* play.expect(section("Past")).toHaveText(/Started .*Ended .*Lasted /u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -112,6 +131,28 @@ test(
       assert.equal(marked.length, 1);
       assert.equal(play.root.all(section("Past")).length, 1);
       assert.equal(queries[0]?.including, ended.id);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a chosen alert is revealed once, and stays marked without taking the focus when it ends",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, reported, history } = yield* openAlerts({
+        path: `/alerts?alert=${kept.id}`,
+        active: [kept],
+      });
+
+      yield* play.mounted(revealAlert);
+
+      yield* SubscriptionRef.set(reported, []);
+      yield* SubscriptionRef.set(history, [pastTestAlert(1, { title: kept.title })]);
+      yield* TestHost.settle;
+
+      const row = play.root.get(HtmlLocator.role("listitem"));
+      assert.equal(row.attrs?.["aria-current"], "true");
+      assert.equal((yield* Effect.exit(play.expectMount(revealAlert())))._tag, "Failure");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -160,6 +201,28 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Show older" }));
       yield* TestHost.settle;
       assert.equal(queries.at(-1)?.limit, 100);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "older alerts follow on from the rows already shown, and the first of them takes the focus",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const past = Array.from({ length: 70 }, (_, index) => pastTestAlert(index + 1));
+      const [oldest] = past.slice(-1);
+      assert(oldest);
+
+      const { play, queries, focused } = yield* openAlerts({
+        path: `/alerts?alert=${oldest.id}`,
+        past,
+        hasMore: true,
+      });
+
+      yield* play.click(HtmlLocator.role("button", { name: "Show older" }));
+      yield* TestHost.settle;
+      assert.equal(queries.at(-1)?.limit, 120);
+      assert.deepEqual(focused, [oldest.id]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

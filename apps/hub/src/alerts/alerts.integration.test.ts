@@ -194,6 +194,26 @@ test(
 );
 
 test(
+  "a dismissal goes by what's stored, even when the list in memory is out of date",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const recorded: Array<unknown> = [];
+      const record = (event: unknown) => Effect.sync(() => void recorded.push(event));
+      const first = yield* startAlerts;
+      yield* first.settle([testAnswer("fly")]);
+      const [alert] = yield* first.current(admin);
+      assert(alert);
+
+      const behind = yield* startAlerts;
+      yield* first.dismiss(admin, { id: alert.id, dismissed: true }, record);
+      yield* behind.dismiss(admin, { id: alert.id, dismissed: true }, record);
+      assert.equal(recorded.length, 1);
+      assert.deepEqual(yield* behind.current(admin), []);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
   "past alerts come newest first, a page at a time, as far back as the one that was asked for",
   liveEffect(() =>
     Effect.gen(function* () {

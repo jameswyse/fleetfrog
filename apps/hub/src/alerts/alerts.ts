@@ -101,11 +101,12 @@ export class Alerts extends Context.Service<
       reader: AlertReader,
       query: PastAlertsQuery,
     ) => Stream.Stream<PastAlerts, StorageError>;
-    readonly dismiss: <R>(
+    readonly dismiss: <R = never, E = never>(
       reader: AlertReader,
       dismissal: AlertDismissal,
       record: RecordChange<R>,
-    ) => Effect.Effect<void, StorageError, R>;
+      check?: (alerts: ReadonlyArray<ActiveAlert>) => Effect.Effect<void, E, R>,
+    ) => Effect.Effect<void, StorageError | E, R>;
   }
 >()("fleetfrog/Alerts") {
   static readonly layer = Layer.effect(this)(
@@ -212,21 +213,26 @@ export class Alerts extends Context.Service<
           pending = changes.pending;
           yield* refresh;
         }, oneAtATime),
-        dismiss: Effect.fn("Alerts.dismiss")(function* (reader, { id, dismissed }, record) {
-          const alert = (yield* withDismissed(reader)).find((each) => each.id === id);
+        dismiss: Effect.fn("Alerts.dismiss")(function* (
+          reader,
+          { id, dismissed },
+          record,
+          check = () => Effect.void,
+        ) {
+          yield* Effect.gen(function* () {
+            const listed = visibleTo(reader)(yield* readActive);
+            yield* check(listed);
+            const alert = listed.find((each) => each.id === id);
 
-          if (alert === undefined || alert.dismissed === dismissed) {
-            return;
-          }
+            if (alert === undefined || alert.dismissed === dismissed) {
+              return;
+            }
 
-          yield* sql`update alerts set dismissed_at=${
-            dismissed ? DateTime.formatIso(yield* DateTime.now) : null
-          } where id=${id}`.pipe(
-            Effect.andThen(
-              record({ _tag: "AlertDismissalChanged", title: alert.title, dismissed }),
-            ),
-            sql.withTransaction,
-          );
+            yield* sql`update alerts set dismissed_at=${
+              dismissed ? DateTime.formatIso(yield* DateTime.now) : null
+            } where id=${id}`;
+            yield* record({ _tag: "AlertDismissalChanged", title: alert.title, dismissed });
+          }).pipe(sql.withTransaction);
 
           yield* refresh;
         }, oneAtATime),
