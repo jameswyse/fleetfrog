@@ -13,7 +13,7 @@ import { PanelLoading } from "#/ui/Loading.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { InsightSection, previousPeriod } from "@fleetfrog/protocol/domain/insights";
+import { InsightSection } from "@fleetfrog/protocol/domain/insights";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import { UsageRange } from "@fleetfrog/protocol/domain/preferences";
 import { UsageDay } from "@fleetfrog/protocol/domain/usage";
@@ -25,7 +25,7 @@ import { LoadFailed } from "../overview/LoadFailed.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { usagePeriodFilter } from "../usage/usageFilters.ts";
-import { describeDays, groupName } from "../usage/usageLabels.ts";
+import { groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
 import { InsightTotals } from "./InsightTotals.ts";
@@ -260,8 +260,19 @@ export const InsightsView = Html.component({
           })
         : null;
 
-    const comparison =
-      primary && `${describeDays(primary)} vs ${describeDays(previousPeriod(primary))}`;
+    const custom = chosenDays(route.search);
+    const interval = primary ?? matching ?? toolsReport;
+
+    const dayCount = interval
+      ? (Date.parse(interval.to) - Date.parse(interval.from)) / 86_400_000 + 1
+      : 0;
+
+    const period =
+      dayCount === 1
+        ? interval?.scope.from
+          ? "on the previous day"
+          : "yesterday"
+        : `in the previous ${dayCount} days`;
 
     const title = tab ? insightNames[tab] : "Insights";
 
@@ -278,8 +289,8 @@ export const InsightsView = Html.component({
           onClear: clear,
           actions: [],
           status: {
-            text: comparison,
-            hint: comparison,
+            text: null,
+            hint: null,
             note: null,
             searching: false,
             outdated: changing,
@@ -287,7 +298,7 @@ export const InsightsView = Html.component({
           search: null,
           period: usagePeriodFilter<typeof Message.Type>({
             range: scope.range,
-            days: chosenDays(route.search),
+            days: custom,
             today: loadedValue(h.queries.day)?.today ?? null,
             onRange: (range) => Message.ChoseRange({ range }),
             onDays: (days) => Message.ChoseDays(days),
@@ -384,6 +395,7 @@ export const InsightsView = Html.component({
           !totals && AsyncResult.isFailure(overview)
             ? failure("overview-failure", "Unable to load totals.", overview.waiting)
             : InsightTotals(h, {
+                period,
                 report: totals,
                 calls: toolsReport,
                 callsFailed: toolsFailed,
@@ -391,21 +403,21 @@ export const InsightsView = Html.component({
                 sessions,
                 trends: scope.from && scope.to ? scope.from !== scope.to : scope.range !== "today",
               }),
-          noResults &&
-            !pending &&
-            h.p
-              .attr("role", "status")
-              .class("text-ink-muted")
-              .children(
-                filtered
+          h.p
+            .attr("role", "status")
+            .class("text-ink-muted empty:sr-only")
+            .children(
+              noResults &&
+                !pending &&
+                (filtered
                   ? "No results match these filters."
-                  : "No activity in this period. Try a longer date range.",
-              ),
+                  : "No activity in this period. Try a longer date range."),
+            ),
           h.div.class("grid gap-4 @min-[48rem]/page:grid-cols-3").children(
             ReportPreview(h, {
               label: insightNames.turns,
               href: href("turns"),
-              findings: turns && turnFindings(turns),
+              findings: turns && turnFindings(turns, period),
               failed,
             }),
             ReportPreview(h, {
@@ -492,6 +504,7 @@ export const InsightsView = Html.component({
       content.children(
         tab === "turns" &&
           TurnTimes(h, {
+            period,
             names,
             time: current.time,
             previous: previous.time,
@@ -501,6 +514,7 @@ export const InsightsView = Html.component({
             onToggle: Message.Expanded({ section: "time" }),
           }),
         Comparisons(h, {
+          period,
           section: tab === "turns" ? "models" : "tools",
           current,
           previous,

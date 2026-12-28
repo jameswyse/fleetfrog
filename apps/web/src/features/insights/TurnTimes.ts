@@ -1,7 +1,7 @@
 import { plural } from "#/ui/plural.ts";
 
 import { groupName, GroupPicture, shortStart, type UsageNames } from "../usage/usageLabels.ts";
-import { change, duration, example, sampleSize } from "./measures.ts";
+import { change, difference, duration, example, sampleSize } from "./measures.ts";
 
 import type { TurnTime } from "@fleetfrog/protocol/domain/insights";
 
@@ -16,6 +16,7 @@ export function TurnTimes<M>(
   h: ReportView<M>,
   {
     names,
+    period,
     time,
     previous,
     by,
@@ -23,6 +24,7 @@ export function TurnTimes<M>(
     onGroup,
     onToggle,
   }: {
+    period: string;
     names: UsageNames;
     time: readonly TurnTime[];
     previous: readonly TurnTime[];
@@ -51,7 +53,7 @@ export function TurnTimes<M>(
 
   const delta =
     prior && prior.timed >= sampleSize && total.timed >= sampleSize
-      ? change(total.duration, prior.duration)
+      ? change("turns", total.duration, prior.duration, period, duration)
       : null;
 
   const rows = time
@@ -128,13 +130,16 @@ export function TurnTimes<M>(
       .class("flex flex-col gap-1.5 border-line max-md:border-b max-md:pb-4 md:border-e md:pe-6")
       .children(
         title,
-        h.p
+        h.div
           .class("text-3xl font-semibold tracking-tight")
-          .children(example(h, duration(total.duration), total.longest, "Open the longest turn")),
-        h.p
+          .children(
+            example(h, duration(total.duration), total.longest, "Open the longest turn", delta),
+          ),
+        h.div
           .class("text-ink-muted")
           .children(
-            delta ?? `Timed ${total.timed.toLocaleString()} of ${plural(total.count, "turn")}`,
+            difference(h, delta) ??
+              `Timed ${total.timed.toLocaleString()} of ${plural(total.count, "turn")}`,
           ),
         h.div
           .class("mt-2 space-y-2")

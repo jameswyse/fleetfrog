@@ -2,7 +2,7 @@ import { plural } from "#/ui/plural.ts";
 
 import { agentName, groupName } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
-import { example } from "./measures.ts";
+import { compared, difference, example } from "./measures.ts";
 
 import type { SkillInsight } from "@fleetfrog/protocol/domain/insights";
 
@@ -21,7 +21,6 @@ const columns = [
 ];
 
 const number = (value: number | null) => (value === null ? "Unknown" : value.toLocaleString());
-const signed = new Intl.NumberFormat(undefined, { signDisplay: "always" });
 
 export function Skills<M>(
   h: ReportView<M>,
@@ -58,19 +57,19 @@ export function Skills<M>(
   const metric = (
     label: string,
     value: ReturnType<typeof example<M>>,
-    detail?: string | null,
+    detail?: ReturnType<typeof example<M>> | null,
     display = "@min-[17rem]:@max-[52rem]:grid @min-[17rem]:@max-[52rem]:row-span-3 grid-rows-subgrid",
   ) =>
     h.div
       .class("flex flex-col min-w-0 wrap-anywhere @min-[52rem]:items-end " + display)
       .children(
         h.span.class("text-xs text-ink-muted @min-[52rem]:sr-only").children(label),
-        h.span
+        h.div
           .class(
             "inline-flex min-h-7 items-center font-medium @min-[17rem]:@max-[52rem]:items-start @min-[17rem]:@max-[52rem]:[&>a]:items-start",
           )
           .children(value),
-        detail && h.span.class("text-xs text-ink-muted").children(detail),
+        detail && h.div.class("text-xs text-ink-muted").children(detail),
       );
 
   function skillSources({ sources }: SkillInsight) {
@@ -116,7 +115,11 @@ export function Skills<M>(
 
     const change =
       latest !== null && first !== null && latest !== first
-        ? signed.format(latest - first) + " from first"
+        ? {
+            key: skill,
+            text: `${latest > first ? "↑" : "↓"} ${number(Math.abs(latest - first))} from first`,
+            hint: `${number(first)} characters on first load`,
+          }
         : null;
 
     const detail = [
@@ -176,8 +179,8 @@ export function Skills<M>(
                 "Latest size (chars)",
                 latest === null && minimum !== null
                   ? "At least " + number(minimum)
-                  : number(latest),
-                change,
+                  : compared(h, number(latest), change),
+                difference(h, change),
               ),
               metric("Chars per conversation", number(average), null, "@max-[52rem]:hidden"),
               metric(

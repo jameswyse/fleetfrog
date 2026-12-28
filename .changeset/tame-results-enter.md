@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Remove the notes about incomplete activity and unpriced tokens from Insights.
+Show the earlier value when you hover, focus or tap a change in Insights. Remove the comparison dates and processing notes above the reports.

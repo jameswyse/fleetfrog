@@ -1,7 +1,7 @@
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
-import { Query } from "effect/ui";
+import { Query, type View } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Scene } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -17,7 +17,16 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { LoadFailed } from "../overview/LoadFailed.ts";
 import { backFrom } from "../sessions/sessionOrigin.ts";
 import { InsightsView } from "./InsightsPage.ts";
+import { InsightTip, InsightTipProps } from "./InsightTip.ts";
 import { ReadInsights, refreshInsights } from "./readInsights.ts";
+
+const decodeTip = Schema.decodeUnknownSync(InsightTipProps);
+
+function tip<M, R>(view: View.Node<M, R>, text: string) {
+  return Scene.children(view, InsightTip)
+    .map(({ props }) => decodeTip(props))
+    .find((item) => item.text === text);
+}
 
 const common = {
   agent: "codex",
@@ -83,7 +92,7 @@ test("two failures from two calls do not outrank a tool with ten results", () =>
       names.indexOf("Read") < names.indexOf("Rare"),
   );
   assert(page.query(Locator.text("2 of 2")));
-  assert(page.query(Locator.text("+10 pp")));
+  assert.equal(tip(page.view, "↑ 10 pp")?.hint, "0.0% in the previous 30 days");
 });
 
 test("when failures drop to zero the change leads to the previous period's failure", () => {
@@ -109,8 +118,10 @@ test("when failures drop to zero the change leads to the previous period's failu
     },
   });
 
-  const link = page.get(HtmlLocator.role("link", { name: /previous period/ }));
-  const route = Option.getOrThrow(AppRoute.parse(String(link.attrs?.href)));
+  const link = tip(page.view, "↓ 50 pp")?.link;
+  assert(link?.action.includes("previous period"));
+  assert(link);
+  const route = Option.getOrThrow(AppRoute.parse(link.href));
   assert(route._tag === "Session");
   assert.equal(route.params.session, session);
   assert.match(route.search, { at: 4, numbering: 1, from: "insights" });
@@ -228,13 +239,13 @@ test("Skills only shows matching results and a partial total never stands in for
 
   assert(averageUnknown());
   assert(page.all(Locator.text("1 after compaction")).length > 0);
-  assert(page.query(Locator.text("-31 from first")));
+  assert.equal(tip(page.view, "↓ 31 from first")?.hint, "101 characters on first load");
   page.loaded("skills", {
     ...result,
     skills: [{ ...skill, first: null, latest: null, minimum: 56 }],
   });
   assert(page.query(Locator.text("At least 56")));
-  assert.equal(page.query(Locator.text("-31 from first")), undefined);
+  assert.equal(tip(page.view, "↓ 31 from first"), undefined);
   page.loaded("skills", {
     ...result,
     skills: [{ ...skill, first: null, latest: null, characters: null, measured: 0 }],
@@ -249,7 +260,7 @@ test("Skills only shows matching results and a partial total never stands in for
   assert(page.query(Locator.text("Added again by Claude Code 2 times · 125 characters")));
   assert(page.query(Locator.text("1 of 7 measured")));
   assert(averageUnknown());
-  assert.equal(page.query(Locator.text("-31 from first")), undefined);
+  assert.equal(tip(page.view, "↓ 31 from first"), undefined);
   page.loaded("skills", { ...result, skills: [addedCopy] });
   assert(averageUnknown());
   assert(page.query(Locator.text("Added again by Claude Code 1 time · 240 characters")));
@@ -313,8 +324,9 @@ test("totals and report links work before tools arrive and a refusal removes the
     route: AppRoute.Insights(),
   }).loaded("overview", overview);
 
-  assert(page.query(Locator.text("19")));
-  assert(page.query(Locator.text("+90%")));
+  assert(tip(page.view, "19"));
+  assert(tip(page.view, "0%"));
+  assert.equal(tip(page.view, "↑ 90%")?.hint, "10 in the previous 30 days");
   assert(page.query(HtmlLocator.role("link", { name: "Usage" })));
   assert.equal(
     page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
@@ -322,11 +334,11 @@ test("totals and report links work before tools arrive and a refusal removes the
   );
   assert(page.query(HtmlLocator.role("link", { name: "Tools" })));
   page.loaded("tools", report);
-  assert(page.query(Locator.text("12")));
+  assert(tip(page.view, "12"));
   assert(page.query(Locator.text("Highest failure rate")));
   assert.equal(page.all(Locator.text("Read")).length, 2);
   page.loadFailed("overview", new Denied());
-  assert.equal(page.query(Locator.text("19")), undefined);
+  assert.equal(tip(page.view, "19"), undefined);
   assert.equal(page.query(Locator.text("Read")), undefined);
 });
 
@@ -374,11 +386,11 @@ test("cards from different periods cannot supply totals and offer a retry", () =
   }).loaded("overview", overview);
 
   page.loaded("tools", { ...report, from: "2026-06-02", to: "2026-07-01" });
-  assert.equal(page.query(Locator.text("12")), undefined);
+  assert.equal(tip(page.view, "12"), undefined);
   assert(page.query(Locator.text("Preview unavailable")));
   assert(page.query(HtmlLocator.role("button", { name: "Retry previews" })));
   page.loaded("tools", report);
-  assert(page.query(Locator.text("12")));
+  assert(tip(page.view, "12"));
   assert.equal(page.query(Locator.text("Preview unavailable")), undefined);
 });
 
@@ -514,4 +526,51 @@ test("the Skills preview shows an empty message for the current successful perio
   assert(page.query(card("Loading…")));
   page.loadFailed("skills", new StorageUnavailable());
   assert(page.query(card("Preview unavailable")));
+});
+
+test("preset comparisons stay with the numbers and custom dates stay in the filter bar", () => {
+  for (const [range, from, earlier] of [
+    ["today", "2026-06-30", "yesterday"],
+    ["week", "2026-06-24", "in the previous 7 days"],
+    ["quarter", "2026-04-02", "in the previous 90 days"],
+  ] as const) {
+    const page = HtmlScene.start(InsightsView, {
+      owner: "tester",
+      route: AppRoute.Insights({ search: { range } }),
+    }).loaded("overview", { ...overview, from, scope: { range } });
+
+    assert.equal(tip(page.view, "19")?.hint, "10 " + earlier);
+    assert.match(
+      Scene.children(page.view).find((child) => child.key === "insights-filters")?.props,
+      { status: { text: null, hint: null } },
+    );
+  }
+
+  const dates = { from: "2026-12-01", to: "2026-12-14" };
+
+  const custom = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: dates }),
+  }).loaded("overview", { ...overview, ...dates, scope: { ...report.scope, ...dates } });
+
+  assert.equal(tip(custom.view, "19")?.hint, "10 in the previous 14 days");
+  assert.match(
+    Scene.children(custom.view).find((child) => child.key === "insights-filters")?.props,
+    { status: { text: null, hint: null }, period: { dates } },
+  );
+});
+
+test("the Turns preview has its comparison period before other Overview reports arrive", () => {
+  const model = { ...common, model: "orchard", cost: null, priced: 0, costliest: null };
+
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights(),
+  }).loaded("insights", {
+    ...report,
+    current: { ...report.current, models: [{ ...model, median: 2000 }] },
+    previous: { ...report.previous, models: [model] },
+  });
+
+  assert.equal(tip(page.view, "2s · ↑ 100% · Codex")?.hint, "1s in the previous 30 days");
 });
