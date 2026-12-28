@@ -96,8 +96,9 @@ fn open_without_adding_files(database: &Path) -> rusqlite::Result<Connection> {
     let has_unmerged_changes = write_ahead_log(database)
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.len() > 0);
+    let has_shared_memory = database.with_extension("db-shm").exists();
 
-    if has_unmerged_changes {
+    if has_unmerged_changes && has_shared_memory {
         sqlite::open(database)
     } else {
         sqlite::open_immutable(database)

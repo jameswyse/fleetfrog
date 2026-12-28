@@ -2840,6 +2840,36 @@ async fn antigravity_collects_each_session_once_from_every_app_that_runs_it() {
 }
 
 #[tokio::test]
+async fn antigravity_reads_an_open_database_and_adds_no_files_beside_any() {
+    let mut world = World::new().await;
+    let [open, without_shared_memory] = [ONE, TWO];
+    let conversations = world.path(&format!("{ANTIGRAVITY_HOME}/conversations"));
+    let copy = |extension: &str| {
+        fs::copy(
+            conversations.join(format!("{open}.{extension}")),
+            conversations.join(format!("{without_shared_memory}.{extension}")),
+        )
+        .unwrap()
+    };
+    let _writer = antigravity_database(&world, open, ANTIGRAVITY_DATABASE);
+
+    copy("db");
+    assert!(copy("db-wal") > 0);
+    for session in [open, without_shared_memory] {
+        world.write(&antigravity_log(session), ANTIGRAVITY, 30);
+    }
+    world.collect(&["antigravity"]);
+    let before = files_below(&conversations);
+
+    world.start();
+    let keys = [open, without_shared_memory].map(|session| key("antigravity", session, None));
+    world.until_collected(&keys).await;
+
+    assert!(!usage_counted(&world.stored(&keys[0])).is_empty());
+    assert_eq!(files_below(&conversations), before);
+}
+
+#[tokio::test]
 async fn antigravity_collects_late_task_output_only_for_its_running_command() {
     let mut world = World::new().await;
     world.collect(&["antigravity"]);
