@@ -10,8 +10,12 @@ import { TimeZoneName } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { hubCommit, hubVersion } from "../../hubBuild.ts";
-import { outliveFailures } from "../../persistence/repeatInBackground.ts";
-import { rpcStorage, type StorageError } from "../../persistence/storageFailure.ts";
+import { describeDefect, outliveFailures } from "../../persistence/repeatInBackground.ts";
+import {
+  logStorageFailure,
+  rpcStorage,
+  type StorageError,
+} from "../../persistence/storageFailure.ts";
 import { setHistoryOwner, type HistoryReader } from "../visibleHistory.ts";
 
 import type { InsightSection, InsightsRead } from "@fleetfrog/protocol/domain/insights";
@@ -223,7 +227,7 @@ const decodeRecent = Schema.decodeUnknownEffect(
       owner: UserId,
       timeZone: TimeZoneName,
       day: Schema.String,
-      ready: Schema.Boolean,
+      due: Schema.Boolean,
       preset: UsageRange,
       part: Part,
       revision: Schema.String,
@@ -236,24 +240,26 @@ interface Preparer {
   readonly prepare: (request: Refresh) => Effect.Effect<void, StorageError, SqlClient.SqlClient>;
 }
 
+type Preparation = "startup" | "rollover" | "retry";
+
 export const prepareInsights = Effect.fnUntraced(function* (
   reports: Record<Part, Preparer>,
-  startup = false,
+  mode: Preparation = "retry",
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   const recent = yield* sql`select owner, zone as "timeZone", preset, part, revision, day::text,
-      version=${version} and report is not null as ready
+      (version is not null and version<>${version}) or (${mode !== "rollover"} and report is null) as due
     from insight_reports
     where last_opened > now() - interval '7 days'
     order by last_opened desc`.pipe(Effect.flatMap(decodeRecent));
 
   const idle = Effect.forEach(new Set(Object.values(reports)), (report) => report.idle);
 
-  for (const { day, ready, ...row } of recent) {
+  for (const { day, due, ...row } of recent) {
     const to = calendarDay(yield* DateTime.now, DateTime.zoneMakeNamedUnsafe(row.timeZone));
 
-    if (!startup && ready && day === to) {
+    if (mode !== "startup" && !due && day === to) {
       continue;
     }
 
@@ -283,19 +289,29 @@ export const prepareInsights = Effect.fnUntraced(function* (
       }
     });
 
-    yield* outliveFailures(prepare, "Preparing Insights");
+    yield* prepare.pipe(
+      Effect.catch(logStorageFailure),
+      Effect.catchDefect((defect) =>
+        Effect.logError("Preparing an Insights report failed unexpectedly.").pipe(
+          Effect.annotateLogs(describeDefect(defect)),
+        ),
+      ),
+    );
     yield* Effect.sleep("100 millis");
   }
 });
 
 export const keepPreparingInsights = Effect.fnUntraced(function* (reports: Record<Part, Preparer>) {
-  const prepare = (startup: boolean) =>
-    outliveFailures(prepareInsights(reports, startup), "Preparing Insights");
+  const prepare = (mode: Preparation) =>
+    outliveFailures(prepareInsights(reports, mode), "Preparing Insights");
 
   yield* Effect.gen(function* () {
     yield* Effect.sleep("10 seconds");
-    yield* prepare(true);
+    yield* prepare("startup");
 
-    return yield* prepare(false).pipe(Effect.delay("1 minute"), Effect.forever);
+    for (let minute = 1; ; minute++) {
+      yield* Effect.sleep("1 minute");
+      yield* prepare(minute % 15 === 0 ? "retry" : "rollover");
+    }
   }).pipe(Effect.forkScoped);
 });

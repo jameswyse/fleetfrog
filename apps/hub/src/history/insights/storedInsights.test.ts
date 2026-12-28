@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Deferred, Effect, Fiber, Predicate } from "effect";
+import { Clock, DateTime, Deferred, Effect, Fiber, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -9,7 +10,12 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites, TestDatabase } from "../../persistence/testDatabase.ts";
-import { makeInsightRefresh, prepareInsights, readStoredInsights } from "./storedInsights.ts";
+import {
+  keepPreparingInsights,
+  makeInsightRefresh,
+  prepareInsights,
+  readStoredInsights,
+} from "./storedInsights.ts";
 
 const owner = UserId.make(randomUUID());
 
@@ -228,15 +234,15 @@ test(
         [{ zone: "Pacific/Kiritimati" }, { zone: "Pacific/Pago_Pago" }],
       );
       yield* sql`update insight_reports set version='previous' where zone='Pacific/Kiritimati'`;
-      yield* prepareInsights(parts);
+      yield* prepareInsights(parts, "rollover");
       assert.equal(seen.length, 3);
-      yield* prepareInsights(parts, true);
+      yield* prepareInsights(parts, "startup");
       assert.equal(seen.length, 5);
       yield* sql`update insight_reports set day=day-1 where zone='Pacific/Kiritimati'`;
       yield* prepareInsights(parts);
       assert.deepEqual(seen.slice(5), ["Pacific/Kiritimati"]);
       yield* sql`delete from users where id=${owner}`;
-      yield* prepareInsights(parts, true);
+      yield* prepareInsights(parts, "startup");
       assert.equal(seen.length, 6);
     }).pipe(Effect.provide(TestDatabase)),
   ),
@@ -387,5 +393,78 @@ test(
       });
       assert.deepEqual(yield* visits, opened);
     }).pipe(Effect.provideService(CurrentCaller, caller), Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "the worker batches invalidations and retries but prepares a new day immediately",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      const clock = yield* TestClock.make();
+      yield* clock.setTime(Date.parse("2026-12-28T23:28:00Z"));
+      yield* sql`insert into insight_reports(owner,zone,preset,part,day,version)
+        values (${owner},'UTC','today','skills','2026-12-27','old')`;
+
+      const attempts: string[] = [];
+
+      const report = yield* makeInsightRefresh((_, input) =>
+        Effect.gen(function* () {
+          attempts.push(input.to);
+
+          if (attempts.length === 2) {
+            return yield* Effect.die(new Error("failed to calculate"));
+          }
+
+          return [];
+        }),
+      );
+
+      yield* keepPreparingInsights({
+        overview: report,
+        tools: report,
+        turns: report,
+        skills: report,
+        filters: report,
+      }).pipe(Effect.provideService(Clock.Clock, clock));
+
+      const wait = Effect.sync(() => clock.stateUnsafe()).pipe(
+        Effect.repeat({ until: (state) => state.sleeps.length > 0 }),
+        Effect.map(({ sleeps, timestamp }) => (sleeps[0]?.[0] ?? timestamp) - timestamp),
+      );
+
+      const tick = Effect.gen(function* () {
+        yield* clock.adjust(yield* wait);
+
+        while ((yield* wait) < 60_000) {
+          yield* clock.adjust(yield* wait);
+        }
+      });
+
+      yield* tick;
+      assert.deepEqual(attempts, ["2026-12-28"]);
+
+      for (let minute = 1; minute <= 14; minute++) {
+        yield* sql`update history_sessions set replaced=replaced+1`;
+        yield* tick;
+      }
+
+      assert.equal(attempts.length, 1);
+      yield* tick;
+      assert.equal(attempts.length, 2);
+      yield* tick.pipe(Effect.repeat({ times: 13 }));
+      assert.equal(attempts.length, 2);
+      yield* tick;
+      assert.equal(attempts.length, 3);
+      assert.deepEqual(yield* sql`select report from insight_reports`, [
+        { report: '{"skills":[]}' },
+      ]);
+      yield* sql`update history_sessions set replaced=replaced+1`;
+      yield* tick;
+      assert.equal(attempts.length, 3);
+      yield* tick;
+      assert.deepEqual(attempts, ["2026-12-28", "2026-12-28", "2026-12-28", "2026-12-29"]);
+    }).pipe(Effect.provide(TestDatabase)),
   ),
 );
