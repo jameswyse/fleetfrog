@@ -69,7 +69,7 @@ test(
   "an admin's client reads and changes the menu bar while the Mac is connected",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, grant, rpc, machineId, agents, visible } = yield* connectMac;
+      const { signIn, grant, rpc, machineId, agents, visible, readActivity } = yield* connectMac;
       const owner = yield* signIn("owner");
       const { id, client } = yield* grant(owner, "read");
 
@@ -91,15 +91,27 @@ test(
       const hide = client("Act", {
         action: "SetMenuBar",
         revision,
-        input: { machineId, visible: false },
+        input: { machineId, menuBar: false },
       });
+
+      const recorded = readActivity(owner).pipe(
+        Effect.map(({ entries }) =>
+          entries.flatMap((entry) =>
+            entry._tag === "Event" && entry.event._tag === "ClientSettingChanged"
+              ? [entry.event.setting]
+              : [],
+          ),
+        ),
+      );
 
       assert.deepEqual(yield* hide, { applied: "SetMenuBar" });
       assert.equal(yield* visible, false);
+      assert.deepEqual(yield* recorded, ["menuBar"]);
 
       yield* agents.disconnect(machineId);
       assert(!Predicate.hasProperty((yield* read).current, "menuBar"));
       assert.equal((yield* Effect.flip(hide))._tag, "InvalidAction");
+      assert.deepEqual(yield* recorded, ["menuBar"]);
     }),
   ),
 );

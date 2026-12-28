@@ -166,10 +166,10 @@ test(
 );
 
 test(
-  "a limit gets a prediction only while its check succeeds and its window lasts",
+  "a limit gets a prediction only from a recent reading, while its check succeeds and its window lasts",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { laptop, read, agent, asMachine, agents, machineId } = yield* twoMacs;
+      const { laptop, read, agent, asMachine, agents, machineId, sql } = yield* twoMacs;
       yield* agents.connect({ machineId, capabilities }).pipe(Effect.asVoid);
       const now = yield* DateTime.now;
       const report = (home: HomeLimits) => agent.ReportLimits({ homes: [home] }, asMachine);
@@ -183,6 +183,10 @@ test(
       yield* report(reading("shared", 30, DateTime.add(now, { hours: 84 })));
       assert.match(yield* paces, [{ difference: -20, runsOutAt: null }]);
 
+      yield* sql`update machines set limits_json=regexp_replace(limits_json,'"readAt":"[^"]+"',${`"readAt":"${DateTime.formatIso(DateTime.subtract(now, { minutes: 21 }))}"`})`;
+      assert.deepEqual(yield* paces, [null]);
+
+      yield* report(reading("shared", 30, DateTime.add(now, { hours: 84 })));
       yield* report(HomeLimits.cases.Failed.make({ tool: "codex", home: "/pond/.codex" }));
       assert.deepEqual(yield* paces, [null]);
 

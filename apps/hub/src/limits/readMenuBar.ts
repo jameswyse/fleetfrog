@@ -1,7 +1,7 @@
 import { Array, Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { paceWhenRead } from "@fleetfrog/protocol/domain/limits";
+import { isOldReading, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 import { isSignInOn, UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -69,7 +69,8 @@ export const readMenuBar = Effect.fnUntraced(
                   usedPercent: window.usedPercent,
                   resetsAt: window.resetsAt,
                   pace:
-                    check === "ready" || check === "reading"
+                    (check === "ready" || check === "reading") &&
+                    !isOldReading({ tool, readAt }, now)
                       ? paceWhenRead(window, readAt, now)
                       : null,
                 })),

@@ -925,7 +925,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "SetMenuBar":
           yield* check(machineSettings(yield* machines.find(action.input.machineId)));
 
-          return yield* setMenuBar(action.input).pipe(
+          yield* setMenuBar({
+            machineId: action.input.machineId,
+            visible: action.input.menuBar,
+          }).pipe(
             Effect.catchTag("MenuBarUnavailable", () =>
               Effect.fail(
                 invalid(
@@ -934,6 +937,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
               ),
             ),
           );
+
+          return yield* note("menuBar");
 
         default: {
           const exhaustive: never = action;

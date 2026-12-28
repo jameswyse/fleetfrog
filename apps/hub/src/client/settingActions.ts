@@ -105,7 +105,7 @@ export const SettingAction = Schema.TaggedUnion({
     }),
   },
   SetMachineRepos: { input: Schema.Struct({ machineId: MachineId, repos: Schema.Boolean }) },
-  SetMenuBar: { input: Schema.Struct({ machineId: MachineId, visible: Schema.Boolean }) },
+  SetMenuBar: { input: Schema.Struct({ machineId: MachineId, menuBar: Schema.Boolean }) },
   SaveMachineGroup: { input: machineInputs.SaveMachineGroup },
   ArrangeMachineGroups: { input: machineInputs.ArrangeMachineGroups },
   DeleteMachineGroup: { input: machineInputs.DeleteMachineGroup },
