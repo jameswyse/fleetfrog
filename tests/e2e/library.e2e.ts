@@ -928,9 +928,10 @@ testOwner(
         "index.html": `<!doctype html><link rel="stylesheet" href="site.css">
           <h1>Pumps</h1><img alt="Pump" src="pump.svg"><img alt="Tracker" src="${otherSite.url}/tracker">
           <p class="styled">Not styled</p>
+          <button onclick="for (let i = 0; i < 100; i++) localStorage.step = i; location.href = 'about.html'">Next step</button>
           <a href="about.html">About</a> <a href="flow.txt">Flow</a> <a href="${otherSite.url}/link">The maker</a>
           ${checklist}<script src="app.js"></script>`,
-        "about.html": "<h1>About</h1>",
+        "about.html": `<h1>About</h1><script>document.querySelector("h1").textContent = "Step " + localStorage.step;</script>`,
         "site.css": ".styled { display: none }",
         "pump.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>`,
         "flow.txt": "40 metres",
@@ -997,19 +998,22 @@ testOwner(
         await box.click();
         await box.click();
         await page.getByRole("link", { name: "The maker" }).click();
-        await expect(button(screen, "Back to the page")).toBeVisible();
+        await button(screen, "Back to the page").click();
+        await expect(browser.locator("iframe[title='Pump site: index.html']")).toHaveCount(1);
       } finally {
         release.resolve();
       }
 
       await lastSave;
       await browser.unroute(client);
-      await button(screen, "Back to the page").click();
       await expect(heading).toContainText("own file open");
       await expect(box).toBeChecked();
 
       assert.deepEqual(otherSite.requests, []);
       assert.equal(new URL(await browser.url()).pathname, new URL(address).pathname);
+
+      await page.getByRole("button", { name: "Next step" }).click();
+      await expect(heading).toHaveText("Step 99");
 
       const item = await itemIdFromAddress(browser);
       await saveVersion(browser, item, {

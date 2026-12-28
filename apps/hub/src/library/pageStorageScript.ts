@@ -2,25 +2,13 @@ import { pageStorageLimit, type PageEntries } from "@fleetfrog/protocol/library/
 
 export function withPageStorage(html: string, item: string, entries: PageEntries) {
   const initial = JSON.stringify(entries).replaceAll("<", "\\u003c");
+  const source = JSON.stringify(html).replaceAll("<", "\\u003c");
 
-  const script = `<script>(() => {
+  return `<!doctype html><script>(() => {
     const values = new Map(${initial});
     const send = (change, ports = []) => parent.postMessage({
       type: "fleetfrog-page-storage", item: ${JSON.stringify(item)}, change
     }, new URL(location.href).origin, ports);
-    if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
-      window.stop();
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => {
-        const url = new URL(location.href);
-        if (url.hash) {
-          url.search = url.search.endsWith("&") ? url.search.slice(0, -1) : url.search + "&";
-        }
-        location.replace(url);
-      };
-      send({ _tag: "Reload" }, [port2]);
-      return;
-    }
     const storage = {
       get length() { return values.size; },
       key(index) { return Array.from(values.keys())[index >>> 0] ?? null; },
@@ -56,10 +44,17 @@ export function withPageStorage(html: string, item: string, entries: PageEntries
         ? { value: values.get(key), configurable: true, enumerable: true, writable: true }
         : undefined
     }) });
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = ({ data }) => {
+      port1.close();
+      if (data === "reload") {
+        location.reload();
+        return;
+      }
+      document.open();
+      document.write(${source});
+      document.close();
+    };
+    send({ _tag: "Open", started: performance.timeOrigin }, [port2]);
   })();</script>`;
-
-  const preamble =
-    /^(?:\s|<!--(?:[^-]|-(?!->))*-->)*<!doctype\s+html[^>]*>/iu.exec(html)?.[0] ?? "";
-
-  return preamble + script + html.slice(preamble.length);
 }

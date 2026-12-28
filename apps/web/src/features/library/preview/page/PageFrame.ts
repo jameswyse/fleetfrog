@@ -51,7 +51,7 @@ export const PageFrame = Html.component({
           ? "This page has run out of space. Your change wasn’t saved."
           : "Couldn’t save your changes. Reload the page and try again.",
       }),
-    Reopened: ($) => $.evolve({ state: "Loading" }),
+    Reopened: ($) => $.evolve({ state: "Loading", failure: null }),
   },
   view: (h, { state, failure }) => {
     const { address, scripts, title, fileName, place } = h.props;

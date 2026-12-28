@@ -26,6 +26,6 @@ export const PageMessage = Schema.Struct({
   change: Schema.Union([
     PageChange,
     Schema.TaggedStruct("Full", {}),
-    Schema.TaggedStruct("Reload", {}),
+    Schema.TaggedStruct("Open", { started: Schema.Finite }),
   ]),
 });
