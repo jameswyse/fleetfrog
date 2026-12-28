@@ -59,8 +59,10 @@ export const GridMessage = UiSchema.TaggedEnum({
 });
 
 export function findGridCell(selection: RepositorySelection) {
+  const key = CSS.escape(selectionKey(selection));
+
   return document.querySelector<HTMLButtonElement>(
-    `button[data-selection="${CSS.escape(selectionKey(selection))}"]`,
+    `button[data-selection="${key}"],button[data-aliases~="${key}"]`,
   );
 }
 

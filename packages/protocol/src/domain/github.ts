@@ -39,6 +39,7 @@ export function githubClone(path: string) {
 
 export const PullRequestReading = Schema.Struct({
   key: RepositoryKey,
+  repositoryId: Schema.optionalKey(Schema.String),
   renamedTo: Schema.optionalKey(GithubPath),
   pullRequests: ReportedList(PullRequest),
   onlyOwn: Schema.Boolean,

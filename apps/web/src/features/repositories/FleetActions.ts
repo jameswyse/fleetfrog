@@ -20,6 +20,7 @@ import { actionStart, batchResults, StartBatch, startBatch } from "../actions/St
 import { toolClass } from "../overview/overviewMenus.ts";
 import { fleetActions, fleetScope } from "./gridActions.ts";
 import { focusRing } from "./gridMessages.ts";
+import { originalFleet } from "./renamedRepositories.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 import { RescanFleet, rescanNotice } from "./rescanFleet.ts";
 
@@ -186,13 +187,13 @@ export const FleetActions = Html.component({
         model.dialog === "clone" &&
           CloneDialog(h, {
             key: "clone",
-            props: { fleet, repository: "github" },
+            props: { fleet: originalFleet(fleet), repository: "github" },
             onEmit: { Closed: close, Started: close },
           }),
         model.dialog === "pull" &&
           PullDialog(h, {
             key: "pull",
-            props: { fleet, scope },
+            props: { fleet: originalFleet(fleet), scope },
             onEmit: { Closed: close, Started: close },
           }),
       );

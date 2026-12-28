@@ -11,6 +11,7 @@ import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
 import { CellContent } from "../CellContent.ts";
 import { cellFor } from "../cellSummary.ts";
 import { githubSummary } from "../githubSummary.ts";
+import { originalRepositories } from "../renamedRepositories.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { Fact, Facts, PanelSection } from "./PanelSection.ts";
@@ -60,6 +61,7 @@ export function AcrossMachines<M>(
     readonly runs: RunsSnapshot;
   },
 ) {
+  const names = originalRepositories(fleet, repository);
   const { defaultBranch, checkedAt, pullRequests } = githubSummary(repository);
 
   return [
@@ -69,10 +71,13 @@ export function AcrossMachines<M>(
       subtitle: h.span.class("flex flex-wrap gap-x-3").children(
         RepositoryLink(h, { identity: repository.identity }),
         admin &&
-          h.a
-            .attr("href", AppRoute.CleanUp.href({ search: { q: repository.label } }))
-            .class("text-accent-text hover:underline")
-            .children("Clean up"),
+          names.map(({ key, label }) =>
+            h.a
+              .key(key)
+              .attr("href", AppRoute.CleanUp.href({ search: { q: label } }))
+              .class("text-accent-text hover:underline")
+              .children(names.length === 1 ? "Clean up" : `Clean up ${label}`),
+          ),
       ),
       actions: RepositoryActions(h, { key: repository.key, props: { fleet, repository } }),
       onClose,
@@ -150,6 +155,10 @@ export function AcrossMachines<M>(
 
               const active = activeRunOn(runs, cell.entries);
 
+              const former = names
+                .slice(1)
+                .filter((repo) => repo.checkouts.some(({ machineId }) => machineId === machine.id));
+
               return h.li.key(machine.id).children(
                 h.button
                   .attr("type", "button")
@@ -159,6 +168,9 @@ export function AcrossMachines<M>(
                   )
                   .children(
                     MachineLine(h, { machine }),
+                    former.map(({ key, label }) =>
+                      h.span.key(key).class("block mt-1 text-xs text-ink-muted").children(label),
+                    ),
                     h.span.class("mt-1.5 block").children(
                       CellContent(h, {
                         cell,

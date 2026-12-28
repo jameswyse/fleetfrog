@@ -21,6 +21,7 @@ import {
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { GroupDraft, addGroup, pendingGroups } from "../groups/groupDraft.ts";
+import { GroupMember } from "../groups/groupMembers.ts";
 import { GroupPanel, groupName, groupRow, newGroup } from "../groups/GroupPanel.ts";
 import { ColumnList } from "../overview/ColumnList.ts";
 import { menuDivider, menuLegend, toggled } from "../overview/overviewMenus.ts";
@@ -33,7 +34,8 @@ import {
   viewButton,
   type ViewOptions,
 } from "../overview/ViewDialog.ts";
-import { EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
+import { Aliases, EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
+import { renamedKeys } from "./renamedRepositories.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 import {
   GroupOpening,
@@ -219,12 +221,17 @@ function groupChanges(draft: GroupDraft, next: GroupDraft["expected"]) {
     : { expected: repositoryGroups(draft.expected), next: repositoryGroups(next) };
 }
 
+function groupOptions({ repositories, layout }: typeof Props.Type) {
+  return { members: repositoryMembers(repositories, layout), aliases: renamedKeys(repositories) };
+}
+
 export const ViewControls = Html.component({
   name: "ViewControls",
   props: Props,
   model: Schema.Struct({
     draft: viewDraft(GridView),
     groups: Schema.NullOr(GroupDraft),
+    options: Schema.NullOr(Schema.Struct({ members: Schema.Array(GroupMember), aliases: Aliases })),
     tab: Tab,
     busy: Schema.Boolean,
     nameError: Schema.Boolean,
@@ -237,6 +244,7 @@ export const ViewControls = Html.component({
   .make({
     init: ({ props }) => ({
       draft: null,
+      options: props.opening ? groupOptions(props) : null,
       groups: props.opening ? startRepositoryGroups(props.layout, props.opening) : null,
       tab: props.opening ? "groups" : "display",
       busy: false,
@@ -281,17 +289,22 @@ export const ViewControls = Html.component({
             return $.emit(Events.Closed());
           }
 
-          const closed = $.evolve({ draft: null, groups: null, tab: "display", error: "" }).run(
-            focusView,
-          );
+          const closed = $.evolve({
+            draft: null,
+            groups: null,
+            options: null,
+            tab: "display",
+            error: "",
+          }).run(focusView);
 
           return $.model.draft?.preview ? closed.emit(Events.Previewed({ preview: null })) : closed;
         }
 
         const groups = $.model.groups ?? startRepositoryGroups($.props.layout);
+        const options = $.model.options ?? groupOptions($.props);
 
         if (!draft.preview) {
-          const next = $.evolve({ draft, groups });
+          const next = $.evolve({ draft, groups, options });
 
           return $.model.draft?.preview ? next.emit(Events.Previewed({ preview: null })) : next;
         }
@@ -316,7 +329,7 @@ export const ViewControls = Html.component({
 
         const { columnOrder, hiddenColumns, ...display } = draft.view;
 
-        return $.evolve({ draft, groups }).emit(
+        return $.evolve({ draft, groups, options }).emit(
           Events.Previewed({
             preview: {
               ...display,
@@ -357,7 +370,10 @@ export const ViewControls = Html.component({
 
         if (changes) {
           return $.evolve({ busy: true, error: "" }).run(
-            EditGrid.make({ edit: { ...edit, groups: changes } }).pipe(
+            EditGrid.make({
+              edit: { ...edit, groups: changes },
+              aliases: $.model.options?.aliases ?? [],
+            }).pipe(
               Command.match({
                 onSuccess: () => Message.Saved(),
                 onFailure: (error) =>
@@ -377,7 +393,13 @@ export const ViewControls = Html.component({
           return $.emit(Events.Closed());
         }
 
-        const next = $.evolve({ draft: null, groups: null, tab: "display", error: "" })
+        const next = $.evolve({
+          draft: null,
+          groups: null,
+          options: null,
+          tab: "display",
+          error: "",
+        })
           .emit(applied(view))
           .run(focusView);
 
@@ -388,27 +410,34 @@ export const ViewControls = Html.component({
       Saved: ($) =>
         $.props.opening
           ? $.emit(Events.Closed())
-          : $.evolve({ draft: null, groups: null, tab: "display", busy: false, error: "" })
+          : $.evolve({
+              draft: null,
+              groups: null,
+              options: null,
+              tab: "display",
+              busy: false,
+              error: "",
+            })
               .emit(applied(appliedView(gridView($.props), $.model.draft)))
               .run(focusView),
       Failed: ($, { error, nameError }) =>
         $.evolve({ error, nameError, busy: false, tab: "groups" }).run(focusName),
       FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
-    view: (h, { draft, groups, tab, busy, error, nameError }) => {
-      const { layout, repositories, archived, machines, opening } = h.props;
+    view: (h, { draft, groups, options, tab, busy, error, nameError }) => {
+      const { archived, machines, opening } = h.props;
       const view = gridView(h.props);
 
       const trigger = viewButton(h, Message.Edited({ draft: editView(null, view) }));
 
-      if (!groups) {
+      if (!groups || !options) {
         return trigger;
       }
 
       const panel = GroupPanel(h, {
         draft: groups,
         kind: "repository",
-        members: repositoryMembers(repositories, layout),
+        members: options.members,
         busy,
         onChange: (next) => Message.ChangedGroups({ groups: next }),
         onAdd: Message.Add(),

@@ -35,6 +35,7 @@ import {
 import { GridSessions, sessionByFolder } from "./GridSessions.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 import { shownMachines } from "./machineColumns.ts";
+import { originalFleet, gridAliases } from "./renamedRepositories.ts";
 import { newGroupWith, RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
 import { batchDialog } from "./repositoryBatch.ts";
@@ -60,8 +61,8 @@ const focusGrid = HtmlCommand.focus(grid, () => Component.noop);
 
 const layoutChange = notice("repository-layout");
 
-const saveLayout = (edit: typeof GridEdit.Type) =>
-  EditGrid.make({ edit }).pipe(
+const saveLayout = (edit: typeof GridEdit.Type, fleet: (typeof GridOptions.Type)["fleet"]) =>
+  EditGrid.make({ edit, ...gridAliases(fleet.repositories) }).pipe(
     Command.match({
       onSuccess: () => Message.Saved(),
       onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
@@ -164,7 +165,7 @@ export const RepositoryGrid = Html.component({
           : next
               .evolve({ moving: edit._tag === "Drop" ? edit.repository.key : null })
               .send(ToastProvider, layoutChange.cleared)
-              .run(saveLayout(edit));
+              .run(saveLayout(edit, $.props.fleet));
       },
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       RequestedBatch: ($, { request }) =>
@@ -216,11 +217,11 @@ export const RepositoryGrid = Html.component({
       ChangedLayout: ($, { edit }) =>
         $.evolve({ actions: null, moving: null })
           .send(ToastProvider, layoutChange.cleared)
-          .run(saveLayout(edit)),
+          .run(saveLayout(edit, $.props.fleet)),
       Placed: ($, { edit }) =>
         $.evolve({ actions: null, moving: edit.key })
           .send(ToastProvider, layoutChange.cleared)
-          .run(saveLayout(edit)),
+          .run(saveLayout(edit, $.props.fleet)),
       Saved: ($) => $.evolve({ moving: null }),
       Failed: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
       OpenedDialog: ($, { dialog }) => $.evolve({ actions: null, dialog }),
@@ -453,7 +454,7 @@ export const RepositoryGrid = Html.component({
         dialog?.action === "Delete" &&
           DeleteGroupDialog(h, {
             key: dialog.group.id,
-            props: { group: dialog.group, layout },
+            props: { group: dialog.group, layout, ...gridAliases(fleet.repositories) },
             onEmit: { Closed: () => Message.ClosedDialog() },
           }),
         (dialog?.action === "Edit" || dialog?.action === "Choose") &&
@@ -478,7 +479,10 @@ export const RepositoryGrid = Html.component({
         dialog?.action === "MachinePull" &&
           PullDialog(h, {
             key: "pull",
-            props: { fleet, scope: { _tag: "Machine", machineId: dialog.machineId } },
+            props: {
+              fleet: originalFleet(fleet),
+              scope: { _tag: "Machine", machineId: dialog.machineId },
+            },
             onEmit: {
               Closed: () => Message.ClosedDialog(),
               Started: () => Message.ClosedDialog(),

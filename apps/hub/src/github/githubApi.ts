@@ -51,6 +51,7 @@ const Address = Schema.Struct({ nameWithOwner: GithubPath });
 
 const Repository = Schema.Struct({
   ...Address.fields,
+  id: Schema.optionalKey(Schema.String),
   isPrivate: Schema.Boolean,
   viewerPermission: Schema.NullOr(Schema.String),
   pullRequests: Schema.Struct({
@@ -240,7 +241,7 @@ export const readTokenExpiry = Effect.fn("GithubApi.readTokenExpiry")(function* 
 }, giveUpAfter20Seconds("GitHub"));
 
 function answerFor(
-  { isPrivate, viewerPermission, pullRequests }: Repository,
+  { id, isPrivate, viewerPermission, pullRequests }: Repository,
   incomplete: boolean,
   partial: boolean,
 ) {
@@ -264,6 +265,7 @@ function answerFor(
     onlyOwn,
     pullRequests: onlyOwn ? rows.filter((_, index) => visible[index]?.viewerDidAuthor) : rows,
     details: {
+      ...(id && { repositoryId: id }),
       incomplete,
       restricted: onlyOwn ? rows.filter((_, index) => !visible[index]?.viewerDidAuthor) : [],
       partial:
@@ -331,7 +333,7 @@ const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubReposit
   const selections = requests.map(
     (_, index) =>
       `repository${index}: repository(owner: $owner${index}, name: $name${index}) {
-        nameWithOwner isPrivate viewerPermission
+        id nameWithOwner isPrivate viewerPermission
         pullRequests(states: OPEN, first: 100, after: $after${index}, orderBy: { field: UPDATED_AT, direction: DESC }) {
           pageInfo { hasNextPage endCursor }
           nodes { ...OpenPull }
@@ -469,6 +471,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
 
       if (
         next.nameWithOwner !== previous.nameWithOwner ||
+        next.page.id !== previous.page.id ||
         next.page.isPrivate !== previous.page.isPrivate ||
         next.page.viewerPermission !== previous.page.viewerPermission
       ) {

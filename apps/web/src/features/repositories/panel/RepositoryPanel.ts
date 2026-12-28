@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
+import { rowFor } from "../renamedRepositories.ts";
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../RepositorySelection.ts";
 import { AcrossMachines } from "./AcrossMachines.ts";
@@ -74,7 +75,7 @@ export const RepositoryPanel = Html.component({
       );
     }
 
-    const repository = fleet.repositories.find(({ key }) => key === selection.repository);
+    const repository = rowFor(fleet, selection.repository);
     const machine = fleet.machines.find(({ id }) => id === selection.machine);
     const key = selectionKey(selection);
 
@@ -111,7 +112,16 @@ export const RepositoryPanel = Html.component({
         h.div.class("mx-auto max-w-7xl").children(
           CellPanel(h, {
             key,
-            props: { fleet, receivedAt: h.props.receivedAt, repository, machine, path, tab, admin },
+            props: {
+              fleet,
+              receivedAt: h.props.receivedAt,
+              repository,
+              selectedKey: selection.repository,
+              machine,
+              path,
+              tab,
+              admin,
+            },
             onEmit: emitted,
           }),
         ),

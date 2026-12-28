@@ -93,6 +93,24 @@ export function readingsFrom(
   };
 }
 
+export function fleetReading(readings: Readings, key: RepositoryKey) {
+  const reading = readings.repositories.get(key);
+
+  if (!reading?.pullRequests) {
+    return null;
+  }
+
+  const repositoryId = reading.details?.repositoryId;
+
+  return repositoryId &&
+    reading.readable &&
+    !reading.transferred &&
+    !reading.details.incomplete &&
+    !readings.rejected.some(({ token }) => sameSecret(token, reading.token))
+    ? { ...reading.pullRequests, repositoryId }
+    : reading.pullRequests;
+}
+
 export function githubAccount(
   viewer: GithubViewer | null,
   connections: ReadonlyArray<GithubConnection>,

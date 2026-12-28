@@ -1,5 +1,7 @@
 import { summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 
+import { formerNames } from "./renamedRepositories.ts";
+
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -15,8 +17,8 @@ export function repositoryMatches(options: {
 
   if (
     query !== "" &&
-    ![options.repository.label, options.repository.name].some((name) =>
-      name.toLowerCase().includes(query),
+    ![options.repository.label, options.repository.name, ...formerNames(options.repository)].some(
+      (name) => name.toLowerCase().includes(query),
     )
   ) {
     return false;

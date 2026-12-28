@@ -9,6 +9,7 @@ import { menuTarget } from "./gridMenu.ts";
 import { cellRef, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
 import { sessionCell, type sessionByFolder } from "./GridSessions.ts";
 import { machineCell } from "./machineCell.ts";
+import { formerNames, rowKeys } from "./renamedRepositories.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
 import type { View } from "effect/ui";
@@ -59,6 +60,8 @@ export function RepositoryRow<R>(
   const { machines, rows, row, repository, selection, runs, pinned, area, drag } = options;
   const dragged = drag?.id === repository.key;
   const host = gitHost(repository.identity);
+  const aliases = rowKeys(repository).slice(1);
+  const previous = formerNames(repository).join(", ");
 
   const identity =
     repository.identity._tag === "Remote"
@@ -115,6 +118,9 @@ export function RepositoryRow<R>(
         type: "button",
         "data-cell": `${row}:${column}`,
         "data-selection": selectionKey(target),
+        "data-aliases": aliases.length
+          ? aliases.map((key) => selectionKey({ ...target, repository: key })).join(" ")
+          : undefined,
         "aria-current": selected ? "true" : undefined,
       })
       .on("click", Message.Selected({ selection: target }));
@@ -153,6 +159,11 @@ export function RepositoryRow<R>(
                           "pointer-fine:select-text group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
                         )
                         .children(repository.label),
+                      previous &&
+                        h.span
+                          .class("line-clamp-2 text-xs font-normal wrap-anywhere text-ink-muted")
+                          .attr("title", previous)
+                          .children(`Formerly ${previous}`),
                     ),
                 ),
               h.button
