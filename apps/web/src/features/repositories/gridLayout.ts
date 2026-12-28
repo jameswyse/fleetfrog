@@ -150,7 +150,13 @@ export function gridLayout(options: typeof GridOptions.Type, drag: GroupDrag | n
     return dragged && target ? dropEdit(layout, dragged, target) : null;
   };
 
-  return { arrangement, pinnable, landing };
+  const allHidden =
+    hidden.size > 0 &&
+    !searching &&
+    filter !== "hidden" &&
+    fleet.repositories.every(({ key }) => hidden.has(key));
+
+  return { arrangement, pinnable, landing, allHidden };
 }
 
 export const LayoutError = Schema.Union([

@@ -145,27 +145,30 @@ export const RepositoryActionMenu = Html.component({
     view: (h, { open, pending, error, placementError }) => {
       const { fleet, repository } = h.props;
 
-      const layout = AsyncResult.isSuccess(h.queries.layout)
-        ? rowLayout(h.queries.layout.value, fleet.repositories)
-        : null;
+      const layout =
+        open && AsyncResult.isSuccess(h.queries.layout)
+          ? rowLayout(h.queries.layout.value, [repository])
+          : null;
 
       const busy = pending || h.isRunning(EditGrid);
       const current = layout && groupOf(layout, repository);
       const { key } = repository;
 
-      const actions = repositoryActions(
-        h,
-        { fleet, repository, layout },
-        {
-          onFetch: Message.RequestedFetch(),
-          onPull: Message.Opened({ dialog: { action: "Pull", repository: key } }),
-          onClone: Message.Opened({
-            dialog: { action: "Clone", repository: h.props.cloneFrom ?? key },
-          }),
-          onCreateGroup: Message.RequestedGroup(),
-          onPlace: (edit) => Message.ChosePlacement({ edit }),
-        },
-      );
+      const actions =
+        open &&
+        repositoryActions(
+          h,
+          { fleet, repository, layout },
+          {
+            onFetch: Message.RequestedFetch(),
+            onPull: Message.Opened({ dialog: { action: "Pull", repository: key } }),
+            onClone: Message.Opened({
+              dialog: { action: "Clone", repository: h.props.cloneFrom ?? key },
+            }),
+            onCreateGroup: Message.RequestedGroup(),
+            onPlace: (edit) => Message.ChosePlacement({ edit }),
+          },
+        );
 
       return Menu(h, {
         key: "actions",
@@ -176,7 +179,7 @@ export const RepositoryActionMenu = Html.component({
         onOpenChange: (next) => Message.ChangedOpen({ open: next }),
         triggerClass: moreButtonClass,
         trigger: [Icon(h, Ellipsis)],
-        content: !open
+        content: !actions
           ? []
           : [
               actionButton(h, actions.fetch, { busy, progress: pending ? "Starting…" : null }),

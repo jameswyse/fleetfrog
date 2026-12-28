@@ -9,6 +9,7 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { keepTextMenu } from "#/ui/keepTextMenu.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -22,6 +23,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import {
   checkout,
   checkoutWith,
+  featureCheckout,
   mainGit,
   fleet,
   machine,
@@ -127,6 +129,31 @@ test("machine columns follow the saved order, skip hidden machines and include n
   assert.equal(scene.query(Locator.attr("data-cell", "0:4")), undefined);
 });
 
+test("a Sessions cell opens the folder shown for its latest session", () => {
+  const latest = {
+    session: SessionId.make("45c6a138-eee9-4322-a4bd-b2ca28531175"),
+    machine: machine.id,
+    folder: featureCheckout.path,
+    activeAt: featureCheckout.scannedAt,
+    tool: "codex",
+    title: "Repair the valve",
+  } as const;
+
+  const scene = startGrid({ ...props, sessionOwner: "owner" }).loaded("sessions", {
+    _tag: "Ready",
+    value: [latest],
+  });
+
+  assert(scene.query(Locator.text(latest.title)));
+  const target = { ...selection, path: latest.folder };
+  scene.click(cell).emitted({ _tag: "Selected", selection: target });
+  scene.props({ ...props, sessionOwner: "owner", selection });
+  scene
+    .keydown(Locator.attr("data-cell", "0:0"), "ArrowRight")
+    .expectDefaultPrevented()
+    .emitted({ _tag: "Selected", selection: target });
+});
+
 test("clicking selects a checkout and arrow keys change the current selection", () => {
   const scene = startGrid(props);
   scene.click(cell).emitted({ _tag: "Selected", selection });
@@ -213,7 +240,7 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
   assert(scene.query(shop));
   scene.props({ ...props, layout: grouped, query: "nothing" });
   assert(scene.query(Locator.text('No repositories match "nothing".')));
-  scene.click(button("Show all repositories")).emitted({ _tag: "ShowedAll" });
+  scene.click(button("Show all repositories")).emitted({ _tag: "ResetFilters", hidden: false });
 });
 
 const headingId = (id: string) => Object.values(draggedHeading(id))[0] ?? "";
@@ -509,6 +536,15 @@ test("a missing checkout distinguishes first scan, absence, offline results and 
   });
   assert(scene.query(Locator.text("Fetching")));
   assert.equal(scene.query(Locator.text("Clone failed")), undefined);
+});
+
+test("an empty grid offers to show hidden repositories after hiding the last row", () => {
+  for (const base of [defaultRepositoryLayout, layout]) {
+    const scene = startGrid({ ...props, layout: base });
+    scene.props({ ...props, layout: { ...base, hidden: [repository.key] } });
+    assert(scene.query(Locator.text("All repositories are hidden.")));
+    scene.click(button("Show hidden repositories")).emitted({ _tag: "ResetFilters", hidden: true });
+  }
 });
 
 test("a fleet without repositories is only waiting until its machines have been searched", () => {

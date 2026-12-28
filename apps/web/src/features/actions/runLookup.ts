@@ -13,7 +13,7 @@ interface CheckoutTarget {
 
 interface CloneTarget {
   readonly machineId: Machine["id"];
-  readonly repositoryKey: RepositoryKey;
+  readonly repositoryKeys: readonly RepositoryKey[];
 }
 
 function actsOn(run: ActionRun, target: CheckoutTarget) {
@@ -30,7 +30,8 @@ function clones(run: ActionRun, target: CloneTarget) {
   return (
     run.request._tag === "Clone" &&
     run.machineId === target.machineId &&
-    run.repositoryKey === target.repositoryKey
+    run.repositoryKey !== null &&
+    target.repositoryKeys.includes(run.repositoryKey)
   );
 }
 

@@ -14,10 +14,9 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { Glyph, problemTones, problemWords } from "../CellContent.ts";
-import { cellFor } from "../cellSummary.ts";
+import { cellFor, checkoutKey } from "../cellSummary.ts";
 import { fleetPullRequests } from "../githubSummary.ts";
 import { selectionKey } from "../RepositorySelection.ts";
 import { PanelHeader } from "./PanelHeader.ts";
@@ -67,9 +66,7 @@ function CellRow<M>(
   },
 ) {
   const selection = {
-    repository: item.repository.github?.repositoryId
-      ? repositoryKey(item.cell.primary.checkout.identity)
-      : item.repository.key,
+    repository: checkoutKey(item.repository, item.cell.primary),
     machine: item.machine.id,
   };
 

@@ -51,7 +51,7 @@ import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export const GridEvents = {
   Selected: { selection: RepositorySelection },
-  ShowedAll: {},
+  ResetFilters: { hidden: Schema.Boolean },
 };
 
 const Events = UiSchema.TaggedEnum(GridEvents);
@@ -70,6 +70,16 @@ const saveLayout = (edit: typeof GridEdit.Type, fleet: (typeof GridOptions.Type)
       onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
     }),
   );
+
+function emptyMessage(query: string, allHidden: boolean) {
+  if (allHidden) {
+    return "All repositories are hidden.";
+  }
+
+  return query.trim() === ""
+    ? "No repositories match."
+    : `No repositories match "${query.trim()}".`;
+}
 
 function managedSection(dialog: typeof GridDialog.Type) {
   switch (dialog.action) {
@@ -153,7 +163,7 @@ export const RepositoryGrid = Html.component({
     update: {
       Selected: ($, { selection }) => $.emit(Events.Selected({ selection })),
       ChangedDensity: ($, { compact }) => $.evolve({ compact }),
-      ShowedAll: ($) => $.emit(Events.ShowedAll()),
+      ResetFilters: ($, { hidden }) => $.emit(Events.ResetFilters({ hidden })),
       Navigated: ($, { selection }) => {
         if (selection === null) {
           return $.model;
@@ -244,9 +254,9 @@ export const RepositoryGrid = Html.component({
           return next;
         }
 
-        const { arrangement } = gridLayout($.props, null);
+        const { arrangement, allHidden } = gridLayout($.props, null);
 
-        if (arrangement.sections.length === 0) {
+        if (allHidden || arrangement.sections.length === 0) {
           return next.run(
             $.props.fleet.repositories.length === 0
               ? HtmlCommand.focus(noRepositories, () => Component.noop)
@@ -285,7 +295,7 @@ export const RepositoryGrid = Html.component({
 
       const machines = shownMachines(fleet.machines, h.props.columns);
 
-      const { arrangement, pinnable, landing } = gridLayout(h.props, drag);
+      const { arrangement, pinnable, landing, allHidden } = gridLayout(h.props, drag);
       const landingOn = landing(drag?.over ?? null) === null ? null : drag;
       const managed = dialog === null || dialog.action === "Choose" ? null : managedSection(dialog);
       const rows = visibleRows(arrangement);
@@ -343,21 +353,24 @@ export const RepositoryGrid = Html.component({
                 ),
               ),
           ),
+        (allHidden || arrangement.sections.length === 0) &&
+          fleet.repositories.length > 0 &&
+          h.div
+            .class("flex flex-col items-center gap-3 py-16 text-sm text-ink-muted")
+            .children(
+              h.p
+                .ref(noMatches)
+                .attrs({ tabindex: "-1", dir: "auto" })
+                .class("max-w-full px-4 text-center wrap-anywhere")
+                .children(emptyMessage(query, allHidden)),
+              Button(h, { onPress: Message.ResetFilters({ hidden: allHidden }) }).children(
+                allHidden ? "Show hidden repositories" : "Show all repositories",
+              ),
+            ),
         arrangement.sections.length === 0
-          ? fleet.repositories.length > 0 &&
-              h.div.class("flex flex-col items-center gap-3 py-16 text-sm text-ink-muted").children(
-                h.p
-                  .ref(noMatches)
-                  .attrs({ tabindex: "-1", dir: "auto" })
-                  .class("max-w-full px-4 text-center wrap-anywhere")
-                  .children(
-                    query.trim() === ""
-                      ? "No repositories match."
-                      : `No repositories match "${query.trim()}".`,
-                  ),
-                Button(h, { onPress: Message.ShowedAll() }).children("Show all repositories"),
-              )
+          ? null
           : h.div
+              .key("repository-grid")
               .attr(keepsPlace, "")
               .attr("data-preview-grid", "")
               .attrs({ "data-compact": headings ? "" : undefined })

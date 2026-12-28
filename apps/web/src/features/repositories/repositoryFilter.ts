@@ -17,9 +17,11 @@ export function repositoryMatches(options: {
 
   if (
     query !== "" &&
-    ![options.repository.label, options.repository.name, ...formerNames(options.repository)].some(
-      (name) => name.toLowerCase().includes(query),
-    )
+    ![
+      options.repository.label,
+      options.repository.name,
+      ...formerNames(options.repository, "path"),
+    ].some((name) => name.toLowerCase().includes(query))
   ) {
     return false;
   }

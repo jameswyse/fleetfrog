@@ -7,7 +7,7 @@ import { draggedClass, draggedItem, type GroupDrag } from "../groups/groupDrag.t
 import { cellFor } from "./cellSummary.ts";
 import { menuTarget } from "./gridMenu.ts";
 import { cellRef, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
-import { sessionCell, type sessionByFolder } from "./GridSessions.ts";
+import { latestSession, sessionCell, type sessionByFolder } from "./GridSessions.ts";
 import { machineCell } from "./machineCell.ts";
 import { formerNames, rowKeys } from "./renamedRepositories.ts";
 import { selectionKey } from "./RepositorySelection.ts";
@@ -97,18 +97,23 @@ export function RepositoryRow<R>(
 
       const next = rows[y];
 
+      if (!next || x < 0 || x > machines.length) {
+        return Message.Navigated({ selection: null });
+      }
+
+      const machine = machines[x - 1]?.id ?? null;
+
+      const session =
+        machine && options.sessions
+          ? latestSession(options.sessions, cellFor(next, machine)?.entries ?? [])
+          : undefined;
+
       return Message.Navigated({
-        selection:
-          next === undefined || x < 0 || x > machines.length
-            ? null
-            : {
-                repository: next.key,
-                machine: machines[x - 1]?.id ?? null,
-              },
+        selection: { repository: next.key, machine, ...(session && { path: session.folder }) },
       });
     };
 
-  function cellButton(column: number) {
+  function cellButton(column: number, path?: string) {
     const target = { repository: repository.key, machine: machines[column - 1]?.id ?? null };
 
     const selected =
@@ -125,7 +130,7 @@ export function RepositoryRow<R>(
           : undefined,
         "aria-current": selected ? "true" : undefined,
       })
-      .on("click", Message.Selected({ selection: target }));
+      .on("click", Message.Selected({ selection: path ? { ...target, path } : target }));
   }
 
   return h.tr
@@ -196,6 +201,10 @@ export function RepositoryRow<R>(
         ),
       machines.map((machine, index) => {
         const cell = cellFor(repository, machine.id);
+
+        const session =
+          cell && options.sessions ? latestSession(options.sessions, cell.entries) : undefined;
+
         const offline = machine.connection._tag === "Offline";
         const background = rowSelected ? "bg-accent-soft" : columnBackground(machine);
 
@@ -205,14 +214,14 @@ export function RepositoryRow<R>(
             `h-px border-b border-line p-0 align-middle ${cell === null || cell.problem === null ? background : "bg-danger-soft"}`,
           )
           .children(
-            cellButton(index + 1)
+            cellButton(index + 1, session?.folder)
               .on("keydown", moveFrom(index + 1), { preventDefault: true })
               .class(
                 `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset aria-[current=true]:focus-visible:ring-4 ${offline ? "opacity-75" : ""}`,
               )
               .children(
                 cell && options.sessions
-                  ? sessionCell(h, options.sessions, cell.entries)
+                  ? sessionCell(h, options.sessions, cell.entries, session)
                   : machineCell(h, {
                       repository,
                       machine,

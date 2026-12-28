@@ -9,7 +9,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
 import { CellContent } from "../CellContent.ts";
-import { cellFor } from "../cellSummary.ts";
+import { cellFor, checkoutKey } from "../cellSummary.ts";
 import { githubSummary } from "../githubSummary.ts";
 import { originalRepositories } from "../renamedRepositories.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
@@ -130,7 +130,7 @@ export function AcrossMachines<M>(
               if (cell === null) {
                 const cloning = activeCloneFor(runs, {
                   machineId: machine.id,
-                  repositoryKey: repository.key,
+                  repositoryKeys: names.map(({ key }) => key),
                 });
 
                 return h.li
@@ -162,7 +162,13 @@ export function AcrossMachines<M>(
               return h.li.key(machine.id).children(
                 h.button
                   .attr("type", "button")
-                  .on("click", onSelect({ repository: repository.key, machine: machine.id }))
+                  .on(
+                    "click",
+                    onSelect({
+                      repository: checkoutKey(repository, cell.primary),
+                      machine: machine.id,
+                    }),
+                  )
                   .class(
                     `block w-full px-3 py-2.5 text-start hover:bg-fill ${cell.problem === null ? "" : "bg-danger-soft"}`,
                   )

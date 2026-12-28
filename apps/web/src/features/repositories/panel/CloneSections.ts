@@ -25,6 +25,7 @@ import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, latestCloneFor } from "../../actions/runLookup.ts";
 import { showsResult } from "../../actions/shownResult.ts";
 import { StartBatch, startBatch, batchResults } from "../../actions/StartBatch.ts";
+import { rowFor, rowKeys } from "../renamedRepositories.ts";
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { focusPanel } from "./PanelHeader.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
@@ -240,7 +241,12 @@ export const CloneSections = Html.component({
   view: (h) => {
     const { fleet, repository, machine } = h.props;
     const runs = runsOf(h.queries.runs);
-    const target = { machineId: machine.id, repositoryKey: repository.key };
+
+    const target = {
+      machineId: machine.id,
+      repositoryKeys: rowKeys(rowFor(fleet, repository.key) ?? repository),
+    };
+
     const cloning = activeCloneFor(runs, target);
     const last = latestCloneFor(runs, target);
 

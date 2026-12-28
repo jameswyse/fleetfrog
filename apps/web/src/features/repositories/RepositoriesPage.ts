@@ -25,7 +25,7 @@ import { savedColumns, saveColumns } from "./machineColumns.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
-import { copyOnMachine, renamedRepositories, rowFor, rowLayout } from "./renamedRepositories.ts";
+import { gridSelection, renamedRepositories, rowFor, rowLayout } from "./renamedRepositories.ts";
 import { repositoryFleet } from "./repositoryFleet.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
@@ -50,7 +50,7 @@ function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, ne
 const Message = UiSchema.TaggedEnum({
   ...ToolbarEvents,
   Saved: { state: SaveState },
-  ShowedAll: {},
+  ResetFilters: { hidden: Schema.Boolean },
   Opened: {
     selection: RepositorySelection,
     summarySection: Schema.NullOr(Schema.String),
@@ -194,11 +194,12 @@ export const RepositoriesPage = Html.component({
         );
       },
       Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("grid", state)),
-      ShowedAll: ($) =>
+      ResetFilters: ($, { hidden }) =>
         $.run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined, filter: undefined }).pipe(
-            Command.asNoop,
-          ),
+          Router.patchSearch(AppRoute, $.props.route, {
+            q: undefined,
+            filter: hidden ? "hidden" : undefined,
+          }).pipe(Command.asNoop),
           HtmlCommand.focus(pageHeading, () => Component.noop),
         ),
       Opened: ($, { selection, summarySection }) =>
@@ -210,7 +211,7 @@ export const RepositoriesPage = Html.component({
               {
                 repo: selection.repository,
                 machine: selection.machine ?? undefined,
-                path: undefined,
+                path: selection.path,
               },
               { history: $.props.route.search.repo === undefined ? "push" : "replace" },
             ).pipe(Command.asNoop),
@@ -423,10 +424,10 @@ export const RepositoriesPage = Html.component({
                   onEmit: {
                     Selected: (event) =>
                       Message.Opened({
-                        selection: copyOnMachine(fleet, event.selection),
+                        selection: gridSelection(fleet, event.selection),
                         summarySection: null,
                       }),
-                    ShowedAll: () => Message.ShowedAll(),
+                    ResetFilters: Message.ResetFilters,
                   },
                 }),
               ),
@@ -444,7 +445,7 @@ export const RepositoriesPage = Html.component({
             onEmit: {
               Selected: ({ repository, machine, summarySection = null }) =>
                 Message.Opened({
-                  selection: copyOnMachine(fleet, { repository, machine }),
+                  selection: { repository, machine },
                   summarySection,
                 }),
               ChoseTab: Message.ChoseTab,

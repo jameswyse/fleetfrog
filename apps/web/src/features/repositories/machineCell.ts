@@ -2,6 +2,7 @@ import { RunActivity } from "../actions/RunActivity.ts";
 import { activeRunOn, unfinishedCloneFor } from "../actions/runLookup.ts";
 import { CellContent } from "./CellContent.ts";
 import { cellFor } from "./cellSummary.ts";
+import { rowKeys } from "./renamedRepositories.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -44,7 +45,7 @@ export function machineCell<M>(
 
   const clone = unfinishedCloneFor(runs, {
     machineId: machine.id,
-    repositoryKey: repository.key,
+    repositoryKeys: rowKeys(repository),
   });
 
   if (clone === undefined) {

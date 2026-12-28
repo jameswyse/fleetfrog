@@ -1,6 +1,8 @@
 import { pullRequestGroups } from "@fleetfrog/protocol/domain/github";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import { cellFor, checkoutKey } from "./cellSummary.ts";
+
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
@@ -88,7 +90,7 @@ export function gridAliases(repositories: readonly Repository[]) {
   return aliases.length ? { aliases } : {};
 }
 
-export function formerNames(repository: Repository) {
+export function formerNames(repository: Repository, format: "name" | "path" = "name") {
   if (!repository.github?.repositoryId) {
     return [];
   }
@@ -99,7 +101,9 @@ export function formerNames(repository: Repository) {
     checkout: { identity },
   } of repository.checkouts) {
     if (identity._tag === "Remote" && repositoryKey(identity) !== repository.key) {
-      names.add(identity.path.slice(identity.path.indexOf("/") + 1));
+      names.add(
+        format === "path" ? identity.path : identity.path.slice(identity.path.indexOf("/") + 1),
+      );
     }
   }
 
@@ -183,20 +187,20 @@ export function cloneRepository(fleet: RepositoryFleet, key: RepositoryKey) {
   return source && row ? { ...source, checkouts: row.checkouts } : null;
 }
 
-export function copyOnMachine(fleet: RepositoryFleet, selection: RepositorySelection) {
+export function gridSelection(fleet: RepositoryFleet, selection: RepositorySelection) {
   if (!fleet.originals || selection.machine === null) {
     return selection;
   }
 
-  const row = rowFor(fleet, selection.repository);
+  const row = fleet.repositories.find(({ key }) => key === selection.repository);
+  const cell = row && cellFor(row, selection.machine);
 
-  const copies =
-    row &&
-    originalRepositories(fleet, row).filter((repo) =>
-      repo.checkouts.some(({ machineId }) => machineId === selection.machine),
-    );
+  if (!row || !cell) {
+    return selection;
+  }
 
-  const copy = copies?.find(({ key }) => key === selection.repository) ?? copies?.[0];
+  const selected =
+    cell.entries.find(({ checkout }) => checkout.path === selection.path) ?? cell.primary;
 
-  return copy ? { ...selection, repository: copy.key } : selection;
+  return { ...selection, repository: checkoutKey(row, selected) };
 }

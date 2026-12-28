@@ -38,7 +38,7 @@ export const GridDialog = Schema.Union([GroupAction, RepositoryDialog, SectionBa
 
 export const GridMessage = UiSchema.TaggedEnum({
   Selected: { selection: RepositorySelection },
-  ShowedAll: {},
+  ResetFilters: { hidden: Schema.Boolean },
   ChangedDensity: { compact: Schema.Boolean },
   Navigated: { selection: Schema.NullOr(RepositorySelection) },
   Dragged: { event: DragEvent },

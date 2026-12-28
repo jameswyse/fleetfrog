@@ -1,4 +1,5 @@
 import { problemOf, summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { pullRequestFor } from "./githubSummary.ts";
 
@@ -82,6 +83,10 @@ export function summariseCell(
     ).size,
     problem: problemOf(summaries),
   };
+}
+
+export function checkoutKey(repository: Repository, entry: MachineCheckout) {
+  return repository.github?.repositoryId ? repositoryKey(entry.checkout.identity) : repository.key;
 }
 
 export function cellFor(repository: Repository, machineId: MachineId): CellSummary | null {
