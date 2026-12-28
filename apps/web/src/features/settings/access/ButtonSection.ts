@@ -84,7 +84,7 @@ export const ButtonSection = Html.component({
           h.div.class("flex flex-wrap items-center gap-x-6 gap-y-4 px-5 py-4 max-xs:px-3").children(
             h.div
               .attr("aria-hidden", "true")
-              .class(providerClass + " pointer-events-none max-w-72")
+              .class(providerClass + " pointer-events-none max-w-72 wrap-anywhere")
               .children(ProviderButtonContent(h, { name, icon: icon?.id ?? null })),
             h.div.class("min-w-0 flex-1 basis-64 space-y-3").children(
               h.p

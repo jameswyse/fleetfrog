@@ -21,6 +21,7 @@ import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
 import type { AdminSetting } from "@fleetfrog/protocol/dashboard/adminSettings";
 import type { ApprovalInput } from "@fleetfrog/protocol/dashboard/settingApproval";
 
+import type { ProviderApproval } from "../auth/oidcSignIn.ts";
 import type { Owner } from "../client/clientAuthenticationLive.ts";
 import type { RecordChange } from "../settings/changeSettings.ts";
 
@@ -55,6 +56,7 @@ export const prepareAdminSetting = Effect.gen(function* () {
     login: string | null,
     input: ApprovalInput,
     record: RecordChange<never>,
+    approval: ProviderApproval,
   ) {
     const { owner, sessionHash } = caller;
 
@@ -143,7 +145,7 @@ export const prepareAdminSetting = Effect.gen(function* () {
       case "DeleteUser":
         return {
           save: users
-            .prepareRemoval(change.input.userId)
+            .prepareRemoval(change.input.userId, input.id)
             .pipe(
               Effect.flatMap(({ finish }) =>
                 sql.afterCommit(
@@ -192,7 +194,7 @@ export const prepareAdminSetting = Effect.gen(function* () {
           save: auth.modifyEffect((latest) =>
             Effect.gen(function* () {
               yield* accounts.setPasswordHash({ userId: owner, passwordHash });
-              const self = yield* accounts.find(owner);
+              const self = yield* accounts.find(owner).pipe(Effect.flatMap(accounts.describe));
               yield* record({
                 _tag: "AccountChanged",
                 userId: owner,
@@ -253,9 +255,7 @@ export const prepareAdminSetting = Effect.gen(function* () {
             }),
         };
 
-        return {
-          save: (yield* prepareOidc(patch, Effect.succeed(actor), record)).save.pipe(Effect.asVoid),
-        };
+        return yield* prepareOidc(patch, Effect.succeed(actor), record, approval);
       }
 
       default:

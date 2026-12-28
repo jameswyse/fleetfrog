@@ -147,6 +147,7 @@ export const adminSettings = Effect.gen(function* () {
         area === "users"
           ? {
               self: owner,
+              passwords,
               users: saved.records.map((record) => visible(record, saved.settings)),
               manage: origin + "/settings/authentication/users",
             }
@@ -182,7 +183,7 @@ export const adminSettings = Effect.gen(function* () {
       ) => ({ name, target, revision: version, values, problem, facts });
 
       if (change._tag === "PairMachine") {
-        return result("new", revisionOf("pairing", pairing));
+        return result(revisionOf("new", change.input), revisionOf("pairing", pairing));
       }
 
       if (
@@ -232,7 +233,7 @@ export const adminSettings = Effect.gen(function* () {
               );
 
         return result(
-          machineId,
+          change._tag === "SetSessionCollection" ? machineId + "/" + change.input.tool : machineId,
           version,
           { host },
           same ? "Collection already has this setting." : null,
@@ -257,13 +258,18 @@ export const adminSettings = Effect.gen(function* () {
 
       if (change._tag === "CreateUser") {
         const taken = records.some((r) => r.email === change.input.email);
+        const needsPassword = settings.passwords && !change.input.setPassword;
+
+        const problem = needsPassword
+          ? "Set setPassword to true so the admin can enter a password."
+          : null;
 
         return result(
           revision("create", change.input.email),
           usersRevision,
           {},
-          taken ? "A user already has this email address." : null,
-          taken,
+          taken ? "A user already has this email address." : problem,
+          [taken, needsPassword],
         );
       }
 
@@ -381,21 +387,25 @@ export const adminSettings = Effect.gen(function* () {
           const identityChanged =
             !old || old.issuerUrl !== next.issuerUrl || old.clientId !== next.clientId;
 
-          const turnsOffProvider =
-            settings.provider &&
-            (identityChanged || next.replaceSecret || old.requiredGroup !== next.requiredGroup);
+          const accessChanged =
+            identityChanged || next.replaceSecret || old.requiredGroup !== next.requiredGroup;
 
           const problem =
             identityChanged && !next.replaceSecret
               ? "Set replaceSecret to true so the admin can enter a new client secret."
-              : turnsOffProvider
+              : settings.provider && accessChanged
                 ? lockoutReason(settings, self, "provider", { tailscaleAvailable })
                 : null;
 
           return result(
             change._tag,
             signInRevision,
-            { provider: old && Struct.omit(old, ["clientSecret"]), turnsOffProvider },
+            {
+              provider: old && Struct.omit(old, ["clientSecret"]),
+              ...((!settings.provider || accessChanged) && {
+                providerSignIn: settings.provider ? ("Replace" as const) : ("Enable" as const),
+              }),
+            },
             problem,
             [old, settings.provider, problem],
           );

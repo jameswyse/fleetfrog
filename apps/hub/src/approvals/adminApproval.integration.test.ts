@@ -154,6 +154,12 @@ test(
         features: { sessions: true, repositories: true },
       });
 
+      const other = yield* ask("pairing", "PairMachine", {
+        purpose: "server",
+        features: { sessions: true, repositories: true },
+      });
+
+      assert(id !== other.id);
       const first = yield* approve({ id, revision, tokenHash });
       assert(first._tag === "Finished" && first.pairing);
       const repeat = yield* approve({ id, revision, tokenHash });
@@ -208,6 +214,12 @@ test(
       const machineId = hub.machineId;
       const get = () => hub.machines.find(machineId);
 
+      const claude = yield* ask("machines", "SetSessionCollection", {
+        machineId,
+        tool: "claude-code",
+        enabled: false,
+      });
+
       for (const enabled of [false, true]) {
         const request = yield* ask("machines", "SetSessionCollection", {
           machineId,
@@ -215,6 +227,7 @@ test(
           enabled,
         });
 
+        assert(request.id !== claude.id);
         assert.equal(
           (yield* get()).sessionCollection.find((c) => c.tool === "codex")?.enabled,
           !enabled,
@@ -258,7 +271,7 @@ test(
       assert.equal((yield* page.approve(disable.id, disable.revision))._tag, "Waiting");
       assert((yield* hub.auth.current).provider);
 
-      const create = yield* ask("users", "CreateUser", { ...identity, setPassword: false });
+      const create = yield* ask("users", "CreateUser", { ...identity, setPassword: true });
       yield* hub.sql`update users set role='user'`;
       assert.equal((yield* page.approve(create.id, create.revision))._tag, "Waiting");
       yield* hub.sql`update users set role='admin'`;
@@ -296,10 +309,10 @@ test(
   "only the approver supplies OpenID Connect credentials and activation stays with a person",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, ask, run, read, approve, page } = yield* setup;
+      const { hub, ask, run, read, approve, page, owner, allow } = yield* setup;
 
       const provider = yield* Effect.acquireRelease(
-        Effect.promise(() => startIdentityProvider("provider@e2e.example.test")),
+        Effect.promise(() => startIdentityProvider("owner@example.test")),
         (site) => Effect.promise(site.close),
       );
 
@@ -334,12 +347,75 @@ test(
       assert.match(waiting(yield* page.show(id)).findings, { changedSinceAsked: false });
       assert.equal((yield* Effect.flip(approve({ id, revision })))._tag, "SettingRejected");
       const credential = Redacted.make(provider.clientSecret);
-      const answer = yield* approve({ id, revision, credential });
+
+      const begin = Effect.fnUntraced(function* (request: { id: string; revision: string }) {
+        const answer = waiting(
+          yield* approve({ id: request.id, revision: request.revision, credential }),
+        );
+
+        const setupId = answer.providerSetup;
+        assert(setupId);
+        assert(!JSON.stringify(answer).includes(provider.clientSecret));
+        assert.equal(waiting(yield* page.show(request.id)).providerSetup, undefined);
+
+        const start = yield* Effect.promise(() =>
+          fetch(hub.url + "/auth/oidc/activate?setup=" + setupId, {
+            method: "POST",
+            headers: { cookie: owner },
+            redirect: "manual",
+          }),
+        );
+
+        const location = start.headers.get("location");
+        const state = start.headers.get("set-cookie")?.split(";")[0];
+        assert(location && state);
+        const redirect = yield* Effect.promise(() => fetch(location, { redirect: "manual" }));
+        const callback = redirect.headers.get("location");
+        assert(callback && callback.startsWith(hub.url + "/auth/oidc/callback?"));
+
+        return () =>
+          Effect.promise(async () =>
+            (
+              await fetch(callback, {
+                headers: { cookie: owner + "; " + state },
+                redirect: "manual",
+              })
+            ).headers.get("location"),
+          );
+      });
+
+      const declined = yield* begin({ id, revision });
+      assert.equal((yield* page.decline(id))._tag, "Declined");
+      assert.equal(yield* declined(), "/settings/authentication?failure=Expired");
+      assert.equal((yield* page.show(id))._tag, "Declined");
+      const retry = yield* ask("sign-in", "SetOidcSettings", settings);
+      const revoked = yield* begin(retry);
+      assert.equal((yield* hub.auth.current).oidc, null);
+      assert.equal(
+        (yield* hub.rpc(owner, { ...allow, revision: 2, settingsWrite: false })).outcome,
+        "Success",
+      );
+      assert.equal(yield* revoked(), "/settings/authentication?failure=Expired");
+      assert.equal((yield* hub.auth.current).oidc, null);
+      assert.equal((yield* page.show(retry.id))._tag, "Waiting");
+      assert.equal((yield* hub.rpc(owner, { ...allow, revision: 3 })).outcome, "Success");
+      const finish = yield* begin(retry);
+      assert.equal(yield* finish(), "/settings/authentication");
+      const answer = yield* page.show(retry.id);
       assert.equal(answer._tag, "Finished");
       const current = yield* hub.auth.current;
-      assert.equal(current.provider, false);
+      assert.equal(current.provider, true);
       assert.equal(current.oidc?.adminGroup, null);
       assert(current.oidc?.clientSecret === provider.clientSecret);
+
+      const rename = yield* ask("sign-in", "SetOidcSettings", {
+        ...settings,
+        providerName: "Garden ID",
+        replaceSecret: false,
+      });
+
+      assert.equal((yield* page.approve(rename.id, rename.revision))._tag, "Finished");
+      assert.equal((yield* hub.auth.current).oidc?.providerName, "Garden ID");
 
       const visible = JSON.stringify([
         answer,
@@ -410,6 +486,11 @@ test(
       assert.equal((yield* hub.sql`select 1 from projects where owner=${user.id}`).length, 0);
       assert.equal((yield* hub.users.find(user.id)).role, "user");
       assert.deepEqual(yield* page.approve(deletion.id, deletion.revision), result);
+      yield* hub.sql`delete from retained_user`;
+      const retry = yield* ask("users", "DeleteUser", { userId: user.id, deleteUser: true });
+      assert.match(yield* page.approve(retry.id, retry.revision), { _tag: "Finished", done: 1 });
+      assert.deepEqual(yield* page.show(deletion.id), result);
+      assert.match((yield* read("requests")).current, [{ state: "Done" }, { state: "Failed" }]);
     }),
   ),
 );
@@ -442,6 +523,38 @@ test(
           }),
         ))._tag,
         "InvalidAction",
+      );
+    }),
+  ),
+);
+
+test(
+  "a new user needs a password whenever password sign-in is on",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, ask, run, page } = yield* setup;
+      const input = { ...identity, setPassword: false };
+      assert.equal((yield* Effect.flip(run("users", "CreateUser", input)))._tag, "InvalidAction");
+      yield* hub.auth.update((settings) => ({ ...settings, passwords: false, provider: true }));
+      const pending = yield* ask("users", "CreateUser", input);
+      yield* hub.auth.update((settings) => ({ ...settings, passwords: true }));
+      assert.equal((yield* page.approve(pending.id, pending.revision))._tag, "Waiting");
+    }),
+  ),
+);
+
+test(
+  "turning on passwords records the name the provider shows",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, ask, approve } = yield* setup;
+      yield* hub.auth.update((settings) => ({ ...settings, passwords: false, provider: true }));
+      yield* hub.sql`update users set oidc_issuer='https://provider.example.test', oidc_subject='subject', provider_name='Garden owner'`;
+      const { id, revision } = yield* ask("sign-in", "EnablePasswords", { enablePasswords: true });
+      yield* approve({ id, revision, credential: Redacted.make("orchard-account-passphrase") });
+      assert.deepEqual(
+        yield* hub.sql`select event_json::json->>'name' as name from hub_events where event_json::json->>'_tag'='AccountChanged'`,
+        [{ name: "Garden owner" }],
       );
     }),
   ),

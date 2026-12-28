@@ -5,6 +5,8 @@ import path from "node:path";
 import { expect } from "e2e";
 import { Schema } from "effect";
 
+import { owner } from "../../tools/e2e/environment.ts";
+import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
 import { button, createOwnerTest, testOwner } from "./testOwner.ts";
@@ -593,6 +595,50 @@ testOwner(
 
       expect(state.current[0]?.state).toBe("Done");
     } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an admin approves OpenID Connect by signing in through the proposed provider",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+    const provider = await startIdentityProvider(owner.email);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "sign-in" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "SetOidcSettings",
+          revision,
+          input: {
+            providerName: "Garden",
+            issuerUrl: provider.issuer,
+            clientId: "fleetfrog-e2e",
+            requiredGroup: null,
+            replaceSecret: true,
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await screen.getByLabel("Client secret", { exact: true }).fill(provider.clientSecret);
+      await button(screen, "Approve and sign in").click();
+      await expect(
+        screen.getByRole("switch", { name: "OpenID Connect", exact: true }),
+      ).toBeChecked();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await provider.close();
       await client.close();
     }
   },

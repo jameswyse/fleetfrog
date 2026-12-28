@@ -230,6 +230,7 @@ export const Approval = Schema.TaggedUnion({
   Missing: {},
   Waiting: {
     ...asked,
+    providerSetup: Schema.optionalKey(Schema.String),
     reason: Schema.NullOr(Schema.String),
     requestedAt: Schema.DateTimeUtc,
     expiresAt: Schema.DateTimeUtc,

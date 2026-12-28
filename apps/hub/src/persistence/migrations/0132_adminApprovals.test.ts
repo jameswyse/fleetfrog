@@ -1,29 +1,50 @@
+import { randomUUID } from "node:crypto";
+
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { databaseMigration } from "../migrationHistory.ts";
+import { findRequest } from "../../approvals/approvalRequests.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+
+const owner = UserId.make(randomUUID());
+const client = randomUUID();
+const item = randomUUID();
+const request = randomUUID();
 
 const upgrade = upgradedTestDatabase(
   "0132_adminApprovals",
   Effect.gen(function* () {
-    const previous = yield* databaseMigration;
-    assert(previous !== null && previous < 132);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`insert into users(id,email,display_name,role,created_at)
+      values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+    yield* sql`insert into project_grants(id,owner,token_hash,access,label,fleet_actions)
+      values (${client},${owner},${randomUUID()},'edit','Workshop',false)`;
+    yield* sql`insert into approval_requests
+        (id,owner,client,action,target,name,input_json,seen_json,asked_revision,expires_at)
+      values (${request},${owner},${client},'DeleteLibraryItem',${item},'Orchard',${JSON.stringify({ item })},'["1"]','first',
+        now()+'1 hour'::interval)`;
   }),
 );
 
 test(
-  "upgrading records the compatibility boundary for admin approvals",
+  "the user deletion migration preserves earlier approval requests",
   liveEffect(() =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      assert.deepEqual(
-        yield* sql`select name from effect_sql_migrations where migration_id = 132`,
-        [{ name: "adminApprovals" }],
-      );
-    }).pipe(Effect.provide(upgrade)),
+    findRequest(owner, request).pipe(
+      Effect.map((found) =>
+        assert.match(found, {
+          action: "DeleteLibraryItem",
+          name: "Orchard",
+          input_json: { item },
+          seen_json: ["1"],
+          permitted: true,
+          decision: null,
+        }),
+      ),
+      Effect.provide(upgrade),
+    ),
   ),
 );

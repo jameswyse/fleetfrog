@@ -75,7 +75,7 @@ export const ManagedUser = Schema.Struct({
 export const AdminReview = {
   user: Schema.optionalKey(ManagedUser),
   provider: Schema.optionalKey(Schema.NullOr(OidcSummary)),
-  turnsOffProvider: Schema.optionalKey(Schema.Boolean),
+  providerSignIn: Schema.optionalKey(Schema.Literals(["Enable", "Replace"])),
   host: Schema.optionalKey(
     Schema.Struct({
       name: Schema.String,

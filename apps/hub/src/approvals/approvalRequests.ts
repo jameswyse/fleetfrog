@@ -219,14 +219,16 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
 const deletion = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const projects = yield* Effect.serviceOption(ProjectStore);
-  const removing = Option.isSome(projects) ? [...projects.value.removing] : [];
+
+  const removing = Option.isSome(projects)
+    ? [...projects.value.removing.values()].filter((id) => id !== null)
+    : [];
 
   return sql`case when r.action='DeleteProject' then
     (select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
       where p.owner=r.owner and p.project_id=r.target)
     when r.action='ChangeSettings' and r.target like 'DeleteUser/%' then
-    (select case when u.id=any(${removing}::text[]) then 'Running' else 'Failed' end from users u
-      where u.id=split_part(r.target,'/',2))
+    case when r.user_deleted then null when r.id=any(${removing}::text[]) then 'Running' else 'Failed' end
     end`;
 });
 

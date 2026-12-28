@@ -175,9 +175,9 @@ export const areas = [...new Set(Object.values(areaOf))];
 
 const help: Record<Area, string> = {
   users:
-    "Use a userId from users. UpdateUser preserves the role. To change an admin’s email or grant admin access, give the person the manage link. Keep the current displayName when displayNameFromProvider is true. A person enters passwords on the approval page. Never send a password.",
+    "Use a userId from users. UpdateUser preserves the role. To change an admin’s email or grant admin access, give the person the manage link. Keep the current displayName when displayNameFromProvider is true. For CreateUser, set setPassword to true when passwords is true. A person enters passwords on the approval page. Never send a password.",
   "sign-in":
-    "Use SetOidcSettings with all public fields. Replace the secret when the issuer or client ID changes. The admin enters it on the approval page. Never send a secret. Give the person the approval link to open through Tailscale Serve. To activate OpenID Connect, give them the authentication link and ask them to sign in with the provider. Only people can set an admin group. Use base64 for providerIcon, or null to reset it.",
+    "Use SetOidcSettings with all public fields. Replace the secret when the issuer or client ID changes. The admin enters it on the approval page. Never send a secret. For OpenID Connect, the admin signs in through the provider from the approval page before access changes take effect. For EnableTailscale, open the approval link through Tailscale Serve. Only people can set an admin group. Use base64 for providerIcon, or null to reset it.",
   pairing:
     "Give a purpose or null and the repositories and sessions switches. Only the person approving gets the command. To reconnect a machine, use machines with its ID.",
   clients:

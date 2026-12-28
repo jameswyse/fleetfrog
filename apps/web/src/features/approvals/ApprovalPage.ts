@@ -169,6 +169,7 @@ export class SignOutToSwitch extends Command.Service<SignOutToSwitch>()("web/Sig
   );
 }
 
+const activate = Html.ref("Activate", "form");
 const outcome = Html.ref("Outcome", "div");
 export const focusPage = HtmlCommand.focus(pageHeading, () => Component.noop);
 export const focusLoss = HtmlCommand.focus(lossHeading, () => Component.noop);
@@ -352,7 +353,10 @@ function decision(
   const change = shown.findings?._tag === "ChangeSettings" ? shown.findings.change : null;
   const turnsOn = change?._tag === "SetBackupEncryption" && change.input.encrypted;
   const ready = current.problem === null && current.revision === shown.revision;
+  const signIn = shown.findings?._tag === "ChangeSettings" && shown.findings.providerSignIn;
   const fields = change && ready ? credentialFields(h, change, { disabled: answering, email }) : [];
+
+  const approveLabel = signIn === "Enable" ? "Approve and sign in" : approveLabels[current.action];
 
   const controls = [
     statusRow(
@@ -392,10 +396,19 @@ function decision(
               ? "Review backup key"
               : change?._tag === "ShowBackupKey"
                 ? "Approve and show key"
-                : approveLabels[current.action],
+                : approveLabel,
           ),
     ),
   ];
+
+  const activation =
+    signIn &&
+    h.form.ref(activate).attrs({
+      method: "post",
+      action: `/auth/oidc/activate?setup=${encodeURIComponent(model.reviewed?.providerSetup ?? "")}`,
+      hidden: "",
+      rel: "external",
+    });
 
   if (fields.length) {
     return [
@@ -417,11 +430,13 @@ function decision(
               }),
         )
         .children(fields, controls),
+      activation,
     ];
   }
 
   return [
     ...controls,
+    activation,
     turnsOn &&
       ready &&
       model.showsKey &&
@@ -704,6 +719,16 @@ export const ApprovalPage = Html.component({
       CopiedToken: ($, { success }) => $.evolve({ copied: success }),
       ToggledToken: ($) => $.evolve({ visible: !$.model.visible }),
       Answered: ($, { approval, token }) => {
+        if (approval._tag === "Waiting" && approval.providerSetup) {
+          return $.evolve({ reviewed: approval }).run(
+            HtmlCommand.requestSubmit(activate, ({ submitted }) =>
+              submitted
+                ? Component.noop
+                : ApprovalMessage.Failed({ reason: "Couldn't start sign-in. Try again." }),
+            ),
+          );
+        }
+
         const reviewed = $.model.reviewed;
 
         const showsKey =

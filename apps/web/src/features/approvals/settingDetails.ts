@@ -367,9 +367,13 @@ export function settingDetails(review: Review) {
       }
 
       return details(
-        [...rows, ...same],
-        ...(review.turnsOffProvider
-          ? ["Provider sign-in will turn off and all other sessions will end."]
+        [
+          ...rows,
+          ...(review.providerSignIn === "Enable" ? [["Sign-in", "Off → On"] as const] : []),
+          ...same,
+        ],
+        ...(review.providerSignIn === "Replace"
+          ? ["Changing access ends all other sessions."]
           : []),
       );
     }

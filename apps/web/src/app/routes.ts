@@ -345,9 +345,7 @@ export const AppRoute = Route.union({
   Running: Route.make("/settings/audit-log/running", { search: auditLog }),
   Authentication: Route.make("/settings/authentication", { search: { failure } }),
   Users: Route.make("/settings/authentication/users"),
-  Oidc: Route.make("/settings/authentication/oidc", {
-    search: { enable: Schema.optionalKey(Schema.Boolean) },
-  }),
+  Oidc: Route.make("/settings/authentication/oidc"),
   Fleet: Route.make("/fleet", {
     search: {
       group: Schema.optionalKey(ChosenGroup),

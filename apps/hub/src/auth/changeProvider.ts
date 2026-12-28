@@ -7,10 +7,9 @@ import { AuthSettings, OidcSettings } from "@fleetfrog/protocol/domain/user";
 import { HubConfig } from "../hubConfig.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
-import { DashboardSessions } from "./dashboardSessions.ts";
-import { fetchProviderIcon } from "./fetchProviderIcon.ts";
+import { fetchProviderIcon, useProviderIcon } from "./fetchProviderIcon.ts";
 import { lockoutReason } from "./lockoutReason.ts";
-import { OidcSignIn } from "./oidcSignIn.ts";
+import { OidcSignIn, type ProviderApproval } from "./oidcSignIn.ts";
 import { iconType, ProviderIconStore } from "./providerIconStore.ts";
 import { sameSecret } from "./sameSecret.ts";
 import { UserStore } from "./userStore.ts";
@@ -35,7 +34,7 @@ export const prepareProviderIcon = Effect.gen(function* () {
   const auth = yield* AuthSettingsStore;
   const buttonIcon = yield* ProviderIconStore;
 
-  return Effect.fnUntraced(function* (icon: Uint8Array | null, automatic = false) {
+  return Effect.fnUntraced(function* (icon: Uint8Array | null) {
     if (icon !== null) {
       const mediaType = iconType(icon);
 
@@ -47,10 +46,6 @@ export const prepareProviderIcon = Effect.gen(function* () {
     }
 
     const replacing = yield* SubscriptionRef.get(buttonIcon.current);
-
-    if (automatic && replacing?.source === "uploaded") {
-      return { save: Effect.void };
-    }
 
     const { oidc } = yield* auth.current;
 
@@ -80,9 +75,7 @@ export const prepareProviderIcon = Effect.gen(function* () {
 
 export const prepareProvider = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const icon = yield* prepareProviderIcon;
   const auth = yield* AuthSettingsStore;
-  const sessions = yield* DashboardSessions;
   const users = yield* UserStore;
   const config = yield* HubConfig;
   const oidc = yield* OidcSignIn;
@@ -91,6 +84,7 @@ export const prepareProvider = Effect.gen(function* () {
     { credentials, ...input }: OidcInput,
     verify: Effect.Effect<{ readonly userId: UserId; readonly sessionHash: string }, E, R>,
     record: RecordChange<R>,
+    approval?: ProviderApproval,
   ) {
     const current = yield* auth.current;
 
@@ -128,28 +122,22 @@ export const prepareProvider = Effect.gen(function* () {
 
     return {
       save: Effect.gen(function* () {
-        const turnedOff = yield* auth.modifyEffect((latest) =>
+        const setup = yield* auth.modifyEffect((latest) =>
           Effect.gen(function* () {
             const viewer = yield* verify;
             const previous = latest.oidc;
 
-            if (!sameProvider(previous, current.oidc)) {
+            if (latest.provider !== current.provider || !sameProvider(previous, current.oidc)) {
               return yield* new ProviderRejected({
                 message:
                   "Someone else changed the OpenID Connect settings while these were checked. Review them and save again.",
               });
             }
 
-            const accessChanged =
-              previous?.issuerUrl !== settings.issuerUrl ||
-              previous.clientId !== settings.clientId ||
-              !sameSecret(previous.clientSecret, settings.clientSecret) ||
-              previous.requiredGroup !== settings.requiredGroup ||
-              previous.adminGroup !== settings.adminGroup;
+            const fields = changedFields(previous, settings);
+            const accessChanged = fields.some((field) => field !== "providerName");
 
-            const disable = latest.provider && accessChanged;
-
-            if (disable) {
+            if (latest.provider && accessChanged) {
               const self = yield* users
                 .find(viewer.userId)
                 .pipe(Effect.catchTag("UserNotFound", Effect.die));
@@ -161,42 +149,36 @@ export const prepareProvider = Effect.gen(function* () {
               if (reason !== null) {
                 return yield* new ProviderRejected({ message: reason });
               }
-
-              yield* sessions.endOthers(viewer.sessionHash);
             }
 
-            const fields = changedFields(previous, settings);
+            if (!latest.provider || accessChanged) {
+              const id = yield* oidc.prepare({
+                settings,
+                previous,
+                enabled: latest.provider,
+                fields,
+                sessionHash: viewer.sessionHash,
+                approval,
+              });
+
+              return [id, latest] as const;
+            }
 
             if (fields.length > 0) {
               yield* record({ _tag: "OidcSettingsChanged", fields });
             }
 
-            if (disable) {
-              yield* record({ _tag: "SignInMethodChanged", method: "provider", enabled: false });
-            }
-
-            return [
-              disable,
-              {
-                ...latest,
-                oidc: settings,
-                providerIssuer,
-                provider: latest.provider && !disable,
-                ...(accessChanged && { signedInSinceProviderChange: [] }),
-              },
-            ] as const;
+            return [null, { ...latest, oidc: settings, providerIssuer }] as const;
           }),
         );
 
-        yield* sql.afterCommit(
-          icon(null, true).pipe(
-            Effect.flatMap((action) => action.save),
-            Effect.catchTag("InvalidIcon", Effect.die),
-            Effect.catch(logStorageFailure),
-          ),
-        );
+        if (setup === null) {
+          yield* sql.afterCommit(
+            useProviderIcon(settings.issuerUrl).pipe(Effect.catch(logStorageFailure)),
+          );
+        }
 
-        return { turnedOff };
+        return { setup };
       }),
     };
   });

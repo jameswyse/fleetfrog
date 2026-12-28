@@ -237,6 +237,7 @@ export class UserStore extends Context.Service<
     readonly prepareRemoval: (
       userId: UserId,
       onRemoved: Effect.Effect<void, StorageError>,
+      requestId?: string,
     ) => Effect.Effect<
       {
         readonly finish: Effect.Effect<
@@ -455,11 +456,12 @@ export class UserStore extends Context.Service<
       const prepareRemoval = Effect.fn("UserStore.prepareRemoval")(function* (
         userId: UserId,
         onRemoved: Effect.Effect<void, StorageError>,
+        requestId?: string,
       ) {
         const removal = yield* sql.withTransaction(
           lockUsers.pipe(
             Effect.andThen(checkRemoval(userId)),
-            Effect.andThen(projects.beginRemoval(userId)),
+            Effect.andThen(projects.beginRemoval(userId, requestId)),
           ),
         );
 

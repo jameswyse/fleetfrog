@@ -142,9 +142,10 @@ export class ProjectStore extends Context.Service<
     readonly available: Effect.Effect<void, ProjectsUnavailable>;
     readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ReadFailure>;
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ReadFailure>;
-    readonly removing: ReadonlySet<UserId>;
+    readonly removing: ReadonlyMap<UserId, string | null>;
     readonly beginRemoval: (
       owner: UserId,
+      requestId?: string,
     ) => Effect.Effect<AccountRemoval, ProjectsUnavailable, Scope.Scope>;
     readonly approveDeletion: (
       caller: Extract<Caller, { _tag: "Owner" }>,
@@ -323,7 +324,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       );
     });
 
-    const removing = new Set<UserId>();
+    const removing = new Map<UserId, string | null>();
 
     const reserve = Effect.fnUntraced(function* (caller: Writer, edit: ProjectCommand) {
       const { owner } = caller;
@@ -560,14 +561,14 @@ export const domainStore = Layer.effect(ProjectStore)(
       available,
       list,
       removing,
-      beginRemoval: Effect.fn("ProjectStore.beginRemoval")((owner) =>
+      beginRemoval: Effect.fn("ProjectStore.beginRemoval")((owner, requestId) =>
         Effect.acquireRelease(
           Effect.gen(function* () {
             if (removing.has(owner)) {
               return yield* unavailable;
             }
 
-            removing.add(owner);
+            removing.set(owner, requestId ?? null);
 
             return { _tag: "AccountRemoval", owner, projects: projectsForRemoval(owner) } as const;
           }),

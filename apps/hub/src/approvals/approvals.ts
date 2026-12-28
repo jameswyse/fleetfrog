@@ -6,6 +6,7 @@ import {
   Equal,
   Function,
   Option,
+  Predicate,
   Schedule,
   Schema,
   Stream,
@@ -485,6 +486,38 @@ export const approvals = Effect.gen(function* () {
     (event) =>
       audit.person(owner).pipe(Effect.flatMap((by) => audit.record(event, by, client)));
 
+  const completeProviderApproval = (owner: UserId, client: string, id: string, revision: string) =>
+    Effect.gen(function* () {
+      const request = yield* findRequest(owner, id, "forDecision");
+
+      if (!request || request.client !== client || request.decided_at !== null || request.expired) {
+        return false;
+      }
+
+      const found = yield* review(owner, request, "forDecision");
+      const current = yield* describe(owner, request, found);
+
+      if (current._tag !== "Waiting" || current.problem !== null || current.revision !== revision) {
+        return false;
+      }
+
+      yield* saveDecision(
+        owner,
+        { ...request, name: current.name, machine: current.machine },
+        "Approved",
+        { batchId: null, revision },
+      );
+
+      return true;
+    }).pipe(
+      Effect.catchTags({
+        Denied: () => Effect.succeed(false),
+        StorageUnavailable: () => Effect.succeed(false),
+      }),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(AuditLog, audit),
+    );
+
   const decide = <E, R>(
     id: string,
     revision: string | null,
@@ -492,7 +525,7 @@ export const approvals = Effect.gen(function* () {
       owner: UserId,
       request: RequestRow,
       reviewed: Effect.Success<ReturnType<typeof review>>,
-    ) => Effect.Effect<BatchId | null, E, R>,
+    ) => Effect.Effect<BatchId | null | { readonly setup: string }, E, R>,
     writes?: "settings",
     pairing?: PairingDetails,
   ) =>
@@ -529,6 +562,11 @@ export const approvals = Effect.gen(function* () {
               yield* saveDecision(owner, reviewed, "Declined", null);
             } else if (problem === null && current.revision === revision) {
               const batchId = yield* act(owner, request, found);
+
+              if (Predicate.isObject(batchId)) {
+                return { ...current, providerSetup: batchId.setup };
+              }
+
               yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
 
               if (current.findings?._tag === "ChangeSettings") {
@@ -595,7 +633,10 @@ export const approvals = Effect.gen(function* () {
             return null;
           }
 
-          return yield* prepare(caller, current.findings, input, recordFor(caller.owner, pending));
+          return yield* prepare(caller, current.findings, input, recordFor(caller.owner, pending), {
+            client: pending.client,
+            complete: completeProviderApproval(caller.owner, pending.client, id, revision),
+          });
         });
 
         const prepared = yield* prepareChange;
@@ -605,14 +646,18 @@ export const approvals = Effect.gen(function* () {
           revision,
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
-              case "ChangeSettings":
+              case "ChangeSettings": {
                 if (!prepared) {
                   return yield* rejectSetting("Review the current settings and try again.");
                 }
 
-                yield* prepared.save;
+                const result = yield* prepared.save;
 
-                return null;
+                return Predicate.isObject(result) && "setup" in result && result.setup
+                  ? { setup: result.setup }
+                  : null;
+              }
+
               case "DeleteLibraryItem":
               case "DeleteLibraryVersion":
               case "DeleteProject":

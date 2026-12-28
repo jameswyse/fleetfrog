@@ -86,14 +86,22 @@ export const changeUsers = Effect.gen(function* () {
 
         return yield* sessions.endForUser(userId, own ? { except: own.sessionHash } : undefined);
       }, sql.withTransaction),
-      prepareRemoval: Effect.fnUntraced(function* (userId: UserId) {
+      prepareRemoval: Effect.fnUntraced(function* (userId: UserId, requestId?: string) {
         const { name } = yield* describe(userId);
 
         return yield* users.prepareRemoval(
           userId,
           record({ _tag: "AccountDeleted", userId, name }).pipe(
             Effect.andThen(sessions.endForUser(userId)),
+            Effect.andThen(
+              requestId
+                ? sql`update approval_requests set user_deleted=true where id=${requestId}`.pipe(
+                    Effect.asVoid,
+                  )
+                : Effect.void,
+            ),
           ),
+          requestId,
         );
       }),
     };

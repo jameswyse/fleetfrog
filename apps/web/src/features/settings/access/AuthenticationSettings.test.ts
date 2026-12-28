@@ -44,6 +44,15 @@ test("cancelling a method change clears the pending confirmation", () => {
   assert.equal(s.model.asking, null);
 });
 
+test("an unsuccessful edit leaves the provider on and explains that the change wasn't saved", () => {
+  const scene = HtmlScene.start(AuthenticationSettings, {
+    route: AppRoute.Authentication({ search: { failure: "NotInAdminGroup" } }),
+  }).loaded("auth", { _tag: "Ready", value: { ...settings, provider: true } });
+
+  assert(scene.query(Locator.text("Your OpenID Connect changes weren't saved. ")));
+  assert.equal(scene.query(Locator.text("OpenID Connect is still off. ")), undefined);
+});
+
 test("a failed authentication query offers no sign-in changes", () => {
   const scene = HtmlScene.start(AuthenticationSettings, {
     route: AppRoute.Authentication(),
