@@ -29,13 +29,22 @@ export const DiskUseGroup = Schema.Struct({
 export type DiskUseGroup = typeof DiskUseGroup.Type;
 
 export const CleanupTarget = Schema.Struct({
+  buildStamp: Schema.optionalKey(ReportedText),
   repositoryKey: RepositoryKey,
   folderId: ReportedText,
   branch: Schema.NullOr(ReportedText),
   commit: ReportedText,
 });
 
+export type CleanupTarget = typeof CleanupTarget.Type;
+
+export const BuildFolder = Schema.Struct({
+  path: Schema.NonEmptyString,
+  stamp: Schema.NonEmptyString,
+});
+
 export const CheckoutDiskUse = Schema.Struct({
+  rebuildableFolders: Schema.optionalKey(ReportedList(BuildFolder)),
   cleanup: Schema.optionalKey(CleanupTarget),
   path: ReportedText,
   bytes: Amount,

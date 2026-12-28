@@ -115,7 +115,7 @@ test("Finished leaves out incomplete measurements, recent files, edits and unava
 
   assert.equal(
     finished(withProof, { ...use, changedAt: DateTime.subtract(measuredAt, { hours: 23 }) }),
-    0,
+    1,
   );
   assert.equal(
     finished(withProof, { ...use, changedAt: DateTime.subtract(measuredAt, { hours: 24 }) }),

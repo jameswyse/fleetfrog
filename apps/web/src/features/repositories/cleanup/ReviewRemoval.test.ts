@@ -1,0 +1,113 @@
+import { Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { HubRequestUnconfirmed } from "#/rpc/Hub.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { StartBatch } from "../../actions/StartBatch.ts";
+import { machine, repository } from "../../actions/testActionTargets.ts";
+import { batchId, button } from "../../cleanup/testCleanupDialog.ts";
+import { clean, inspected, removal, worktree } from "../../cleanup/testInspections.ts";
+import { checkFolders, CheckFolders, ReviewRemoval } from "./ReviewRemoval.ts";
+import { reviewRun, type Choice } from "./selection.ts";
+
+const tree: Choice = {
+  id: "tree",
+  machineId: machine.id,
+  machine: "studio",
+  mac: true,
+  repo: repository.label,
+  path: worktree.path,
+  main: worktree.mainPath,
+  target: {
+    repositoryKey: repository.key,
+    folderId: "measured",
+    branch: worktree.branch,
+    commit: worktree.sha,
+  },
+  saving: 4096,
+  folders: [],
+};
+
+test("only inspected worktrees can be submitted and a lost reply leaves an audit link", () => {
+  const main = { ...tree, id: "main", path: tree.main, saving: 0 };
+  const scene = HtmlScene.start(ReviewRemoval, { builds: false, items: [tree, main] });
+  const result = { _tag: "WorktreeInspected", inspection: inspected } as const;
+  assert.equal(scene.get(button("Checking 0 of 2…")).attrs?.disabled, "");
+  scene.resolve(CheckFolders, [
+    result,
+    { _tag: "Inspected", inspection: { ...clean, stashes: 1 } },
+  ]);
+  assert(scene.query(Locator.text("Has stashes")));
+  assert.deepEqual(reviewRun(tree, result), { ...removal, target: tree.target });
+  const confirm = button("Delete 1 worktree");
+  scene.click(confirm).fail(StartBatch, new HubRequestUnconfirmed());
+  assert(!scene.query(confirm));
+  assert(
+    scene
+      .get(Locator.text("View in the audit log"))
+      .attrs?.href?.startsWith("/settings/audit-log?batch="),
+  );
+  scene
+    .keepPending("detail")
+    .click(Locator.text("Close"))
+    .emitted({ _tag: "Closed", submitted: true, cleared: [] });
+});
+
+test("reviewing 120 copies across three machines shows the last path and clears only measured folders", () => {
+  const items = Array.from({ length: 120 }, (_, index) => ({
+    ...tree,
+    id: String(index),
+    machineId: MachineId.make("aaaaaaaa-0000-4000-8000-00000000000" + String(index % 3)),
+    machine: "laptop-" + String(index % 3),
+    path: "/src/" + String(index),
+    folders: [{ path: "packages/" + String(index) + "/dist", stamp: "original" }] as const,
+  }));
+
+  const scene = HtmlScene.start(ReviewRemoval, { builds: true, items });
+  const last = items[119];
+  assert(last);
+  assert(scene.query(Locator.text(last.path)));
+  assert(scene.query(Locator.text("packages/119/dist/")));
+  assert.deepEqual(reviewRun(last), {
+    machineId: last.machineId,
+    target: last.target,
+    request: { _tag: "ClearRebuildable", path: last.path, folders: last.folders },
+  });
+  scene.click(button("Delete rebuildable files")).resolve(StartBatch, batchId);
+  assert(scene.query(Locator.text("View in the audit log")));
+});
+
+test(
+  "one unresponsive machine can't hold up checks on the others",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const other = MachineId.make("bbbbbbbb-0000-4000-8000-000000000000");
+
+      const items = Array.from({ length: 120 }, (_, i) => ({
+        ...tree,
+        path: "/src/" + String(i),
+        machineId: i < 60 ? tree.machineId : other,
+      }));
+
+      const ready = { _tag: "WorktreeInspected", inspection: inspected } as const;
+
+      const checking = yield* checkFolders(items, (item) =>
+        item.machineId === other ? Effect.delay(Effect.succeed(ready), "2 seconds") : Effect.never,
+      ).pipe(Stream.runCollect, Effect.forkChild);
+
+      yield* TestClock.adjust("61 seconds");
+      const updates = yield* Fiber.join(checking);
+      assert(updates.some((rows) => rows[0] === null && rows[60]?._tag === "WorktreeInspected"));
+      const results = updates.at(-1);
+      assert(results);
+      assert.equal(results.length, 120);
+      assert(results.slice(0, 60).every((result) => result?._tag === "Failed"));
+      assert(results.slice(60).every((result) => result?._tag === "WorktreeInspected"));
+    }),
+  ),
+);

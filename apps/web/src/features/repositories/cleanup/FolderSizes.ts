@@ -1,4 +1,4 @@
-import { DateTime } from "effect";
+import { DateTime, Predicate } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
 import { dateAndTime, dateOnly } from "#/ui/dateFormats.ts";
@@ -17,6 +17,7 @@ import type { Html } from "effect/ui/html";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import type { Copy, Search } from "./copies.ts";
+import type { Choice } from "./selection.ts";
 
 const link =
   "inline-flex min-h-9 items-center font-medium text-accent-text hover:underline pointer-coarse:min-h-11";
@@ -40,7 +41,16 @@ export function measurement<M>(h: Html.H<M>, fleet: Fleet, machine: Machine) {
     : h.p.class(muted).children("Update the agent to measure this disk.");
 }
 
-export function folderList<M>(h: Html.H<M>, search: Search, copies: readonly Copy[]) {
+export function folderList<M>(
+  h: Html.H<M>,
+  search: Search,
+  copies: readonly Copy[],
+  options: {
+    choices: ReadonlyMap<Copy, Choice | string>;
+    selected: ReadonlySet<string>;
+    toggle: (id: string) => M;
+  },
+) {
   if (!copies.length) {
     return h.p
       .attr("role", "status")
@@ -54,23 +64,32 @@ export function folderList<M>(h: Html.H<M>, search: Search, copies: readonly Cop
   const to = (number: number) => AppRoute.CleanUp.href({ search: { ...search, page: number } });
 
   const columns =
-    "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 md:grid-cols-[minmax(0,1fr)_minmax(8rem,0.45fr)_11rem_9rem]";
+    "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 pe-3 md:grid-cols-[minmax(0,1fr)_minmax(8rem,0.55fr)_10rem_8rem]";
 
   return h.div.class("space-y-2").children(
     h.div.class("divide-y divide-line rounded-xl border border-line bg-surface text-sm").children(
       h.div
-        .class(columns, "py-2 text-xs font-medium text-ink-muted max-md:hidden")
+        .class(columns, "py-2 ps-11 text-xs font-medium text-ink-muted max-md:hidden")
         .children(
           "Repo and folder",
           h.span.children("Machine and Git"),
           h.span.children("Last changed"),
           h.span.class("text-end").children("Size"),
         ),
-      copies.slice(page * pageSize, (page + 1) * pageSize).map((copy) => {
+      copies.slice(page * pageSize, (page + 1) * pageSize).map((copy, index) => {
         const { repository, machine, checkout, branch, git, use, measuredAt } = copy;
 
         const key = copyKey(copy);
         const current = search.from === key;
+
+        const option = options.choices.get(copy);
+        const id = option && !Predicate.isString(option) ? option.id : null;
+        const checked = id !== null && options.selected.has(id);
+
+        const reason =
+          Predicate.isString(option) && option !== git && machine.connection._tag !== "Offline"
+            ? option
+            : null;
 
         const row = h.a
           .key(key)
@@ -80,61 +99,88 @@ export function folderList<M>(h: Html.H<M>, search: Search, copies: readonly Cop
           })
           .class(columns, "group scroll-mt-20 py-3 hover:bg-fill-hover focus-visible:relative");
 
-        return (current ? row.onMount(revealSelected()) : row).children(
-          h.div
-            .class("min-w-0")
-            .children(
+        return h.div
+          .key(key)
+          .class(
+            "grid grid-cols-[2.75rem_minmax(0,1fr)] items-stretch hover:bg-fill-hover",
+            checked ? "bg-accent-soft" : "",
+          )
+          .children(
+            h.label.class("grid min-h-11 place-items-center").children(
+              h.input
+                .attrs({
+                  type: "checkbox",
+                  "aria-label": "Select " + checkout.path + " on " + machineLabel(machine),
+                  "aria-describedby": reason ? `reason-${index}` : undefined,
+                })
+                .class("size-4 accent-accent")
+                .disabled(!id)
+                .checked(checked)
+                .on("change", () => options.toggle(id ?? "")),
+            ),
+            (current ? row.onMount(revealSelected()) : row).children(
               h.div
-                .class("flex flex-wrap items-baseline gap-x-2 wrap-anywhere")
+                .class("min-w-0")
                 .children(
-                  h.span.class("font-semibold group-hover:underline").children(repository.label),
-                  h.span.class(muted).children(branch),
+                  h.div
+                    .class("flex flex-wrap items-baseline gap-x-2 wrap-anywhere")
+                    .children(
+                      h.span
+                        .class("font-semibold group-hover:underline")
+                        .children(repository.label),
+                      h.span.class(muted).children(branch),
+                    ),
+                  h.div
+                    .attr("title", checkout.path)
+                    .class("truncate text-[0.8125rem] text-ink-muted")
+                    .children(checkout.path),
                 ),
               h.div
-                .attr("title", checkout.path)
-                .class("truncate text-[0.8125rem] text-ink-muted")
-                .children(checkout.path),
+                .class(
+                  "min-w-0 wrap-anywhere max-md:col-span-2 max-md:flex max-md:flex-wrap max-md:gap-x-2",
+                )
+                .children(
+                  h.div.children(
+                    machineLabel(machine),
+                    machine.connection._tag === "Offline" && " (offline)",
+                  ),
+                  h.div.class(muted).children(kind(copy), " · ", git),
+                  reason &&
+                    h.div
+                      .attr("id", `reason-${index}`)
+                      .class("text-xs text-changes")
+                      .children(reason),
+                ),
+              h.div
+                .class(
+                  "max-md:col-span-2 max-md:flex max-md:flex-wrap max-md:gap-x-2 max-md:text-[0.8125rem] max-md:text-ink-muted",
+                )
+                .children(
+                  use?.changedAt
+                    ? h.span
+                        .attr("title", when(use.changedAt))
+                        .children(
+                          h.span.class("md:sr-only").children("Changed "),
+                          dateOnly.format(DateTime.toDate(use.changedAt)),
+                        )
+                    : "Change date unknown",
+                  !search.machine &&
+                    measuredAt &&
+                    h.div
+                      .attr("title", when(measuredAt))
+                      .class(muted)
+                      .children("Measured ", dateOnly.format(DateTime.toDate(measuredAt))),
+                ),
+              h.div
+                .class("text-end tabular-nums max-md:col-start-2 max-md:row-start-1")
+                .children(
+                  h.div.class("font-semibold").children(size(copy)),
+                  use &&
+                    use.rebuildableBytes > 0 &&
+                    h.div.class(muted).children(fileSize(use.rebuildableBytes), " rebuildable"),
+                ),
             ),
-          h.div
-            .class(
-              "min-w-0 wrap-anywhere max-md:col-span-2 max-md:flex max-md:flex-wrap max-md:gap-x-2",
-            )
-            .children(
-              h.div.children(
-                machineLabel(machine),
-                machine.connection._tag === "Offline" && " (offline)",
-              ),
-              h.div.class(muted).children(kind(copy), " · ", git),
-            ),
-          h.div
-            .class(
-              "max-md:col-span-2 max-md:flex max-md:flex-wrap max-md:gap-x-2 max-md:text-[0.8125rem] max-md:text-ink-muted",
-            )
-            .children(
-              use?.changedAt
-                ? h.span
-                    .attr("title", when(use.changedAt))
-                    .children(
-                      h.span.class("md:sr-only").children("Changed "),
-                      dateOnly.format(DateTime.toDate(use.changedAt)),
-                    )
-                : "Change date unknown",
-              !search.machine &&
-                measuredAt &&
-                h.div
-                  .attr("title", when(measuredAt))
-                  .class(muted)
-                  .children("Measured ", dateOnly.format(DateTime.toDate(measuredAt))),
-            ),
-          h.div
-            .class("text-end tabular-nums max-md:col-start-2 max-md:row-start-1")
-            .children(
-              h.div.class("font-semibold").children(size(copy)),
-              use &&
-                use.rebuildableBytes > 0 &&
-                h.div.class(muted).children(fileSize(use.rebuildableBytes), " rebuildable"),
-            ),
-        );
+          );
       }),
     ),
     last > 0 &&

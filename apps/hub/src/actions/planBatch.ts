@@ -8,7 +8,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { requestTier } from "@fleetfrog/protocol/domain/action";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
-import { ActionScope, BatchRequest } from "@fleetfrog/protocol/domain/activity";
+import { ActionScope, BatchRequest, cleanupPath } from "@fleetfrog/protocol/domain/activity";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { cloneSource, expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -16,15 +16,22 @@ import { githubClone } from "@fleetfrog/protocol/domain/github";
 import { cleanPullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
 import { repositoryKey as keyOfRepository } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import type { ActionKind, ActionRequest, TargetedRequest } from "@fleetfrog/protocol/domain/action";
-import type { BatchScope, RepositoryClone, TargetedRun } from "@fleetfrog/protocol/domain/activity";
+import type { ActionRequest, TargetedRequest } from "@fleetfrog/protocol/domain/action";
+import type {
+  BatchKind,
+  BatchScope,
+  CleanupRun,
+  RepositoryClone,
+  TargetedRun,
+} from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import type { NewRun } from "../activity/activityStore.ts";
 
-type PlannedRun = Omit<NewRun, "id"> & Pick<TargetedRun, "guard">;
+type PlannedRun = Omit<NewRun, "id"> &
+  Pick<TargetedRun, "guard"> & { readonly cleanup?: CleanupRun };
 
 function labels(machine: Machine, repository: Repository) {
   return {
@@ -36,7 +43,7 @@ function labels(machine: Machine, repository: Repository) {
 }
 
 export interface BatchPlan {
-  readonly kind: ActionKind;
+  readonly kind: BatchKind;
   readonly scope: BatchScope;
   readonly runs: ReadonlyArray<PlannedRun>;
 }
@@ -334,6 +341,61 @@ export const planBatch = Effect.fn("planBatch")(function* (
   });
 
   const plan: BatchPlan = yield* BatchRequest.match(request, {
+    CleanUp: ({ runs }) => {
+      const byPath = new Map(
+        allTargets.map((item) => [
+          JSON.stringify([item.entry.machineId, item.entry.checkout.path]),
+          item,
+        ]),
+      );
+
+      const planned = runs.map((cleanup): PlannedRun => {
+        const { machineId, request: action, target } = cleanup;
+        const path = cleanupPath(cleanup);
+        const machine = machines.get(machineId);
+        const found = byPath.get(JSON.stringify([machineId, path]));
+        const checkout = found?.entry.checkout;
+
+        const matches =
+          found?.repository.key === target.repositoryKey &&
+          checkout?.placement._tag === "Repositories" &&
+          (action._tag === "ClearRebuildable" ||
+            (action._tag === "RemoveWorktree"
+              ? checkout.worktree._tag === "Linked" &&
+                target.buildStamp !== undefined &&
+                clonePath(checkout) === action.path
+              : checkout.worktree._tag === "Main"));
+
+        const capabilities =
+          machine?.connection._tag === "Online" ? machine.connection.capabilities : null;
+
+        const outcome =
+          !machine || !matches
+            ? ({ _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } } as const)
+            : (actionBlocker(machine, action._tag) ??
+              (!capabilities?.checksCleanup ||
+              (action._tag !== "Trash" && !capabilities.clearsRebuildable)
+                ? ({ _tag: "Skipped", reason: { _tag: "AgentOutdated" } } as const)
+                : null));
+
+        return {
+          machineId,
+          machineName: machine ? machineLabel(machine) : "Removed machine",
+          repositoryKey: target.repositoryKey,
+          repositoryName: matches ? found.repository.label : "Missing checkout",
+          path,
+          request: action,
+          cleanup,
+          outcome,
+        };
+      });
+
+      return Effect.succeed({
+        kind: "CleanUp",
+        scope: targetedScope(planned),
+        runs: planned,
+      } satisfies BatchPlan);
+    },
     Fetch: ({ scope }) =>
       Effect.gen(function* () {
         const resolved = yield* resolveScope(scope, "Fetch");

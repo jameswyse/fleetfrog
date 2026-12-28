@@ -79,7 +79,7 @@ function describeCheckout(
       !summary.conflicts &&
       !edits &&
       !summary.operation &&
-      age >= 1 &&
+      use?.incomplete === false &&
       (summary.merged || age >= 7),
   };
 }

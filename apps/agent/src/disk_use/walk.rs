@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::ErrorKind;
 use std::ops::ControlFlow;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use super::listing::{Entry, Folder};
 use crate::inspect::cache_folder_name;
 use crate::process::{Cancel, ignored_by_git};
+use crate::protocol::BuildFolder;
 use crate::time::Utc;
 
 const FINDER_SETTINGS: &str = ".DS_Store";
@@ -28,6 +30,7 @@ pub struct CheckoutUse {
     pub private_rebuildable_bytes: u64,
     pub unclassified_bytes: u64,
     pub incomplete: bool,
+    pub build_folders: Vec<BuildFolder>,
     pub rebuildable: BTreeMap<&'static str, u64>,
     pub modified_seconds: Option<i64>,
 }
@@ -35,54 +38,83 @@ pub struct CheckoutUse {
 #[derive(Clone)]
 enum Part {
     Unsorted,
-    Source { repository: Rc<PathBuf> },
+    Source,
     Candidate(usize),
 }
 
 struct Candidate {
-    repository: Rc<PathBuf>,
     path: PathBuf,
     name: &'static str,
     bytes: u64,
     private_bytes: u64,
+    contents: DefaultHasher,
+}
+
+impl Candidate {
+    fn new(path: PathBuf, name: &'static str) -> Self {
+        Self {
+            path,
+            name,
+            bytes: 0,
+            private_bytes: 0,
+            contents: DefaultHasher::new(),
+        }
+    }
+
+    fn snapshot(&self, root: &Path) -> Option<BuildFolder> {
+        let path = self.path.strip_prefix(root).ok()?.to_str()?;
+        let info = self.path.symlink_metadata().ok()?;
+        if !info.is_dir() || path.chars().any(char::is_control) {
+            return None;
+        }
+        let identity = (
+            info.dev(),
+            info.ino(),
+            info.ctime(),
+            info.ctime_nsec(),
+            self.contents.finish(),
+        );
+        Some(BuildFolder {
+            path: path.to_owned(),
+            stamp: crate::sha256_hex(format!("{identity:?}").as_bytes()),
+        })
+    }
 }
 
 const PATHS_PER_CHECK: usize = 200;
 
-fn count_rebuildable(candidates: Vec<Candidate>, stop: &Cancel, found: &mut CheckoutUse) {
-    let mut by_repository: HashMap<Rc<PathBuf>, Vec<Candidate>> = HashMap::new();
-
-    for candidate in candidates {
-        by_repository
-            .entry(candidate.repository.clone())
-            .or_default()
-            .push(candidate);
-    }
-
-    for (repository, candidates) in by_repository {
-        for batch in candidates.chunks(PATHS_PER_CHECK) {
-            if stop.is_cancelled() {
-                return;
-            }
-            let paths: Vec<&Path> = batch
-                .iter()
-                .map(|candidate| {
-                    candidate
-                        .path
-                        .strip_prefix(&*repository)
-                        .expect("candidate within repository")
-                })
-                .collect();
-            let Some(ignored) = ignored_by_git(&repository, &paths) else {
-                found.incomplete = true;
-                found.unclassified_bytes +=
-                    batch.iter().map(|candidate| candidate.bytes).sum::<u64>();
-                continue;
-            };
-            for (candidate, path) in batch.iter().zip(paths) {
-                if ignored.contains(path) {
-                    *found.rebuildable.entry(candidate.name).or_default() += candidate.bytes;
-                    found.private_rebuildable_bytes += candidate.private_bytes;
+fn count_rebuildable(
+    root: &Path,
+    candidates: Vec<Candidate>,
+    stop: &Cancel,
+    found: &mut CheckoutUse,
+) {
+    for batch in candidates.chunks(PATHS_PER_CHECK) {
+        if stop.is_cancelled() {
+            return;
+        }
+        let paths: Vec<&Path> = batch
+            .iter()
+            .map(|candidate| {
+                candidate
+                    .path
+                    .strip_prefix(root)
+                    .expect("candidate within repository")
+            })
+            .collect();
+        let Some(ignored) = ignored_by_git(root, &paths) else {
+            found.incomplete = true;
+            found.unclassified_bytes += batch.iter().map(|candidate| candidate.bytes).sum::<u64>();
+            continue;
+        };
+        for (candidate, path) in batch.iter().zip(paths) {
+            if ignored.contains(path) {
+                *found.rebuildable.entry(candidate.name).or_default() += candidate.bytes;
+                found.private_rebuildable_bytes += candidate.private_bytes;
+                if let Some(folder) = candidate.snapshot(root) {
+                    found.build_folders.push(folder);
+                } else {
+                    found.incomplete = true;
                 }
             }
         }
@@ -116,17 +148,33 @@ impl Walk {
     }
 
     pub fn measure_checkout(&mut self, checkout: &Path) -> Result<CheckoutUse, Stopped> {
-        self.measure(
-            checkout,
-            Part::Source {
-                repository: Rc::new(checkout.to_path_buf()),
-            },
-        )
+        self.measure(checkout, Part::Source)
     }
 
     fn measure(&mut self, start: &Path, part: Part) -> Result<CheckoutUse, Stopped> {
+        self.measure_from(start, start, part, Vec::new())
+    }
+
+    pub fn recheck(&mut self, root: &Path, path: &Path) -> Option<BuildFolder> {
+        let name = cache_folder_name(path.file_name()?.to_str()?)?;
+        let candidate = Candidate::new(path.to_owned(), name);
+        let mut found = self
+            .measure_from(root, path, Part::Candidate(0), vec![candidate])
+            .ok()?;
+        if found.incomplete {
+            return None;
+        }
+        found.build_folders.pop()
+    }
+
+    fn measure_from(
+        &mut self,
+        root: &Path,
+        start: &Path,
+        part: Part,
+        mut candidates: Vec<Candidate>,
+    ) -> Result<CheckoutUse, Stopped> {
         let mut found = CheckoutUse::default();
-        let mut candidates: Vec<Candidate> = Vec::new();
         let mut pending = vec![(start.to_path_buf(), part)];
         let mut start_device = None;
 
@@ -175,6 +223,17 @@ impl Walk {
                             None => found.private_size_unknown = true,
                         }
 
+                        if let Part::Candidate(index) = part {
+                            (
+                                &name,
+                                size.logical_bytes,
+                                size.modified_seconds,
+                                size.modified_nanos,
+                                size.inode,
+                                size.unshared_change,
+                            )
+                                .hash(&mut candidates[index].contents);
+                        }
                         if name != FINDER_SETTINGS {
                             note_change(size.modified_seconds);
                         }
@@ -197,12 +256,13 @@ impl Walk {
             found.private_bytes += private_bytes;
 
             if let Part::Candidate(index) = part {
+                (&path, folder.modified_seconds).hash(&mut candidates[index].contents);
                 candidates[index].bytes += bytes;
                 candidates[index].private_bytes += private_bytes;
             }
 
-            if is_repository && let Part::Source { repository } = &mut part {
-                *repository = Rc::new(path.clone());
+            if is_repository && path != root && matches!(part, Part::Source) {
+                part = Part::Unsorted;
             }
 
             for name in folders {
@@ -213,22 +273,14 @@ impl Walk {
                 }
 
                 let part = match &part {
-                    Part::Source { .. } if name == ".git" => Part::Unsorted,
-                    Part::Source { repository } => {
-                        match name.to_str().and_then(cache_folder_name) {
-                            Some(name) => {
-                                candidates.push(Candidate {
-                                    repository: repository.clone(),
-                                    path: child.clone(),
-                                    name,
-                                    bytes: 0,
-                                    private_bytes: 0,
-                                });
-                                Part::Candidate(candidates.len() - 1)
-                            }
-                            None => part.clone(),
+                    Part::Source if name == ".git" => Part::Unsorted,
+                    Part::Source => match name.to_str().and_then(cache_folder_name) {
+                        Some(name) => {
+                            candidates.push(Candidate::new(child.clone(), name));
+                            Part::Candidate(candidates.len() - 1)
                         }
-                    }
+                        None => part.clone(),
+                    },
                     Part::Unsorted | Part::Candidate(_) => part.clone(),
                 };
 
@@ -236,7 +288,8 @@ impl Walk {
             }
         }
 
-        count_rebuildable(candidates, &self.stop, &mut found);
+        count_rebuildable(root, candidates, &self.stop, &mut found);
+        found.build_folders.sort();
 
         if self.stop.is_cancelled() {
             Err(Stopped)

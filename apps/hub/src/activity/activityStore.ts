@@ -2,14 +2,15 @@ import { Array as Arr, Context, DateTime, Effect, Layer, Schema, Struct } from "
 import { SqlClient } from "effect/sql";
 
 import { BatchNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { ActionOutcome, ActionRequest, OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import {
-  ActionKind,
-  ActionOutcome,
-  ActionRequest,
-  actionTiers,
-  OutcomeKind,
-} from "@fleetfrog/protocol/domain/action";
-import { Actor, BatchId, BatchScope, RunId } from "@fleetfrog/protocol/domain/activity";
+  Actor,
+  BatchId,
+  BatchKind,
+  batchTiers,
+  BatchScope,
+  RunId,
+} from "@fleetfrog/protocol/domain/activity";
 import {
   eventsForEveryone,
   eventsOfKinds,
@@ -67,7 +68,7 @@ const RunWithOutputRow = Schema.Struct({
 
 const BatchRow = Schema.Struct({
   id: BatchId,
-  kind: ActionKind,
+  kind: BatchKind,
   scope_json: JsonColumn(BatchScope),
   requested_at: Timestamp,
   finished_at: Schema.NullOr(Timestamp),
@@ -179,13 +180,13 @@ export class ActivityStore extends Context.Service<
   {
     readonly createBatch: (batch: {
       readonly id: BatchId;
-      readonly kind: ActionKind;
+      readonly kind: BatchKind;
       readonly scope: BatchScope;
       readonly requestedAt: DateTime.Utc;
       readonly requestedBy: Actor;
       readonly clientLabel?: string;
       readonly runs: Arr.NonEmptyReadonlyArray<NewRun>;
-    }) => Effect.Effect<void, StorageError>;
+    }) => Effect.Effect<boolean, StorageError>;
     readonly markStarted: (
       run: UnfinishedRun & { readonly at: DateTime.Utc },
     ) => Effect.Effect<boolean, StorageError>;
@@ -247,7 +248,7 @@ export class ActivityStore extends Context.Service<
               select * from action_batches as started
               where ${sql.in(
                 "kind",
-                ActionKind.literals.filter((kind) => mayRun(role, actionTiers[kind])),
+                BatchKind.literals.filter((kind) => mayRun(role, batchTiers[kind])),
               )}
                 and (kind != 'Switch' or (
                   select bool_or(request_json::json ->> 'discardChanges' = 'true')
@@ -320,7 +321,7 @@ export class ActivityStore extends Context.Service<
           const requestedAt = DateTime.formatIso(batch.requestedAt);
           const settled = batch.runs.every(({ outcome }) => outcome !== null);
 
-          yield* sql`insert into action_batches ${sql.insert({
+          const created = yield* sql`insert into action_batches ${sql.insert({
             id: batch.id,
             kind: batch.kind,
             scope_json: encodeScope(batch.scope),
@@ -328,7 +329,11 @@ export class ActivityStore extends Context.Service<
             finished_at: settled ? requestedAt : null,
             client_label: batch.clientLabel ?? null,
             requested_by_json: batch.requestedBy === null ? null : encodeActor(batch.requestedBy),
-          })}`;
+          })} on conflict (id) do nothing returning id`;
+
+          if (created.length === 0) {
+            return false;
+          }
 
           for (const runs of Arr.chunksOf(batch.runs, 1000)) {
             yield* sql`insert into action_runs ${sql.insert(
@@ -347,6 +352,8 @@ export class ActivityStore extends Context.Service<
               })),
             )}`;
           }
+
+          return true;
         }, sql.withTransaction),
         markStarted: Effect.fn("ActivityStore.markStarted")(({ at, ...run }) =>
           sql`update action_runs set status = 'Running', started_at = ${DateTime.formatIso(at)}

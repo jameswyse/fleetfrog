@@ -81,6 +81,7 @@ fn read_capabilities() -> AgentCapabilities {
         checks_discard: true,
         fast_forwards_branches: true,
         checks_cleanup: true,
+        clears_rebuildable: true,
     }
 }
 

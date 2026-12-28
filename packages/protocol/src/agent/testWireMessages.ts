@@ -74,9 +74,13 @@ const targets = [
   tag("Checkout", { id }),
 ];
 
+const rebuildableFolders = [{ path: "node_modules", stamp: "measured" }];
+const clear = tag("ClearRebuildable", { path, folders: rebuildableFolders });
+
 const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
+    clear,
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("FastForward", {
       path,
@@ -136,6 +140,7 @@ const capabilities = {
   checksDiscard: true,
   fastForwardsBranches: true,
   checksCleanup: true,
+  clearsRebuildable: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -173,6 +178,7 @@ const stream = [
   tag("RefreshLimits"),
   ...actions.map(run),
   ...[
+    clear,
     tag("Archive", { path }),
     tag("Delete", { path, fingerprint, discardUniqueWork: false }),
     tag("Trash", { path, fingerprint, removeCaches: true }),
@@ -187,7 +193,10 @@ const stream = [
     tag("RunCleanup", {
       runId,
       request,
-      target: request._tag === "RemoveWorktree" ? { ...cleanup, branch: null } : cleanup,
+      target:
+        request._tag === "RemoveWorktree"
+          ? { ...cleanup, branch: null, buildStamp: "builds" }
+          : cleanup,
     }),
   ),
   tag("RunAction", {
@@ -472,6 +481,7 @@ const results = [
   tag("Unarchived", { path, worktrees: moved }),
   tag("WorktreeRemoved", { ...counts, deletedIgnored: 1, branchDeleted: true }),
   tag("StashesDropped", { stashes: 2, missing: 1 }),
+  tag("RebuildableCleared"),
   tag("Trashed", { freedBytes: 10 }),
   tag("Deleted"),
   tag("Restored", { path, branch: null }),
@@ -569,8 +579,13 @@ const diskUse = {
     parts: [{ name: "fixture", bytes: 1024 }],
   })),
   checkouts: [
-    { ...checkoutDiskUse, cleanup },
-    { ...checkoutDiskUse, path: worktree, changedAt: null, cleanup: { ...cleanup, branch: null } },
+    { ...checkoutDiskUse, cleanup, rebuildableFolders },
+    {
+      ...checkoutDiskUse,
+      path: worktree,
+      changedAt: null,
+      cleanup: { ...cleanup, branch: null, buildStamp: "builds" },
+    },
   ],
 };
 

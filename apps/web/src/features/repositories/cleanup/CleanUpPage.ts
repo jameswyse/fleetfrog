@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -6,10 +6,12 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { AppRoute, CopyAge, CopySort, CopyState } from "#/app/routes.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
+import { Button } from "#/ui/Button.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
 import { CopySizes } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -17,9 +19,12 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { fileSize } from "../folderSize.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
 import { folderList, measurement, repoFolders } from "./FolderSizes.ts";
+import { ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
+import { Choice, choice } from "./selection.ts";
 
 export class LiveCopySizes extends Query.StreamService<LiveCopySizes>()("web/LiveCopySizes", {
   args: {},
@@ -32,6 +37,11 @@ export class LiveCopySizes extends Query.StreamService<LiveCopySizes>()("web/Liv
 }
 
 const Message = UiSchema.TaggedEnum({
+  ChangedMode: { builds: Schema.Boolean },
+  Toggled: { id: Schema.String },
+  Selected: { ids: Schema.Array(Schema.String) },
+  Reviewed: { items: Schema.Array(Choice) },
+  ClosedReview: reviewClosed,
   Searched: { query: Schema.String },
   FocusedSearch: {},
   Cleared: {},
@@ -59,18 +69,39 @@ const period = (days: string) => "Unchanged for " + days + "+ days";
 export const CleanUpPage = Html.component({
   name: "CleanUpPage",
   props: Schema.Struct({ route: AppRoute.subset(["CleanUp"]) }),
-  model: Schema.Null,
+  model: Schema.Struct({
+    builds: Schema.Boolean,
+    ids: Schema.Array(Schema.String),
+    cleared: Schema.Array(Schema.String),
+    review: Schema.NullOr(Schema.Array(Choice)),
+  }),
   message: Message,
   queries: { hub: repositoryQuery, sizes: { query: LiveCopySizes, args: () => ({}) } },
 })
   .make({
-    init: () => null,
+    init: () => ({ builds: false, ids: [], cleared: [], review: null }),
     subscriptions: ({ props, queries }) => [
       queries.sizes.waiting && Router.unsettled,
       !props.route.search.repo &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
+      ChangedMode: ($, { builds }) =>
+        builds === $.model.builds ? $.model : $.evolve({ builds, ids: [] }),
+      Toggled: ($, { id }) =>
+        $.evolve({
+          ids: $.model.ids.includes(id)
+            ? $.model.ids.filter((key) => key !== id)
+            : [...$.model.ids, id],
+        }),
+      Selected: ($, { ids }) => $.evolve({ ids }),
+      Reviewed: ($, { items }) => $.evolve({ review: items }),
+      ClosedReview: ($, { submitted, cleared }) =>
+        $.evolve({
+          review: null,
+          ids: submitted ? [] : $.model.ids,
+          cleared: [...$.model.cleared, ...cleared],
+        }),
       Searched: ($, { query }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, {
@@ -128,7 +159,7 @@ export const CleanUpPage = Html.component({
           }).pipe(Command.asNoop),
         ),
     },
-    view: (h) => {
+    view: (h, model) => {
       const { hub, sizes } = h.queries;
       const fleet = currentFleet(hub);
 
@@ -152,6 +183,51 @@ export const CleanUpPage = Html.component({
       }
 
       const listed = listedCopies(copies, search);
+      const { builds, ids, review } = model;
+      const clearedIds = new Set(model.cleared);
+
+      const choices = new Map(
+        listed.map((copy) => {
+          const item = choice(copy, { builds });
+
+          return [
+            copy,
+            !Predicate.isString(item) && clearedIds.has(item.id) ? "Cleared · measure again" : item,
+          ] as const;
+        }),
+      );
+
+      const selectedIds = new Set(ids);
+      const selectedItems: Choice[] = [];
+      const suggested: string[] = [];
+
+      for (const [copy, item] of choices) {
+        if (Predicate.isString(item)) {
+          continue;
+        }
+
+        if (selectedIds.has(item.id)) {
+          selectedItems.push(item);
+        }
+
+        if (builds || copy.finished) {
+          suggested.push(item.id);
+        }
+      }
+
+      const count = selectedItems.length;
+      const saving = selectedItems.reduce((sum, item) => sum + item.saving, 0);
+
+      const mode = (value: boolean, label: string) =>
+        Button(h, {
+          tone: builds === value ? "secondary" : "quiet",
+          size: "compact",
+          className: "max-md:min-h-11",
+          onPress: Message.ChangedMode({ builds: value }),
+        })
+          .attr("aria-pressed", builds === value ? "true" : "false")
+          .children(label);
+
       const machines = fleet.machines.filter((machine) => machine.features.repositories);
       const selected = machines.find((machine) => machine.id === search.machine);
 
@@ -261,9 +337,70 @@ export const CleanUpPage = Html.component({
           h.p
             .class("text-sm text-ink-muted")
             .children(
-              "Finished folders have no edits and were unchanged for at least seven days, or one day for merged branches.",
+              "Finished folders have no edits and are merged or unchanged for at least seven days.",
             ),
-        folderList(h, search, listed),
+        h.div.class("flex flex-wrap items-center justify-between gap-2 text-sm").children(
+          h.div
+            .attrs({ role: "group", "aria-label": "What to clear" })
+            .class("flex items-center rounded-lg bg-fill-hover p-1 max-md:w-full max-md:*:grow")
+            .children(mode(false, "Remove folders"), mode(true, "Clear rebuildable files")),
+          h.div
+            .class(
+              "grid w-full grid-cols-2 items-center gap-1 md:flex md:w-auto md:flex-auto md:justify-between md:gap-2",
+            )
+            .children(
+              Button(h, {
+                tone: "quiet",
+                size: "compact",
+                className: "max-md:min-h-11",
+                disabled: !count && !suggested.length,
+                onPress: Message.Selected({
+                  ids: count ? [] : suggested.slice(0, maximumBatchRuns),
+                }),
+              }).children(
+                count
+                  ? "Clear selection"
+                  : "Select " +
+                      String(Math.min(suggested.length, maximumBatchRuns)) +
+                      (builds ? " with files" : " finished"),
+              ),
+              h.p
+                .attr("role", "status")
+                .class(
+                  "text-[0.8125rem] text-ink-muted tabular-nums max-md:order-last max-md:col-span-2 max-md:text-center",
+                )
+                .children(
+                  count
+                    ? String(count) + " selected · ≈ " + fileSize(saving)
+                    : builds
+                      ? "Keep folders and code"
+                      : "Keep branches",
+                ),
+              Button(h, {
+                tone: "primary",
+                disabled: !count || count > maximumBatchRuns,
+                className: "max-md:min-h-11",
+                onPress: Message.Reviewed({ items: selectedItems }),
+              }).children(builds ? "Review files" : "Review removal"),
+            ),
+        ),
+        count > maximumBatchRuns &&
+          h.p
+            .attr("role", "alert")
+            .children("Select up to " + String(maximumBatchRuns) + " folders at a time."),
+        folderList(h, search, listed, {
+          choices,
+          selected: selectedIds,
+          toggle: (id) => Message.Toggled({ id }),
+        }),
+        review &&
+          ReviewRemoval(h, {
+            key: "review",
+            props: { items: review, builds },
+            onEmit: {
+              Closed: ({ submitted, cleared }) => Message.ClosedReview({ submitted, cleared }),
+            },
+          }),
       );
     },
   })

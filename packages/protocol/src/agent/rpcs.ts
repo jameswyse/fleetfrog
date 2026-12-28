@@ -2,7 +2,7 @@ import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
-import { GitGuard, RunId } from "../domain/activity.ts";
+import { CleanupWorktree, GitGuard, RunId } from "../domain/activity.ts";
 import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Count } from "../domain/count.ts";
@@ -63,11 +63,8 @@ export const HubCommand = Schema.TaggedUnion({
   RunCleanup: {
     runId: RunId,
     request: Schema.Union([
-      Schema.Struct({
-        ...ActionRequest.cases.RemoveWorktree.fields,
-        deleteBranch: Schema.Null,
-        discardChanges: Schema.Literal(false),
-      }),
+      CleanupWorktree,
+      ActionRequest.cases.ClearRebuildable,
       Schema.Struct({
         ...ActionRequest.cases.Delete.fields,
         discardUniqueWork: Schema.Literal(false),

@@ -49,6 +49,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// An action resolved against this machine.
 enum Work {
+    ClearRebuildable(CheckoutLocation, Vec<crate::protocol::BuildFolder>),
     Fetch(CheckoutLocation),
     Pull(CheckoutLocation, String),
     FastForward(CheckoutLocation, String, BranchAtCommit, String),
@@ -341,6 +342,11 @@ impl ActionRunner {
         };
 
         match request {
+            ActionRequest::ClearRebuildable { path, folders } => {
+                with_location(path, true, &|location| {
+                    Work::ClearRebuildable(location, folders.clone())
+                })
+            }
             ActionRequest::Fetch { path } => at_checkout(path, true, Work::Fetch),
             ActionRequest::Pull {
                 path,
@@ -521,7 +527,8 @@ impl ActionRunner {
                     discard_changes: false,
                     ..
                 } => (repository, worktree),
-                Work::Archive(location)
+                Work::ClearRebuildable(location, _)
+                | Work::Archive(location)
                 | Work::Trash { location, .. }
                 | Work::Delete {
                     location,
@@ -534,6 +541,11 @@ impl ActionRunner {
                 || location.placement != Placement::Repositories
             {
                 return Ok(failed("This repository has changed since the disk scan."));
+            }
+            if let Work::ClearRebuildable(location, folders) = work {
+                return settle(
+                    super::cleanup::clear_rebuildable(location, folders, target, context).await,
+                );
             }
             if let Err(error) = target.verify(path, &location.common_directory).await {
                 return settle(Err(error));
@@ -556,6 +568,9 @@ impl ActionRunner {
             return Ok(skipped(SkipReason::ChangedSinceInspection));
         }
         let result: Result<ActionOutcome, GitError> = match work {
+            Work::ClearRebuildable(..) => Ok(failed(
+                "Measure this folder before clearing rebuildable files.",
+            )),
             Work::Fetch(location) => fetch_repository(location, context).await,
             Work::Pull(location, key) => pull_checkout(location, key, context).await,
             Work::FastForward(location, key, branch, upstream) => {
@@ -695,7 +710,8 @@ impl ActionRunner {
                 Some(_) => scanner.follow_repository(None, Some(path)).await,
                 None => Ok(()),
             },
-            Work::Fetch(location)
+            Work::ClearRebuildable(location, _)
+            | Work::Fetch(location)
             | Work::Pull(location, _)
             | Work::FastForward(location, ..)
             | Work::Switch { location, .. }
@@ -816,7 +832,8 @@ impl ActionRunner {
 
         let available = match &work {
             Work::Clone { .. } => true,
-            Work::Fetch(location)
+            Work::ClearRebuildable(location, _)
+            | Work::Fetch(location)
             | Work::Pull(location, _)
             | Work::FastForward(location, ..)
             | Work::Stash(location)

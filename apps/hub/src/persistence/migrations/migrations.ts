@@ -123,6 +123,7 @@ import { libraryExpiry } from "./0123_libraryExpiry.ts";
 import { sessionOrigins } from "./0124_sessionOrigins.ts";
 import { parkedBranchFastForward } from "./0125_parkedBranchFastForward.ts";
 import { codexResponseIds } from "./0126_codexResponseIds.ts";
+import { cleanupBatches } from "./0128_cleanupBatches.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -250,4 +251,5 @@ export const migrations = {
   "0124_sessionOrigins": sessionOrigins,
   "0125_parkedBranchFastForward": parkedBranchFastForward,
   "0126_codexResponseIds": codexResponseIds,
+  "0128_cleanupBatches": cleanupBatches,
 };

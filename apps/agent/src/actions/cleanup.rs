@@ -5,7 +5,10 @@ use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{cache_folder_name, tracked_files_hidden_from_status};
 use crate::process::{GitError, run_git, run_tool_bytes};
-use crate::protocol::{CleanupTarget, Inspection, RemoteCheck};
+use crate::protocol::{
+    ActionOutcome, ActionResult, BuildFolder, CleanupTarget, Inspection, RemoteCheck, SkipReason,
+    skipped, succeeded,
+};
 use crate::sha256_hex;
 
 fn refuse(message: &str) -> GitError {
@@ -50,6 +53,7 @@ impl CleanupTarget {
         };
         Some((
             Self {
+                build_stamp: None,
                 repository_key: current.identity.key(),
                 folder_id: folder_id(&current)?,
                 branch,
@@ -68,6 +72,19 @@ impl CleanupTarget {
     }
 
     pub async fn verify(&self, path: &str, common: &str) -> Result<CheckoutLocation, GitError> {
+        let location = self.verify_location(path, common).await?;
+        if location.common_directory == location.git_directory {
+            check_remote_locations(path, common).await?;
+        }
+        check_files(path, false).await?;
+        Ok(location)
+    }
+
+    async fn verify_location(
+        &self,
+        path: &str,
+        common: &str,
+    ) -> Result<CheckoutLocation, GitError> {
         let changed = || {
             refuse("The folder or repository has changed since the disk scan. Measure it again.")
         };
@@ -78,7 +95,7 @@ impl CleanupTarget {
         {
             return Err(changed());
         }
-        if current != *self {
+        if current.branch != self.branch || current.commit != self.commit {
             return Err(refuse(
                 "The branch or commit has changed since the disk scan.",
             ));
@@ -89,10 +106,6 @@ impl CleanupTarget {
                 "A filesystem is mounted at {mount}. Unmount it before removing this folder."
             )));
         }
-        if location.common_directory == location.git_directory {
-            check_remote_locations(path, common).await?;
-        }
-        check_files(path).await?;
         Ok(location)
     }
 }
@@ -101,23 +114,38 @@ impl CleanupTarget {
 async fn in_use(path: &str) -> Option<bool> {
     let root = path.to_owned();
     tokio::task::spawn_blocking(move || {
+        let vanished_or_private = |error: &std::io::Error| {
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            )
+        };
+        let inside = |link| match std::fs::read_link(link) {
+            Ok(path) => Some(path.starts_with(&root)),
+            Err(error) if vanished_or_private(&error) => Some(false),
+            Err(_) => None,
+        };
         for entry in std::fs::read_dir("/proc").ok()? {
             let entry = entry.ok()?;
-            if entry
+            if !entry
                 .file_name()
                 .as_encoded_bytes()
                 .iter()
                 .all(u8::is_ascii_digit)
             {
-                match std::fs::read_link(entry.path().join("cwd")) {
-                    Ok(dir) if dir.starts_with(&root) => return Some(true),
-                    Ok(_) => {}
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-                        ) => {}
-                    Err(_) => return None,
+                continue;
+            }
+            if inside(entry.path().join("cwd"))? || inside(entry.path().join("exe"))? {
+                return Some(true);
+            }
+            let files = match std::fs::read_dir(entry.path().join("fd")) {
+                Ok(files) => files,
+                Err(error) if vanished_or_private(&error) => continue,
+                Err(_) => return None,
+            };
+            for file in files {
+                if inside(file.ok()?.path())? {
+                    return Some(true);
                 }
             }
         }
@@ -141,7 +169,7 @@ async fn in_use(path: &str) -> Option<bool> {
             _ => return None,
         }
     }
-    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-d", "cwd", "-F0n"])
+    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-F0n"])
         .await
         .ok()?;
     let mut readable = false;
@@ -231,7 +259,7 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
     Ok(())
 }
 
-async fn check_files(path: &str) -> Result<(), GitError> {
+async fn check_files(path: &str, build_only: bool) -> Result<(), GitError> {
     let (status, hidden) = tokio::try_join!(
         run_tool_bytes(
             "git",
@@ -259,14 +287,18 @@ async fn check_files(path: &str) -> Result<(), GitError> {
                 "This folder has uncommitted changes or untracked files.",
             ));
         };
-        let name = String::from_utf8_lossy(file);
-        if !name.ends_with('/')
-            || Path::new(name.as_ref())
+        let name = std::str::from_utf8(file)
+            .map_err(|_| refuse("Git reported an unreadable filename."))?;
+        if let Some(folder) = name.strip_suffix('/')
+            && Path::new(folder)
                 .file_name()
                 .and_then(|s| s.to_str())
                 .and_then(cache_folder_name)
-                .is_none()
+                .is_some()
         {
+            continue;
+        }
+        if !build_only {
             return Err(GitError::Failed(format!(
                 "Git ignores {name}. Save it before removing this folder."
             )));
@@ -275,24 +307,107 @@ async fn check_files(path: &str) -> Result<(), GitError> {
     Ok(())
 }
 
+pub(super) async fn clear_rebuildable(
+    location: &CheckoutLocation,
+    folders: &[BuildFolder],
+    target: &CleanupTarget,
+    context: &super::Context<'_>,
+) -> Result<ActionOutcome, GitError> {
+    let path = &location.path;
+    let common = &location.common_directory;
+    target.verify_location(path, common).await?;
+    check_files(path, true).await?;
+    let mut tracked = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+    for folder in folders {
+        let dir = Path::new(path).join(&folder.path);
+        if !dir.starts_with(path) || dir.canonicalize().ok().as_ref() != Some(&dir) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+        tracked.push(&folder.path);
+    }
+    if folders.is_empty() || !run_tool_bytes("git", path, &tracked).await?.is_empty() {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    let repositories = crate::inspect::repository_paths(path).await?;
+    if let Some(inner) = repositories.iter().find(|root| {
+        folders
+            .iter()
+            .any(|folder| root.starts_with(Path::new(path).join(&folder.path)))
+    }) {
+        return Err(GitError::Failed(crate::inspect::nested_repository_problem(
+            inner,
+        )));
+    }
+    let current = target.verify_location(path, common).await?;
+    check_idle(&current).await?;
+    if crate::disk_use::build_folders(path, repositories.into_iter().collect())
+        .await
+        .as_deref()
+        != Some(folders)
+    {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    for folder in folders {
+        let dir = Path::new(path).join(&folder.path);
+        if (folders.len() > 1
+            && crate::disk_use::current_build_folder(path, &dir)
+                .await
+                .as_ref()
+                != Some(folder))
+            || dir.canonicalize().ok().as_ref() != Some(&dir)
+        {
+            return Err(refuse(
+                "A build folder changed. Check which folders remain.",
+            ));
+        }
+        crate::store::remove_tree(&dir).await.map_err(|error| {
+            GitError::Failed(format!(
+                "Couldn't finish clearing {}. Check which files remain. {error}",
+                folder.path
+            ))
+        })?;
+        context.output.write(&format!("Cleared {}\n", folder.path));
+    }
+    Ok(succeeded(ActionResult::RebuildableCleared))
+}
+
 impl CleanupTarget {
     pub async fn before_removal(&self, path: &str, common: &str) -> Result<(), GitError> {
         let location = self.verify(path, common).await?;
-        if super::worktree::operation_in_progress(path, &location.git_directory)
-            .await
-            .is_some()
-        {
-            return Err(refuse("A Git operation is in progress in this folder."));
+        check_idle(&location).await?;
+        if let Some(expected) = &self.build_stamp {
+            let current = crate::disk_use::build_folders(path, Default::default()).await;
+            if current
+                .as_deref()
+                .map(crate::disk_use::build_stamp)
+                .as_ref()
+                != Some(expected)
+            {
+                return Err(refuse(
+                    "Build files changed since the disk scan. Measure this folder again.",
+                ));
+            }
         }
-        match in_use(path).await {
-            Some(false) => Ok(()),
-            Some(true) => Err(refuse(
-                "A process is running in this folder. Stop it before trying again.",
-            )),
-            None => Err(refuse(
-                "The agent couldn't check for processes running in this folder.",
-            )),
-        }
+        Ok(())
+    }
+}
+
+async fn check_idle(location: &CheckoutLocation) -> Result<(), GitError> {
+    let path = &location.path;
+    if super::worktree::operation_in_progress(path, &location.git_directory)
+        .await
+        .is_some()
+    {
+        return Err(refuse("A Git operation is in progress in this folder."));
+    }
+    match in_use(path).await {
+        Some(false) => Ok(()),
+        Some(true) => Err(refuse(
+            "A process is using this folder. Close it before trying again.",
+        )),
+        None => Err(refuse(
+            "The agent couldn't check for processes running in this folder.",
+        )),
     }
 }
 

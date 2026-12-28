@@ -127,6 +127,8 @@ const connected = Effect.gen(function* () {
       updatesItself: false,
       checksGitState: true,
       checksDiscard: true,
+      checksCleanup: true,
+      clearsRebuildable: true,
     },
   });
 
@@ -464,6 +466,85 @@ test(
       );
 
       assert.equal(first._tag, "Refresh");
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "Clean up sends the reviewed targets once and keeps partial results after a disconnect",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, path, key, commands, sessions, agent, headers } =
+        yield* connected;
+
+      const batchId = BatchId.make(randomUUID());
+      const target = { repositoryKey: key, folderId: "first", branch: "main", commit: "abc" };
+
+      const request = {
+        _tag: "CleanUp",
+        batchId,
+        runs: [
+          {
+            machineId,
+            target,
+            request: {
+              _tag: "ClearRebuildable",
+              path,
+              folders: [{ path: "dist", stamp: "before" }],
+            },
+          },
+          {
+            machineId,
+            target,
+            request: {
+              _tag: "Trash",
+              path: "/gone",
+              fingerprint: "inspected",
+              removeCaches: false,
+            },
+          },
+        ],
+      } as const;
+
+      yield* dashboard.StartBatch({ request });
+      yield* dashboard.StartBatch({ request });
+      yield* sessions.disconnect(machineId);
+
+      const sent = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "RunCleanup" || command._tag === "RunAction"),
+        Stream.runCollect,
+      );
+
+      assert.equal(sent.length, 1);
+      const command = sent[0];
+      assert(command?._tag === "RunCleanup");
+      assert.deepEqual(command.target, target);
+      assert.deepEqual(command.request, request.runs[0].request);
+      yield* agent.ReportAction(
+        {
+          runId: command.runId,
+          update: {
+            _tag: "Finished",
+            outcome: { _tag: "Succeeded", result: { _tag: "RebuildableCleared" } },
+            output: [],
+          },
+        },
+        headers,
+      );
+
+      const detail = yield* dashboard.WatchBatch({ batchId }).pipe(
+        Stream.filter(({ batch }) => batch.finishedAt !== null),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.equal(detail.batch.kind, "CleanUp");
+      assert.equal(detail.batch.counts.Succeeded, 1);
+      assert.equal(detail.batch.counts.Skipped, 1);
+      assert.match(detail.runs.find(({ run }) => run.path === "/gone")?.run.state, {
+        _tag: "Finished",
+        outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } },
+      });
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
+import { BuildFolder } from "./diskUse.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 import { TrashId } from "./trash.ts";
@@ -62,6 +63,10 @@ export const ActionRequest = Schema.TaggedUnion({
   },
   Archive: { path: Schema.String },
   Unarchive: { path: Schema.String },
+  ClearRebuildable: {
+    path: Schema.NonEmptyString,
+    folders: Schema.NonEmptyArray(BuildFolder).check(Schema.isMaxLength(5000)),
+  },
   Trash: { path: Schema.String, fingerprint: Schema.String, removeCaches: Schema.Boolean },
   Delete: {
     path: Schema.String,
@@ -86,6 +91,7 @@ export const ActionKind = Schema.Literals([
   "DropStashes",
   "Archive",
   "Unarchive",
+  "ClearRebuildable",
   "Trash",
   "Delete",
   "Restore",
@@ -106,6 +112,7 @@ export const actionTiers = {
   DropStashes: "cleanup",
   Archive: "cleanup",
   Unarchive: "cleanup",
+  ClearRebuildable: "cleanup",
   Trash: "cleanup",
   Delete: "cleanup",
   Restore: "cleanup",
@@ -147,6 +154,7 @@ export const AgentCapabilities = Schema.Struct({
   checksGitState: Schema.optionalKey(Schema.Boolean),
   checksDiscard: Schema.optionalKey(Schema.Boolean),
   fastForwardsBranches: Schema.optionalKey(Schema.Boolean),
+  clearsRebuildable: Schema.optionalKey(Schema.Boolean),
   checksCleanup: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
@@ -228,6 +236,7 @@ export const ActionResult = Schema.TaggedUnion({
     stashes: Count,
     missing: Count,
   },
+  RebuildableCleared: {},
   Trashed: { freedBytes: Count },
   Deleted: {},
   Restored: {

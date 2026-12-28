@@ -11,6 +11,7 @@ import {
 } from "./action.ts";
 import { ChangedFile } from "./checkout.ts";
 import { Count } from "./count.ts";
+import { CleanupTarget } from "./diskUse.ts";
 import { GithubClonePath } from "./github.ts";
 import { ActivityKind, HubEvent, OwnerDetail } from "./hubEvent.ts";
 import { MachineId } from "./machine.ts";
@@ -78,7 +79,39 @@ export const RepositoryClone = Schema.Struct({
 });
 export type RepositoryClone = typeof RepositoryClone.Type;
 
+export const CleanupWorktree = Schema.Struct({
+  ...ActionRequest.cases.RemoveWorktree.fields,
+  deleteBranch: Schema.Null,
+  discardChanges: Schema.Literal(false),
+});
+
+export const CleanupRun = Schema.Struct({
+  machineId: MachineId,
+  target: CleanupTarget,
+  request: Schema.Union([
+    CleanupWorktree,
+    Schema.Struct({ ...ActionRequest.cases.Trash.fields, removeCaches: Schema.Literal(false) }),
+    ActionRequest.cases.ClearRebuildable,
+  ]),
+});
+export type CleanupRun = typeof CleanupRun.Type;
+
+export function cleanupPath({ request }: CleanupRun) {
+  return request._tag === "RemoveWorktree" ? request.worktree : request.path;
+}
+
 export const BatchRequest = Schema.TaggedUnion({
+  CleanUp: {
+    batchId: BatchId,
+    runs: Schema.NonEmptyArray(CleanupRun).check(
+      Schema.isMaxLength(maximumBatchRuns),
+      Schema.makeFilter(
+        (runs) =>
+          new Set(runs.map((run) => JSON.stringify([run.machineId, cleanupPath(run)]))).size ===
+            runs.length || "Choose each folder once.",
+      ),
+    ),
+  },
   Fetch: { scope: ActionScope },
   Pull: {
     scope: ActionScope,
@@ -112,7 +145,11 @@ export const BatchRequest = Schema.TaggedUnion({
 });
 export type BatchRequest = typeof BatchRequest.Type;
 
-export function batchKind(request: BatchRequest): ActionKind {
+export const BatchKind = Schema.Literals([...ActionKind.literals, "CleanUp"]);
+export type BatchKind = typeof BatchKind.Type;
+export const batchTiers = { ...actionTiers, CleanUp: "cleanup" } as const;
+
+export function batchKind(request: BatchRequest): BatchKind {
   if (request._tag === "Targeted") {
     return request.runs[0].request._tag;
   }
@@ -130,7 +167,7 @@ export function batchTier(request: BatchRequest): Tier {
     return "cleanup";
   }
 
-  return actionTiers[batchKind(request)];
+  return batchTiers[batchKind(request)];
 }
 
 export const BatchScope = Schema.TaggedUnion({
@@ -203,7 +240,7 @@ export const fleetFrog: Actor = { automatic: true, name: "FleetFrog" };
 
 export const ActionBatch = Schema.Struct({
   id: BatchId,
-  kind: ActionKind,
+  kind: BatchKind,
   scope: BatchScope,
   requestedAt: Schema.DateTimeUtc,
   finishedAt: Schema.NullOr(Schema.DateTimeUtc),

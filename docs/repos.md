@@ -68,7 +68,11 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 In **Repos → Clean up**, choose a folder to compare copies of the same repo across machines. Sizes and change dates come from the last daily disk measurement. To refresh them, filter by machine and choose **Measure disk** or **Measure again**.
 
-**Finished** means no local edits and no file changes for seven days, or one day for a merged branch. Check for work you want to keep before removing anything. Private estimates exclude shared files. Snapshots can keep space in use after deletion.
+**Finished** means no local edits and either a merged branch or no file changes for seven days. Review the paths before confirming. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
+
+To keep the code, clear rebuildable files instead. This permanently deletes everything in the listed folders, including any files you saved there. You may need to reinstall dependencies or rebuild.
+
+Each machine checks again before it removes anything and skips busy or changed folders. If you lose the connection, check the audit log for results. Measure again to update the estimates. Private estimates exclude shared files. On a Mac, Time Machine snapshots can hold space until they expire.
 
 To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
 

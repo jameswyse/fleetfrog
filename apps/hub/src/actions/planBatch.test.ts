@@ -1,6 +1,7 @@
 import { DateTime, Effect } from "effect";
 import { assert, describe, test } from "ubqtest";
 
+import { BatchId, type TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -12,7 +13,6 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { planBatch } from "./planBatch.ts";
 
 import type { ActionOutcome, AgentCapabilities } from "@fleetfrog/protocol/domain/action";
-import type { TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -148,6 +148,55 @@ function withoutRepositories(from: Machine): Machine {
 }
 
 describe("planBatch", () => {
+  test(
+    "checks support and permissions on every machine before sending reviewed build folders",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const cleanup: AgentCapabilities = {
+          ...everything,
+          allowedTiers: ["cleanup"],
+          checksCleanup: true,
+        };
+
+        const current = machine("cccccccc-0000-4000-8000-000000000000", {
+          capabilities: { ...cleanup, clearsRebuildable: true },
+        });
+
+        const machines = [current, offline, locked, machine(online.id, { capabilities: cleanup })];
+        const path = "/home/dev/shop";
+
+        const fleet = fleetWith(
+          machines.map(({ id }) => ({ machineId: id, checkout: checkout(path) })),
+        );
+
+        const run = ({ id }: Machine) =>
+          ({
+            machineId: id,
+            target: { repositoryKey: shopKey, folderId: "original", branch: "main", commit: "abc" },
+            request: {
+              _tag: "ClearRebuildable",
+              path,
+              folders: [{ path: "dist", stamp: "original" }],
+            },
+          }) as const;
+
+        const plan = yield* planBatch(
+          {
+            _tag: "CleanUp",
+            batchId: BatchId.make("aaaaaaaa-0000-4000-8000-000000000001"),
+            runs: [run(current), run(offline), run(locked), run(online)],
+          },
+          { ...fleet, machines },
+        );
+
+        assert.deepEqual(
+          plan.runs.map(({ outcome }) => outcomeName(outcome)),
+          [null, "MachineOffline", "NotAllowed", "AgentOutdated"],
+        );
+      }),
+    ),
+  );
+
   test(
     "fetches each clone once, from its main worktree",
     testEffect(() =>
