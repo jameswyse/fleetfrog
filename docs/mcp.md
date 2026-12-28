@@ -56,7 +56,7 @@ To clone a GitHub repo even when no machine has a copy, call `actions-list` with
 
 Some changes need your [approval](#approve-a-request), even when a client has access. Only you can confirm a result or mark a problem as not worth fixing.
 
-In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Its access doesn't expire.
+In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Tokens you create there stay valid until you revoke them.
 
 ## Approve a request
 
