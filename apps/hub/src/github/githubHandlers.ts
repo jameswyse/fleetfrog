@@ -9,14 +9,12 @@ import {
   GithubRejected,
   GithubRpcs,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 
 import { AuditLog } from "../activity/auditLog.ts";
-import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
-import { DashboardSessions } from "../auth/dashboardSessions.ts";
-import { sameSecret } from "../auth/sameSecret.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { changeConnections } from "../connections/changeConnections.ts";
+import { adminChange } from "../dashboard/adminChange.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
@@ -32,7 +30,8 @@ export const GithubHandlers = GithubRpcs.toLayer(
     const feed = yield* FleetFeed;
     const store = yield* GithubStore;
     const readings = yield* GithubReadings;
-    const sessions = yield* DashboardSessions;
+    const connectionsEdit = yield* changeConnections;
+    const record = yield* adminChange;
     const audit = yield* AuditLog;
     const { demo } = yield* HubConfig;
 
@@ -99,84 +98,24 @@ export const GithubHandlers = GithubRpcs.toLayer(
               : null,
           ),
         ),
-      ConnectGithub: ({ owner: chosen, token }, { headers }) =>
+      ConnectGithub: ({ owner, token }, { headers }) =>
         Effect.gen(function* () {
-          if (demo) {
-            return yield* new GithubRejected({ message: "The demo can't connect to GitHub." });
-          }
-
           const viewer = yield* CurrentViewer;
 
           if (!isSignedInAdmin(viewer)) {
             return yield* new Forbidden();
           }
 
-          const { login, id } = yield* readAccount(token).pipe(
-            Effect.mapError(({ message }) => new GithubRejected({ message })),
-          );
-
-          const connection = {
-            owner: chosen ?? GithubOwner.make(login.toLowerCase()),
+          const { save } = yield* connectionsEdit(record(headers)).connectGithub(
+            viewer.userId,
+            owner,
             token,
-            login,
-            verified: { user: viewer.userId, id },
-          };
-
-          const { owner } = connection;
-
-          return yield* store.save(
-            (settings) => {
-              const { connections, ignored } = settings ?? { connections: [], ignored: [] };
-
-              return {
-                connections: connections.some((saved) => saved.owner === owner)
-                  ? connections.map((saved) => (saved.owner === owner ? connection : saved))
-                  : [...connections, connection],
-                ignored: ignored.filter((other) => other !== owner),
-              };
-            },
-            Effect.fnUntraced(function* (previous) {
-              yield* confirmSignedInAdmin(sessions, headers);
-
-              const holder = previous?.connections.find(
-                (saved) => saved.owner !== owner && sameSecret(saved.token, token),
-              );
-
-              if (holder) {
-                return yield* new GithubRejected({
-                  message: `This token is already saved for ${holder.owner}. Create another one for ${owner}.`,
-                });
-              }
-
-              return yield* audit.record(
-                {
-                  _tag: "GithubConnected",
-                  login,
-                  owner,
-                  ...(previous?.connections.some((saved) => saved.owner === owner) && {
-                    replaced: true,
-                  }),
-                },
-                yield* dashboardActor,
-              );
-            }),
           );
+
+          return yield* save;
         }).pipe(rpcStorage),
-      DisconnectGithub: ({ owner }) =>
-        store
-          .save(
-            (settings) =>
-              settings && {
-                ...settings,
-                connections: settings.connections.filter((saved) => saved.owner !== owner),
-              },
-            Effect.fnUntraced(function* (previous) {
-              if (previous?.connections.some((saved) => saved.owner === owner)) {
-                yield* audit.record({ _tag: "GithubDisconnected", owner }, yield* dashboardActor);
-              }
-            }),
-          )
-          .pipe(rpcStorage),
+      DisconnectGithub: ({ owner }, { headers }) =>
+        connectionsEdit(record(headers)).disconnectGithub(owner).pipe(rpcStorage),
       ChangeIgnoredGithubOwners: (change) =>
         saveIgnoredOwners(store, change, (event) =>
           dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by))),

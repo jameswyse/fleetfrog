@@ -5,6 +5,7 @@ import { BackupSettings } from "@fleetfrog/protocol/domain/backup";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { JsonColumn } from "../persistence/database.ts";
+import { reloadSettings } from "../settings/storedSettings.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -61,6 +62,7 @@ const holdsSameBackups = (previous: StoredBackups | null, next: StoredBackups | 
 export class BackupStore extends Context.Service<
   BackupStore,
   {
+    readonly readForUpdate: Effect.Effect<StoredBackups | null, StorageError>;
     readonly settings: SubscriptionRef.SubscriptionRef<StoredBackups | null>;
     readonly save: <E, R>(
       next: StoredBackups | null,
@@ -94,26 +96,25 @@ export class BackupStore extends Context.Service<
           next: StoredBackups | null,
           recordChange: (previous: StoredBackups | null) => Effect.Effect<void, E, R>,
         ) =>
-          SubscriptionRef.updateEffect(settings, () =>
-            Effect.gen(function* () {
-              yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
-              const previous = yield* read;
-              const encoded = next === null ? null : encodeStored(next);
-              yield* sql`update settings set backup_json=${encoded} where id=1`;
+          Effect.gen(function* () {
+            yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
+            const previous = yield* read;
+            const encoded = next === null ? null : encodeStored(next);
+            yield* sql`update settings set backup_json=${encoded} where id=1`;
 
-              if (!holdsSameBackups(previous, next)) {
-                yield* sql`delete from backup_runs`;
-              }
+            if (!holdsSameBackups(previous, next)) {
+              yield* sql`delete from backup_runs`;
+            }
 
-              yield* recordChange(previous);
+            yield* recordChange(previous);
 
-              return next;
-            }).pipe(sql.withTransaction),
-          ),
+            yield* sql.afterCommit(reloadSettings(settings, read));
+          }).pipe(sql.withTransaction),
         Effect.uninterruptible,
       );
 
       return {
+        readForUpdate: read,
         settings,
         save,
         runs: sql`select key,started_at as "startedAt",ended_at as "endedAt",bytes::float8 as bytes,

@@ -1,7 +1,8 @@
-import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse, type HttpClientError } from "effect/http";
 
-import { iconType, maximumIconBytes } from "./providerIconStore.ts";
+import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { iconType, maximumIconBytes, ProviderIconStore } from "./providerIconStore.ts";
 
 import type { ByteSize } from "effect";
 
@@ -89,3 +90,28 @@ export const fetchProviderIcon = Effect.fn("fetchProviderIcon")(
     Layer.succeed(HttpClient.TracerPropagationEnabled, false),
   ]),
 );
+
+export const useProviderIcon = Effect.fnUntraced(function* (issuerUrl: string, force = false) {
+  const buttonIcon = yield* ProviderIconStore;
+  const auth = yield* AuthSettingsStore;
+  const replacing = yield* SubscriptionRef.get(buttonIcon.current);
+
+  if (!force && replacing?.source === "uploaded") {
+    return;
+  }
+
+  const found = yield* fetchProviderIcon(issuerUrl);
+  const saved = yield* auth.current;
+
+  if (saved.oidc?.issuerUrl !== issuerUrl) {
+    return;
+  }
+
+  yield* buttonIcon.replaceIfCurrent(
+    replacing,
+    Option.match(found, {
+      onNone: () => null,
+      onSome: ({ data, mediaType }) => ({ data, mediaType, source: "provider" as const }),
+    }),
+  );
+});

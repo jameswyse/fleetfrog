@@ -66,6 +66,7 @@ export const ApprovalAction = Schema.Literals([
   "RemoveWorktree",
   "EmptyTrash",
   "EmptyTrashAutomatically",
+  "ChangeSettings",
   "RemoveMachine",
 ]);
 export type ApprovalAction = typeof ApprovalAction.Type;

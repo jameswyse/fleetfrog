@@ -1,15 +1,11 @@
 import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
 
-import { SandboxKeyRejected, SandboxRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
-import {
-  SandboxProvider,
-  sandboxProviderNames,
-  type ConnectedSandboxProvider,
-} from "@fleetfrog/protocol/domain/sandbox";
+import { SandboxRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { SandboxProvider, type ConnectedSandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 
 import { AuditLog } from "../activity/auditLog.ts";
-import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
-import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { changeConnections } from "../connections/changeConnections.ts";
+import { adminChange } from "../dashboard/adminChange.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { actionsCost, GithubBilling } from "../github/githubBilling.ts";
@@ -19,19 +15,8 @@ import { demoJobs, withoutBoat } from "../github/runningJob.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { RunnerPriceStore, saveRunnerPrice } from "../settings/runnerPriceStore.ts";
-import { checkBoatKey } from "./boat/readBoat.ts";
-import { checkExeDevToken } from "./exeDev/readExeDev.ts";
-import { checkFlyToken } from "./fly/readFly.ts";
 import { SandboxConnections, type SandboxConnection } from "./sandboxConnections.ts";
 import { SandboxesPlaceStore } from "./sandboxesPlaceStore.ts";
-
-const checks = { boat: checkBoatKey, exeDev: checkExeDevToken, fly: checkFlyToken };
-
-const audited = {
-  boat: { connected: { _tag: "BoatConnected" }, disconnected: { _tag: "BoatDisconnected" } },
-  exeDev: { connected: { _tag: "ExeDevConnected" }, disconnected: { _tag: "ExeDevDisconnected" } },
-  fly: { connected: { _tag: "FlyConnected" }, disconnected: { _tag: "FlyDisconnected" } },
-} as const;
 
 const watch = (provider: SandboxProvider, { store, readings }: SandboxConnection) =>
   Stream.zipLatestWith(
@@ -51,7 +36,8 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
     const rates = SubscriptionRef.changes(prices.settings);
     const connections = yield* SandboxConnections;
     const sandboxes = yield* SandboxesPlaceStore;
-    const sessions = yield* DashboardSessions;
+    const connectionsEdit = yield* changeConnections;
+    const record = yield* adminChange;
     const audit = yield* AuditLog;
     const { demo } = yield* HubConfig;
 
@@ -104,41 +90,15 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
           }),
         ),
       ConnectSandboxes: ({ provider, key }, { headers }) =>
-        Effect.gen(function* () {
-          if (demo) {
-            return yield* new SandboxKeyRejected({
-              message: `The demo can't connect to ${sandboxProviderNames[provider]}.`,
-            });
-          }
-
-          yield* checks[provider](key).pipe(
-            Effect.mapError(({ message }) => new SandboxKeyRejected({ message })),
-          );
-
-          return yield* connections[provider].store.save(
-            () => ({ key }),
-            Effect.fnUntraced(function* (previous) {
-              yield* confirmSignedInAdmin(sessions, headers);
-
-              return yield* audit.record(
-                { ...audited[provider].connected, ...(previous !== null && { replaced: true }) },
-                yield* dashboardActor,
-              );
-            }),
-          );
-        }).pipe(rpcStorage),
+        connectionsEdit(record(headers))
+          .connectSandboxes(provider, key)
+          .pipe(
+            Effect.flatMap(({ save }) => save),
+            rpcStorage,
+          ),
       PlaceSandboxes: ({ before }) => sandboxes.place(before).pipe(rpcStorage),
-      DisconnectSandboxes: ({ provider }) =>
-        connections[provider].store
-          .save(
-            () => null,
-            Effect.fnUntraced(function* (previous) {
-              if (previous !== null) {
-                yield* audit.record(audited[provider].disconnected, yield* dashboardActor);
-              }
-            }),
-          )
-          .pipe(rpcStorage),
+      DisconnectSandboxes: ({ provider }, { headers }) =>
+        connectionsEdit(record(headers)).disconnectSandboxes(provider).pipe(rpcStorage),
     };
   }),
 );

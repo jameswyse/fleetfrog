@@ -25,7 +25,7 @@ import { assert, test } from "ubqtest";
 
 import { Session } from "@fleetfrog/protocol/dashboard/auth";
 import { AuthenticationRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
-import { Email, UserId } from "@fleetfrog/protocol/domain/user";
+import { Email, type OidcInput, UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
@@ -570,6 +570,110 @@ test(
   }),
 );
 
+const beginSetup = Effect.fnUntraced(function* (cookie: string, patch: OidcInput) {
+  const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+
+  const client = yield* RpcTest.makeClient(AuthenticationRpcs).pipe(
+    Effect.provide(Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers)),
+  );
+
+  const { setup } = yield* client.SetOidcSettings(
+    { patch },
+    { headers: Headers.fromInput({ cookie }) },
+  );
+
+  assert(setup);
+
+  const finish = yield* handler.pipe(
+    post("oidc/activate?setup=" + setup, {}, cookie),
+    Effect.flatMap(returnFromProvider),
+  );
+
+  return (session = cookie) =>
+    handler.pipe(
+      finish(session),
+      Effect.map((response) => response.headers.location),
+    );
+});
+
+test(
+  "only a successful admin sign-in saves provider details, enables access and ends superseded sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider("owner@example.test")),
+        (site) => Effect.promise(site.close),
+      );
+
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+
+      const admin = yield* users.create({
+        email: Email.make("owner@example.test"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(admin.id));
+      const client = { issuerUrl: provider.issuer, clientId: "fleetfrog-e2e" };
+
+      const initial = (secret: string) =>
+        beginSetup(cookie, {
+          ...client,
+          providerName: "SSO",
+          requiredGroup: null,
+          adminGroup: null,
+          credentials: { ...client, clientSecret: Redacted.make(secret) },
+        });
+
+      const before = yield* auth.current;
+      const wrong = yield* initial(randomUUID());
+      assert.equal(yield* wrong(), "/settings/authentication?failure=Incomplete");
+      assert.deepEqual(yield* auth.current, before);
+      const anotherSession = yield* initial(provider.clientSecret);
+      const anotherCookie = "fleetfrog_session=" + (yield* sessions.start(admin.id));
+      assert.equal(
+        yield* anotherSession(anotherCookie),
+        "/settings/authentication?failure=Expired",
+      );
+      assert.deepEqual(yield* auth.current, before);
+      const complete = yield* initial(provider.clientSecret);
+      assert.deepEqual(yield* auth.current, before);
+      assert.equal(yield* complete(), "/settings/authentication");
+      const active = yield* auth.current;
+      assert(active.provider && active.passwords);
+      assert.equal(active.oidc?.issuerUrl, provider.issuer);
+      assert.equal((yield* users.find(admin.id)).oidc?.issuer, provider.issuer);
+
+      const other = Headers.fromInput({
+        cookie: "fleetfrog_session=" + (yield* sessions.start(admin.id)),
+      });
+
+      const rejected = yield* beginSetup(cookie, { adminGroup: "missing" });
+      assert.equal(yield* rejected(), "/settings/authentication?failure=NotInAdminGroup");
+      assert.deepEqual(yield* auth.current, active);
+      yield* sessions.viewer(other);
+
+      const stale = yield* beginSetup(cookie, { adminGroup: "fleetfrog-users" });
+      yield* auth.update((current) => ({
+        ...current,
+        oidc: current.oidc && { ...current.oidc, providerName: "Renamed" },
+      }));
+      assert.equal(yield* stale(), "/settings/authentication?failure=Expired");
+      yield* sessions.viewer(other);
+      const edit = yield* beginSetup(cookie, { adminGroup: "fleetfrog-users" });
+      assert.equal(yield* edit(), "/settings/authentication");
+      assert.equal((yield* auth.current).oidc?.adminGroup, "fleetfrog-users");
+      assert((yield* auth.methods).provider);
+      assert.equal((yield* Effect.flip(sessions.viewer(other)))._tag, "NotSignedIn");
+      yield* sessions.viewer(Headers.fromInput({ cookie }));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
 test(
   "activating a provider with passwords on requires the same admin session and account",
   liveEffect(() =>
@@ -657,7 +761,7 @@ test(
   "an admin can't rely on a provider link from before its access changed until they sign in with it again",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn } = yield* providerSignIn({ email_verified: true });
+      const { provider, signIn } = yield* providerSignIn({ email_verified: true });
       const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
       const auth = yield* AuthSettingsStore;
       const users = yield* UserStore;
@@ -680,15 +784,14 @@ test(
       yield* auth.update((current) => ({ ...current, passwords: true }));
       assert.equal(yield* signIn, ada.id);
 
-      const client = yield* RpcTest.makeClient(AuthenticationRpcs).pipe(
-        Effect.provide(Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers)),
-      );
+      provider.signInAs({ email: "bea@example.com", subject: "bea", name: "Bea" });
 
-      yield* client.SetOidcSettings(
-        { patch: { requiredGroup: "fleetfrog-users" } },
-        { headers: Headers.fromInput({ cookie: yield* sessionOf(bea.id) }) },
-      );
-      yield* auth.update((current) => ({ ...current, provider: true }));
+      const complete = yield* beginSetup(yield* sessionOf(bea.id), {
+        requiredGroup: "fleetfrog-users",
+      });
+
+      assert.equal(yield* complete(), "/settings/authentication");
+      provider.signInAs({ email: "ada@example.com", subject: "e2e-provider-user", name: "Ada" });
 
       const turnPasswordsOff = Effect.gen(function* () {
         const answer = yield* handler.pipe(
@@ -731,26 +834,15 @@ test(
 
       const token = yield* DashboardSessions.use((sessions) => sessions.start(admin.id));
 
-      const client = yield* RpcTest.makeClient(AuthenticationRpcs).pipe(
-        Effect.provide(Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers)),
-      );
-
       const useProvider = Effect.fnUntraced(function* (issuerUrl: string, clientSecret: string) {
-        yield* client.SetOidcSettings(
-          {
-            patch: {
-              issuerUrl,
-              clientId: "fleetfrog-e2e",
-              credentials: {
-                issuerUrl,
-                clientId: "fleetfrog-e2e",
-                clientSecret: Redacted.make(clientSecret),
-              },
-            },
-          },
-          { headers: Headers.fromInput({ cookie: "fleetfrog_session=" + token }) },
-        );
-        yield* auth.update((current) => ({ ...current, provider: true }));
+        const client = { issuerUrl, clientId: "fleetfrog-e2e" };
+
+        const complete = yield* beginSetup("fleetfrog_session=" + token, {
+          ...client,
+          credentials: { ...client, clientSecret: Redacted.make(clientSecret) },
+        });
+
+        assert.equal(yield* complete(), "/settings/authentication");
       });
 
       yield* auth.update((current) => ({ ...current, passwords: true }));
@@ -774,6 +866,11 @@ test(
       };
 
       assert.deepEqual(yield* shown, linked);
+
+      for (const site of [provider, replacement]) {
+        site.signInAs({ email: "bea@example.com", subject: "bea", name: "Bea" });
+      }
+
       yield* useProvider(
         `${provider.issuer}/.well-known/openid-configuration`,
         provider.clientSecret,

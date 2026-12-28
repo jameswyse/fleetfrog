@@ -7,6 +7,7 @@ import {
   DateTime,
   Duration,
   Effect,
+  Equal,
   Exit,
   FileSystem,
   Layer,
@@ -153,6 +154,8 @@ function progressAfter(
   };
 }
 
+type BackupRequest = { readonly settings: StoredBackups; readonly recipient: string | null };
+
 export class BucketBackups extends Context.Service<
   BucketBackups,
   {
@@ -161,7 +164,7 @@ export class BucketBackups extends Context.Service<
     readonly find: (
       settings: Omit<BucketLocation, "addressing"> & Pick<StoredBackups, "folder">,
     ) => Effect.Effect<StoredBackups["addressing"], BucketFailure>;
-    readonly backUpNow: Effect.Effect<void>;
+    readonly backUpNow: (request?: BackupRequest) => Effect.Effect<void>;
     readonly keepBackingUp: Effect.Effect<never>;
   }
 >()("fleetfrog/BucketBackups") {
@@ -186,7 +189,7 @@ export class BucketBackups extends Context.Service<
 
       const installation = yield* installationId;
       const directory = path.join(path.resolve(dataDirectory), "scheduled-backup");
-      const requests = yield* Queue.sliding<void>(1);
+      const requests = yield* Queue.sliding<BackupRequest | undefined>(1);
 
       const progress = yield* SubscriptionRef.make<Progress>({
         ...progressAfter(yield* store.runs),
@@ -320,10 +323,10 @@ export class BucketBackups extends Context.Service<
       const backUp = Effect.fn("BucketBackups.backUp")(function* (
         settings: StoredBackups,
         bucket: Bucket,
+        recipient: string | null,
       ) {
         const names = backupNames(settings.folder, installation);
         const startedAt = yield* DateTime.now;
-        const recipient = yield* SubscriptionRef.get(currentRecipient);
         const key = names.startedAt(startedAt, recipient !== null);
 
         yield* store.start(key, startedAt);
@@ -405,18 +408,23 @@ export class BucketBackups extends Context.Service<
           next,
         });
 
-        const isDue =
-          DateTime.isLessThanOrEqualTo(next, now) ||
-          Option.isSome(
-            yield* Queue.take(requests).pipe(
+        const due = DateTime.isLessThanOrEqualTo(next, now)
+          ? Option.some(undefined)
+          : yield* Queue.take(requests).pipe(
               Effect.timeoutOption(Duration.min(DateTime.distance(now, next), longestWait)),
-            ),
-          );
+            );
 
-        if (isDue) {
+        if (Option.isSome(due)) {
+          const recipient = yield* SubscriptionRef.get(currentRecipient);
+          const request = due.value;
+
+          if (request && !Equal.equals(request, { settings, recipient })) {
+            return;
+          }
+
           yield* clearUploads(bucket).pipe(
-            Effect.andThen(backUp(settings, bucket)),
-            Effect.onInterrupt(() => Queue.offer(requests, undefined)),
+            Effect.andThen(backUp(settings, bucket, recipient)),
+            Effect.onInterrupt(() => Queue.offer(requests, request)),
           );
           yield* Queue.clear(requests);
         }
@@ -479,11 +487,13 @@ export class BucketBackups extends Context.Service<
             Effect.provideContext(context),
           ),
         ),
-        backUpNow: SubscriptionRef.get(progress).pipe(
-          Effect.flatMap(({ running }) =>
-            running === null ? Queue.offer(requests, undefined) : Effect.void,
+        backUpNow: Effect.fn("BucketBackups.backUpNow")((request?: BackupRequest) =>
+          SubscriptionRef.get(progress).pipe(
+            Effect.flatMap(({ running }) =>
+              running === null ? Queue.offer(requests, request) : Effect.void,
+            ),
+            Effect.asVoid,
           ),
-          Effect.asVoid,
         ),
         keepBackingUp: projects.available.pipe(
           Effect.retry(Schedule.spaced("5 seconds")),
