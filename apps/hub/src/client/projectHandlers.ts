@@ -238,7 +238,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReviewSignIn: (input) =>
         requireOwner.pipe(
           Effect.andThen(currentOrigin),
-          Effect.map((origin) => reviewSignIn(input, origin)),
+          Effect.flatMap((origin) => reviewSignIn(input, origin)),
         ),
       ApproveSignIn: (input) =>
         Effect.gen(function* () {

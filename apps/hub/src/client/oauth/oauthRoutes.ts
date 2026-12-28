@@ -60,6 +60,7 @@ const resourceMetadata = (origin: string) => ({
 const serverMetadata = (origin: string) => ({
   issuer: origin,
   authorization_endpoint: origin + authorizePath,
+  client_id_metadata_document_supported: true,
   registration_endpoint: origin + registerPath,
   token_endpoint: origin + tokenPath,
   token_endpoint_auth_methods_supported: publicClient,

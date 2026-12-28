@@ -30,7 +30,7 @@ export const ClientSignInMessage = UiSchema.TaggedEnum({
   CheckedFleetActions: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   CheckedEditing: { checked: Schema.Boolean },
-  Allowed: {},
+  Allowed: { reviewedName: Schema.optionalKey(Schema.String) },
   Approved: { redirect: href },
   Failed: { reason: ClientFailure },
   Cancelled: { refusal: Schema.String },
@@ -158,7 +158,7 @@ export const ClientSignInPage = Html.component({
       CheckedFleetActions: ($, { checked }) => $.evolve({ fleetActions: checked }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       CheckedEditing: ($, { checked }) => $.evolve({ editing: checked }),
-      Allowed: ($) => {
+      Allowed: ($, { reviewedName }) => {
         const { user, route } = $.props;
         const { stage, editing, historyRead } = $.model;
 
@@ -169,6 +169,7 @@ export const ClientSignInPage = Html.component({
                 owner: user.id,
                 approval: {
                   request: route.search,
+                  ...(reviewedName !== undefined && { reviewedName }),
                   access: editing ? "edit" : "read",
                   historyRead,
                   ...($.model.settingsWrite && { settingsWrite: true }),
@@ -205,7 +206,9 @@ export const ClientSignInPage = Html.component({
     },
     view: (h, model) => {
       const { user } = h.props;
-      const manual = h.props.route.search.redirect_uri === terminalCallback;
+      const { client_id, redirect_uri } = h.props.route.search;
+      const manual = redirect_uri === terminalCallback;
+      const publisher = client_id && URL.canParse(client_id) ? new URL(client_id).host : null;
       const { review } = h.queries;
       const checking = user !== null && AsyncResult.isInitial(review);
 
@@ -221,6 +224,11 @@ export const ClientSignInPage = Html.component({
               manual
                 ? h.p.children("Client name: ", h.strong.attr("dir", "auto").children(name))
                 : requester(h, name, destination),
+              publisher !== null &&
+                h.p.children(
+                  "Client details from ",
+                  h.strong.attr("dir", "ltr").class("wrap-anywhere").children(publisher),
+                ),
               manual
                 ? h.p.children(
                     "Clients choose their own names. Continue only if you ran fleetfrog login --no-browser. You’ll get a code to paste into that terminal.",
@@ -304,7 +312,9 @@ export const ClientSignInPage = Html.component({
               className: "min-h-11 flex-1",
               disabled: model.stage !== "Choosing",
               focusableWhenDisabled: true,
-              onPress: ClientSignInMessage.Allowed(),
+              onPress: ClientSignInMessage.Allowed(
+                publisher === null ? {} : { reviewedName: name },
+              ),
             }).children(h.span.class("whitespace-normal").children("Allow access")),
             Button(h, {
               className: "min-h-11 flex-1 sm:flex-initial",
@@ -397,16 +407,34 @@ export const ClientSignInPage = Html.component({
         return ClientSignInReview.match(review.value, {
           Ready: (request) => approval(request, user),
           Invalid: () =>
-            h.div
-              .class(notice)
-              .children(
-                title(h, "This sign-in link doesn’t work"),
-                h.p.children("Nothing was shared. Start a new connection from the client."),
-                h.a
-                  .attr("href", AppRoute.ClientSettings.href())
-                  .class(linkClass)
-                  .children("Open client settings"),
-              ),
+            publisher !== null
+              ? h.div.class(notice).children(
+                  title(h, "The hub couldn’t verify this client"),
+                  h.p.children(
+                    "The hub needs a direct HTTPS connection to ",
+                    h.strong.attr("dir", "ltr").class("wrap-anywhere").children(publisher),
+                    ". Try again or create a token in Settings › Clients.",
+                  ),
+                  Button(h, {
+                    disabled: review.waiting,
+                    focusableWhenDisabled: true,
+                    onPress: ClientSignInMessage.Retried(),
+                  }).children("Try again"),
+                  h.a
+                    .attr("href", AppRoute.ClientSettings.href())
+                    .class(linkClass)
+                    .children("Open client settings"),
+                )
+              : h.div
+                  .class(notice)
+                  .children(
+                    title(h, "This sign-in link doesn’t work"),
+                    h.p.children("Nothing was shared. Start a new connection from the client."),
+                    h.a
+                      .attr("href", AppRoute.ClientSettings.href())
+                      .class(linkClass)
+                      .children("Open client settings"),
+                  ),
           OtherAddress: ({ address }) =>
             h.div
               .class(notice)

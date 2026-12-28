@@ -41,7 +41,7 @@ In [Executor](https://executor.sh), add an app **From an MCP server** and enter 
 
 ### Other clients
 
-Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+Any client works if it supports Streamable HTTP and OAuth with a client ID metadata document or dynamic client registration. For a metadata document, the hub needs direct HTTPS access to the client's site. If your hub can't reach it, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
 
 ## Choose what a client can do
 

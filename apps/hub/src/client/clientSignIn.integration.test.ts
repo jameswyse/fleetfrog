@@ -196,6 +196,7 @@ test(
         assert.match(server.body, {
           issuer: origin,
           authorization_endpoint: `${origin}/oauth/authorize`,
+          client_id_metadata_document_supported: true,
           registration_endpoint: `${origin}/oauth/register`,
           token_endpoint: `${origin}/oauth/token`,
           revocation_endpoint: `${origin}/oauth/revoke`,
