@@ -6,10 +6,10 @@ import { Html } from "effect/ui/html";
 import { AppRoute, insightNames } from "#/app/routes.ts";
 import { isFinal } from "#/rpc/clientFailure.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
-import { loadedValue, type LoadResult } from "#/rpc/keepLoaded.ts";
-import { Button } from "#/ui/Button.ts";
+import { loadedValue, withPrevious, type LoadResult } from "#/rpc/keepLoaded.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
-import { PanelLoading } from "#/ui/Loading.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -29,7 +29,14 @@ import { groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
 import { InsightTotals } from "./InsightTotals.ts";
-import { ReadOverview, ReadInsights, ReadSkills, refreshInsights } from "./readInsights.ts";
+import {
+  ReadStored,
+  presetOf,
+  ReadOverview,
+  ReadInsights,
+  ReadSkills,
+  refreshInsights,
+} from "./readInsights.ts";
 import { ReportPreview, skillFindings, toolFindings, turnFindings } from "./ReportPreview.ts";
 import { Skills } from "./Skills.ts";
 import { TurnTimes } from "./TurnTimes.ts";
@@ -70,17 +77,34 @@ export const InsightsView = Html.component({
     fleet: repositoryQuery,
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
     day: { query: Today, args: () => ({}) },
+    stored: {
+      dropPrevious: true,
+      restore: false,
+      query: ReadStored,
+      args: ({ props: { owner, route } }) => {
+        const { preset } = presetOf(scopeOf(route));
+        const { tab } = route.search;
+
+        return preset ? { owner, range: preset, ...(tab && { tab }) } : undefined;
+      },
+    },
     overview: {
+      dropPrevious: true,
+      restore: false,
       query: ReadOverview,
       args: ({ props: { owner, route } }) =>
         route.search.tab ? undefined : { owner, ...scopeOf(route) },
     },
     tools: {
+      dropPrevious: true,
+      restore: false,
       query: ReadInsights,
       args: ({ props: { owner, route } }) =>
         route.search.tab ? undefined : { owner, section: "tools" as const, ...scopeOf(route) },
     },
     insights: {
+      dropPrevious: true,
+      restore: false,
       query: ReadInsights,
       args: ({ props: { owner, route } }) => ({
         owner,
@@ -89,6 +113,8 @@ export const InsightsView = Html.component({
       }),
     },
     skills: {
+      dropPrevious: true,
+      restore: false,
       query: ReadSkills,
       args: ({ props: { owner, route } }) =>
         !route.search.tab || route.search.tab === "skills"
@@ -133,25 +159,44 @@ export const InsightsView = Html.component({
     const { route } = h.props;
     const scope = scopeOf(route);
     const { tab } = route.search;
-    const { projects, insights, skills, tools, overview } = h.queries;
+    const { projects, stored } = h.queries;
+    const saved = loadedValue(stored);
+    const fallback = saved && isSameScope(scope, saved.scope) ? saved : null;
+
+    const fromStored = <A>(value: A | undefined) =>
+      value && fallback ? { ...value, from: fallback.from, to: fallback.to, scope } : null;
+
+    const part = tab === "skills" ? "filters" : (tab ?? "turns");
+    const overview = withPrevious(h.queries.overview, tab ? null : fromStored(fallback?.overview));
+    const insights = withPrevious(h.queries.insights, fromStored(fallback?.[part]));
+    const tools = withPrevious(h.queries.tools, tab ? null : fromStored(fallback?.tools));
+
+    const skills = withPrevious(
+      h.queries.skills,
+      fromStored(fallback?.skills && { skills: fallback.skills }),
+    );
+
     const reads: readonly LoadResult[] = [overview, insights, tools, skills];
-    const refused = reads.some((read) => Option.exists(AsyncResult.error(read), isFinal));
+
+    const refused = [...reads, stored].some((read) =>
+      Option.exists(AsyncResult.error(read), isFinal),
+    );
+
     const report = refused ? null : loadedValue(insights);
     const totals = refused ? null : loadedValue(overview);
     const calls = refused ? null : loadedValue(tools);
     const result = refused ? null : loadedValue(skills);
     const primary = tab ? report : totals;
-    const changing = primary !== null && !isSameScope(scope, primary.scope);
-    const selected = primary?.scope ?? scope;
+
+    const refreshing =
+      !refused && reads.some((read: LoadResult) => read.waiting && loadedValue(read) !== null);
 
     const samePeriod = (value: NonNullable<typeof primary> | NonNullable<typeof result>) =>
-      isSameScope(selected, value.scope) &&
+      isSameScope(scope, value.scope) &&
       (!primary || (value.from === primary.from && value.to === primary.to));
 
     const matching = report && samePeriod(report) ? report : null;
     const toolsReport = calls && samePeriod(calls) ? calls : null;
-    const facets = changing ? null : matching;
-    const toolFacets = changing ? null : toolsReport;
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
     const fleet = currentFleet(h.queries.fleet);
     const names = { snapshot, fleet };
@@ -165,11 +210,11 @@ export const InsightsView = Html.component({
       Boolean(calls && !toolsReport && !tools.waiting && !overview.waiting);
 
     const models = [
-      { source: facets, failed },
+      { source: matching, failed },
       ...(!tab
         ? [
-            { source: toolFacets, failed: toolsFailed },
-            { source: changing ? null : totals, failed: AsyncResult.isFailure(overview) },
+            { source: toolsReport, failed: toolsFailed },
+            { source: totals, failed: AsyncResult.isFailure(overview) },
           ]
         : []),
     ];
@@ -179,15 +224,15 @@ export const InsightsView = Html.component({
       model: models.flatMap(({ source }) => source?.modelChoices ?? []),
       machine: [
         ...machinesWith(snapshot?.machines ?? [], "sessions").map(({ machineId }) => machineId),
-        ...(facets?.machines ?? []),
+        ...(matching?.machines ?? []),
       ],
-      repository: facets?.repositories ?? [],
+      repository: matching?.repositories ?? [],
       project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
     };
 
     const fromReport = (problem: string) => ({
-      loading: facets === null && !failed,
-      problem: facets === null && failed ? problem : null,
+      loading: matching === null && !failed,
+      problem: matching === null && failed ? problem : null,
     });
 
     const projectsLoading = AsyncResult.isInitial(projects);
@@ -248,7 +293,7 @@ export const InsightsView = Html.component({
     });
 
     const sessions =
-      totals && scope.repository === undefined && scope.model === undefined && !changing
+      totals && scope.repository === undefined && scope.model === undefined
         ? AppRoute.Sessions.href({
             search: {
               from: totals.from,
@@ -293,7 +338,6 @@ export const InsightsView = Html.component({
             hint: null,
             note: null,
             searching: false,
-            outdated: changing,
           },
           search: null,
           period: usagePeriodFilter<typeof Message.Type>({
@@ -320,6 +364,13 @@ export const InsightsView = Html.component({
                 })),
               ],
             }),
+            h.span
+              .attr("role", "status")
+              .class("ml-auto flex w-6 shrink-0 items-center justify-end text-ink-muted")
+              .children(
+                refreshing && Spinner(h, "", "size-3.5"),
+                refreshing && h.span.class("sr-only").children("Refreshing insights"),
+              ),
           ),
         RefreshNotice(h, {
           subject: "insights",
@@ -354,9 +405,7 @@ export const InsightsView = Html.component({
 
     const skillFailure = Boolean(datesDiffer) || AsyncResult.isFailure(skills);
 
-    const content = h.div
-      .attr("aria-busy", changing ? "true" : undefined)
-      .class("space-y-4 aria-busy:opacity-50");
+    const content = h.div.class("space-y-4");
 
     const empty = (message: string) =>
       h.div
@@ -384,6 +433,29 @@ export const InsightsView = Html.component({
       skillReport &&
       !skillReport.skills.length;
 
+    const emptyStatus = h.p
+      .attr("role", "status")
+      .class("text-ink-muted empty:sr-only")
+      .children(
+        noResults &&
+          !refreshing &&
+          !pending &&
+          (filtered
+            ? "No results match these filters."
+            : "No activity in this period. Try a longer date range."),
+      );
+
+    if (
+      !tab &&
+      !totals &&
+      !matching &&
+      !toolsReport &&
+      !skillReport &&
+      !reads.some((read) => AsyncResult.isFailure(read))
+    ) {
+      return page.children(paneLoadingMark(h, "Hub"), emptyStatus);
+    }
+
     if (!tab) {
       const turns = matching;
 
@@ -403,16 +475,6 @@ export const InsightsView = Html.component({
                 sessions,
                 trends: scope.from && scope.to ? scope.from !== scope.to : scope.range !== "today",
               }),
-          h.p
-            .attr("role", "status")
-            .class("text-ink-muted empty:sr-only")
-            .children(
-              noResults &&
-                !pending &&
-                (filtered
-                  ? "No results match these filters."
-                  : "No activity in this period. Try a longer date range."),
-            ),
           h.div.class("grid gap-4 @min-[48rem]/page:grid-cols-3").children(
             ReportPreview(h, {
               label: insightNames.turns,
@@ -430,7 +492,7 @@ export const InsightsView = Html.component({
               label: insightNames.skills,
               href: href("skills", true),
               findings:
-                skillReport && (skillReport.skills.length > 0 || (!changing && !skillFailure))
+                skillReport && (skillReport.skills.length > 0 || !skillFailure)
                   ? skillFindings(skillReport.skills)
                   : null,
               failed: skillFailure,
@@ -444,14 +506,7 @@ export const InsightsView = Html.component({
           retryPreviews &&
             Button(h, { onPress: retry, size: "compact" }).children("Retry previews"),
         ),
-      );
-    }
-
-    if (!report) {
-      return page.children(
-        failed
-          ? failure("failure", "Unable to load insights.", insights.waiting)
-          : PanelLoading(h, "Loading insights…", "min-h-64"),
+        emptyStatus,
       );
     }
 
@@ -465,7 +520,7 @@ export const InsightsView = Html.component({
           content.children(
             skillFailure
               ? failure("skill-failure", message, skills.waiting)
-              : PanelLoading(h, "Loading skills…", "min-h-64"),
+              : paneLoadingMark(h, "Hub"),
           ),
         );
       }
@@ -483,6 +538,14 @@ export const InsightsView = Html.component({
               })
             : empty("No skill loads in this period. Try a longer date range."),
         ),
+      );
+    }
+
+    if (!report) {
+      return page.children(
+        failed
+          ? failure("failure", "Unable to load insights.", insights.waiting)
+          : paneLoadingMark(h, "Hub"),
       );
     }
 
@@ -531,6 +594,7 @@ export const InsightsView = Html.component({
 
 export const InsightsPage = InsightsView.pipe(
   Component.provide([
+    ReadStored.layer,
     ReadOverview.layer,
     ReadInsights.layer,
     ReadSkills.layer,
