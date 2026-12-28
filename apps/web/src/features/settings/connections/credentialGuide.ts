@@ -1,6 +1,6 @@
 import type { connectionForm } from "./connectionForm.ts";
 
-type CredentialGuide = Pick<
+type CredentialGuide = { readonly permissions: string } & Pick<
   Parameters<typeof connectionForm>[0],
   "create" | "explain" | "command" | "placeholder" | "label" | "invalid"
 >;
@@ -25,6 +25,8 @@ const access =
   "Give the token read-only access to pull requests. Under Repository access, choose All repositories or select specific ones.";
 
 export const githubGuide: CredentialGuide = {
+  permissions:
+    "Select repositories. Grant read access to Pull requests. For jobs, add Actions. For costs, add Plan (personal) or Administration (organisation).",
   label: "Token",
   placeholder: "github_pat_…",
   invalid: "Enter a fine-grained token. It starts with github_pat_.",
@@ -42,6 +44,7 @@ export const githubGuide: CredentialGuide = {
 };
 
 export const tailscaleGuide: CredentialGuide = {
+  permissions: "Devices → Core → Read only.",
   label: "Client secret",
   placeholder: "tskey-client-…",
   invalid: "Enter an OAuth client secret. It starts with tskey-client-.",
@@ -58,6 +61,8 @@ export const tailscaleGuide: CredentialGuide = {
 };
 
 export const boatGuide: CredentialGuide = {
+  permissions:
+    "Grant sandbox.read only. For organisation sandboxes, select the organisation first.",
   label: "Key",
   placeholder: "boat_…",
   invalid: "Enter a Boat API key. It starts with boat_.",
@@ -76,6 +81,7 @@ export const boatGuide: CredentialGuide = {
 };
 
 export const exeDevGuide: CredentialGuide = {
+  permissions: "Run over SSH for read-only access to ls and stat.",
   label: "Token",
   placeholder: "exe1.ABC123…",
   invalid: "Enter an exe.dev API token. It starts with exe1 or exe0.",
@@ -90,6 +96,7 @@ export const exeDevGuide: CredentialGuide = {
 };
 
 export const flyGuide: CredentialGuide = {
+  permissions: "Run with flyctl for read-only access to Sprites 2 and their logs.",
   label: "Token",
   placeholder: "fm2_ABC123…",
   invalid: "Enter a Fly.io Sprites token. It starts with fm2_.",

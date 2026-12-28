@@ -104,8 +104,12 @@ function details<M>(
   phase: Phase,
 ): ReadonlyArray<Child<M>> {
   switch (findings._tag) {
-    case "ChangeSettings":
-      return settingDetails(h, findings);
+    case "ChangeSettings": {
+      const { rows, warnings } = settingDetails(findings);
+
+      return [facts(h, rows), ...warnings.map((warning) => h.p.children(warning))];
+    }
+
     case "Discard":
       return [
         findings.files.length > 0 &&
@@ -198,15 +202,17 @@ export function whatIsLost<M>(
   const how = howItIsLost(findings);
 
   return [
-    h.div.children(
-      h.h2
-        .ref(lossHeading)
-        .attr("tabindex", "-1")
-        .class("text-base font-semibold outline-none")
-        .children(whatGoes(findings, phase)),
-      how !== null &&
-        h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
-    ),
+    h.div
+      .class(findings._tag === "ChangeSettings" && phase === "Waiting" ? "sr-only" : "")
+      .children(
+        h.h2
+          .ref(lossHeading)
+          .attr("tabindex", "-1")
+          .class("text-base font-semibold outline-none")
+          .children(whatGoes(findings, phase)),
+        how !== null &&
+          h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
+      ),
     ...details(h, findings, revision, phase),
   ];
 }

@@ -842,3 +842,126 @@ test("the four personal deletion requests distinguish what goes from what stays"
   assert(seen(version, "valve.svg"));
   assert(seen(version, "The other versions stay. The item opens at version 1."));
 });
+
+const backups = {
+  endpoint: "https://s3.example.test",
+  bucket: "orchard",
+  folder: null,
+  region: "us-east-1",
+  every: "day",
+  hour: 4,
+  timeZone: "Australia/Brisbane",
+  keep: 7,
+  keepDaily: 7,
+  keepWeekly: 0,
+  keepMonthly: 0,
+  keepYearly: 0,
+} as const;
+
+type Settings = Extract<ApprovalFindings, { _tag: "ChangeSettings" }>;
+
+const reviewSettings = (change: Settings["change"], overrides: Partial<Settings> = {}) =>
+  open(
+    waiting({
+      action: "ChangeSettings",
+      name: "Save backup settings",
+      machine: null,
+      reason: null,
+      findings: {
+        _tag: "ChangeSettings",
+        changedSinceAsked: false,
+        connected: false,
+        ignored: 0,
+        login: null,
+        encrypted: true,
+        backups,
+        change,
+        ...overrides,
+      },
+    }),
+  );
+
+test("backup approval compares changed limits, including a limit removed entirely", () => {
+  const scene = reviewSettings({
+    _tag: "SetBackups",
+    input: { ...backups, keepDaily: 0, keepWeekly: 4, replaceKeys: false },
+  });
+
+  for (const text of [
+    "Keep · Daily",
+    "7 → 0",
+    "Keep · Weekly",
+    "0 → 4",
+    "https://s3.example.test/orchard",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  for (const text of ["Schedule", "Region", "Keep · Latest", "Access keys", "Secret access key"]) {
+    assert(!seen(scene, text), text);
+  }
+});
+
+test("new destinations show both paths and key replacement before approval", () => {
+  const scene = reviewSettings(
+    {
+      _tag: "SetBackups",
+      input: { ...backups, bucket: "seedlings", folder: "weekly", replaceKeys: true },
+    },
+    { changedSinceAsked: true },
+  );
+
+  assert(seen(scene, "https://s3.example.test/orchard → https://s3.example.test/seedlings/weekly"));
+  assert(seen(scene, "Saved → New"));
+  assert(seen(scene, "Secret access key"));
+  assert(
+    seen(
+      scene,
+      "This setting has changed since Notebook asked, so what it told you may be out of date.",
+    ),
+  );
+});
+
+test("only a manual run warns that a settings change can cancel it", () => {
+  const warning = "Changing settings can cancel this backup.";
+  const run = reviewSettings({ _tag: "BackUpNow", input: { runNow: true } });
+  assert(seen(run, warning));
+  assert(seen(run, "7 latest · 7 daily"));
+  const off = reviewSettings({ _tag: "TurnOffBackups", input: { turnOff: true } });
+  assert(!seen(off, warning));
+  assert(seen(off, "Saved → Removed"));
+});
+
+test("moving backups within a bucket can reuse its keys", () => {
+  const scene = reviewSettings({
+    _tag: "SetBackups",
+    input: { ...backups, folder: "weekly", replaceKeys: false },
+  });
+
+  assert(seen(scene, "https://s3.example.test/orchard → https://s3.example.test/orchard/weekly"));
+  assert(!seen(scene, "No changes"));
+  assert(!seen(scene, "Secret access key"));
+});
+
+test("a request that is already satisfied reports the actual state", () => {
+  const off = reviewSettings(
+    { _tag: "TurnOffBackups", input: { turnOff: true } },
+    { backups: null },
+  );
+
+  assert(!seen(off, "Saved → Removed"));
+  const encrypted = reviewSettings({ _tag: "SetBackupEncryption", input: { encrypted: true } });
+  assert(!seen(encrypted, "Off → On"));
+
+  const disconnected = reviewSettings({
+    _tag: "DisconnectSandboxes",
+    input: { disconnectProvider: "boat" },
+  });
+
+  assert(!seen(disconnected, "Saved → Removed"));
+});
+
+test("a settings request keeps a live status region for changes", () => {
+  const scene = reviewSettings({ _tag: "ConnectTailscale", input: { connect: true } });
+  assert(scene.query(HtmlLocator.role("status")));
+});

@@ -228,6 +228,10 @@ function lineAbove(
   const askedForIt = `Approve only if you asked ${clientName(current)} for this.`;
   const news = current.findings && whatIsNew(current.findings, current);
 
+  if (current.action === "ChangeSettings") {
+    return { text: news ?? "", tone: "changes" };
+  }
+
   if (news !== null) {
     return { text: `${news} ${askedForIt}`, tone: "changes" };
   }

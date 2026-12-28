@@ -19,134 +19,172 @@ type Review = Extract<ApprovalFindings, { _tag: "ChangeSettings" }>;
 
 const guides = { boat: boatGuide, exeDev: exeDevGuide, fly: flyGuide };
 
-function backupPlan<M>(h: Html.H<M>, title: string, plan: BackupPlan) {
-  const {
-    endpoint,
-    region,
-    bucket,
-    folder,
-    every,
-    hour,
-    timeZone,
-    keep,
-    keepDaily,
-    keepWeekly,
-    keepMonthly,
-    keepYearly,
-  } = plan;
+type Row = readonly [label: string, value: string];
 
-  return h.div.class("space-y-1").children(
-    h.h3.class("font-medium").children(title),
-    h.p
-      .attr("dir", "ltr")
-      .class("font-mono text-xs")
-      .children(new URL(endpoint).origin, "/", bucket, folder && "/" + folder),
-    h.p.children(
-      `Region ${region}. Every ${every} at ${String(hour).padStart(2, "0")}:00 (${timeZone}).`,
-    ),
-    h.p.children(
-      `Keep the latest ${keep}, ${keepDaily} daily, ${keepWeekly} weekly, ${keepMonthly} monthly and ${keepYearly} yearly. One backup can count towards several limits.`,
-    ),
-  );
+const changeTo = (before: string | number, after: string | number) => `${before} → ${after}`;
+
+const destination = ({ endpoint, bucket, folder }: BackupPlan) =>
+  `${new URL(endpoint).origin}/${bucket}${folder ? "/" + folder : ""}`;
+
+const schedule = ({ every, hour, timeZone }: BackupPlan) =>
+  `Every ${every} at ${String(hour).padStart(2, "0")}:00 (${timeZone})`;
+
+const limits = [
+  ["keep", "Latest"],
+  ["keepDaily", "Daily"],
+  ["keepWeekly", "Weekly"],
+  ["keepMonthly", "Monthly"],
+  ["keepYearly", "Yearly"],
+] as const;
+
+function retention(plan: BackupPlan) {
+  return limits
+    .flatMap(([key, label]) => (plan[key] > 0 ? [`${plan[key]} ${label.toLowerCase()}`] : []))
+    .join(" · ");
 }
 
-export function settingDetails<M>(
-  h: Html.H<M>,
-  { change, connected, login, ignored, backups, encrypted }: Review,
-) {
-  const encryption = encrypted
-    ? "New backups are encrypted."
-    : "Anyone who can read the bucket can read everyone's data and connect as your machines.";
+function backupChanges(
+  current: BackupPlan | null,
+  next: BackupPlan & { readonly replaceKeys: boolean },
+): Row[] {
+  if (!current) {
+    return [
+      ["Backups", changeTo("Off", "On")],
+      ["Endpoint", new URL(next.endpoint).origin],
+      ["Bucket", next.bucket],
+      ...(next.folder ? [["Folder", next.folder] as const] : []),
+      ["Region", next.region],
+      ["Schedule", schedule(next)],
+      ["Keep", retention(next)],
+    ];
+  }
 
-  const current = backups && backupPlan(h, "Current destination and schedule", backups);
+  const from = destination(current);
+  const to = destination(next);
+  const rows: Row[] = [["Destination", from === to ? to : changeTo(from, to)]];
+
+  const compare = (label: string, before: string | number, after: string | number) => {
+    if (before !== after) {
+      rows.push([label, changeTo(before, after)]);
+    }
+  };
+
+  compare("Region", current.region, next.region);
+  compare("Schedule", schedule(current), schedule(next));
+
+  for (const [key, label] of limits) {
+    compare(`Keep · ${label}`, current[key], next[key]);
+  }
+
+  if (next.replaceKeys) {
+    rows.push(["Access keys", changeTo("Saved", "New")]);
+  }
+
+  if (from === to && rows.length === 1) {
+    rows.push(["Settings", "No changes"]);
+  }
+
+  return rows;
+}
+
+const exposure = "Bucket readers can access all data and impersonate machines.";
+const pruning = "Backups can count towards multiple limits. Older backups may be deleted now.";
+
+const details = (rows: Row[], ...warnings: string[]) => ({ rows, warnings });
+
+export function settingDetails({ change, connected, login, ignored, backups, encrypted }: Review) {
+  const target: Row[] = backups ? [["Destination", destination(backups)]] : [];
+  const token = login ? `Saved for ${login}` : "None";
+  const encryption: Row = ["Encryption", encrypted ? "On" : "Off"];
+  const credential = changeTo(connected ? "Saved" : "None", "New");
+  const backupWarnings = encrypted ? [pruning] : [pruning, exposure];
 
   switch (change._tag) {
     case "ConnectGithub":
-      return [
-        h.p.children(
-          connected ? `Replace the token saved for ${login}.` : "Add a GitHub connection.",
-          " Everyone who can see a repository in FleetFrog will see its open pull requests.",
-        ),
-      ];
+      return details(
+        [["Token", changeTo(token, "New")]],
+        "Repository viewers will see open pull requests.",
+      );
     case "DisconnectGithub":
-      return [
-        h.p.children(
-          `Forget the token from ${login} for ${change.input.disconnectOwner}. To revoke the token, remove it on GitHub too.`,
-        ),
-      ];
+      if (!connected) {
+        return details([["Connection", "Off"]]);
+      }
+
+      return details(
+        [["Token", changeTo(token, "Removed")]],
+        "Disconnecting does not revoke the GitHub token.",
+      );
     case "ConnectTailscale":
-      return [
-        h.p.children(
-          connected
-            ? "Replace the saved client secret. Ignored devices stay hidden."
-            : "Connect Tailscale so admins can see device details and key expiry warnings.",
-        ),
-      ];
+      return details([["Client secret", credential]]);
     case "DisconnectTailscale":
-      return [
-        h.p.children(
-          `Forget the client secret and the list of ignored devices (${ignored}). Key expiry warnings will stop. Revoke the credential on Tailscale too to stop it working elsewhere.`,
-        ),
-      ];
+      if (!connected) {
+        return details([["Connection", "Off"]]);
+      }
+
+      return details(
+        [
+          ["Client secret", changeTo("Saved", "Removed")],
+          ...(ignored ? [["Ignored devices", changeTo(ignored, 0)] as const] : []),
+        ],
+        "Key expiry warnings stop. Tailscale keeps the credential.",
+      );
     case "ConnectSandboxes":
-      return [
-        h.p.children(
-          connected
-            ? "Replace the saved credential."
-            : `Show admins your ${sandboxProviderNames[change.input.provider]} machines in Cloud sandboxes.`,
-        ),
-      ];
+      return details([[guides[change.input.provider].label, credential]]);
     case "DisconnectSandboxes":
-      return [
-        h.p.children(
-          `Forget the saved credential and hide this provider in Fleet. To revoke access elsewhere, remove the credential on ${sandboxProviderNames[change.input.disconnectProvider]} too.`,
-        ),
-      ];
+      if (!connected) {
+        return details([["Connection", "Off"]]);
+      }
+
+      return details(
+        [[guides[change.input.disconnectProvider].label, changeTo("Saved", "Removed")]],
+        `Fleet hides ${sandboxProviderNames[change.input.disconnectProvider]} machines. The credential is not revoked.`,
+      );
     case "SetBackups":
-      return [
-        current,
-        backupPlan(h, "Proposed destination and schedule", change.input),
-        h.p.children(
-          change.input.replaceKeys
-            ? "Use the new access keys you enter below. "
-            : "Keep the saved access keys. ",
-          encryption,
-        ),
-        h.p.children(
-          "FleetFrog can back up straight away and delete older backups outside these limits. Check that you control this destination.",
-        ),
-      ];
+      return details([...backupChanges(backups, change.input), encryption], ...backupWarnings);
     case "TurnOffBackups":
-      return [
-        current,
-        h.p.children(
-          "Stop scheduled backups and forget the access keys. Files already in the bucket stay there.",
-        ),
-      ];
+      if (!backups) {
+        return details([["Backups", "Off"]]);
+      }
+
+      return details(
+        [
+          ...target,
+          ["Schedule", changeTo(schedule(backups), "Off")],
+          ["Access keys", changeTo("Saved", "Removed")],
+        ],
+        "Existing backups stay in the bucket.",
+      );
     case "BackUpNow":
-      return [
-        current,
-        h.p.children(encryption, " Older backups outside these limits may be deleted."),
-        h.p.children(
-          "Changing backup settings can cancel this run. Check Backups for a new successful upload.",
-        ),
-      ];
+      if (!backups) {
+        return details([["Backups", "Off"]]);
+      }
+
+      return details(
+        [...target, ["Keep", retention(backups)], encryption],
+        ...backupWarnings,
+        "Changing settings can cancel this backup.",
+      );
     case "ShowBackupKey":
-      return [
-        h.p.children(
-          "Show the decryption key only to you on this page. Keep it out of chat. Anyone with this key can open your encrypted backups.",
-        ),
-      ];
+      if (!encrypted) {
+        return details([encryption]);
+      }
+
+      return details(
+        [["Backup key", changeTo("Hidden", "Visible")]],
+        "Anyone with this key can decrypt your backups.",
+      );
     case "SetBackupEncryption":
-      return [
-        current,
-        h.p.children(
-          change.input.encrypted
-            ? "New backups will be encrypted. Save your key before you approve."
-            : "New backups will be unencrypted. Anyone who can read the bucket can read everyone's data and connect as your machines.",
-          " Backups already in the bucket stay as they are.",
-        ),
-      ];
+      if (encrypted === change.input.encrypted) {
+        return details([encryption]);
+      }
+
+      return details(
+        [
+          ...target,
+          ["Encryption", change.input.encrypted ? changeTo("Off", "On") : changeTo("On", "Off")],
+        ],
+        change.input.encrypted ? "You need the key to restore new backups." : exposure,
+      );
     default:
       return change satisfies never;
   }
@@ -191,14 +229,14 @@ export function credentialFields<M>(
   if (change._tag === "SetBackups" && change.input.replaceKeys) {
     return [
       h.p.children(
-        "Create a dedicated user. Give its key permission to list, read, write and delete objects only in this bucket. On AWS, also allow s3:ListBucketMultipartUploads and s3:AbortMultipartUpload.",
+        "This bucket only · List, read, write, delete. AWS also requires s3:ListBucketMultipartUploads and s3:AbortMultipartUpload.",
       ),
       externalLink(
         h,
-        "Choose or create an IAM user on AWS",
+        "Create a dedicated AWS IAM user",
         "https://console.aws.amazon.com/iam/home#/users",
       ),
-      guideLink(h, "Other S3-compatible providers", "backups.md#back-up-to-a-bucket-automatically"),
+      guideLink(h, "Other S3 providers", "backups.md#back-up-to-a-bucket-automatically"),
       field("Access key ID", "accessKeyId"),
       field("Secret access key", "credential"),
     ];
@@ -214,13 +252,7 @@ export function credentialFields<M>(
   const { text, href } = guide.create(account, []);
 
   return [
-    h.div.class("space-y-2 text-ink-muted").children(
-      guide.explain({ account, connected: true, dialog: null }).map((line) => h.p.children(line)),
-      change._tag === "ConnectGithub" &&
-        h.p.children(
-          "Optional read permissions include Actions for jobs, and Plan (personal) or Administration (organisation) for costs.",
-        ),
-    ),
+    h.p.class("text-ink-muted").children(guide.permissions),
     guide.command &&
       h.code.class("block rounded-md bg-fill p-3 text-xs select-all").children(guide.command),
     externalLink(h, text, href),
