@@ -21,7 +21,7 @@ import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { fileSize } from "../folderSize.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
-import { folderList, initialOpen, repoGroups } from "./FolderSizes.ts";
+import { folderList, folderRef, initialOpen, repoGroups, repoRef } from "./FolderSizes.ts";
 import {
   afterCleanup,
   finishedScan,
@@ -45,6 +45,10 @@ const Message = UiSchema.TaggedEnum({
   Expanded: { keys: Schema.Array(Schema.String) },
   Toggled: { id: Schema.String, open: Schema.Array(Schema.String) },
   Selected: { ids: Schema.Array(Schema.String), open: Schema.Array(Schema.String) },
+  ClearedSelection: {
+    repo: Schema.NullOr(Schema.String),
+    folder: Schema.NullOr(Schema.Struct({ machineId: MachineId, path: Schema.String })),
+  },
   Reviewed: { items: Schema.Array(Choice), open: Schema.Array(Schema.String) },
   ClosedReview: reviewClosed,
   ClearedFolders: {
@@ -186,6 +190,17 @@ export const CleanUpPage = Html.component({
             : [...$.model.ids, id],
         }),
       Selected: ($, { ids, open }) => $.evolve({ ids, open }),
+      ClearedSelection: ($, { repo, folder }) => {
+        const focus =
+          repo && !folder
+            ? HtmlCommand.focus(repoRef.at(repo), () => Component.noop)
+            : HtmlCommand.focus(
+                folder ? folderRef(folder.machineId, folder.path) : searchRef,
+                () => Component.noop,
+              );
+
+        return $.evolve({ ids: [] }).run(focus);
+      },
       Reviewed: ($, { items, open }) => $.evolve({ review: items, open }).run(focusStep),
       ClosedReview: ($, { submitted, completed, watch }) => {
         const next = $.evolve({
@@ -374,6 +389,7 @@ export const CleanUpPage = Html.component({
       const selectedItems: Choice[] = [];
       const suggested: string[] = [];
       let hidden = 0;
+      const visibleSelections = new Map<string, Choice>();
 
       for (const [copy, item] of choices) {
         if (Predicate.isString(item)) {
@@ -384,6 +400,7 @@ export const CleanUpPage = Html.component({
           selectedItems.push(item);
 
           if (visible.has(copy)) {
+            visibleSelections.set(item.id, item);
             const key = copy.repository.key;
             selectedPerRepo.set(key, (selectedPerRepo.get(key) ?? 0) + 1);
           } else {
@@ -398,6 +415,9 @@ export const CleanUpPage = Html.component({
           suggested.push(item.id);
         }
       }
+
+      const lastVisible = ids.findLast((id) => visibleSelections.has(id));
+      const visibleSelection = lastVisible ? visibleSelections.get(lastVisible) : undefined;
 
       const summariseMachines =
         scans.length > 1 &&
@@ -595,7 +615,13 @@ export const CleanUpPage = Html.component({
                 ),
               Button(h, {
                 tone: "quiet",
-                onPress: Message.Selected({ ids: [], open: openKeys }),
+                onPress: Message.ClearedSelection({
+                  repo: visibleSelection?.target.repositoryKey ?? null,
+                  folder:
+                    visibleSelection && open.has(visibleSelection.target.repositoryKey)
+                      ? { machineId: visibleSelection.machineId, path: visibleSelection.path }
+                      : null,
+                }),
               }).children("Clear"),
               Button(h, {
                 tone: "primary",

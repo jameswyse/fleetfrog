@@ -268,6 +268,20 @@ const chooseBuilds = Effect.gen(function* () {
   return { play, main, reply, write, next, measurement, context };
 });
 
+test(
+  "Clear returns keyboard focus to the last selected folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, main } = yield* chooseBuilds;
+      yield* play.click(HtmlLocator.role("checkbox", { name: /feature/ }));
+      yield* play.click(main);
+      yield* play.focus(button("Clear"));
+      yield* play.click(button("Clear"));
+      yield* play.expect(main).toBeFocused();
+    }),
+  ),
+);
+
 function clearedBuildFiles(startedAt: DateTime.Utc, finishedAt: DateTime.Utc): BatchDetail {
   const path = "/src/shop";
 
