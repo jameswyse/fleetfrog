@@ -1,8 +1,7 @@
 import { GithubOwner, GithubToken } from "@fleetfrog/protocol/domain/github";
 
 import { connectionForm } from "../connections/connectionForm.ts";
-
-const longestTokenName = 40;
+import { githubGuide } from "../connections/credentialGuide.ts";
 
 export const githubPermissions = (owner: "personal" | "organisation" | "unknown") => [
   {
@@ -21,44 +20,14 @@ export const githubPermissions = (owner: "personal" | "organisation" | "unknown"
   },
 ];
 
-function newTokenAddress(owner: string | null, permissions: ReadonlyArray<string>) {
-  const address = new URL("https://github.com/settings/personal-access-tokens/new");
-
-  address.search = new URLSearchParams({
-    name: (owner === null ? "FleetFrog" : `FleetFrog ${owner}`).slice(0, longestTokenName),
-    ...(owner !== null && { target_name: owner }),
-    expires_in: "366",
-    pull_requests: "read",
-    ...Object.fromEntries(permissions.map((name) => [name, "read"])),
-  }).toString();
-
-  return address.href;
-}
-
-const access =
-  "Give the token read-only access to pull requests. Under Repository access, choose All repositories or select specific ones.";
-
 export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
   service: "GitHub",
   secret: GithubToken,
-  label: "Token",
-  placeholder: "github_pat_…",
-  invalid: "Enter a fine-grained token. It starts with github_pat_.",
+  ...githubGuide,
   risk: ({ account }) =>
     account === null
       ? "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub."
       : null,
-  explain: ({ account }) =>
-    account === null
-      ? ["Connect your account first to see which organisations need separate tokens.", access]
-      : [
-          access,
-          `If ${account} is an organisation, one of its owners may need to approve the token.`,
-        ],
-  create: (account, permissions) => ({
-    text: account === null ? "Create a token on GitHub" : `Create a token for ${account} on GitHub`,
-    href: newTokenAddress(account, permissions),
-  }),
   connect: (client, token, account) =>
     client.ConnectGithub({ owner: account === null ? null : GithubOwner.make(account), token }),
 });

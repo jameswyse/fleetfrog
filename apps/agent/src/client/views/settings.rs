@@ -11,14 +11,20 @@ use serde_json::{Map, Value};
 
 fn about(area: &str) -> &'static str {
     match area {
+        "account" => "Sign-in methods and linked accounts",
+        "clients" => "Clients and their permissions",
+        "preferences" => "Display and Library scripts",
+        "confirm-result" => "Ask to confirm a project result",
         "scanning" => "How often machines and GitHub are checked",
         "prices" => "What models and GitHub Actions runners cost",
         "cleanup" => "Branches to leave out of the clean-up",
         "automation" => "Updating agents and emptying the trash",
         "library" => "The largest file you can save",
         "repos" => "Repo groups, pins and order",
-        "github" => "Owners to leave out",
-        "tailscale" => "Devices to leave out",
+        "github" => "Connections and ignored owners",
+        "tailscale" => "Connection and ignored devices",
+        "sandboxes" => "Cloud providers and group position",
+        "backups" => "Destination, schedule, retention and recent runs",
         "machines" => "A machine's name, purpose, Archive folder and repos",
         "machine-groups" => "How machines are grouped",
         _ => "",
@@ -108,10 +114,51 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let current = &answer["current"];
     if current.is_null() {
         page.title(answer["help"].as_str()?);
+        match area {
+            "github" => page.hint(
+                "Ask to connect with",
+                "fleetfrog settings set github owner=null",
+            ),
+            "tailscale" => page.hint(
+                "Ask to connect with",
+                "fleetfrog settings set tailscale connect=true",
+            ),
+            _ => {}
+        }
         return Some(());
     }
     let target = input["target"].as_str().map(shell_word);
     match (area, &target) {
+        ("clients", _) => {
+            for client in current["clients"].as_array()? {
+                page.title(one_line(
+                    client["label"].as_str().unwrap_or("Unnamed client"),
+                ));
+                values(page, client.as_object()?, &["label", "revision"]);
+                page.gap();
+            }
+            values(page, current.as_object()?, &["clients"]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+        }
+        ("account" | "preferences" | "confirm-result", _) => {
+            values(page, current.as_object()?, &[]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+            match area {
+                "account" if current["password"] != true => {}
+                "account" => page.hint(
+                    "Ask to change your password with",
+                    "fleetfrog settings set account change=true",
+                ),
+                "preferences" => page.hint(
+                    "Change the theme with",
+                    "fleetfrog settings set preferences color-scheme=dark",
+                ),
+                _ => page.hint(
+                    "Ask to confirm this result with",
+                    format!("fleetfrog settings set confirm-result --target {}", target?),
+                ),
+            }
+        }
         ("machines", None) => {
             #[derive(Deserialize)]
             struct Machine {
@@ -145,8 +192,65 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ("prices", Some(_)) => price(page, current)?,
         ("machine-groups", _) => groups(page, current)?,
         ("repos", _) => layout(page, current)?,
-        ("github", _) => ignored(page, current, "github", "owners", "owner", "owner")?,
-        ("tailscale", _) => ignored(page, current, "tailscale", "devices", "device", "node-id")?,
+        ("github", _) => {
+            if let Some(connections) = current["connections"].as_array() {
+                for connection in connections {
+                    page.title(format!(
+                        "GitHub for {}",
+                        one_line(connection["owner"].as_str()?)
+                    ));
+                    values(page, connection.as_object()?, &["owner"]);
+                }
+            }
+            ignored(page, current, "github", "owners", "owner", "owner")?;
+            page.hint(
+                "Ask to connect or replace a token with",
+                "fleetfrog settings set github owner=<owner>",
+            );
+        }
+        ("tailscale", _) => {
+            page.title("Tailscale connection");
+            values(page, current.as_object()?, &["ignored", "devices"]);
+            ignored(page, current, "tailscale", "devices", "device", "node-id")?;
+            page.hint(
+                "Ask to replace the credential with",
+                "fleetfrog settings set tailscale connect=true",
+            );
+        }
+        ("sandboxes", _) => {
+            for provider in current["providers"].as_array()? {
+                page.title(provider["provider"].as_str()?);
+                values(page, provider.as_object()?, &["provider"]);
+            }
+            page.title("Cloud sandboxes");
+            values(page, current.as_object()?, &["providers", "groups"]);
+            for group in current["groups"].as_array()? {
+                page.line(
+                    2,
+                    &[cell(group["id"].as_str()?), cell(group["name"].as_str()?)],
+                );
+            }
+            page.hint(
+                "Ask to connect a provider with",
+                "fleetfrog settings set sandboxes provider=boat",
+            );
+        }
+        ("backups", _) => {
+            if let Some(settings) = current["settings"].as_object() {
+                page.title("Backup destination and schedule");
+                values(page, settings, &[]);
+            } else {
+                page.title("Automatic backups are off");
+            }
+            values(page, current.as_object()?, &["settings"]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+            if current["settings"].is_object() {
+                page.hint(
+                    "Ask for a backup with",
+                    "fleetfrog settings set backups run-now=true",
+                );
+            }
+        }
         ("cleanup", _) => {
             let branches: Vec<String> = read(&current["ignoredBranches"])?;
             page.title("Branches the clean-up leaves alone");
@@ -495,7 +599,7 @@ fn ignored(
             .map(|key| vec![cell(key), cell("ignored").quiet(), cell("")]),
     );
     if rows.is_empty() {
-        page.title(format!("Every {noun} is connected, and none are ignored."));
+        page.title(format!("No ignored or unconnected {noun}s."));
         return Some(());
     }
     page.table(0, &[column(""), column(""), column("")], &rows);
@@ -625,6 +729,24 @@ pub fn review(
         page.title("Stop what hasn't run yet?");
         return page.finish();
     }
+    if area == "confirm-result" {
+        page.title(one_line(typed(current, "project")));
+        page.prose(0, Tone::Plain, &one_line(typed(current, "title")), None);
+        page.title("Request confirmation? Nothing changes until you approve it.");
+        return page.finish();
+    }
+    if input["action"] == "RevokeClient" {
+        let name = current["clients"]
+            .as_array()
+            .and_then(|clients| {
+                clients
+                    .iter()
+                    .find(|client| client["id"] == change["clientId"])
+            })
+            .and_then(|client| client["label"].as_str())
+            .unwrap_or("Unnamed client");
+        page.title(format!("Revoke access for {}?", one_line(name)));
+    }
     let changes: Vec<(String, String)> = change
         .as_object()
         .into_iter()
@@ -662,6 +784,17 @@ pub fn review(
             .as_u64()
             .is_none_or(|before| days < before)
     });
+    let needs_approval = match area {
+        "github" | "tailscale" => change.get("ignored").is_none(),
+        "sandboxes" => change.get("before").is_none(),
+        "backups" | "clients" | "account" => true,
+        "preferences" => change.get("enable").is_some() || change.get("show").is_some(),
+        _ => false,
+    };
+    if needs_approval {
+        page.title("Request approval? Nothing changes until you approve it.");
+        return page.finish();
+    }
     if empties_sooner {
         page.title("Ask to save this? Nothing changes until you approve it.");
         return page.finish();

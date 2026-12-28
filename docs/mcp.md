@@ -6,6 +6,7 @@ Connect your coding agents to FleetFrog over MCP, and they can:
 - search and read your earlier sessions
 - save files to the Library and find them again
 - check your machines, usage and plan limits
+- pull and clone repos, free up disk space and change settings, if you allow it
 
 You don't need to install anything on the agent's computer.
 
@@ -48,8 +49,8 @@ Every client you allow can read all your projects, everything in your Library an
 
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
-- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
-- **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
+- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
+- **Allow changing settings** lets it organise Repos, change your theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
 To clone a GitHub repo even when no machine has a copy, call `actions-list` with area `clone` and target `github:owner/repo`. Use the returned revision, repo key and machine IDs with `actions-run` for `Clone`. Give the same target and a new destination folder for each machine.
 
@@ -67,10 +68,16 @@ When an agent asks for something that needs your approval, it gives you a link. 
 - **Deleting items in the Trash** deletes only the ones listed. FleetFrog can't look inside a copy that's already in the Trash, so restore it first if you aren't sure.
 - **Emptying the Trash automatically**, or sooner than now, lists the copies that would go straight away and within 7 days. After you approve, FleetFrog deletes each copy once it's that old, without asking again. It needs **Allow changing settings**. You can turn it off in **Settings › Automation**.
 - **Removing a machine** deletes its settings and performance history and disconnects its agent. Its files and sessions stay. To use it with FleetFrog again, you pair it again.
+- **Connections** in `github`, `tailscale` and `sandboxes` need approval to connect, replace or disconnect GitHub, Tailscale, Boat, exe.dev or Fly.io. The page links to the provider and lists the permissions to choose.
+- **Backups** in `backups` need approval to set the destination, schedule, retention or encryption, show the key, run a backup or turn backups off. Running a backup can permanently delete older backups under the retention policy.
 
-Only admins can approve the actions above. They need **Allow repo and machine actions** except for automatic emptying. Update the agent on the machine before you ask for a cleanup.
+Only admins can approve the actions above. Clients need **All projects** and **Allow changing settings** for connections, backups and automatic emptying. The other actions need **Allow repo and machine actions**. Enter credentials and view backup keys only on the signed-in page. Keep them out of chat and tool inputs. [Restore backups](backups.md#restore) on the hub host and [change machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine. Update the agent on the machine before you ask for a cleanup.
 
-With **Allow editing projects and saving to the Library**, a client can also ask you to delete your own data for good. These requests skip the Trash.
+With **Allow changing settings**, a client can ask you to change your password, link or unlink GitHub, show personal details, enable Library scripts or manage your clients. Check the client that asked and the access the other client will have. Only you can approve a sign-in or copy a new token. For OpenID Connect and Tailscale, follow the link to **Profile** and link the account there.
+
+With **Allow editing projects and saving to the Library**, a client can ask you to confirm a result. Check the claim before you approve it.
+
+A client with the same permission can also ask you to delete your own data for good. These requests skip the Trash.
 
 - Deleting a project removes its records, problems and links. Your files, Library items and sessions stay.
 - Deleting a problem removes every report of it. Deleting the latest decision or result brings back the previous one, if any.
@@ -102,6 +109,7 @@ Ask in your own words, such as:
 - "What are the most common reasons my agents' commands fail?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
+- "Which worktrees take up the most space on this machine, and which can go?"
 
 Session search matches an exact phrase, so a word or two that someone probably used works better than a description.
 

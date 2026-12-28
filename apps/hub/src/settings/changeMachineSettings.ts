@@ -1,4 +1,5 @@
 import { Effect, Equal } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   InvalidArchiveFolder,
@@ -11,6 +12,7 @@ import { changeRoots, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 
 import type { DiscoveryRootChange } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -21,6 +23,8 @@ import type { RecordChange } from "./changeSettings.ts";
 export const changeMachineSettings = Effect.gen(function* () {
   const machines = yield* MachineStore;
   const groups = yield* MachineGroupStore;
+  const sql = yield* SqlClient.SqlClient;
+  const placement = yield* SandboxesPlaceStore;
 
   return <R>(recordChange: RecordChange<R>) => ({
     RenameMachine: Effect.fnUntraced(function* (rename: typeof machineInputs.RenameMachine.Type) {
@@ -153,6 +157,6 @@ export const changeMachineSettings = Effect.gen(function* () {
     ArrangeMachineGroups: ({ groupIds }: typeof machineInputs.ArrangeMachineGroups.Type) =>
       groups.arrange(groupIds),
     DeleteMachineGroup: ({ groupId }: typeof machineInputs.DeleteMachineGroup.Type) =>
-      groups.remove(groupId),
+      groups.remove(groupId).pipe(Effect.andThen(sql.afterCommit(placement.reload))),
   });
 });

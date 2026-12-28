@@ -178,7 +178,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("projects-find", "only") => "Leave out everything but names",
         ("library-show", "only") => "Leave out the contents",
         ("actions-list" | "actions-run", "target") => "Repo, machine, ID or all",
-        ("settings-list" | "settings-set", "target") => "Which machine or model to change",
+        ("settings-list" | "settings-set", "target") => "Which machine, model or result to change",
         ("projects-add-reference" | "projects-edit-reference", "target") => {
             "Where it is, such as {\"_tag\":\"JiraProject\",\"site\":\"acme.atlassian.net\",\"key\":\"SHOP\"}"
         }

@@ -95,6 +95,7 @@ const askedToDo = {
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
+  ChangeSettings: (name) => name.charAt(0).toLowerCase() + name.slice(1),
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
   RemoveMachine: (name) => `remove ${name} from FleetFrog`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
@@ -378,6 +379,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         disk: "Changed which disk Fleet shows",
         groups: "Changed machine groups",
         repos: "Changed the Repos layout",
+        preferences: "Changed personal preferences",
         tailscale: "Changed which Tailscale devices to ignore",
       })[setting],
     ActionRequested: ({ action }) => `Asked for approval to ${asked(action)}`,

@@ -10,6 +10,7 @@ import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
 import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
+import { settingDetails } from "./settingDetails.ts";
 
 import type { View } from "effect/ui";
 
@@ -32,16 +33,24 @@ const fileKinds = {
   UntrackedFolder: "Folder and its contents",
 } satisfies Record<Findings<"Discard">["files"][number]["kind"], string>;
 
-export function facts<M, R>(h: Html.H<M>, rows: ReadonlyArray<readonly [string, Child<M, R>]>) {
+export function facts<M, R>(
+  h: Html.H<M>,
+  rows: ReadonlyArray<readonly [string, Child<M, R>, tone?: "changed" | "quiet" | undefined]>,
+) {
   return h.div
     .class("@container")
     .children(
       h.dl
-        .class("grid gap-x-4 gap-y-1.5 @min-[14rem]:grid-cols-[auto_minmax(0,1fr)]")
+        .class("grid gap-x-4 gap-y-1.5 @min-[14rem]:grid-cols-[fit-content(44%)_minmax(0,1fr)]")
         .children(
-          rows.flatMap(([name, value]) => [
-            h.dt.class("text-ink-muted").children(name),
-            h.dd.children(value),
+          rows.flatMap(([name, value, tone]) => [
+            h.dt.class(tone === "changed" ? "font-semibold" : "text-ink-muted").children(name),
+            h.dd
+              .class(
+                "whitespace-pre-line " +
+                  (tone === "changed" ? "font-semibold" : tone === "quiet" ? "text-ink-muted" : ""),
+              )
+              .children(value),
           ]),
         ),
     );
@@ -101,8 +110,34 @@ function details<M>(
   findings: ApprovalFindings,
   revision: string,
   phase: Phase,
+  askedBy: Child<M>,
 ): ReadonlyArray<Child<M>> {
   switch (findings._tag) {
+    case "ChangeSettings": {
+      const { rows, warnings } = settingDetails(findings);
+
+      const values = rows.map(
+        ([label, value, tone, detail]) =>
+          [
+            label,
+            findings.change._tag === "UnlinkGithub"
+              ? h.span.attr("data-personal", "").children(value)
+              : detail
+                ? h.div.children(
+                    h.span.children(value),
+                    h.p.class("text-ink-muted font-normal").children(detail),
+                  )
+                : value,
+            tone,
+          ] as const,
+      );
+
+      return [
+        facts(h, [...values, ["Asked by", askedBy]]),
+        ...warnings.map((warning) => h.p.children(warning)),
+      ];
+    }
+
     case "Discard":
       return [
         findings.files.length > 0 &&
@@ -191,20 +226,23 @@ export function whatIsLost<M>(
   findings: ApprovalFindings,
   revision: string,
   phase: Phase,
+  askedBy: Child<M>,
 ) {
   const how = howItIsLost(findings);
 
   return [
-    h.div.children(
-      h.h2
-        .ref(lossHeading)
-        .attr("tabindex", "-1")
-        .class("text-base font-semibold outline-none")
-        .children(whatGoes(findings, phase)),
-      how !== null &&
-        h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
-    ),
-    ...details(h, findings, revision, phase),
+    h.div
+      .class(findings._tag === "ChangeSettings" && phase === "Waiting" ? "sr-only" : "")
+      .children(
+        h.h2
+          .ref(lossHeading)
+          .attr("tabindex", "-1")
+          .class("text-base font-semibold outline-none")
+          .children(whatGoes(findings, phase)),
+        how !== null &&
+          h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
+      ),
+    ...details(h, findings, revision, phase, askedBy),
   ];
 }
 
@@ -218,6 +256,10 @@ export function whereItIs<M>(
     phase === "Waiting"
       ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
       : label;
+
+  if (findings._tag === "ChangeSettings") {
+    return [];
+  }
 
   if (findings._tag === "DeleteSession") {
     return [

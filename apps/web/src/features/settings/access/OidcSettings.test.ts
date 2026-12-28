@@ -1,7 +1,7 @@
 import { Effect, Exit, Fiber, Layer, Queue } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
-import { Locator, Story, TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
@@ -17,7 +17,6 @@ const origin = "https://dashboard.example.test";
 
 const props = {
   settings: { ...defaultAuthSettings, tailscaleAvailable: false, icon: null },
-  turningOn: true,
   origin,
 };
 
@@ -38,7 +37,6 @@ test(
 
       const page = yield* SaveProvider.make({
         settings: provider,
-        enable: true,
       }).effect.pipe(
         Effect.provide(SaveProvider.layer.pipe(Layer.provide(services))),
         Effect.forkChild,
@@ -51,24 +49,13 @@ test(
         _tag: "Exit",
         clientId: 0,
         requestId: discovery.id,
-        exit: Exit.succeed({ turnedOff: false }),
+        exit: Exit.succeed({ setup: "pending" }),
       });
       yield* TestHost.settle;
-      assert.equal((yield* Fiber.join(page))._tag, "RequestedSignIn");
+      assert.deepEqual(yield* Fiber.join(page), { _tag: "RequestedSignIn", setup: "pending" });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
-
-test("a change that turns off the provider explains how to turn it back on", () => {
-  const story = Story.start(ProviderForm, { ...props, turningOn: false })
-    .send({ _tag: "Submitted", settings: { ...provider, clientSecret: null } })
-    .expectExact(SaveProvider)
-    .resolve(SaveProvider, { _tag: "Saved", turnedOff: true });
-
-  assert.equal(story.model.pending, false);
-  assert(story.model.result.includes("OpenID Connect is off"));
-  assert(story.model.result.includes("Sign-in"));
-});
 
 test("an unavailable provider cannot be mistaken for one that has never been configured", () => {
   const scene = HtmlScene.start(OidcSettings, { route: AppRoute.Oidc() }).loaded("auth", {
@@ -85,7 +72,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ProviderForm, props);
-      const save = HtmlLocator.role("button", { name: /Save and sign in/ });
+      const save = HtmlLocator.role("button", { name: "Sign in and save" });
       yield* play.click(save);
       assert(play.root.query(Locator.text("Enter a name for the sign-in button.")));
 
@@ -140,32 +127,26 @@ test("a saved provider draft no longer masks another administrator's changes", (
   const group = HtmlLocator.role("textbox", { name: "Sign-in group (optional)" });
   const name = HtmlLocator.role("textbox", { name: "Name" });
 
-  for (const result of [
-    { _tag: "Saved", turnedOff: false },
-    { _tag: "Saved", turnedOff: true },
-  ] as const) {
-    const scene = HtmlScene.start(ProviderForm, props)
-      .expectMount(ClearSecret({ issuerUrl: "", clientId: "", revision: 0 }))
-      .type(name, oidc.providerName)
-      .type(group, "old-group")
-      .fire(Locator.attr("novalidate"), "submit", {
-        fields: { ...oidc, requiredGroup: "old-group" },
-        entries: [],
-      })
-      .resolve(SaveProvider, result)
-      .props({ ...props, settings: { ...props.settings, oidc: updated } });
+  const scene = HtmlScene.start(ProviderForm, props)
+    .expectMount(ClearSecret({ issuerUrl: "", clientId: "", revision: 0 }))
+    .type(name, oidc.providerName)
+    .type(group, "old-group")
+    .fire(Locator.attr("novalidate"), "submit", {
+      fields: { ...oidc, requiredGroup: "old-group" },
+      entries: [],
+    })
+    .resolve(SaveProvider, { _tag: "Saved" })
+    .props({ ...props, settings: { ...props.settings, oidc: updated } });
 
-    assert.equal(HtmlLocator.value(scene.get(name)), "Updated");
-    scene
-      .type(name, "Renamed")
-      .submit(Locator.attr("novalidate"))
-      .expectExact(
-        SaveProvider.make({
-          settings: { providerName: "Renamed" },
-          enable: true,
-        }),
-      );
-  }
+  assert.equal(HtmlLocator.value(scene.get(name)), "Updated");
+  scene
+    .type(name, "Renamed")
+    .submit(Locator.attr("novalidate"))
+    .expectExact(
+      SaveProvider.make({
+        settings: { providerName: "Renamed" },
+      }),
+    );
 });
 
 test("reverting a draft lets another admin's rename through before a group save", () => {
@@ -181,7 +162,7 @@ test("reverting a draft lets another admin's rename through before a group save"
     .type(HtmlLocator.role("textbox", { name: "Admin group (optional)" }), "ops")
     .props({ ...props, settings: { ...settings, oidc: { ...provider, providerName: "Other" } } })
     .submit(Locator.attr("novalidate"))
-    .expectExact(SaveProvider.make({ settings: { adminGroup: "ops" }, enable: true }));
+    .expectExact(SaveProvider.make({ settings: { adminGroup: "ops" } }));
 
   assert.equal(HtmlLocator.value(scene.get(name)), "Other");
 });

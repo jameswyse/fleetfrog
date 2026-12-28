@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
+import { Cache, Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
 import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
-import { Email, isHttpUrl, OidcSettings, UserId } from "@fleetfrog/protocol/domain/user";
+import { AuthSettings, Email, isHttpUrl, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -14,12 +14,12 @@ import { sealedText } from "./sealedText.ts";
 import { UserStore } from "./userStore.ts";
 
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
-import type { Role } from "@fleetfrog/protocol/domain/user";
+import type { Role, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { UserRecord } from "./userStore.ts";
 
-const sameProvider = Schema.toEquivalence(OidcSettings);
+const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
 
 const fingerprintOf = (settings: OidcSettings) =>
   createHash("sha256").update(JSON.stringify(settings)).digest("base64url");
@@ -41,9 +41,17 @@ const pendingLifetime = Duration.minutes(10);
 const longestPendingCookie = 3200;
 const clockTolerance = Duration.minutes(1);
 
+interface ProviderSetup {
+  readonly settings: OidcSettings;
+  readonly previous: OidcSettings | null;
+  readonly enabled: boolean;
+  readonly fields: readonly (keyof OidcSettings)[];
+  readonly sessionHash: string;
+}
+
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
-  | { readonly intent: "Activate"; readonly sessionHash: string }
+  | { readonly intent: "Activate"; readonly sessionHash: string; readonly setup: string | null }
   | {
       readonly intent: "Link";
       readonly sessionHash: string;
@@ -72,6 +80,7 @@ const Pending = Schema.fromJsonString(
     Schema.Struct({
       ...pendingFields,
       intent: Schema.Literal("Activate"),
+      setup: Schema.NullOr(Schema.String),
       sessionHash: Schema.String,
     }),
     Schema.Struct({
@@ -140,6 +149,7 @@ function during({ intent, redirect }: OidcStart) {
 export class OidcSignIn extends Context.Service<
   OidcSignIn,
   {
+    readonly prepare: (setup: ProviderSetup) => Effect.Effect<string>;
     readonly discoverIssuer: (settings: OidcSettings) => Effect.Effect<string, OidcFailure>;
     readonly start: (
       request: OidcStart,
@@ -153,6 +163,7 @@ export class OidcSignIn extends Context.Service<
     }) => Effect.Effect<
       {
         readonly token: string | null;
+        readonly refreshIcon?: string;
         readonly redirect: string;
       },
       OidcFailure | StorageError,
@@ -201,6 +212,26 @@ export class OidcSignIn extends Context.Service<
           return config;
         });
 
+      const setups = yield* Cache.make<string, ProviderSetup, OidcFailure>({
+        capacity: 32,
+        timeToLive: pendingLifetime,
+        lookup: () => Effect.fail(failure("Expired", "Provider setup expired. Try again.")),
+      });
+
+      const setupFor = Effect.fnUntraced(function* (request: OidcStart) {
+        if (request.intent !== "Activate" || request.setup === null) {
+          return null;
+        }
+
+        const setup = yield* Cache.get(setups, request.setup);
+
+        if (setup.sessionHash !== request.sessionHash) {
+          return yield* failure("Expired", "Your session changed. Try again.");
+        }
+
+        return setup;
+      });
+
       const configured = auth.current.pipe(
         Effect.flatMap(({ oidc: settings }) =>
           settings === null
@@ -210,12 +241,19 @@ export class OidcSignIn extends Context.Service<
       );
 
       return {
+        prepare: Effect.fn("OidcSignIn.prepare")(function* (setup) {
+          const id = oidc.randomState();
+          yield* Cache.set(setups, id, setup);
+
+          return id;
+        }),
         discoverIssuer: Effect.fn("OidcSignIn.discoverIssuer")((settings) =>
           discover(settings).pipe(Effect.map((config) => config.serverMetadata().issuer)),
         ),
         start: Effect.fn("OidcSignIn.start")(
           function* (request, origin) {
-            const settings = yield* configured;
+            const setup = yield* setupFor(request);
+            const settings = setup?.settings ?? (yield* configured);
             const config = yield* discover(settings);
             const now = yield* Clock.currentTimeMillis;
             const state = oidc.randomState();
@@ -274,7 +312,8 @@ export class OidcSignIn extends Context.Service<
           }
 
           return yield* Effect.gen(function* () {
-            const settings = yield* configured;
+            const setup = yield* setupFor(started);
+            const settings = setup?.settings ?? (yield* configured);
             const now = yield* Clock.currentTimeMillis;
 
             if (
@@ -389,9 +428,8 @@ export class OidcSignIn extends Context.Service<
               Effect.gen(function* () {
                 if (
                   auth.overridden ||
-                  latest.oidc === null ||
-                  !sameProvider(settings, latest.oidc) ||
-                  (activating ? latest.provider : !latest.provider)
+                  !sameProvider(setup ? setup.previous : settings, latest.oidc) ||
+                  latest.provider !== (setup ? setup.enabled : !activating)
                 ) {
                   return yield* failure("Expired", "Sign-in settings changed. Try again.");
                 }
@@ -510,7 +548,16 @@ export class OidcSignIn extends Context.Service<
                   yield* sessions.endForUser(user.id);
                 }
 
-                if (activating) {
+                if (setup && setup.fields.length > 0) {
+                  yield* audit.record(
+                    { _tag: "OidcSettingsChanged", fields: setup.fields },
+                    yield* audit.person(user.id),
+                  );
+                }
+
+                if (setup?.enabled && started.intent === "Activate") {
+                  yield* sessions.endOthers(started.sessionHash);
+                } else if (activating) {
                   yield* audit.record(
                     { _tag: "SignInMethodChanged", method: "provider", enabled: true },
                     yield* audit.person(user.id),
@@ -519,7 +566,9 @@ export class OidcSignIn extends Context.Service<
 
                 const token = newSession ? yield* sessions.start(user.id) : null;
 
-                const since = latest.signedInSinceProviderChange ?? [];
+                const since = setup?.fields.some((field) => field !== "providerName")
+                  ? []
+                  : (latest.signedInSinceProviderChange ?? []);
 
                 const confirmed =
                   since.includes(user.id) && latest.providerIssuer === identity.issuer
@@ -531,8 +580,12 @@ export class OidcSignIn extends Context.Service<
                       };
 
                 return [
-                  { token, redirect: started.redirect },
-                  activating ? { ...confirmed, provider: true } : confirmed,
+                  {
+                    token,
+                    redirect: started.redirect,
+                    ...(setup && { refreshIcon: settings.issuerUrl }),
+                  },
+                  activating ? { ...confirmed, oidc: settings, provider: true } : confirmed,
                 ] as const;
               }),
             );

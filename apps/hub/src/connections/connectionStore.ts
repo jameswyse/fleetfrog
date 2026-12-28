@@ -2,10 +2,12 @@ import { Effect, Schema, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { JsonColumn } from "../persistence/database.ts";
+import { reloadSettings } from "../settings/storedSettings.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 export interface ConnectionStore<Connection> {
+  readonly readForUpdate: Effect.Effect<Connection | null, StorageError>;
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
   readonly save: <E, R>(
     change: (previous: Connection | null) => Connection | null,
@@ -46,21 +48,19 @@ export const makeConnectionStore = <Connection extends object>(
         change: (previous: Connection | null) => Connection | null,
         recordChange: (previous: Connection | null) => Effect.Effect<void, E, R>,
       ) =>
-        SubscriptionRef.updateEffect(connection, () =>
-          Effect.gen(function* () {
-            yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
-            const previous = yield* read;
-            const next = change(previous);
-            const encoded = next === null ? null : encodeStored(next);
-            yield* sql`update settings set ${sql(column)}=${encoded} where id=1`;
-            yield* recordChange(previous);
+        Effect.gen(function* () {
+          yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
+          const previous = yield* read;
+          const next = change(previous);
+          const encoded = next === null ? null : encodeStored(next);
+          yield* sql`update settings set ${sql(column)}=${encoded} where id=1`;
+          yield* recordChange(previous);
 
-            return next;
-          }).pipe(sql.withTransaction),
-        ),
+          yield* sql.afterCommit(reloadSettings(connection, read));
+        }).pipe(sql.withTransaction),
       Effect.uninterruptible,
     );
 
-    return { connection, save };
+    return { readForUpdate: read, connection, save };
   });
 };

@@ -10,6 +10,7 @@ import { isStorageError, logStorageFailure } from "../persistence/storageFailure
 import { authResponse, cookieOptions, forbidden } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions, sessionCookieLifetime } from "./dashboardSessions.ts";
+import { useProviderIcon } from "./fetchProviderIcon.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
 
 import type { OidcFailure, OidcStart } from "./oidcSignIn.ts";
@@ -102,6 +103,7 @@ const activate = HttpRouter.add(
 
     return yield* toProvider({
       intent: "Activate",
+      setup: new URL(request.url, "http://hub").searchParams.get("setup"),
       sessionHash: viewer.value.sessionHash,
       redirect: returnsTo.Activate,
     });
@@ -149,7 +151,11 @@ const callback = HttpRouter.add(
         : failed(finished.failure);
     }
 
-    const { token, redirect } = finished.success;
+    const { token, redirect, refreshIcon } = finished.success;
+
+    if (refreshIcon !== undefined) {
+      yield* useProviderIcon(refreshIcon).pipe(Effect.catch(logStorageFailure), Effect.forkDetach);
+    }
 
     const response =
       token === null

@@ -821,6 +821,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             "EmptyTrash" => "Delete for good from the Trash:",
             "EmptyTrashAutomatically" => "Empty the Trash automatically",
             "RemoveMachine" => "Remove from FleetFrog:",
+            "ChangeSettings" => "",
             other => other,
         };
         let on = request
@@ -836,9 +837,12 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             "Failed" => ("Approved, but it failed".into(), Tone::Bad),
             "Running" => ("Approved, running".into(), Tone::Warning),
             "Done" => ("Approved and done".into(), Tone::Plain),
+            "BackupRequested" => ("Backup requested. Check fleetfrog settings list backups for a new successful upload.".into(),Tone::Warning),
             other => (one_line(other), Tone::Quiet),
         };
-        page.title(one_line(&format!("{action} {}{on}", request.name)));
+        page.title(one_line(
+            format!("{action} {}{on}", request.name).trim_start(),
+        ));
         page.prose(2, tone, &state, None);
         let waiting = request.state == "Waiting";
         let expires = request
