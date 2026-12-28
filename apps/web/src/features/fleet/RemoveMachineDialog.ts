@@ -73,9 +73,7 @@ export const RemoveMachineDialog = Html.component({
               h.p(
                 "This disconnects the agent, revokes its token and removes this machine's checkouts from Repos. It also deletes the machine's settings and performance history from the hub. Sessions already collected stay.",
               ),
-              h.p(
-                "If you pair it again, it starts with the default settings, including collecting sessions from every coding agent.",
-              ),
+              h.p("You choose whether to send its sessions when you pair it again."),
               error !== "" && h.p.attr("role", "alert").class("text-danger").children(error),
               h.div
                 .class("flex flex-wrap justify-end gap-3")
