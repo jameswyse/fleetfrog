@@ -19,10 +19,9 @@ use crate::protocol::{
 use crate::sha256_hex;
 use crate::silent_drives::{ask, ask_in_steps};
 
-/// Ignored folders and files that tools rebuild or recreate, such as dependencies, build output
-/// and caches. Only ignored entries with these names count, so a tracked `build` folder never does.
-const CACHE_NAMES: [&str; 27] = [
+const CACHE_NAMES: [&str; 26] = [
     "node_modules",
+    ".pnpm",
     ".next",
     ".nuxt",
     ".svelte-kit",
@@ -47,8 +46,6 @@ const CACHE_NAMES: [&str; 27] = [
     "DerivedData",
     "Pods",
     ".dart_tool",
-    ".eslintcache",
-    ".DS_Store",
 ];
 
 /// Build output with a name of its own, such as `.next-e2e` for a second Next.js build.
@@ -67,11 +64,17 @@ pub fn cache_folder_name(name: &str) -> Option<&'static str> {
         })
 }
 
-fn is_cache(entry: &str) -> bool {
-    let trimmed = entry.strip_suffix('/').unwrap_or(entry);
-    let name = trimmed.rsplit('/').next().unwrap_or(trimmed);
+pub(crate) fn is_cache(entry: &str) -> bool {
+    let Some(name) = Path::new(entry).file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
 
-    cache_folder_name(name).is_some() || CACHE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+    if entry.ends_with('/') {
+        return cache_folder_name(name).is_some();
+    }
+
+    matches!(name, ".DS_Store" | ".eslintcache")
+        || (!name.starts_with(".env") && CACHE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)))
 }
 
 /// How many ignored entries the dashboard lists by name.
@@ -104,10 +107,10 @@ fn ignored_in(status: &[u8]) -> IgnoredEntries {
         .split(|byte| *byte == 0)
         .filter_map(|entry| entry.strip_prefix(b"!! "))
     {
-        let name = String::from_utf8_lossy(entry);
-
-        if is_cache(&name) {
-            ignored.caches.push(name.into_owned());
+        if let Ok(name) = std::str::from_utf8(entry)
+            && is_cache(name)
+        {
+            ignored.caches.push(name.to_owned());
         } else {
             ignored.other.push(path_from_git(entry));
         }
@@ -123,21 +126,25 @@ pub enum Fetch {
     NotAllowed,
 }
 
-/// The ignored files and folders, each folder once rather than everything inside it, split into
-/// caches and anything else. The rest also holds tracked files whose edits Git was told to hide.
+pub(crate) async fn status_with_ignored(path: &str) -> Result<Vec<u8>, CommandFailed> {
+    run_tool_bytes(
+        "git",
+        path,
+        &[
+            "status",
+            "--porcelain",
+            "--ignored=matching",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+            "-z",
+        ],
+    )
+    .await
+}
+
 async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
     let (status, hidden) = tokio::try_join!(
-        run_tool_bytes(
-            "git",
-            path,
-            &[
-                "status",
-                "--porcelain",
-                "--ignored",
-                "--untracked-files=normal",
-                "-z",
-            ],
-        ),
+        status_with_ignored(path),
         tracked_files_hidden_from_status(path),
     )?;
     let mut ignored = ignored_in(&status);
@@ -1149,7 +1156,12 @@ mod tests {
         assert!(is_cache("packages/web/.next-e2e/"));
         assert!(is_cache("tsconfig.tsbuildinfo"));
         assert!(is_cache("apps/hub/.ubq/"));
+        assert!(is_cache("sub/.eslintcache"));
+        assert!(is_cache("sub/module.pyc"));
+        assert!(!is_cache("sub/module.pyc/"));
+        assert!(!is_cache(".DS_Store/"));
         assert!(!is_cache(".env"));
+        assert!(!is_cache("sub/.env.pyc"));
     }
 
     #[test]

@@ -59,12 +59,16 @@ async fn measured_copy(world: &World, folder: &str) -> Value {
 }
 
 async fn inspect(world: &World, linked: bool) -> Value {
+    inspection(world, linked).await["fingerprint"].clone()
+}
+
+async fn inspection(world: &World, linked: bool) -> Value {
     let n = world.state().inspections.len();
     world.send(json!({"_tag":"Inspect","requestId":format!("check-{n}"),"path":world.path(MAIN),"worktree":linked.then(||world.path(TREE))}));
     world.until("inspection", |s| s.inspections.len() > n).await;
     let report = &world.state().inspections[n];
     assert!(report["inspection"]["fingerprint"].is_string(), "{report}");
-    report["inspection"]["fingerprint"].clone()
+    report["inspection"].clone()
 }
 
 async fn run(world: &World, target: &Value, request: &Value) -> Value {
@@ -89,6 +93,87 @@ async fn refused(world: &World, target: &Value, request: &Value, reason: &str) {
 
 fn remove(world: &World, fingerprint: Value) -> Value {
     json!({"_tag":"RemoveWorktree","path":world.path(MAIN),"worktree":world.path(TREE),"fingerprint":fingerprint,"deleteBranch":null,"discardChanges":false})
+}
+
+async fn remove_with_ignored_cache_files(folder: &str) {
+    let linked = folder == TREE;
+    let mut world = start(linked).await;
+    world.write(
+        "Projects/orchard/.git/info/exclude",
+        ".DS_Store\n*.tsbuildinfo\n",
+        0,
+    );
+    world.write(&format!("{folder}/.DS_Store"), "metadata", 0);
+    world.write(&format!("{folder}/tsconfig.tsbuildinfo"), "build", 0);
+    let target = measure(&world, folder).await;
+    let report = inspection(&world, linked).await;
+    assert_eq!(report["ignored"]["total"], 0, "{report}");
+    let fingerprint = report["fingerprint"].clone();
+    let request = if linked {
+        remove(&world, fingerprint)
+    } else {
+        json!({"_tag":"Trash","path":world.path(MAIN),"fingerprint":fingerprint,"removeCaches":false})
+    };
+    let outcome = run(&world, &target, &request).await;
+    assert_eq!(outcome["_tag"], "Succeeded", "{outcome}");
+    assert!(!world.path(folder).exists());
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn removes_a_worktree_with_ignored_cache_files() {
+    remove_with_ignored_cache_files(TREE).await;
+}
+
+#[tokio::test]
+async fn trashes_a_main_copy_with_ignored_cache_files() {
+    remove_with_ignored_cache_files(MAIN).await;
+}
+
+#[tokio::test]
+async fn keeps_ignored_local_files_and_links_but_allows_pnpm_directories() {
+    let mut world = start(true).await;
+    world.write(
+        "Projects/orchard/.git/info/exclude",
+        "build\ntarget\nnode_modules\n.pnpm/\n",
+        0,
+    );
+    world.write("saved/note", "keep", 0);
+    let target = measure(&world, TREE).await;
+    for name in [".env", "build", "target", "node_modules"] {
+        let path = world.path(&format!("{TREE}/{name}"));
+        if name == "node_modules" {
+            std::os::unix::fs::symlink(world.path("saved"), &path).unwrap();
+        } else {
+            std::fs::write(&path, "keep").unwrap();
+        }
+        let report = inspection(&world, true).await;
+        assert_eq!(report["ignored"]["items"][0]["path"], name, "{report}");
+        refused(
+            &world,
+            &target,
+            &remove(&world, report["fingerprint"].clone()),
+            name,
+        )
+        .await;
+        std::fs::rename(path, world.path(name)).unwrap();
+    }
+    world.write("Projects/試験/apps/agent/.pnpm/package", "dependency", 0);
+    let target = measure(&world, TREE).await;
+    let report = inspection(&world, true).await;
+    assert_eq!(report["ignored"]["total"], 0, "{report}");
+    let outcome = run(
+        &world,
+        &target,
+        &remove(&world, report["fingerprint"].clone()),
+    )
+    .await;
+    assert_eq!(outcome["result"]["_tag"], "WorktreeRemoved", "{outcome}");
+    assert_eq!(
+        std::fs::read_to_string(world.path("saved/note")).unwrap(),
+        "keep"
+    );
+    world.stop().await;
 }
 
 #[tokio::test]

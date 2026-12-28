@@ -72,6 +72,8 @@ In **Repos → Clean up**, choose a folder to compare copies of the same repo ac
 
 Review the paths before confirming. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
 
+If an ignored file such as `.env` blocks removal, move it somewhere safe first. Ignored caches such as `.DS_Store`, `*.tsbuildinfo` and `.pnpm/` can go with the folder.
+
 To keep the code, clear rebuildable files instead. This permanently deletes everything in the listed folders, including any files you saved there. You may need to reinstall dependencies or rebuild.
 
 Each machine checks again before it removes anything and skips busy or changed folders. If you lose the connection, check the audit log for results. Measure again to update the estimates. Private estimates exclude shared files. On a Mac, Time Machine snapshots can hold space until they expire.
