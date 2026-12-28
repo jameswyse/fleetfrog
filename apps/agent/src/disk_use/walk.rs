@@ -197,22 +197,46 @@ fn read_shared_file(path: &Path, device: u64, size: &FileSize, stop: &Cancel) ->
 }
 
 #[cfg(target_os = "linux")]
-fn writable_mappings() -> HashSet<(u64, u64)> {
-    fn file(line: &[u8]) -> Option<(u64, u64)> {
-        let mut fields = line.split(|b| *b == b' ');
+fn record_mappings(maps: &[u8], mapped: &mut HashSet<(u64, u64)>) {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    fn file(line: &[u8]) -> Option<(u64, u64, &[u8])> {
+        let mut fields = line.splitn(6, |b| *b == b' ');
         let mode = fields.nth(1)?;
         if mode.get(1) != Some(&b'w') || mode.get(3) != Some(&b's') {
             return None;
         }
         let (major, minor) = std::str::from_utf8(fields.nth(1)?).ok()?.split_once(':')?;
         let inode = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
+        if inode == 0 {
+            return None;
+        }
         let device = libc::makedev(
             u32::from_str_radix(major, 16).ok()?,
             u32::from_str_radix(minor, 16).ok()?,
         );
-        (inode != 0).then_some((device, inode))
+        Some((
+            device,
+            inode,
+            fields.next().unwrap_or_default().trim_ascii_start(),
+        ))
     }
 
+    for (device, inode, name) in maps.split(|b| *b == b'\n').filter_map(file) {
+        mapped.insert((device, inode));
+        let path = Path::new(OsStr::from_bytes(name));
+        if path.is_absolute()
+            && let Ok(info) = path.symlink_metadata()
+            && info.ino() == inode
+        {
+            mapped.insert((info.dev(), inode));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn writable_mappings() -> HashSet<(u64, u64)> {
     let mut mapped = HashSet::new();
     if let Ok(processes) = std::fs::read_dir("/proc") {
         for entry in processes.flatten() {
@@ -223,7 +247,7 @@ fn writable_mappings() -> HashSet<(u64, u64)> {
                 .all(u8::is_ascii_digit)
                 && let Ok(maps) = std::fs::read(entry.path().join("maps"))
             {
-                mapped.extend(maps.split(|b| *b == b'\n').filter_map(file));
+                record_mappings(&maps, &mut mapped);
             }
         }
     }
@@ -470,4 +494,21 @@ impl Walk {
 
         Ok(found)
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn a_subvolume_can_report_a_different_device_from_the_process_mapping() {
+    let home = crate::test_support::Sandbox::new();
+    let path = home.path("target/report with spaces");
+    std::fs::create_dir_all(home.path("target")).unwrap();
+    std::fs::write(&path, "in use").unwrap();
+    let info = std::fs::metadata(&path).unwrap();
+    let device = libc::makedev(0, 12345);
+    assert_ne!(device, info.dev());
+    let line = format!("1000-2000 rw-s 00000000 00:3039 {}    {path}\n", info.ino());
+    let mut mapped = HashSet::new();
+    record_mappings(line.as_bytes(), &mut mapped);
+    assert!(mapped.contains(&(device, info.ino())));
+    assert!(mapped.contains(&(info.dev(), info.ino())));
 }
