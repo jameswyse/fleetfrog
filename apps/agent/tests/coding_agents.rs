@@ -73,3 +73,29 @@ async fn a_hub_that_records_coding_agents_hears_about_every_one() {
     );
     assert!(program(report, "opencode")["version"].is_string());
 }
+
+#[tokio::test]
+async fn grok_npm_reports_the_version_from_the_configured_home() {
+    let mut world = World::new().await;
+    let launcher = "node_modules/@xai-official/grok/bin/grok";
+    world.write(launcher, "#!/usr/bin/env node\n", 20);
+    world.write(".grok/bin/grok", "", 20);
+    world.write("custom/bin/grok", "", 20);
+    std::fs::copy(
+        env!("CARGO_BIN_EXE_fleetfrog"),
+        world.path("custom/bin/grok"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(world.path("bin")).unwrap();
+    std::os::unix::fs::symlink(world.path(launcher), world.path("bin/grok")).unwrap();
+    world.state().configuration["recordsCodingAgents"] = true.into();
+    world.start_with("GROK_HOME", &world.text_path("custom"));
+    world
+        .until("the coding agents are reported", |state| {
+            !state.coding_agents.is_empty()
+        })
+        .await;
+
+    let state = world.state();
+    assert!(program(&state.coding_agents[0], "grok-build")["version"].is_string());
+}
