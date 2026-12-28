@@ -16,6 +16,7 @@ import {
   sandboxProviderNames,
   type ConnectedSandboxProvider,
   type SandboxProvider,
+  type SandboxReading,
 } from "@fleetfrog/protocol/domain/sandbox";
 
 import { dropHeadings, GroupDrag } from "../groups/groupDrag.ts";
@@ -45,6 +46,17 @@ const settings = {
 } satisfies Record<SandboxProvider, string>;
 
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
+
+function monthlyCost(
+  provider: SandboxProvider,
+  { dollars, since }: NonNullable<SandboxReading["thisMonth"]>,
+) {
+  const name = month.format(DateTime.toDate(since));
+
+  return provider === "fly"
+    ? `${money(dollars)} estimated for listed Fly.io Sprites in ${name}`
+    : `${money(dollars)} of ${sandboxProviderNames[provider]} machine time in ${name}, at list price`;
+}
 
 function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandboxProvider) {
   const name = sandboxProviderNames[provider];
@@ -259,9 +271,7 @@ export const CloudSandboxes = Html.component({
                       h.p
                         .key(provider)
                         .class("tabular-nums")
-                        .children(
-                          `${money(reading.thisMonth.dollars)} of ${sandboxProviderNames[provider]} machine time in ${month.format(DateTime.toDate(reading.thisMonth.since))}, at list price`,
-                        ),
+                        .children(monthlyCost(provider, reading.thisMonth)),
                   ),
                   actionsCost !== undefined &&
                     h.p

@@ -10,6 +10,13 @@ const Listed = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   status: Schema.String,
+  spend_limit: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        month_spend_cents: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+      }),
+    ),
+  ),
   stop_reason: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ reason: Schema.optionalKey(Schema.String) })),
   ),

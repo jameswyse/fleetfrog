@@ -37,6 +37,7 @@ const sandboxFields = {
   name: Schema.String,
   vcpus: Schema.NullOr(Schema.Finite),
   memoryBytes: Schema.NullOr(Schema.Finite),
+  createdBy: Schema.optionalKey(Schema.String),
   startedWith: Schema.NullOr(Schema.String),
   ciRunner: Schema.optionalKey(Schema.Boolean),
   diskLimitBytes: Schema.optionalKey(Schema.Finite),

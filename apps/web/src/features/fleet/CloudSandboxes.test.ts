@@ -91,6 +91,35 @@ test(
 );
 
 test(
+  "a creator search shows the person on awake and ended Boat rows and leaves the key in the tooltip",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const createdBy = "Morgan Lee";
+
+      const reading = {
+        ...boatReading,
+        awake: [{ ...greenhouse, createdBy }],
+        ended: [{ ...compost, createdBy }],
+      };
+
+      const { play, rows } = yield* openAll([{ ...boat, reading }, exeDev], undefined, {
+        search: "mOrGaN",
+      });
+
+      assert.equal(rows().length, 2);
+      contains(rows()[0], ["greenhouse", "Created by Morgan Lee", "Stops in 48 min"]);
+      contains(rows()[1], ["compost", "Created by Morgan Lee"]);
+      assert.notContains(rows().join(), "Nightly tests");
+      assert(play.root.query(Locator.attr("title", "Started with Nightly tests")));
+      assert.deepEqual(
+        play.root.all(Locator.attr("data-personal")).map((node) => Locator.textOf(node)),
+        [createdBy, createdBy],
+      );
+    }),
+  ),
+);
+
+test(
   "a sandbox Boat hasn't measured shows its size, and one that never stops says so",
   testEffect(() =>
     Effect.gen(function* () {
@@ -102,13 +131,19 @@ test(
             usage: null,
             disk: null,
             stops: { _tag: "OnlyWhenAsked" },
+            createdBy: "alex@example.com",
             startedWith: null,
           },
         ],
       });
 
       const [row] = rows();
-      contains(row, ["8 vCPUs, 16 GB", "not reported", "No auto-stop"]);
+      contains(row, [
+        "Created by alex@example.com",
+        "8 vCPUs, 16 GB",
+        "not reported",
+        "No auto-stop",
+      ]);
       assert.notContains(row ?? "", "%");
     }),
   ),
@@ -561,6 +596,46 @@ test(
       });
 
       contains(small.rows()[0], ["<$0.001", "Estimated"]);
+    }),
+  ),
+);
+
+test(
+  "Fly shows each Sprite's cost and labels the month's total as an estimate",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const failure of [null, expired]) {
+        const { play, rows } = yield* openAll(
+          [
+            {
+              provider: "fly",
+              failure,
+              reading: {
+                ...boatReading,
+                awake: [{ ...trellis, dollarsThisMonth: 1.25 }],
+                notAwake: [
+                  {
+                    ...trellis,
+                    id: "nursery",
+                    name: "nursery",
+                    state: "asleep",
+                    dollarsThisMonth: 0.75,
+                  },
+                ],
+                thisMonth: { since: DateTime.makeUnsafe("2026-12-01T00:00:00Z"), dollars: 2 },
+              },
+            },
+          ],
+          undefined,
+          { narrowed: true },
+        );
+
+        contains(rows()[0], ["trellis", "$1.25", "Estimated"]);
+        contains(rows()[1], ["nursery", "$0.75", "Estimated"]);
+        assert(
+          play.root.query(Locator.text("$2.00 estimated for listed Fly.io Sprites in December")),
+        );
+      }
     }),
   ),
 );

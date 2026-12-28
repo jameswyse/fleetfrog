@@ -24,13 +24,14 @@ const endedStayFor = Duration.hours(24);
 type LastDisks = ReadonlyMap<string, EndedSandbox["disk"]>;
 
 const describe = (
-  { id, name, vcpu, memoryGB, createdByApiKey, labels, cost }: ListedSandbox,
+  { id, name, vcpu, memoryGB, createdBy, createdByApiKey, labels, cost }: ListedSandbox,
   lastDisks: LastDisks,
 ) => ({
   id,
   name,
   vcpus: vcpu,
   memoryBytes: memoryGB * 1024 ** 3,
+  ...(createdBy && { createdBy }),
   startedWith: createdByApiKey?.name ?? null,
   dollarsThisMonth: cost.dollars,
   disk: lastDisks.get(id) ?? null,

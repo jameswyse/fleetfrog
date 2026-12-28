@@ -190,7 +190,7 @@ test(
 );
 
 test(
-  "an awake sandbox has its size, price, key and readings, and one that never stops itself comes first",
+  "an awake sandbox has its size, price, creator, key and readings, and one that never stops itself comes first",
   testEffect(() =>
     Effect.gen(function* () {
       const boat = yield* setUp();
@@ -210,11 +210,18 @@ test(
       const { reading } = yield* boat.current;
 
       assert.match(reading?.awake, [
-        { name: "pergola", stops: { _tag: "OnlyWhenAsked" }, startedWith: null, usage: null },
+        {
+          name: "pergola",
+          createdBy: "morgan@example.com",
+          stops: { _tag: "OnlyWhenAsked" },
+          startedWith: null,
+          usage: null,
+        },
         {
           name: "trellis",
           stops: { _tag: "At", time: DateTime.makeUnsafe("2026-12-05T10:00:00Z") },
           startedWith: "Nightly tests",
+          createdBy: "morgan@example.com",
           vcpus: 8,
           memoryBytes: 17_179_869_184,
           dollarsPerHour: 0.072,
