@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use support::{Answer, Stored, World, key};
 
@@ -2588,11 +2588,24 @@ const ANTIGRAVITY_DATABASE: &str = include_str!("fixtures/activity/antigravity.s
 const ANTIGRAVITY_HOME: &str = ".gemini/antigravity-cli";
 
 fn antigravity_log(session: &str) -> String {
-    format!("{ANTIGRAVITY_HOME}/brain/{session}/.system_generated/logs/transcript_full.jsonl")
+    antigravity_log_in(ANTIGRAVITY_HOME, session)
+}
+
+fn antigravity_log_in(home: &str, session: &str) -> String {
+    format!("{home}/brain/{session}/.system_generated/logs/transcript_full.jsonl")
 }
 
 fn antigravity_database(world: &World, session: &str, contents: &str) -> rusqlite::Connection {
-    let path = world.path(&format!("{ANTIGRAVITY_HOME}/conversations/{session}.db"));
+    antigravity_database_in(world, ANTIGRAVITY_HOME, session, contents)
+}
+
+fn antigravity_database_in(
+    world: &World,
+    home: &str,
+    session: &str,
+    contents: &str,
+) -> rusqlite::Connection {
+    let path = world.path(&format!("{home}/conversations/{session}.db"));
 
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let db = rusqlite::Connection::open(path).unwrap();
@@ -2750,6 +2763,123 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     assert_eq!(bodies(&fork.events()[copied..]), ["Rake the leaves again."]);
     assert_eq!(usage_counted(&fork), usage_counted(&session));
     assert!(!json!(world.state().batches).to_string().contains(secret));
+}
+
+fn files_below(folder: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<_> = folder
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .flat_map(|path| {
+            if path.is_dir() {
+                files_below(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect();
+
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn antigravity_collects_each_session_once_from_every_app_that_runs_it() {
+    let mut world = World::new().await;
+    let profiles = ".t3/userdata/providers/antigravity";
+    let homes = [
+        ANTIGRAVITY_HOME.to_owned(),
+        ".gemini/antigravity".to_owned(),
+        ".gemini/antigravity-insiders".to_owned(),
+        format!("{profiles}/{}/antigravity-acp", "a1".repeat(32)),
+        format!("{profiles}/{}/antigravity-acp", "b2".repeat(32)),
+        format!(
+            ".t3/dev/providers/antigravity/{}/antigravity-acp",
+            "a1".repeat(32)
+        ),
+    ];
+    let sessions = [1, 2, 3, 4, 5, 6].map(|n| format!("0f8fad5b-d9cb-469f-a165-{n:012}"));
+    let keys = sessions
+        .each_ref()
+        .map(|session| key("antigravity", session, None));
+
+    world.collect(&["antigravity"]);
+    for (home, session) in homes.iter().zip(&sessions) {
+        world.write(&antigravity_log_in(home, session), ANTIGRAVITY, 30);
+        antigravity_database_in(&world, home, session, ANTIGRAVITY_DATABASE);
+    }
+    let copied = &sessions[0];
+    world.write(&antigravity_log_in(&homes[3], copied), ANTIGRAVITY, 20);
+    antigravity_database_in(&world, &homes[3], copied, ANTIGRAVITY_DATABASE);
+    world.write(
+        &antigravity_log_in(".gemini/antigravitybackup", THREE),
+        ANTIGRAVITY,
+        30,
+    );
+    let folders = [".gemini", ".t3"].map(|folder| world.path(folder));
+    let before = folders.each_ref().map(|folder| files_below(folder));
+
+    world.start();
+    world
+        .until("each session is counted once", |state| {
+            state.counts == json!([{"tool":"antigravity","found":6,"collected":6}])
+        })
+        .await;
+
+    for key in &keys {
+        let stored = world.stored(key);
+
+        assert_eq!(stored.origin["folder"], "/orchard one");
+        assert_eq!(
+            usage_counted(&stored),
+            usage_counted(&world.stored(&keys[0]))
+        );
+        assert!(!usage_counted(&stored).is_empty());
+    }
+    assert_eq!(folders.each_ref().map(|folder| files_below(folder)), before);
+}
+
+#[tokio::test]
+async fn antigravity_waits_for_shared_memory_instead_of_missing_changes_or_adding_files() {
+    let mut world = World::new().await;
+    let [open, waiting] = [ONE, TWO].map(|session| key("antigravity", session, None));
+    let conversations = world.path(&format!("{ANTIGRAVITY_HOME}/conversations"));
+    let copy = |extension: &str| {
+        fs::copy(
+            conversations.join(format!("{ONE}.{extension}")),
+            conversations.join(format!("{TWO}.{extension}")),
+        )
+        .unwrap()
+    };
+    let _writer = antigravity_database(&world, ONE, ANTIGRAVITY_DATABASE);
+
+    copy("db");
+    assert!(copy("db-wal") > 0);
+    for session in [ONE, TWO] {
+        world.write(&antigravity_log(session), ANTIGRAVITY, 30);
+    }
+    world.collect(&["antigravity"]);
+    let before = files_below(&conversations);
+
+    world.start();
+    world
+        .until("the other session waits", |state| {
+            state.counts == json!([{"tool":"antigravity","found":2,"collected":1}])
+        })
+        .await;
+    assert!(!world.state().stored.contains_key(&waiting));
+    assert_eq!(files_below(&conversations), before);
+
+    copy("db-shm");
+    world.check_again();
+    world
+        .until_collected(&[open.clone(), waiting.clone()])
+        .await;
+
+    let counted = usage_counted(&world.stored(&open));
+
+    assert!(!counted.is_empty());
+    assert_eq!(usage_counted(&world.stored(&waiting)), counted);
 }
 
 #[tokio::test]

@@ -159,15 +159,20 @@ A command can run in the background, so its call has a result before the command
 
 ## Antigravity
 
-FleetFrog reads the sessions of Antigravity's command line, `agy`, and not those of its editor. Google doesn't publish the format, so FleetFrog's reader follows [SpecStory's description](https://github.com/specstoryai/getspecstory/blob/main/specstory-cli/pkg/providers/antigravitycli/ANTIGRAVITY-FORMAT.md) of the log and the message definitions that [agy-reader](https://github.com/mjacobs/agy-reader) extracted from the program. [ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) read the tokens from the same fields. The [sample log](../../apps/agent/tests/fixtures/activity/antigravity.jsonl) and [sample database](../../apps/agent/tests/fixtures/activity/antigravity.sql) are written by hand from those descriptions.
+FleetFrog reads the sessions of Antigravity's command line, `agy`, and of the apps that run it, including its editor and T3 Code. Google doesn't publish the format, so FleetFrog's reader follows [SpecStory's description](https://github.com/specstoryai/getspecstory/blob/main/specstory-cli/pkg/providers/antigravitycli/ANTIGRAVITY-FORMAT.md) of the log and the message definitions that [agy-reader](https://github.com/mjacobs/agy-reader) extracted from the program. [ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) read the tokens from the same fields. The [sample log](../../apps/agent/tests/fixtures/activity/antigravity.jsonl) and [sample database](../../apps/agent/tests/fixtures/activity/antigravity.sql) are written by hand from those descriptions.
 
-Everything is under `~/.gemini/antigravity-cli`. The agent looks for these files for each session.
+Each app keeps its sessions in a folder of its own, with the same files in each:
+
+- `~/.gemini/antigravity-cli` for the command line, `~/.gemini/antigravity` for the editor, and any other folder there named `antigravity-*`, such as `antigravity-insiders`.
+- `providers/antigravity/<instance>/antigravity-acp` for T3 Code, under `userdata` or `dev` in `~/.t3` or `T3CODE_HOME`. T3 Code names the folder after the SHA-256 of the instance's ID, so each instance has its own.
+
+A session found in several folders is collected once. The agent looks for these files for each session.
 
 - `brain/<session>/.system_generated/logs/transcript_full.jsonl` has the conversation, one step to a row.
 - `brain/<session>/.system_generated/tasks/task-<step_index>.log` has the output of a background command.
 - `conversations/<session>.db` has the tokens, the model, the working folder, and the session that started this one or that it was forked from. The values are protocol buffers, and the agent decodes only those fields.
 
-It never opens the sign-ins in `~/.gemini`. Older versions encrypted the database, as `conversations/<session>.pb`. A session with one of those, or with a database FleetFrog can't read, has its conversation but no tokens or folder.
+It never opens the sign-ins in these folders. SQLite adds any missing `-wal` or `-shm` file beside a database, even to read it. So when the `-wal` file is missing or empty, the agent opens the database as immutable. When only the `-shm` file is missing, it leaves the session until the app opens the database again. Older versions encrypted the database, as `conversations/<session>.pb`. A session with one of those, or with a database FleetFrog can't read, has its conversation but no tokens or folder. The editor encrypts the messages in its database, but not the tokens, and its versions from about 2.30 also write the log. FleetFrog skips a session with no log.
 
 FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. A prompt is the text inside `<USER_REQUEST>`. System messages appear as setup text. Reasoning and the time and settings that Antigravity adds to a prompt are left out.
 

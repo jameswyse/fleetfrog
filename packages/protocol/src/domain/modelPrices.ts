@@ -27,6 +27,10 @@ const longGpt5 = { ...longGpt, standardOnly: true } as const;
 
 export const fireworksFlash = "accounts/fireworks/models/deepseek-v4p1-flash-1214";
 
+const carbon = { input: 4, cacheRead: 0.2, output: 20, cacheWriteFactor: 1 };
+const neon = { input: 3, cacheRead: 0.15, output: 15, cacheWriteFactor: 1 };
+const hydrogen = { input: 1.5, cacheRead: 0.075, output: 7.5, cacheWriteFactor: 1 };
+
 const glm5 = { input: 1.4, cacheRead: 0.26, output: 4.4, cacheWriteFactor: 1 };
 const glm4 = { input: 0.6, cacheRead: 0.11, output: 2.2, cacheWriteFactor: 1 };
 
@@ -52,9 +56,12 @@ export const listedPrices = {
   "kimi-code/k3.1-pro": { input: 2, cacheRead: 0.2, output: 10, cacheWriteFactor: 1 },
   "kimi-code/k3.1-pro-highspeed": { input: 4, cacheRead: 0.2, output: 20, cacheWriteFactor: 1 },
   "kimi-code/k3.2-flash": { input: 0.3, cacheRead: 0.006, output: 1.2, cacheWriteFactor: 1 },
-  "gemini-4-carbon": { input: 4, cacheRead: 0.2, output: 20, cacheWriteFactor: 1 },
-  "gemini-4-neon": { input: 3, cacheRead: 0.15, output: 15, cacheWriteFactor: 1 },
-  "gemini-4-hydrogen": { input: 1.5, cacheRead: 0.075, output: 7.5, cacheWriteFactor: 1 },
+  "gemini-4-carbon": carbon,
+  "gemini-carbon": carbon,
+  "gemini-4-neon": neon,
+  "gemini-neon": neon,
+  "gemini-4-hydrogen": hydrogen,
+  "gemini-hydrogen": hydrogen,
   "gemini-helium": { input: 1.5, cacheRead: 0.075, output: 7.5, cacheWriteFactor: 1 },
   "gemini-3.8-flash": { input: 1.5, cacheRead: 0.15, output: 7.5, cacheWriteFactor: 1 },
   "gemini-3.6-flash": { input: 1.5, cacheRead: 0.15, output: 7.5, cacheWriteFactor: 1 },
