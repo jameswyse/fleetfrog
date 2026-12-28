@@ -1,5 +1,32 @@
 # @fleetfrog/hub
 
+## 1.4.0
+
+### Minor Changes
+
+- Clone a GitHub repo onto selected machines from Repos, the CLI or MCP, even when no machine has a copy yet. ([#651](https://github.com/jameswyse/fleetfrog/pull/651))
+- In Repos → Clean up, measure repo folders on selected machines, choose worktrees and main copies, then review what to remove. You can also clear build files and keep the code. ([#675](https://github.com/jameswyse/fleetfrog/pull/675))
+- Keep partial Library uploads of 8 MiB or more so a retry can send just the remaining bytes. ([#672](https://github.com/jameswyse/fleetfrog/pull/672))
+- See how busy the machine was during a prompt in the session timeline and with `sessions-timeline`. ([#669](https://github.com/jameswyse/fleetfrog/pull/669))
+- Disk measurements now identify the checkout so the agent can detect a replacement folder and check for local work before a Clean up removal. ([#654](https://github.com/jameswyse/fleetfrog/pull/654))
+
+### Patch Changes
+
+- Tell agents how to free up disk space, clone a GitHub repo no machine has yet and see how busy a machine was during a prompt. ([#685](https://github.com/jameswyse/fleetfrog/pull/685))
+- Show how many repos are still waiting for a GitHub reading after a restart. Only warn about repos GitHub refused to read. ([#682](https://github.com/jameswyse/fleetfrog/pull/682))
+- Group full copies of Codex conversations even when Codex changes the timestamps. Show forks separately as soon as their messages differ. ([#625](https://github.com/jameswyse/fleetfrog/pull/625))
+- Load tool counts and refusal rates in Insights without timing out on large histories with many copied calls. ([#680](https://github.com/jameswyse/fleetfrog/pull/680))
+- Show interrupted and failed Pi replies and link forks to their original sessions. ([#625](https://github.com/jameswyse/fleetfrog/pull/625))
+- Keep long approval links while signing in with a provider, even when many other people are signing in. ([#668](https://github.com/jameswyse/fleetfrog/pull/668))
+- Fast-forward parked branches from Repos, the CLI, or MCP. ([#627](https://github.com/jameswyse/fleetfrog/pull/627))
+- Keep changes to different settings in the same view when two tabs save at once. ([#666](https://github.com/jameswyse/fleetfrog/pull/666))
+- Tell agents whether scripts are on and what works in a saved web page. ([#673](https://github.com/jameswyse/fleetfrog/pull/673))
+- Retry brief GitHub outages silently and keep the time of the last successful pull request check. ([#679](https://github.com/jameswyse/fleetfrog/pull/679))
+- Count Codex responses once across copied turns and recover missing models from matching response IDs. ([#637](https://github.com/jameswyse/fleetfrog/pull/637))
+- Remember a saved web page's ticks and other localStorage values across versions and devices. ([#674](https://github.com/jameswyse/fleetfrog/pull/674))
+- Link sessions in Claude Code scratchpads to the session that started them and use its project when no closer match exists. ([#625](https://github.com/jameswyse/fleetfrog/pull/625))
+- Keep copied Codex sessions grouped correctly when you link a folder or delete a project. Sessions without dates no longer stop the hub from finding copies. When Codex changes the timestamps in a copy, subagent usage stays with the prompt that started it. ([#670](https://github.com/jameswyse/fleetfrog/pull/670))
+
 ## 1.3.0
 
 ### Minor Changes
