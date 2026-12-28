@@ -3,7 +3,7 @@ import { assert, test } from "ubqtest";
 
 import { AlertId } from "@fleetfrog/protocol/domain/alert";
 
-import { clear, unknown } from "./alertAnswer.ts";
+import { clear, easing, unknown } from "./alertAnswer.ts";
 import { alertChanges } from "./alertChanges.ts";
 import { testAnswer } from "./testAlerts.ts";
 
@@ -95,6 +95,18 @@ test("two answers about the same subject are one alert, and the more serious one
   assert.equal(check([clear(press), testAnswer("press")]).started.length, 1);
   assert.deepEqual(check([testAnswer("press"), clear(press)], { alerts: [open] }).ended, []);
   assert.deepEqual(check([clear(press), unknown(press)], { alerts: [open] }).ended, []);
+});
+
+test("a condition that is easing keeps its open alert up to date, and never starts one", () => {
+  const { title, path, machineId } = open;
+  const answer = easing(press, { title, detail: "Slower", path, machineId });
+
+  const kept = check([answer], { alerts: [open] });
+  assert.deepEqual(kept.ended, []);
+  assert.deepEqual(kept.reworded, [{ id: open.id, title, detail: "Slower", path, machineId }]);
+
+  const quiet = check([answer], { minute: 9 });
+  assert.deepEqual([quiet.started.length, quiet.pending.size], [0, 0]);
 });
 
 test("an open alert is reworded only when its wording changes", () => {

@@ -14,7 +14,7 @@ import {
 } from "@fleetfrog/protocol/domain/disk";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { clear, describeDay, expiresSoon, holding, unknown } from "./alertAnswer.ts";
+import { clear, describeDay, easing, expiresSoon, holding, unknown } from "./alertAnswer.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -49,20 +49,23 @@ function diskAnswer(machine: Machine, disk: Disk): AlertAnswer {
     return unknown(asked);
   }
 
-  if (!isDiskPast(nearlyFullDisk.starts, disk)) {
-    return isDiskPast(nearlyFullDisk.ends, disk) ? unknown(asked) : clear(asked);
+  if (!isDiskPast(nearlyFullDisk.ends, disk)) {
+    return clear(asked);
   }
 
   const percent = Math.round(100 * (diskShare(disk) ?? 0));
   const available = describeSize(disk.totalBytes - diskUsedBytes(disk));
 
-  return holding(asked, {
-    after: brieflyFull,
+  const wording = {
     title: `Disk nearly full on ${machineLabel(machine)}`,
     detail: `${diskLabel(disk)} is ${percent}% full, ${available} free`,
     path: disk.holdsHome ? homeDiskPath(machine) : machinePath(machine),
     machineId: machine.id,
-  });
+  };
+
+  return isDiskPast(nearlyFullDisk.starts, disk)
+    ? holding(asked, { ...wording, after: brieflyFull })
+    : easing(asked, wording);
 }
 
 function offlineAnswer(machine: Machine, hubStartedAt: DateTime.Utc): AlertAnswer {

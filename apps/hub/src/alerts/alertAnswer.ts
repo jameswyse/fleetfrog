@@ -15,7 +15,15 @@ export interface HoldingAnswer extends Asked, AlertWording {
   readonly since: DateTime.Utc | null;
 }
 
-export type AlertAnswer = HoldingAnswer | (Asked & { readonly state: "clear" | "unknown" });
+interface EasingAnswer extends Asked, AlertWording {
+  readonly state: "easing";
+}
+
+export type AlertAnswer =
+  | HoldingAnswer
+  | EasingAnswer
+  | (Asked & { readonly state: "clear" })
+  | (Asked & { readonly state: "unknown" });
 
 export function holding(
   asked: Asked,
@@ -23,6 +31,12 @@ export function holding(
 ): HoldingAnswer {
   return { ...asked, state: "holds", after: Duration.zero, since: null, ...answer };
 }
+
+export const easing = (asked: Asked, wording: AlertWording): AlertAnswer => ({
+  ...asked,
+  state: "easing",
+  ...wording,
+});
 
 export const clear = (asked: Asked): AlertAnswer => ({ ...asked, state: "clear" });
 

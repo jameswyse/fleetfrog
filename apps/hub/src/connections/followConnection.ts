@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
+import { DateTime, Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
@@ -52,19 +52,18 @@ export const followConnection = Effect.fnUntraced(function* <
     Stream.runHead,
   );
 
-  const dueUnwatched = Effect.gen(function* () {
+  const asked = Effect.raceFirst(dashboardOpen, requested);
+
+  const dueUnwatched = Effect.fnUntraced(function* (readAt: DateTime.Utc) {
     const failing = isFailing(yield* SubscriptionRef.get(readings));
-    yield* Effect.sleep(failing ? unwatchedRetry : unwatchedInterval);
+    const due = DateTime.addDuration(readAt, failing ? unwatchedRetry : unwatchedInterval);
+    const remaining = DateTime.distance(yield* DateTime.now, due);
+    yield* Effect.sleep(Duration.max(remaining, Duration.zero));
   });
 
-  const wanted = Effect.raceAllFirst([
-    dashboardOpen,
-    requested,
-    unwatched ? dueUnwatched : Effect.never,
-  ]);
-
-  const readThenPause = Effect.fnUntraced(function* (connection: Connection) {
+  const readThenWait = Effect.fnUntraced(function* (connection: Connection) {
     yield* outliveFailures(read(connection), task);
+    const readAt = yield* DateTime.now;
     const { failure } = yield* SubscriptionRef.get(readings);
 
     const pause = failure === null ? Duration.zero : retryDelay(failure);
@@ -76,13 +75,11 @@ export const followConnection = Effect.fnUntraced(function* <
     yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
       Effect.raceFirst(anotherDashboardOpened),
     );
+    yield* unwatched ? Effect.raceFirst(asked, dueUnwatched(readAt)) : asked;
   });
 
   const follow = (connection: Connection) =>
-    Effect.andThen(
-      unwatched ? Effect.void : wanted,
-      Effect.forever(Effect.andThen(readThenPause(connection), wanted)),
-    );
+    Effect.andThen(unwatched ? Effect.void : asked, Effect.forever(readThenWait(connection)));
 
   const untilReconnected = Effect.gen(function* () {
     const connection = yield* SubscriptionRef.get(connections);

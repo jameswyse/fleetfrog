@@ -21,7 +21,7 @@ export interface AlertChanges {
 const keyOf = ({ condition, subject }: { readonly condition: string; readonly subject: string }) =>
   JSON.stringify([condition, subject]);
 
-const seriousness = { clear: 0, unknown: 1, holds: 2 } as const satisfies Record<
+const seriousness = { clear: 0, unknown: 1, easing: 2, holds: 3 } as const satisfies Record<
   AlertAnswer["state"],
   number
 >;
@@ -63,7 +63,7 @@ export function alertChanges(
   for (const [key, answer] of answerByKey) {
     const current = openByKey.get(key);
 
-    if (answer.state !== "holds") {
+    if (answer.state === "clear" || answer.state === "unknown") {
       if (answer.state === "clear" && current !== undefined) {
         ended.push({ id: current.id, because: "cleared" });
       }
@@ -77,6 +77,10 @@ export function alertChanges(
         reworded.push({ id: current.id, title, detail, path, machineId });
       }
 
+      continue;
+    }
+
+    if (answer.state === "easing") {
       continue;
     }
 

@@ -182,13 +182,13 @@ test(
       assert.equal(service.requests.length, readsAfterOne);
 
       service.refuseWith(500, "ls");
-      yield* TestClock.adjust("2 minutes");
+      yield* TestClock.adjust("1 minute");
       yield* exeDev.until(({ failure }) => failure !== null);
 
       service.answerAgain();
       yield* TestClock.adjust("9 minutes");
       assert.notEqual((yield* exeDev.current).failure, null);
-      yield* TestClock.adjust("3 minutes");
+      yield* TestClock.adjust("1 minute");
       yield* exeDev.until(({ failure }) => failure === null);
     }),
   ),

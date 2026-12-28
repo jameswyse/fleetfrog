@@ -1,4 +1,4 @@
-import { DateTime, Effect, Fiber, SubscriptionRef } from "effect";
+import { DateTime, Duration, Effect, Fiber, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
@@ -395,7 +395,7 @@ test(
 
       const measured = metrics();
       yield* Fiber.interrupt(dashboard);
-      yield* TestClock.adjust("24 hours");
+      yield* TestClock.adjust(Duration.minutes(23.5 * 60));
       const deletedAt = "2026-12-05T09:30:24.000Z";
       boat.remove("greenhouse", { deletedAt, dollars: 2.5 });
       yield* boat.open;
@@ -403,7 +403,7 @@ test(
       const deleted = yield* boat.until(
         ({ reading }) =>
           reading !== null &&
-          DateTime.toEpochMillis(reading.readAt) >= Date.parse("2026-12-06T09:30:20Z"),
+          DateTime.toEpochMillis(reading.readAt) >= Date.parse("2026-12-06T09:00:20Z"),
       );
 
       assert.deepEqual(endings(deleted), [["greenhouse", deletedAt]]);

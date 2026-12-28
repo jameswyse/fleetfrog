@@ -163,9 +163,9 @@ test(
       yield* settled(3);
 
       yield* Fiber.interrupt(dashboard);
-      yield* TestClock.adjust("1 hour");
+      yield* TestClock.adjust("59 minutes");
       assert.equal(requests.length, 3);
-      yield* TestClock.adjust("2 minutes");
+      yield* TestClock.adjust("1 minute");
       yield* settled(4);
     }),
   ),

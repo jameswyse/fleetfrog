@@ -67,13 +67,13 @@ const diskState = (totalBytes: number, freeBytes: number) =>
 
 test("a disk alerts at 90% with under 100 GB free or at 97%, and clears only past a lower limit", () => {
   assert.deepEqual(diskState(500e9, 50e9), ["holds"]);
-  assert.deepEqual(diskState(500e9, 55e9), ["unknown"]);
+  assert.deepEqual(diskState(500e9, 55e9), ["easing"]);
   assert.deepEqual(diskState(500e9, 61e9), ["clear"]);
   assert.deepEqual(diskState(2000e9, 99e9), ["holds"]);
-  assert.deepEqual(diskState(2000e9, 110e9), ["unknown"]);
+  assert.deepEqual(diskState(2000e9, 110e9), ["easing"]);
   assert.deepEqual(diskState(2000e9, 130e9), ["clear"]);
   assert.deepEqual(diskState(20e12, 600e9), ["holds"]);
-  assert.deepEqual(diskState(20e12, 900e9), ["unknown"]);
+  assert.deepEqual(diskState(20e12, 900e9), ["easing"]);
   assert.deepEqual(diskState(20e12, 1100e9), ["clear"]);
 });
 
