@@ -135,6 +135,8 @@ Use exact host names, without a scheme, port or repo path. With a host list, bot
 
 With a host list, the agent skips Git templates and refuses to clone if Git uses `includeIf`. Both can change the remote when Git creates the destination folder.
 
+Git LFS files and bundles advertised by the remote can still come from hosts that aren't on the list.
+
 Only new clones use these rules. Fetch and pull for existing repos stay the same. The dashboard can't change the lists.
 
 ## Update an agent
