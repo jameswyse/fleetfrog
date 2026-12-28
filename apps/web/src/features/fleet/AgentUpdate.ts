@@ -174,6 +174,10 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   }
 
   if (refusal !== null) {
+    if (update?._tag === "Failed" && update.rolledBack) {
+      return `Couldn't update to ${update.version}. ${update.message} ${refusal}`;
+    }
+
     return `Runs ${agent}, older than the hub's ${hubVersion}. ${refusal}`;
   }
 

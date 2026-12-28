@@ -9,6 +9,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
+  AgentUpdate,
   describeAgentUpdate,
   UpdateAgents,
   UpdateAllAgents,
@@ -87,6 +88,41 @@ test(
         });
         yield* TestHost.settle;
         assert(play.root.query(Locator.text(unconfirmed)));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a local rollback is visible even if the hub cannot retry it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      assert(machine.connection._tag === "Online");
+
+      const restricted: Machine = {
+        ...machine,
+        connection: {
+          ...machine.connection,
+          capabilities: { ...machine.connection.capabilities, allowedTiers: ["git"] },
+        },
+        update: {
+          _tag: "Failed",
+          version: fleet.hubVersion,
+          failures: 1,
+          message: "Kept the previous version.",
+          rolledBack: true,
+          at: DateTime.makeUnsafe(0),
+        },
+      };
+
+      const { hub } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* playWithToasts((h) =>
+          AgentUpdate(h, { props: { fleet, machine: restricted } }),
+        );
+
+        assert(play.root.query(Locator.text("Kept the previous version")));
+        assert(play.root.query(Locator.text("fleetfrog update")));
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

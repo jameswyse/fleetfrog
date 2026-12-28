@@ -183,9 +183,9 @@ export const AgentHandlers = AgentRpcs.toLayer(
           rpcStorage,
         ),
       TargetVersion: () => Effect.succeed({ version: updates.targetVersion }),
-      ReportUpdateFailure: ({ version, message }) =>
+      ReportUpdateFailure: (failure) =>
         CurrentMachine.use(({ id }) =>
-          updates.fail({ machineId: id, version, message }).pipe(Effect.andThen(feed.invalidate)),
+          updates.fail({ ...failure, machineId: id }).pipe(Effect.andThen(feed.invalidate)),
         ).pipe(rpcStorage),
     };
   }),
