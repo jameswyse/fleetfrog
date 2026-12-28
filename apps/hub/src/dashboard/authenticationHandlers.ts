@@ -11,7 +11,7 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
-import { fetchProviderIcon } from "../auth/fetchProviderIcon.ts";
+import { useProviderIcon } from "../auth/fetchProviderIcon.ts";
 import { lockoutReason } from "../auth/lockoutReason.ts";
 import { OidcSignIn } from "../auth/oidcSignIn.ts";
 import { iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
@@ -41,25 +41,8 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
     const config = yield* HubConfig;
     const oidc = yield* OidcSignIn;
     const buttonIcon = yield* ProviderIconStore;
+
     const audit = yield* AuditLog;
-
-    const useProviderIcon = Effect.fnUntraced(function* (issuerUrl: string) {
-      const replacing = yield* SubscriptionRef.get(buttonIcon.current);
-      const found = yield* fetchProviderIcon(issuerUrl);
-      const saved = yield* auth.current;
-
-      if (saved.oidc?.issuerUrl !== issuerUrl) {
-        return;
-      }
-
-      yield* buttonIcon.replaceIfCurrent(
-        replacing,
-        Option.match(found, {
-          onNone: () => null,
-          onSome: ({ data, mediaType }) => ({ data, mediaType, source: "provider" as const }),
-        }),
-      );
-    });
 
     return {
       WatchAuthSettings: () =>
@@ -106,28 +89,22 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
             .discoverIssuer(settings)
             .pipe(Effect.mapError(({ detail }) => new ProviderRejected({ message: detail })));
 
-          const turnedOff = yield* auth.modifyEffect((latest) =>
+          const setup = yield* auth.modifyEffect((latest) =>
             Effect.gen(function* () {
               const viewer = yield* confirmSignedInAdmin(sessions, headers);
               const previous = latest.oidc;
 
-              if (!sameProvider(previous, current.oidc)) {
+              if (latest.provider !== current.provider || !sameProvider(previous, current.oidc)) {
                 return yield* new ProviderRejected({
                   message:
                     "Someone else changed the OpenID Connect settings while these were checked. Review them and save again.",
                 });
               }
 
-              const accessChanged =
-                previous?.issuerUrl !== settings.issuerUrl ||
-                previous.clientId !== settings.clientId ||
-                !sameSecret(previous.clientSecret, settings.clientSecret) ||
-                previous.requiredGroup !== settings.requiredGroup ||
-                previous.adminGroup !== settings.adminGroup;
+              const fields = changedFields(previous, settings);
+              const accessChanged = fields.some((field) => field !== "providerName");
 
-              const disable = latest.provider && accessChanged;
-
-              if (disable) {
+              if (latest.provider && accessChanged) {
                 const self = yield* users
                   .find(viewer.userId)
                   .pipe(Effect.catchTag("UserNotFound", Effect.die));
@@ -139,42 +116,33 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
                 if (reason !== null) {
                   return yield* new ProviderRejected({ message: reason });
                 }
-
-                yield* sessions.endOthers(viewer.sessionHash);
               }
 
-              const by = yield* dashboardActor;
-              const fields = changedFields(previous, settings);
+              if (!latest.provider || accessChanged) {
+                const id = yield* oidc.prepare({
+                  settings,
+                  previous,
+                  enabled: latest.provider,
+                  fields,
+                  sessionHash: viewer.sessionHash,
+                });
+
+                return [id, latest] as const;
+              }
 
               if (fields.length > 0) {
-                yield* audit.record({ _tag: "OidcSettingsChanged", fields }, by);
+                yield* audit.record({ _tag: "OidcSettingsChanged", fields }, yield* dashboardActor);
               }
 
-              if (disable) {
-                yield* audit.record(
-                  { _tag: "SignInMethodChanged", method: "provider", enabled: false },
-                  by,
-                );
-              }
-
-              return [
-                disable,
-                {
-                  ...latest,
-                  oidc: settings,
-                  providerIssuer,
-                  provider: latest.provider && !disable,
-                  ...(accessChanged && { signedInSinceProviderChange: [] }),
-                },
-              ] as const;
+              return [null, { ...latest, oidc: settings, providerIssuer }] as const;
             }),
           );
 
-          if ((yield* SubscriptionRef.get(buttonIcon.current))?.source !== "uploaded") {
+          if (setup === null) {
             yield* useProviderIcon(settings.issuerUrl).pipe(Effect.catch(logStorageFailure));
           }
 
-          return { turnedOff };
+          return { setup };
         }).pipe(rpcStorage),
       SetProviderIcon: ({ icon }) =>
         Effect.gen(function* () {
@@ -183,7 +151,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
 
             return yield* saved === null
               ? buttonIcon.replace(null)
-              : useProviderIcon(saved.issuerUrl);
+              : useProviderIcon(saved.issuerUrl, true);
           }
 
           const mediaType = iconType(icon);
