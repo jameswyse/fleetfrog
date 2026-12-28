@@ -28,6 +28,7 @@ import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
 import { visibleRepositories } from "../projects/visibleRepositories.ts";
+import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
@@ -74,6 +75,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
     const users = yield* UserStore;
+    const preferences = yield* PreferencesStore;
     const github = yield* GithubStore;
     const readings = yield* GithubReadings;
     const { demo } = yield* HubConfig;
@@ -113,7 +115,12 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       );
 
     return ProjectRpcs.of({
-      Guide: () => Effect.succeed(agentGuide),
+      Guide: () =>
+        Effect.gen(function* () {
+          const { owner } = yield* CurrentCaller;
+
+          return agentGuide(yield* preferences.get(owner));
+        }).pipe(rpcStorage),
       Record: (input) => addRecord(input),
       ReadRecords: (input) => readRecords(input),
       ConfirmRecord: (input) => manageRecord("confirm", input),

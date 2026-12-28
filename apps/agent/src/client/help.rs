@@ -290,7 +290,9 @@ fn detail(page: &mut Page, command: &Command) {
         "library-edit" => {
             "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
         }
-        "library-save" => "Give --title for a new item, or --item for a new version of one.",
+        "library-save" => {
+            "Give --title for a new item, or --item for a new version of one. For web pages, run fleetfrog guide to check the script setting and what works in the dashboard."
+        }
         "actions-list" => {
             "Give an action or a reading. For a pull of one repo, add machine-id=<machine> to review clean working trees."
         }
