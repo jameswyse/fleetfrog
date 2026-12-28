@@ -402,6 +402,10 @@ fn trash_contents(page: &mut Page, current: &Value) -> Option<()> {
 fn build_contents(page: &mut Page, current: &Value, selected: Option<&[Value]>) -> Option<()> {
     let copies = current["copies"].as_array()?;
     if copies.is_empty() {
+        if let Some(reason) = current["blocked"].as_str() {
+            page.prose(0, Tone::Warning, &one_line(reason), None);
+            return Some(());
+        }
         page.prose(
             0,
             Tone::Plain,

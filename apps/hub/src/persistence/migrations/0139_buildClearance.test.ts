@@ -8,10 +8,10 @@ import { databaseMigration } from "../migrationHistory.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const upgrade = upgradedTestDatabase(
-  "9000_buildClearance",
+  "0139_buildClearance",
   Effect.gen(function* () {
     const previous = yield* databaseMigration;
-    assert(previous !== null && previous < 9000);
+    assert(previous !== null && previous < 139);
   }),
 );
 
@@ -21,7 +21,7 @@ test(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(
-        yield* sql`select name from effect_sql_migrations where migration_id = 9000`,
+        yield* sql`select name from effect_sql_migrations where migration_id = 139`,
         [{ name: "buildClearance" }],
       );
     }).pipe(Effect.provide(upgrade)),

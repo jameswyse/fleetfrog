@@ -1,4 +1,4 @@
-import { DateTime, Effect, Fiber, Stream } from "effect";
+import { DateTime, Effect, Fiber, Option, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -438,6 +438,11 @@ test(
 
       assert.deepEqual(seen.toSorted(), paths.toSorted());
       assert.equal((yield* page.show(requestId))._tag, "Finished");
+      assert.match((yield* list("clear-build-files", machineId)).current, { copies: [] });
+      yield* measure("rebuilt");
+      assert.match((yield* list("clear-build-files", machineId)).current, {
+        copies: paths.map((path) => ({ path })),
+      });
     }),
   ),
 );
@@ -470,7 +475,7 @@ test(
       yield* page.decline(requestId);
       const dirty = yield* askBuilds(paths);
       const blocked = yield* open(dirty.requestId, ofCopy({ changedFiles: 1 }));
-      assert.match(blocked, { problem: /Local edits/ });
+      assert.match(blocked, { problem: /Local edits or untracked files\. After fixing/ });
       assert.contains(blocked.problem ?? "", checkoutPath);
       assert.equal((yield* page.approve(dirty.requestId, blocked.revision))._tag, "Waiting");
     }),
@@ -538,6 +543,75 @@ test(
         items: [{ path: checkoutPath, bytes: 2000 }],
       });
       assert.equal((yield* page.approve(requestId, updated.revision))._tag, "Running");
+    }),
+  ),
+);
+
+test(
+  "a changed archive folder excludes only the affected checkout from build approval",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, measure, review, act, sibling, list } = yield* measuredBuilds;
+      yield* measure("same");
+      const revision = yield* review("clear-build-files", machineId);
+      yield* hub.machines.setArchiveFolder({ machineId, folder: sibling.path });
+      yield* hub.feed.invalidate;
+      const onlyMain = yield* review("clear-build-files", machineId);
+      assert.match((yield* list("clear-build-files", machineId)).current, {
+        copies: [{ path: checkoutPath }],
+      });
+      yield* receiptOf(
+        yield* act("ClearRebuildable", { machineId, paths: [checkoutPath] }, revision),
+      );
+      assert.equal(
+        (yield* Effect.flip(
+          act("ClearRebuildable", { machineId, paths: [sibling.path] }, revision),
+        ))._tag,
+        "ActionChanged",
+      );
+      yield* hub.machines.setArchiveFolder({ machineId, folder: null });
+      yield* hub.feed.invalidate;
+      assert.equal(
+        (yield* Effect.flip(
+          act("ClearRebuildable", { machineId, paths: [sibling.path] }, onlyMain),
+        ))._tag,
+        "InvalidAction",
+      );
+    }),
+  ),
+);
+
+test(
+  "an offline machine explains an empty list of build folders",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, list } = yield* measuredBuilds;
+      yield* hub.agents.disconnect(machineId);
+      assert.match((yield* list("clear-build-files", machineId)).current, {
+        blocked: /offline/,
+        copies: [],
+      });
+    }),
+  ),
+);
+
+test(
+  "a failed build inspection tells the owner how to try again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { measure, askBuilds, answer, page } = yield* measuredBuilds;
+      yield* measure("first");
+      const { requestId } = yield* askBuilds([checkoutPath]);
+
+      const blocked = yield* page.watch(requestId).pipe(
+        Stream.filter((a) => a._tag === "Waiting" && !a.checking),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+
+      yield* answer({ _tag: "Failed", message: "Timed out." });
+      const result = yield* Fiber.join(blocked);
+      assert.match(Option.getOrThrow(result), { problem: /Timed out\. Reload/ });
     }),
   ),
 );

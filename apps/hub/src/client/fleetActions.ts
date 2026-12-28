@@ -567,7 +567,9 @@ export const fleetActions = Effect.gen(function* () {
         };
       }
 
-      const fleet = yield* feed.current(caller.role);
+      const fleet = yield* area === "clear-build-files"
+        ? feed.git(caller.role)
+        : feed.current(caller.role);
 
       if (target === undefined) {
         return {
@@ -607,7 +609,14 @@ export const fleetActions = Effect.gen(function* () {
       }
 
       if (area === "clear-build-files") {
-        return { ...(yield* builds.list(fleet, machineId)), inputs: inputsFor("ClearRebuildable") };
+        const { identities, ...page } = yield* builds.list(fleet, machineId);
+        yield* Cache.set(
+          reviews,
+          reviewKey(caller, "ClearRebuildable", machineId, page.revision),
+          identities,
+        );
+
+        return { ...page, inputs: inputsFor("ClearRebuildable") };
       }
 
       if (area === "disk-use-copies") {
@@ -913,7 +922,9 @@ export const fleetActions = Effect.gen(function* () {
         const fleet = yield* lockedFleet(caller);
 
         if (action._tag === "ClearRebuildable") {
-          return yield* askForApproval(caller, yield* builds.ask(fleet, action.input, revision));
+          const reviewed = reviewFor(caller, action._tag, action.input.machineId, revision);
+
+          return yield* askForApproval(caller, yield* builds.ask(fleet, action.input, reviewed));
         }
 
         const target =

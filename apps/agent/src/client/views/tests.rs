@@ -761,6 +761,18 @@ fn a_measurement_that_fails_at_once_does_not_say_it_started() {
 }
 
 #[test]
+fn an_offline_machine_explains_why_no_build_folders_are_available() {
+    let shown = at(
+        80,
+        "actions-list",
+        &json!({"current":{"machineId":"abc","blocked":"Barn is offline.","copies":[]}}),
+        json!({"area":"clear-build-files","target":"abc"}),
+    );
+    assert!(shown.contains("Barn is offline."), "{shown}");
+    assert!(!shown.contains("Measure"), "{shown}");
+}
+
+#[test]
 fn clearing_build_files_names_the_folders_before_confirmation() {
     let answer = json!({"current":{"machineId":"abc","copies":[{"path":"/repos/orchard","bytes":4000,"folders":["node_modules","api/target"],"blocked":null},{"path":"/repos/other","bytes":37,"folders":["dist"],"blocked":null}]}});
     let shown = at(

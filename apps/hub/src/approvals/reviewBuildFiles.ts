@@ -1,7 +1,9 @@
-import { Array as Arr, Effect, Predicate, Schema, Semaphore } from "effect";
+import { Array as Arr, Effect, Equal, Predicate, Schema, Semaphore } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { AskingReason, type ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import { ActionRequest } from "@fleetfrog/protocol/domain/action";
 import { maximumBatchRuns, type CleanupRun } from "@fleetfrog/protocol/domain/activity";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { inspectionProblem, measuredCleanup } from "@fleetfrog/protocol/domain/cleanupEligibility";
@@ -9,9 +11,10 @@ import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { machineProblem } from "../client/cleanupPage.ts";
-import { blockedAction } from "../client/gitActions.ts";
+import { blockedAction, matchesReview, type Reviewed } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
+import { JsonColumn } from "../persistence/database.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { ApprovalInspections } from "./approvalInspections.ts";
@@ -29,8 +32,13 @@ export const ClearRebuildable = Schema.Struct({
 const BuildClearance = Schema.Struct({ ...selection, revision: Schema.String });
 const decode = Schema.decodeUnknownEffect(BuildClearance);
 
+const decodeCleared = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ request: JsonColumn(ActionRequest.cases.ClearRebuildable) })),
+);
+
 export const buildClearance = Effect.gen(function* () {
   const disk = yield* DiskUseMeasurements;
+  const sql = yield* SqlClient.SqlClient;
 
   const choices = Effect.fnUntraced(function* (
     fleet: Fleet,
@@ -52,6 +60,20 @@ export const buildClearance = Effect.gen(function* () {
 
     const latest = yield* disk.latest(machineId);
     const measured = new Map(latest?.checkouts.map((use) => [use.path, use]));
+
+    if (measured.size) {
+      const cleared = yield* sql`select distinct on (path) request_json as request from action_runs
+        where machine_id=${machineId} and status='Succeeded' and request_json::json ->> '_tag'='ClearRebuildable'
+        order by path,sequence desc`.pipe(Effect.flatMap(decodeCleared));
+
+      for (const {
+        request: { path, folders },
+      } of cleared) {
+        if (Equal.equals(measured.get(path)?.rebuildableFolders, folders)) {
+          measured.delete(path);
+        }
+      }
+    }
 
     const copies = fleet.repositories.flatMap((repo) =>
       repo.checkouts.flatMap(({ machineId: id, checkout }) => {
@@ -96,43 +118,58 @@ export const buildClearance = Effect.gen(function* () {
       }),
     );
 
+    const identities = new Map(
+      copies.map(({ current, main, run }) => [
+        current.path,
+        revisionOf("ClearRebuildable", [machine?.pairedAt, main, run]),
+      ]),
+    );
+
     const selectionOf = (items: typeof copies) => ({
       copies: items,
       revision: revisionOf("builds", [
-        machine?.pairedAt,
-        items.map(({ main, run }) => [main, run]),
+        machineId,
+        items.map(({ current }) => [current.path, identities.get(current.path)]),
       ]),
     });
 
-    return { machine, unavailable, ...selectionOf(copies), selectionOf };
+    return { machine, unavailable, identities, ...selectionOf(copies), selectionOf };
   });
 
   const list = Effect.fnUntraced(function* (fleet: Fleet, machineId: MachineId) {
-    const { copies, revision } = yield* choices(fleet, machineId);
+    const { copies, revision, identities, unavailable } = yield* choices(fleet, machineId);
 
     return {
-      current: { machineId, copies: copies.map(({ current }) => current) },
+      identities,
+      current: { machineId, blocked: unavailable, copies: copies.map(({ current }) => current) },
       revision,
-      help: "Give machineId and the paths of the copies to clear. One approval covers every listed build folder in those copies. Measure disk use first if a copy is missing.",
+      help:
+        unavailable ??
+        "Give machineId and the paths of the copies to clear. One approval covers every listed build folder in those copies. Measure disk use first if a copy is missing.",
     };
   });
 
   const ask = Effect.fnUntraced(function* (
     fleet: Fleet,
     { machineId, paths, reason }: typeof ClearRebuildable.Type,
-    revision: string,
+    reviewed: Reviewed,
   ) {
     const page = yield* choices(fleet, machineId);
+    const prior = yield* reviewed(page);
+    const wanted = new Set(paths);
 
-    if (!page.machine || page.revision !== revision) {
-      return yield* new ActionChanged();
+    if (wanted.size !== paths.length || paths.some((path) => !prior.has(path))) {
+      return yield* new InvalidAction({ reason: "Choose each listed copy once." });
     }
 
-    const wanted = new Set(paths);
     const chosen = page.selectionOf(page.copies.filter(({ current }) => wanted.has(current.path)));
 
-    if (chosen.copies.length !== paths.length) {
-      return yield* new InvalidAction({ reason: "Choose each listed copy once." });
+    if (
+      !page.machine ||
+      chosen.copies.length !== paths.length ||
+      paths.some((path) => !matchesReview(prior, page.identities, path))
+    ) {
+      return yield* new ActionChanged();
     }
 
     for (const { current, run } of chosen.copies) {
@@ -216,7 +253,13 @@ export const buildClearance = Effect.gen(function* () {
             : inspectionProblem(path, main, run.target, result);
 
         if (issue) {
-          problem ??= `${showUnseen(path)}: ${issue}`;
+          const retry =
+            result?._tag === "Failed"
+              ? "Reload this page to try again."
+              : "After fixing this, wait a minute and reload this page.";
+
+          const reason = /[.!?]$/.test(issue) ? issue : `${issue}.`;
+          problem ??= `${showUnseen(path)}: ${reason} ${retry}`;
         }
 
         items.push({ path: showUnseen(path), bytes, folders: folders.map(showUnseen) });
