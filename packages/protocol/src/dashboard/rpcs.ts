@@ -15,7 +15,7 @@ import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
-import { CopySizes, DiskUseState } from "../domain/diskUse.ts";
+import { CopyScan, DiskUseState } from "../domain/diskUse.ts";
 import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
@@ -376,7 +376,7 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
-  Rpc.make("WatchCopySizes", { success: Schema.Array(CopySizes), stream: true }),
+  Rpc.make("MeasureCopies", { payload: { machineId: MachineId }, success: CopyScan }),
   Rpc.make("WatchDiskUse", {
     payload: { machineId: MachineId },
     success: DiskUseState,
@@ -406,7 +406,12 @@ export const FleetRpcs = RpcGroup.make(
     error: Schema.Union([MachineNotFound, AgentNotUpdatable]),
   }),
   Rpc.make("InspectCheckout", {
-    payload: { machineId: MachineId, path: Schema.String, worktree: Schema.NullOr(Schema.String) },
+    payload: {
+      localOnly: Schema.optionalKey(Schema.Boolean),
+      machineId: MachineId,
+      path: Schema.String,
+      worktree: Schema.NullOr(Schema.String),
+    },
     success: InspectionResult,
     error: MachineNotFound,
   }),

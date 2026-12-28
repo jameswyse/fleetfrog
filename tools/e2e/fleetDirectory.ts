@@ -24,7 +24,7 @@ function pidNamespace() {
   }
 }
 
-const temporaryRoot = realpathSync("/tmp");
+const temporaryRoot = realpathSync(process.platform === "linux" ? "/var/tmp" : "/tmp");
 const namespace = pidNamespace();
 const prefix = `fleetfrog-e2e-${namespace ?? "unknown"}-`;
 

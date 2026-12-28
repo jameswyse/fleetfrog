@@ -3,6 +3,7 @@ import { assert, test } from "ubqtest";
 
 import { CheckoutDiskUse } from "@fleetfrog/protocol/domain/diskUse";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import {
   checkout,
@@ -14,6 +15,7 @@ import {
   repository,
 } from "../../actions/testActionTargets.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
+import { folderGroups, initialOpen, repoGroups } from "./FolderSizes.ts";
 import { choice } from "./selection.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
@@ -192,4 +194,94 @@ test("a folder list over the action limit cannot be cleared as a partial selecti
 
   assert(!Predicate.isString(select(5000)));
   assert(select(5001) === "Over 5,000 build folders");
+});
+
+test("sort by combined size and keep each main copy above its worktrees", () => {
+  const second = checkoutWith(mainGit, "/src/shop2");
+
+  const rows = workingCopies(
+    {
+      ...fleet,
+      repositories: [
+        {
+          ...repository,
+          checkouts: [...repository.checkouts, { machineId: machine.id, checkout: second }],
+        },
+      ],
+    },
+    [
+      {
+        ...reading,
+        checkouts: [
+          use,
+          { ...use, path: featureCheckout.path, bytes: 6000000 },
+          { ...use, path: second.path, bytes: 9000000 },
+        ],
+      },
+    ],
+  );
+
+  const groups = folderGroups(listedCopies(rows, {}), undefined);
+  assert.deepEqual(
+    groups.map(({ bytes, members }) => [bytes, members.map((copy) => copy.checkout.path)]),
+    [
+      [11000000, [checkout.path, featureCheckout.path]],
+      [9000000, [second.path]],
+    ],
+  );
+});
+
+test("repo totals span machines, separate identical names and use build sizes in build mode", () => {
+  const other = {
+    ...machine,
+    customName: "remote",
+    id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000"),
+  };
+
+  const fork = RepositoryKey.make("another/shop");
+  const second = checkoutWith(mainGit, "/src/another/shop");
+
+  const rows = workingCopies(
+    {
+      machines: [machine, other],
+      repositories: [
+        {
+          ...repository,
+          checkouts: [
+            { machineId: machine.id, checkout },
+            { machineId: other.id, checkout },
+          ],
+        },
+        { ...repository, key: fork, checkouts: [{ machineId: machine.id, checkout: second }] },
+      ],
+    },
+    [
+      {
+        ...reading,
+        checkouts: [use, { ...use, path: second.path, bytes: 7000000, rebuildableBytes: 600000 }],
+      },
+      { ...reading, machineId: other.id, checkouts: [{ ...use, rebuildableBytes: 0 }] },
+    ],
+  );
+
+  const groups = repoGroups(rows, {}, { builds: false });
+  assert.deepEqual(
+    groups.map(({ key, bytes }) => [key, bytes]),
+    [
+      [repository.key, 10000000],
+      [fork, 7000000],
+    ],
+  );
+  assert.deepEqual(
+    repoGroups(rows, {}, { builds: true }).map(({ key, bytes }) => [key, bytes]),
+    [
+      [fork, 600000],
+      [repository.key, 200000],
+    ],
+  );
+  assert.equal(repoGroups(rows, {}, { builds: true })[1]?.machines, "studio");
+  assert.deepEqual(initialOpen(groups, {}), []);
+  assert.deepEqual(initialOpen(groups, { q: "shop" }), []);
+  assert.deepEqual(initialOpen(groups, { q: "/src" }), [repository.key, fork]);
+  assert.deepEqual(initialOpen(groups.slice(0, 1), {}), [repository.key]);
 });

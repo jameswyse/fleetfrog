@@ -77,11 +77,15 @@ export const HubCommand = Schema.TaggedUnion({
   CancelAction: { runId: RunId },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {
+    localOnly: Schema.optionalKey(Schema.Boolean),
     requestId: Schema.String,
     path: Schema.String,
     worktree: Schema.NullOr(Schema.String),
   },
-  MeasureDiskUse: { requestId: Schema.String },
+  MeasureDiskUse: {
+    requestId: Schema.String,
+    repositoriesOnly: Schema.optionalKey(Schema.Boolean),
+  },
   StopMeasuringDiskUse: {},
   Update: { version: Schema.String },
 });

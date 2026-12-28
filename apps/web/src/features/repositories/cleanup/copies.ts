@@ -87,7 +87,6 @@ function describeCheckout(
 export function workingCopies(
   fleet: Pick<Fleet, "machines" | "repositories">,
   readings: readonly CopySizes[],
-  repo?: Repository["key"],
 ) {
   const machines = new Map(
     fleet.machines
@@ -105,10 +104,6 @@ export function workingCopies(
   const copies: Copy[] = [];
 
   for (const repository of fleet.repositories) {
-    if (repo !== undefined && repository.key !== repo) {
-      continue;
-    }
-
     for (const { machineId, checkout } of repository.checkouts) {
       const machine = machines.get(machineId);
 

@@ -63,6 +63,12 @@ export const CopySizes = Schema.Struct({
 });
 export type CopySizes = typeof CopySizes.Type;
 
+export const CopyScan = Schema.TaggedUnion({
+  Measured: { ...CopySizes.fields, incomplete: Schema.Boolean },
+  Failed: { message: Schema.String },
+});
+export type CopyScan = typeof CopyScan.Type;
+
 export const DiskUse = Schema.Struct({
   measuredAt: Schema.DateTimeUtc,
   disk: FilesystemDisk,

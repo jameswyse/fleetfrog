@@ -444,6 +444,7 @@ impl Session {
                 request_id,
                 path,
                 worktree,
+                local_only,
             } => {
                 let session = self.clone();
 
@@ -451,7 +452,10 @@ impl Session {
 
                 inspections.retain(|inspection| !inspection.is_finished());
                 inspections.push(tokio::spawn(async move {
-                    let result = session.runner.inspect(&path, worktree.as_deref()).await;
+                    let result = session
+                        .runner
+                        .inspect(&path, worktree.as_deref(), local_only.unwrap_or(false))
+                        .await;
 
                     if let Err(error) = session
                         .client
@@ -462,13 +466,16 @@ impl Session {
                     }
                 }));
             }
-            HubCommand::MeasureDiskUse { request_id } => self.measure_disk_use(request_id),
+            HubCommand::MeasureDiskUse {
+                request_id,
+                repositories_only,
+            } => self.measure_disk_use(request_id, repositories_only.unwrap_or(false)),
             HubCommand::StopMeasuringDiskUse {} => self.disk_use.lock().unwrap().cancel(),
             HubCommand::Update { version } => self.update(version),
         }
     }
 
-    fn measure_disk_use(self: &Arc<Self>, request_id: String) {
+    fn measure_disk_use(self: &Arc<Self>, request_id: String, repositories_only: bool) {
         let session = self.clone();
         let stop = Cancel::new();
 
@@ -478,8 +485,8 @@ impl Session {
                 session.scanner.discovered().await;
 
                 let folders = session.folders.lock().unwrap().clone();
-                let may_read_sessions =
-                    load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
+                let may_read_sessions = !repositories_only
+                    && load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
 
                 disk_use::measure(
                     MeasuredFolders {
@@ -492,6 +499,7 @@ impl Session {
                             .unwrap_or_default(),
                     },
                     &stop,
+                    repositories_only,
                 )
                 .await
             };

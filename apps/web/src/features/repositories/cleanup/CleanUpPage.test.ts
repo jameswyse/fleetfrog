@@ -1,5 +1,7 @@
 import { DateTime } from "effect";
+import { Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -13,23 +15,25 @@ import {
 } from "../../actions/testActionTargets.ts";
 import { button, live } from "../../cleanup/testCleanupDialog.ts";
 import { revealSearch } from "../../overview/revealSearch.ts";
-import { CleanUpPage } from "./CleanUpPage.ts";
+import { CleanUpPage, focusStep } from "./CleanUpPage.ts";
+import { afterCleanup, MeasureCopies } from "./measureCopies.ts";
+
+assert(machine.connection._tag === "Online");
+
+const online = {
+  ...machine,
+  connection: {
+    ...machine.connection,
+    capabilities: {
+      ...machine.connection.capabilities,
+      measuresDiskUse: true,
+      checksCleanup: true,
+      clearsRebuildable: true,
+    },
+  },
+};
 
 test("one click selects finished worktrees and leaves main copies for manual selection", () => {
-  assert(machine.connection._tag === "Online");
-
-  const online = {
-    ...machine,
-    connection: {
-      ...machine.connection,
-      capabilities: {
-        ...machine.connection.capabilities,
-        checksCleanup: true,
-        clearsRebuildable: true,
-      },
-    },
-  };
-
   const measuredAt = machine.pairedAt;
 
   const git = {
@@ -62,32 +66,142 @@ test("one click selects finished worktrees and leaves main copies for manual sel
   }));
 
   const scene = HtmlScene.start(CleanUpPage, {
-    route: AppRoute.CleanUp({ search: { show: "finished" } }),
+    route: AppRoute.CleanUp({ search: { machine: machine.id, show: "finished" } }),
   })
     .loaded(
       "hub",
       live({ ...fleet, machines: [online], repositories: [{ ...repository, checkouts }] }),
     )
-    .loaded("sizes", {
-      _tag: "Ready",
-      value: [{ machineId: machine.id, measuredAt, checkouts: sizes }],
+    .click(button("Measure 1 machine"))
+    .resolve(focusStep, { found: true })
+    .resolve(MeasureCopies, {
+      _tag: "Measured",
+      machineId: machine.id,
+      measuredAt,
+      checkouts: sizes,
+      incomplete: false,
     });
 
   const main = HtmlLocator.role("checkbox", { name: /shop/ });
   const tree = HtmlLocator.role("checkbox", { name: /feature/ });
 
-  scene.expectMount(revealSearch({})).click(button("Select 1 finished worktree"));
+  scene
+    .keepPending(Router.PatchSearch)
+    .expectMount(revealSearch({}))
+    .click(button("Select 1 finished worktree"));
   assert(HtmlLocator.checked(scene.get(tree)));
   assert(!HtmlLocator.checked(scene.get(main)));
+  scene.props({ route: AppRoute.CleanUp({ search: { show: "main" } }) });
+  assert(!scene.query(tree));
+  assert(scene.query(Locator.text("1 hidden by filters")));
+  assert(!scene.query(HtmlLocator.role("button", { name: /shop.*1 selected/ })));
+  assert(scene.query(button("Review")));
+  scene.props({ route: AppRoute.CleanUp({ search: {} }) });
   scene.click(main);
   assert(HtmlLocator.checked(scene.get(main)));
 
-  scene.click(button("Clear rebuildable files")).click(button("Select 2 with files"));
+  scene.click(button("Clear build files")).click(button("Select 2 with files"));
   assert(HtmlLocator.checked(scene.get(main)));
   assert(HtmlLocator.checked(scene.get(tree)));
 
   scene
     .click(button("Remove folders"))
     .props({ route: AppRoute.CleanUp({ search: { show: "main" } }) });
-  assert.equal(scene.get(button("Select 0 finished worktrees")).attrs?.disabled, "");
+  assert(!scene.query(button("Select 0 finished worktrees")));
+});
+
+test("an incomplete or failed scan offers a retry without using yesterday's sizes", () => {
+  const scene = HtmlScene.start(CleanUpPage, {
+    route: AppRoute.CleanUp({ search: { machine: machine.id } }),
+  })
+    .loaded("hub", live({ ...fleet, machines: [online], repositories: [repository] }))
+    .click(button("Measure 1 machine"))
+    .resolve(focusStep, { found: true })
+    .resolve(MeasureCopies, {
+      _tag: "Measured",
+      machineId: machine.id,
+      measuredAt: machine.pairedAt,
+      checkouts: [],
+      incomplete: true,
+    })
+    .keepPending(Router.PatchSearch)
+    .expectMount(revealSearch({}));
+
+  assert(scene.query(Locator.text("Scan incomplete")));
+  assert(!scene.query(button("Review")));
+  scene
+    .click(button("Try again"))
+    .resolve(MeasureCopies, { _tag: "Failed", message: "Lost connection" });
+  assert(scene.query(Locator.text("Lost connection")));
+  assert(scene.query(button("Try again")));
+  assert(!scene.query(Locator.text("0 folders")));
+});
+
+test("returning from results drops successful removals and keeps skipped and cleared folders", () => {
+  const base = {
+    bytes: 100,
+    privateBytes: 70,
+    rebuildableBytes: 20,
+    privateRebuildableBytes: 15,
+    changedAt: null,
+    incomplete: false,
+  };
+
+  const [scan] = afterCleanup(
+    [
+      {
+        machineId: machine.id,
+        elapsed: 1,
+        skipped: [],
+        result: {
+          _tag: "Measured",
+          machineId: machine.id,
+          incomplete: false,
+          measuredAt: machine.pairedAt,
+          checkouts: ["removed", "kept", "cleared"].map((path) => ({ ...base, path })),
+        },
+      },
+    ],
+    [
+      { machineId: machine.id, path: "removed", builds: false },
+      { machineId: machine.id, path: "cleared", builds: true },
+    ],
+  );
+
+  assert(scan?.result?._tag === "Measured");
+  assert.deepEqual(
+    scan.result.checkouts.map(({ path, bytes, privateBytes, rebuildableBytes }) => [
+      path,
+      bytes,
+      privateBytes,
+      rebuildableBytes,
+    ]),
+    [
+      ["kept", 100, 70, 20],
+      ["cleared", 80, 55, 0],
+    ],
+  );
+});
+
+test("a checkout outside the measured disk is listed separately from failures", () => {
+  const scene = HtmlScene.start(CleanUpPage, {
+    route: AppRoute.CleanUp({ search: { machine: machine.id } }),
+  })
+    .loaded("hub", live({ ...fleet, machines: [online], repositories: [repository] }))
+    .click(button("Measure 1 machine"))
+    .resolve(focusStep, { found: true })
+    .resolve(MeasureCopies, {
+      _tag: "Measured",
+      machineId: machine.id,
+      measuredAt: machine.pairedAt,
+      checkouts: [],
+      incomplete: false,
+    })
+    .keepPending(Router.PatchSearch)
+    .expectMount(revealSearch({}));
+
+  assert(scene.query(Locator.text("2 skipped")));
+  assert(!scene.query(button("Try again")));
+  assert(!scene.query(Locator.text("0 folders")));
+  assert(scene.query(button("Back to Measure")));
 });
