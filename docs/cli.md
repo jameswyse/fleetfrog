@@ -59,6 +59,10 @@ fleetfrog settings set backups run-now=true
 
 Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf` and use the suggested command to open that file in the Library.
 
+With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
+
+A project editor can ask you to confirm a result with `fleetfrog settings set confirm-result --target <record-id>`.
+
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.
 
 To [restore a backup](backups.md#restore), use the hub host. Change [machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine.

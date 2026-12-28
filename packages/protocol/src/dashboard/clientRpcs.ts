@@ -162,7 +162,7 @@ export class CurrentCaller extends Context.Service<
     readonly projects: Check<ProjectSelection>;
     readonly history: Check<ProjectSelection>;
   } & (
-    | { readonly _tag: "Owner"; readonly write: Check<void> }
+    | { readonly _tag: "Owner"; readonly sessionHash?: string; readonly write: Check<void> }
     | {
         readonly _tag: "Grant";
         readonly id: string;

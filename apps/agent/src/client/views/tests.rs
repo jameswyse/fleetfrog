@@ -1769,3 +1769,18 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
         "{requests}"
     );
 }
+
+#[test]
+fn revoke_prompt_identifies_the_client_and_the_action() {
+    let shown = settings::review(
+        &plain(100),
+        "clients",
+        &json!({"current":{"clients":[{"id":"one","label":"Reports"}]}}),
+        &json!({"clientId":"one"}),
+        &json!({"action":"RevokeClient"}),
+    );
+    assert!(
+        shown.contains("Revoke") && shown.contains("Reports"),
+        "{shown}"
+    );
+}

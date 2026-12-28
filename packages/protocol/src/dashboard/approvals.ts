@@ -239,6 +239,7 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    tokenCreated: Schema.optionalKey(Schema.Literal(true)),
     ...approved,
     batchId: Schema.NullOr(BatchId),
     outcome: Schema.NullOr(ActionOutcome),

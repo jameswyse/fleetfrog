@@ -14,7 +14,7 @@ const projectId = randomUUID();
 const problem = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "9000_mergedProblems",
+  "0133_mergedProblems",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)

@@ -126,7 +126,8 @@ import { codexResponseIds } from "./0126_codexResponseIds.ts";
 import { pageStorage } from "./0127_pageStorage.ts";
 import { cleanupBatches } from "./0128_cleanupBatches.ts";
 import { settingApprovals } from "./0129_settingApprovals.ts";
-import { mergedProblems } from "./9000_mergedProblems.ts";
+import { accountApprovals } from "./0130_accountApprovals.ts";
+import { mergedProblems } from "./0133_mergedProblems.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -257,5 +258,6 @@ export const migrations = {
   "0127_pageStorage": pageStorage,
   "0128_cleanupBatches": cleanupBatches,
   "0129_settingApprovals": settingApprovals,
-  "9000_mergedProblems": mergedProblems,
+  "0130_accountApprovals": accountApprovals,
+  "0133_mergedProblems": mergedProblems,
 };

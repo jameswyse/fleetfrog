@@ -271,7 +271,7 @@ export const findRequest = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
-      r.seen_json,r.requested_at,r.expires_at,r.expires_at<=now() as expired,r.decision,
+      r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,case when r.action='DeleteProject' and r.decision='Approved' then ${projectDeletion(sql)} end as project_deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read
         when 'DeleteProject' then g.access='edit'
@@ -279,7 +279,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
         when 'EmptyTrashAutomatically' then g.settings_write
-        when 'ChangeSettings' then g.settings_write and u.role='admin'
+        when 'ChangeSettings' then case when r.input_json::json->'change'->>'_tag'='ConfirmResult' then g.access='edit' else g.settings_write end
         else g.fleet_actions end as permitted
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner

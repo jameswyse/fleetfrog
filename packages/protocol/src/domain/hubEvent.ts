@@ -178,7 +178,7 @@ export const HubEvent = Schema.TaggedUnion({
   ClientConnected: { through: Schema.Literals(["SignIn", "Token"]) },
   ClientChanged: {},
   ClientSettingChanged: {
-    setting: Schema.Literals(["icon", "disk", "groups", "repos", "tailscale"]),
+    setting: Schema.Literals(["icon", "disk", "groups", "repos", "tailscale", "preferences"]),
   },
   ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
   ActionRequested: { action: ApprovalAction },
