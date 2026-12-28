@@ -492,7 +492,7 @@ impl Account {
                     area,
                     &page,
                     &input,
-                    &json!({"machineNames":names}),
+                    &json!({"machineNames":names,"action":action}),
                 );
                 eprint!("{} [y/N] ", review.trim_end());
             }

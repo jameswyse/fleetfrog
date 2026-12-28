@@ -144,9 +144,11 @@ export const revokeGrant = Effect.fnUntraced(function* (
   );
 });
 
+type Update = Extract<GrantChange, { _tag: "Update" }>;
+
 export const updateGrant = Effect.fnUntraced(function* (
   caller: Owner,
-  change: Extract<GrantChange, { _tag: "Update" }>,
+  change: Omit<Update, "label"> & { readonly label?: Update["label"] | undefined },
 ) {
   const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
@@ -171,7 +173,8 @@ export const updateGrant = Effect.fnUntraced(function* (
   const previous = grant.projects === "all" ? null : grant.projects;
   const selected = change.projects === "all" ? null : change.projects.toSorted();
   const reselected = previous?.toSorted().join() !== selected?.join();
-  const renamed = grant.label !== change.label;
+  const label = change.label ?? grant.label;
+  const renamed = grant.label !== label;
   const sessionAccessChanged = grant.historyRead !== change.historyRead;
   const fleetChanged = grant.fleetActions !== fleetActions;
   const settingsChanged = grant.settingsWrite !== settingsWrite;
@@ -186,7 +189,7 @@ export const updateGrant = Effect.fnUntraced(function* (
       yield* write;
 
       const [updated] = yield* sql`update project_grants
-        set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
+        set label=${label},project_ids=${selected}::text[],history_read=${change.historyRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
         and access=${grant.access} and project_ids is not distinct from ${previous}::text[]
         returning id`;
@@ -203,7 +206,7 @@ export const updateGrant = Effect.fnUntraced(function* (
           by: requesterOf(caller),
           event: { _tag: "ClientChanged" },
           detail: {
-            ...nameOf(change.label),
+            ...nameOf(label),
             ...(renamed && grant.label !== null && { previousName: grant.label }),
             ...(reselected && { projectsChanged: true }),
             ...(sessionAccessChanged && { sessionAccess: change.historyRead }),

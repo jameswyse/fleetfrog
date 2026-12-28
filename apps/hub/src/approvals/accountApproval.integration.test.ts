@@ -383,3 +383,30 @@ test(
     }),
   ),
 );
+
+test(
+  "a permission update keeps the original client name even when it contains a joiner",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, ask, approve } = yield* setup;
+      const { id } = yield* hub.grant(owner, "read");
+      const label = "👩‍💻 Laptop";
+      const access = { projects: "all", settingsWrite: false, fleetActions: false };
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 1,
+        label,
+        ...access,
+        historyRead: false,
+      });
+
+      for (const patch of [{ label: "👩💻 Laptop", historyRead: true }, { historyRead: false }]) {
+        const change = yield* ask("clients", "UpdateClient", { clientId: id, ...access, ...patch });
+        assert.equal((yield* approve(change))._tag, "Finished");
+        const [row] = yield* hub.sql`select label,history_read from project_grants where id=${id}`;
+        assert.match(row, { label, history_read: patch.historyRead });
+      }
+    }),
+  ),
+);

@@ -1145,3 +1145,30 @@ test("a token approval identifies the requester, reports a refused copy and expl
   assert(seen(interrupted, "The token is unavailable here."));
   assert(!interrupted.query(button("Copy token")));
 });
+
+test("different project order alone is not an access change", () => {
+  const clientId = crypto.randomUUID();
+  const a = crypto.randomUUID();
+  const b = crypto.randomUUID();
+  const access = { label: "Reports", settingsWrite: false, fleetActions: false };
+
+  const scene = reviewSettings(
+    { _tag: "UpdateClient", input: { ...access, clientId, projects: [b, a], historyRead: true } },
+    {
+      client: {
+        id: clientId,
+        ...access,
+        projects: [a, b],
+        access: "read",
+        historyRead: false,
+        revision: 1,
+        signedIn: null,
+      },
+      projectNames: { [a]: "Orchard", [b]: "Garden" },
+    },
+    "Change client access",
+  );
+
+  assert(!seen(scene, "Orchard, Garden → Garden, Orchard"));
+  assert(seen(scene, "No → Yes"));
+});

@@ -735,6 +735,18 @@ pub fn review(
         page.title("Request confirmation? Nothing changes until you approve it.");
         return page.finish();
     }
+    if input["action"] == "RevokeClient" {
+        let name = current["clients"]
+            .as_array()
+            .and_then(|clients| {
+                clients
+                    .iter()
+                    .find(|client| client["id"] == change["clientId"])
+            })
+            .and_then(|client| client["label"].as_str())
+            .unwrap_or("Unnamed client");
+        page.title(format!("Revoke access for {}?", one_line(name)));
+    }
     let changes: Vec<(String, String)> = change
         .as_object()
         .into_iter()

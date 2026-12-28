@@ -102,7 +102,11 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
   const name = (client?.label ?? "Unnamed client") + (clientHint ? " (" + clientHint + ")" : "");
 
   if (client) {
-    if (change._tag === "UpdateClient" && client.label !== change.input.label) {
+    if (
+      change._tag === "UpdateClient" &&
+      change.input.label &&
+      client.label !== change.input.label
+    ) {
       changed.push(["Client", changeTo(name, change.input.label), "changed"]);
     } else {
       rows.push(["Client", name]);
@@ -119,8 +123,8 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
 
   const next = change.input;
 
-  if (!client) {
-    rows.push(["Client", next.label, "changed"]);
+  if (change._tag === "CreateToken") {
+    rows.push(["Client", change.input.label, "changed"]);
   }
 
   const projects = (ids: typeof next.projects) =>
@@ -147,7 +151,17 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
   const fleet = (every: boolean) =>
     every ? "All machines and repos" : "Linked machines and repos";
 
-  compare("Projects", client && projects(client.projects), projects(next.projects));
+  const sameProjects =
+    client &&
+    client.projects !== "all" &&
+    next.projects !== "all" &&
+    client.projects.toSorted().join() === next.projects.toSorted().join();
+
+  compare(
+    "Projects",
+    client && projects(client.projects),
+    projects(sameProjects ? client.projects : next.projects),
+  );
   rows.push(["Project access", edit ? "Read and edit" : "Read only", "quiet"]);
   compare("Library", client && library(previousAll), library(all));
   compare("Fleet", client && fleet(previousAll), fleet(all));

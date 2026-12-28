@@ -29,7 +29,14 @@ const access = {
 
 export const personalSettings = {
   CreateToken: { input: Schema.Struct(access) },
-  UpdateClient: { input: Schema.Struct({ clientId: Id, ...access, historyRead: Schema.Boolean }) },
+  UpdateClient: {
+    input: Schema.Struct({
+      clientId: Id,
+      ...access,
+      label: Schema.optionalKey(access.label),
+      historyRead: Schema.Boolean,
+    }),
+  },
   RevokeClient: { input: Schema.Struct({ clientId: Id }) },
   ChangePassword: { input: Schema.Struct({ change: yes }) },
   LinkGithub: { input: Schema.Struct({ link: yes }) },

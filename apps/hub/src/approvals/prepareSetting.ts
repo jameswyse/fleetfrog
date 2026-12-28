@@ -72,7 +72,13 @@ export const prepareSetting = Effect.gen(function* () {
 
       const save =
         change._tag === "UpdateClient"
-          ? updateGrant(caller, { _tag: "Update", id, revision, ...change.input })
+          ? updateGrant(caller, {
+              _tag: "Update",
+              id,
+              revision,
+              ...change.input,
+              ...(change.input.label === client.label && { label: undefined }),
+            })
           : revokeGrant(caller, { _tag: "Revoke", id, revision });
 
       return { save: save.pipe(Effect.andThen(notify("clients"))) };
