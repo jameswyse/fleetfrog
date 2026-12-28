@@ -115,8 +115,21 @@ const setUp = Effect.fnUntraced(function* (
       return githubStatus(saved, yield* SubscriptionRef.get(readings));
     });
 
+    const page = Effect.gen(function* () {
+      return pullRequestPage(
+        fleet,
+        { filter: "all", query: "", page: 0, machine: null, repositories: null },
+        null,
+        yield* SubscriptionRef.get(connection),
+        yield* SubscriptionRef.get(readings),
+        yield* DateTime.now,
+        { demo: false },
+      );
+    });
+
     return {
       ...github,
+      page,
       fleet,
       connection,
       polling,
@@ -1122,7 +1135,7 @@ test(
   "a failed review field keeps its previous reading while a sibling alias refreshes",
   testEffect(() =>
     Effect.gen(function* () {
-      const { open, settled, repositories, numbers, reading } = yield* setUp([
+      const { open, settled, repositories, numbers, reading, page } = yield* setUp([
         "orchard/tree",
         "orchard/pump",
       ]);
@@ -1137,6 +1150,7 @@ test(
       const latest = yield* settled(2);
       assert.deepEqual(yield* reading("orchard/tree"), before);
       assert.equal(latest.repositories.get(keyOf("orchard/tree"))?.readable, false);
+      assert.equal((yield* page).unavailable, 0);
       assert.deepEqual(yield* numbers("orchard/pump"), [9]);
     }),
   ),
@@ -1427,22 +1441,33 @@ test(
 );
 
 test(
-  "an ignored owner does not need access even without a reading",
+  "after a restart, unread repos wait their turn and only refused repos need access",
   testEffect(() =>
     Effect.gen(function* () {
-      const { fleet, readings } = yield* setUp(["orchard/tree", "meadow/pump"]);
+      const paths = Array.from({ length: 61 }, (_, index) => `orchard/tree-${index}`);
 
-      const page = pullRequestPage(
-        fleet,
-        { filter: "all", query: "", page: 0, machine: null, repositories: null },
-        null,
-        { connections: [connected("orchard")], ignored: [GithubOwner.make("meadow")] },
-        yield* SubscriptionRef.get(readings),
-        yield* DateTime.now,
-        { demo: false },
-      );
+      const { page, connection, open, settled, repositories, owners } = yield* setUp([
+        ...paths,
+        "meadow/pump",
+      ]);
 
-      assert.equal(page.unavailable, 1);
+      const settings = {
+        connections: [connected("orchard")],
+        ignored: [GithubOwner.make("meadow")],
+      };
+
+      yield* SubscriptionRef.set(connection, settings);
+      repositories.delete("orchard/tree-0");
+
+      assert.equal((yield* page).unavailable, 0);
+      assert.equal((yield* page).pending, 61);
+      yield* open;
+      yield* settled(3);
+      assert.equal((yield* page).pending, 1);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* page).pending, 0);
+      assert.equal((yield* page).unavailable, 1);
+      assert.deepEqual((yield* owners)[0]?.unreadable, ["orchard/tree-0"]);
     }),
   ),
 );

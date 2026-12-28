@@ -9,7 +9,7 @@ import {
 } from "@fleetfrog/protocol/domain/github";
 
 import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
-import { readingsFrom } from "./githubReadings.ts";
+import { isReadable, readingsFrom } from "./githubReadings.ts";
 
 import type { DateTime } from "effect";
 
@@ -198,26 +198,12 @@ export function pullRequestPage(
     fleet.machines.map((machine) => [machine.id, machine]),
   );
 
-  let unavailable = 0;
-
-  const visible = fleet.repositories.filter((repo) => {
-    if (allowed && !allowed.has(repo.key)) {
-      return false;
-    }
-
-    if (
-      repositories.get(repo.key)?.transferred ||
-      repo.checkouts.some(({ checkout }) => checkout.githubTransferred)
-    ) {
-      if (!selected || selected.has(repo.key)) {
-        unavailable++;
-      }
-
-      return false;
-    }
-
-    return true;
-  });
+  const visible = fleet.repositories.filter(
+    (repo) =>
+      (!allowed || allowed.has(repo.key)) &&
+      !repositories.get(repo.key)?.transferred &&
+      !repo.checkouts.some(({ checkout }) => checkout.githubTransferred),
+  );
 
   const byPath = pullRequestGroups(visible, { readings: repositories, useUnmatched: !connected });
 
@@ -238,7 +224,9 @@ export function pullRequestPage(
     }
   }
 
-  let partial = 0,
+  let pending = 0,
+    unavailable = 0,
+    partial = 0,
     stale = 0;
 
   for (const [path, group] of byPath) {
@@ -270,8 +258,12 @@ export function pullRequestPage(
       connected ? undefined : input.machine,
     );
 
-    if (!demo && !reading?.readable && !ignored.has(path.split("/")[0] ?? "")) {
-      unavailable++;
+    if (connected && !demo && !ignored.has(path.split("/")[0] ?? "")) {
+      if (!reading) {
+        pending++;
+      } else if (!isReadable(reading)) {
+        unavailable++;
+      }
     }
 
     includeReading(summary.checkedAt);
@@ -383,6 +375,7 @@ export function pullRequestPage(
 
     connected,
     limited: latest.nearLimit || latest.failure?.reason === "RateLimited",
+    pending,
     unavailable,
     partial,
     stale,

@@ -102,6 +102,6 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds, and a new clone within about 30. A machine with many copies can take longer to show changes in the ones that have been quiet.
 
-Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. Larger collections take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
+Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. After a restart the hub reads the repos again, so a large collection can take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.
