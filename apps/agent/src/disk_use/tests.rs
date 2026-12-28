@@ -413,3 +413,26 @@ async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
             .is_some_and(|private| (LARGE_BYTES / 2..LARGE_BYTES).contains(&private))
     );
 }
+
+#[tokio::test]
+async fn cleanup_measures_only_repositories_and_keeps_their_removal_guards() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let checkout = repository(&plum, "target/\n").await;
+    write(&format!("{plum}/target/out"), LARGE);
+    write(&home.path(".npm/stone"), LARGE);
+    write(&home.path("trash/out"), LARGE);
+    let found = measure_folders(
+        folders(&home, vec![checkout]),
+        HomeDisk::read(&home.path("")),
+        &Cancel::new(),
+        true,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(found.group(DiskUseKind::PackageCaches).bytes, 0);
+    assert_eq!(found.group(DiskUseKind::Trash).bytes, 0);
+    assert!(found.checkout(&plum).cleanup.is_some());
+    assert_eq!(found.checkout(&plum).rebuildable_folders.len(), 1);
+}

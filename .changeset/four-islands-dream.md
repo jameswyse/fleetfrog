@@ -5,4 +5,4 @@
 "@fleetfrog/protocol": minor
 ---
 
-Review and remove old worktrees and main copies across machines, or clear rebuildable files while keeping the code.
+In Repos → Clean up, measure repo folders on selected machines, choose worktrees and main copies, then review what to remove. You can also clear build files and keep the code.

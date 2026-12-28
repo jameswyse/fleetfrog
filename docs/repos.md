@@ -66,7 +66,7 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 ## Clean up
 
-In **Repos → Clean up**, choose a folder to compare copies of the same repo across machines. Sizes and change dates come from the last daily disk measurement. To refresh them, filter by machine and choose **Measure disk** or **Measure again**.
+In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
 **Finished** means no local edits and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
@@ -74,9 +74,9 @@ Review the paths before confirming. FleetFrog deletes worktrees permanently and 
 
 If an ignored file such as `.env` blocks removal, move it somewhere safe first. Ignored caches such as `.DS_Store`, `*.tsbuildinfo` and `.pnpm/` can go with the folder.
 
-To keep the code, clear rebuildable files instead. This permanently deletes everything in the listed folders, including any files you saved there. You may need to reinstall dependencies or rebuild.
+To keep the code, clear build files instead. This permanently deletes everything in the listed folders, including any files you saved there. You may need to reinstall dependencies or rebuild.
 
-Each machine checks again before it removes anything and skips busy or changed folders. If you lose the connection, check the audit log for results. Measure again to update the estimates. Private estimates exclude shared files. On a Mac, Time Machine snapshots can hold space until they expire.
+Each machine checks again before it removes anything and skips busy or changed folders. If you lose the connection, check the audit log for results. Rescan a machine to include new or changed folders. When the agent can identify shared files, it excludes them from the estimated saving. On a Mac, Time Machine snapshots can hold space until they expire.
 
 To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
 
@@ -102,6 +102,6 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds, and a new clone within about 30. A machine with many copies can take longer to show changes in the ones that have been quiet.
 
-Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. Larger collections take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
+Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. After a restart the hub reads the repos again, so a large collection can take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.
