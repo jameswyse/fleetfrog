@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -104,6 +105,53 @@ test(
         names,
       );
       assert.deepEqual(requests, ["GET /v1/sprites", "GET /v1/sprites"]);
+    }),
+  ),
+);
+
+test(
+  "the Sprite list estimates this UTC month's cost for running and sleeping Sprites",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-31T23:30:00Z"));
+
+      const { reading, requests } = yield* read([
+        { name: "seedling", spendLimit: { month_spend_cents: 125 } },
+        { name: "nursery", status: "suspended", spendLimit: { month_spend_cents: 75 } },
+        { name: "mulch", spendLimit: { month_spend_cents: 0 } },
+      ]);
+
+      assert.deepEqual(
+        reading?.awake.map((sprite) => sprite.dollarsThisMonth),
+        [1.25, 0],
+      );
+      assert.equal(reading?.notAwake[0]?.dollarsThisMonth, 0.75);
+      assert.deepEqual(reading?.thisMonth, {
+        since: DateTime.makeUnsafe("2026-12-01T00:00:00Z"),
+        dollars: 2,
+      });
+      assert.deepEqual(requests, ["GET /v1/sprites"]);
+    }),
+  ),
+);
+
+test(
+  "a missing estimate leaves the Fly total blank and keeps the estimates Fly did report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { reading } = yield* read([
+        { name: "known", spendLimit: { month_spend_cents: 73 } },
+        { name: "legacy" },
+        { name: "unavailable", spendLimit: null },
+        { name: "unknown", spendLimit: { month_spend_cents: null } },
+        { name: "missing", spendLimit: {} },
+      ]);
+
+      assert.deepEqual(
+        reading?.awake.map((sprite) => sprite.dollarsThisMonth),
+        [0.73, null, null, null, null],
+      );
+      assert.equal(reading?.thisMonth, null);
     }),
   ),
 );

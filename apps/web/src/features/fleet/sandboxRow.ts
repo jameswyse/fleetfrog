@@ -106,7 +106,8 @@ function identity<M>(
     readonly state: ReadonlyArray<string | View.Content<M>> | null;
   },
 ) {
-  const { id, name, startedWith } = sandbox;
+  const { id, name, createdBy, startedWith } = sandbox;
+  const key = startedWith === null ? undefined : `Started with ${startedWith}`;
 
   return identityFrame(h, compact).children(
     h.span
@@ -136,13 +137,16 @@ function identity<M>(
             sandbox.ciRunner &&
               h.span.class("text-[0.8125rem] font-normal text-ink-muted").children(" · CI runner"),
           ),
-        provider !== "fly" &&
+        createdBy &&
           h.span
-            .class(
-              detailNote(compact) +
-                (startedWith === null && state !== null ? "@machines:hidden" : ""),
-            )
-            .children(startedWith === null ? describeSize(sandbox) : `Started with ${startedWith}`),
+            .attr("title", key)
+            .class("block text-[0.8125rem] leading-snug wrap-anywhere text-ink-muted")
+            .children("Created by ", h.span.attr("data-personal", "").children(createdBy)),
+        provider !== "fly" &&
+          !(createdBy && key) &&
+          h.span
+            .class(detailNote(compact) + (!key && state !== null ? "@machines:hidden" : ""))
+            .children(key ?? describeSize(sandbox)),
         state !== null &&
           h.span
             .class("block text-[0.8125rem] leading-snug text-ink-muted")
@@ -158,7 +162,7 @@ function identity<M>(
 
 function costCell<M>(
   h: Html.H<M>,
-  { dollarsThisMonth }: AnySandbox,
+  { sandbox: { dollarsThisMonth }, from }: Listed<AnySandbox>,
   {
     compact,
     dollarsPerHour,
@@ -185,6 +189,8 @@ function costCell<M>(
             )
             .children(money(dollarsThisMonth)),
         ),
+      from.provider === "fly" &&
+        h.span.class("block text-[0.8125rem] text-ink-muted").children("Estimated"),
       dollarsPerHour !== null &&
         h.span.class(detailNote(compact)).children(`${hourlyPrice.format(dollarsPerHour)} an hour`),
     );
@@ -358,7 +364,7 @@ export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options:
     cpu: () => sandboxReading(h, listed, { reading: "cpu", compact }),
     memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
     disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
-    cost: () => costCell(h, sandbox, { compact, dollarsPerHour }),
+    cost: () => costCell(h, listed, { compact, dollarsPerHour }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
@@ -400,7 +406,7 @@ export function notAwakeRow<M>(
     cpu: () => sandboxReading(h, listed, { reading: "cpu", compact }),
     memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
     disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
-    cost: () => costCell(h, sandbox, { compact, dollarsPerHour: null }),
+    cost: () => costCell(h, listed, { compact, dollarsPerHour: null }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
@@ -450,7 +456,7 @@ export function endedRow<M>(
     disk: () => pastReading(h, sandbox, { reading: "disk", compact }),
     cost: () =>
       endedThisMonth
-        ? costCell(h, sandbox, { compact, dollarsPerHour: null })
+        ? costCell(h, listed, { compact, dollarsPerHour: null })
         : emptyOverviewCell(h, "cost"),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 

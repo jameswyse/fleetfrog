@@ -29,7 +29,7 @@ const setUp = Effect.gen(function* () {
 });
 
 test(
-  "an admin sees the awake sandboxes, and nobody gets the key or Boat's private links",
+  "an admin sees the Boat creator, but the audit log omits it and the key stays private",
   liveEffect(() => {
     const { fetch } = boat();
 
@@ -65,7 +65,8 @@ test(
       const shown = JSON.stringify([status, entries]);
       assert(!shown.includes(key));
       assert(!shown.includes("desktop-secret"));
-      assert(!shown.includes("gardener@example.com"));
+      assert.equal(status.connected[0]?.reading?.awake[0]?.createdBy, "morgan@example.com");
+      assert.notContains(JSON.stringify(entries), "morgan@example.com");
       assert(!shown.includes("secret-process"));
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
