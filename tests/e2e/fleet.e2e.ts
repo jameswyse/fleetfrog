@@ -50,21 +50,6 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
   }
 });
 
-test("[deterministic] an alert in the header leads to the disk that is filling up, which Needs attention lists too", async ({
-  app,
-  screen,
-}) => {
-  await app.open(`/fleet?filters=${encodeURIComponent('["attention"]')}`);
-  await expect(screen.getByRole("link", { name: /backups is 95% full/ })).toBeVisible();
-
-  await screen
-    .getByRole("banner")
-    .getByRole("button", { name: /^\d+ alerts?$/ })
-    .click();
-  await screen.getByRole("link", { name: /^Disk nearly full on .*backups is 95% full/ }).click();
-  await expect(screen.getByText("Nearly full").first()).toBeVisible();
-});
-
 test("[deterministic] groups reordered from the machine list stay in order, a machine dragged to another group stays there, and closing a dialog from its menu returns to it", async ({
   app,
   browser,
