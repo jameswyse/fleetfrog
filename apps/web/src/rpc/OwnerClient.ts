@@ -124,6 +124,11 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
       options,
     );
 
+  const writeQueued = <A>(
+    owner: string,
+    operation: (connect: Effect.Effect<OwnerConnection>) => Effect.Effect<A, ClientError>,
+  ) => persist(operation(ScopedCache.get(clients, owner)));
+
   const write = Effect.fn("OwnerClient.write")(function* <
     A,
     E extends ClientError | { readonly error: ClientError },
@@ -135,8 +140,8 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
 
   return {
     request,
-    persist,
     write,
+    writeQueued,
     idle: SubscriptionRef.changes(inFlight).pipe(
       Stream.debounce("50 millis"),
       Stream.filter((count) => count === 0),

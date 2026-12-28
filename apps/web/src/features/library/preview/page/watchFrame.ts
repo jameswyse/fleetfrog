@@ -72,7 +72,7 @@ export function makeQueue(
     const job = { change };
 
     const saved = yield* api.value
-      .persist(
+      .writeQueued(owner, (connect) =>
         Effect.acquireUseRelease(
           Effect.sync(() => {
             retain();
@@ -86,7 +86,9 @@ export function makeQueue(
                   lastSet = undefined;
                 }
 
-                const accepted = yield* api.value.request(owner, (client) =>
+                const { request } = yield* connect;
+
+                const accepted = yield* request((client) =>
                   client("SavePageStorage", { item, change: job.change }),
                 );
 

@@ -1,5 +1,5 @@
 import { Deferred, Effect, Fiber } from "effect";
-import { TestHost } from "effect/ui/testing";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -9,7 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { makeQueue } from "./watchFrame.ts";
 
 test(
-  "a linked page waits for writes even while the dashboard connects",
+  "a linked page waits for the first save to connect while the dashboard can still refresh",
   testEffect(() =>
     Effect.gen(function* () {
       const connecting = yield* Deferred.make<void>();
@@ -37,15 +37,18 @@ test(
         .receive({ _tag: "Open", started: 0 }, undefined)
         .pipe(Effect.forkChild({ startImmediately: true }));
 
-      yield* TestHost.settle;
+      const refresh = yield* client.idle.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("1 second");
+      const ready = refresh.pollUnsafe();
       const early = open.pollUnsafe();
       const leaving = new Event("beforeunload", { cancelable: true });
       events.dispatchEvent(leaving);
       yield* Deferred.succeed(connecting, undefined);
       assert.equal(yield* Fiber.join(save), "Full");
       assert.equal(yield* Fiber.join(open), "Saved");
+      assert(ready);
       assert.equal(early, undefined);
       assert.equal(leaving.defaultPrevented, true);
-    }).pipe(Effect.provide(TestHost.layer())),
+    }),
   ),
 );
