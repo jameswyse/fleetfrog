@@ -162,6 +162,7 @@ export function describeCounts(
   search: SessionSearch,
   places: SessionPlaces,
   within: typeof ProjectId.Type | null,
+  matchingMachines: readonly string[] = [],
 ): SessionCounted {
   const rows = within === null ? all : (all?.filter(({ project }) => project === within) ?? null);
 
@@ -227,6 +228,7 @@ export function describeCounts(
       rows && byMachine,
       [
         ...(rows === null ? places.collecting : rows.map(({ machine }) => machine)),
+        ...matchingMachines,
         ...(machines ?? []),
       ].filter(isMachineId),
       (id) => machineName(places, id),

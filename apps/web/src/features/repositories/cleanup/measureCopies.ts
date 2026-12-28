@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
 import { Hub } from "#/rpc/Hub.ts";
@@ -71,14 +71,22 @@ export function finishedScan(scan: Scan, result: CopyScan, fleet: Fleet | null):
   return { ...scan, result, skipped };
 }
 
-export function afterCleanup(scans: readonly Scan[], completed: readonly Completed[]) {
+export function afterCleanup(
+  scans: readonly Scan[],
+  completed: readonly Completed[],
+  measured?: Readonly<Record<string, number>>,
+) {
   const byMachine = Map.groupBy(completed, (item) => item.machineId);
 
   return scans.map((scan) => {
     const { result } = scan;
     const removed = byMachine.get(scan.machineId);
 
-    if (result?._tag !== "Measured" || !removed) {
+    if (
+      result?._tag !== "Measured" ||
+      !removed ||
+      (measured && measured[scan.machineId] !== DateTime.toEpochMillis(result.measuredAt))
+    ) {
       return scan;
     }
 
@@ -147,11 +155,30 @@ export function pickMachines<M>(
     selected.includes(machine.id) && !blocker(machine) ? [machine.id] : [],
   );
 
-  return h.div.class("mx-auto w-full max-w-2xl space-y-4").children(
-    h.h2.class("text-lg font-semibold").children("Measure repo folders"),
+  return h.div.class("w-full space-y-4").children(
+    h.div
+      .class("space-y-1")
+      .children(
+        h.h2.class("text-xl font-semibold").children("Measure repo folders"),
+        h.p
+          .class("text-sm text-ink-muted")
+          .children(
+            "Choose the machines to scan. Each machine's folders appear as soon as its scan finishes.",
+          ),
+      ),
     h.div
       .class("overflow-hidden divide-y divide-line rounded-xl border border-line bg-surface")
       .children(
+        h.div
+          .attr("aria-hidden", "true")
+          .class(
+            "hidden grid-cols-[1fr_10rem_10rem] bg-fill-hover px-4 py-2 text-end text-sm font-medium text-ink-muted md:grid",
+          )
+          .children(
+            h.span.class("ps-7 text-start").children("Machine"),
+            h.span.children("Free space"),
+            h.span.children("Disk size"),
+          ),
         machines.map((machine) => {
           const reason = blocker(machine);
           const disk = machine.usage?.disks.find((entry) => entry.holdsHome);
@@ -171,16 +198,25 @@ export function pickMachines<M>(
                 .on("change", () => toggle(machine.id)),
               MachineGlyph(h, { key: machine.id, machine, className: "size-5 shrink-0" }),
               h.span
-                .class("flex grow flex-wrap justify-between gap-x-4 gap-y-1")
+                .class("grid min-w-0 grow gap-y-1 md:grid-cols-[1fr_10rem_10rem]")
                 .children(
                   h.span.class("font-medium wrap-anywhere").children(machineLabel(machine)),
-                  h.span
-                    .class("tabular-nums text-ink-muted")
-                    .children(
-                      reason ??
-                        (disk &&
-                          fileSize(disk.freeBytes) + " free of " + fileSize(disk.totalBytes)),
-                    ),
+                  reason
+                    ? h.span.class("text-ink-muted md:col-span-2 md:text-end").children(reason)
+                    : disk && [
+                        h.span
+                          .class("tabular-nums md:text-end")
+                          .children(
+                            fileSize(disk.freeBytes),
+                            h.span
+                              .class("text-ink-muted md:sr-only")
+                              .children(" free of " + fileSize(disk.totalBytes)),
+                          ),
+                        h.span
+                          .attr("aria-hidden", "true")
+                          .class("hidden text-end tabular-nums text-ink-muted md:block")
+                          .children(fileSize(disk.totalBytes)),
+                      ],
                 ),
             );
         }),
@@ -188,8 +224,9 @@ export function pickMachines<M>(
           h.p.class("p-4 text-sm").children("No machines have repositories turned on."),
       ),
     h.div
-      .class("flex justify-end")
+      .class("flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-sm")
       .children(
+        h.span.attr("role", "status").children(plural(ids.length, "machine") + " selected"),
         Button(h, { tone: "primary", disabled: !ids.length, onPress: measure(ids) }).children(
           ids.length ? "Measure " + plural(ids.length, "machine") : "Measure folders",
         ),

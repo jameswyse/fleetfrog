@@ -368,7 +368,10 @@ export const SessionsOverview = Html.component({
         search,
         counts:
           searchable && /\s/u.test(typed)
-            ? describeCounts(null, search, places ?? noPlaces, project)
+            ? describeCounts(null, search, places ?? noPlaces, project, [
+                ...counted.machines.map(({ value }) => value),
+                ...(loadedValue(sessions)?.items.map(({ machine }) => machine) ?? []),
+              ])
             : counted,
         places: places ?? noPlaces,
         project,
