@@ -66,7 +66,7 @@ To clone a GitHub repo that no machine has yet, list \`clone\` with \`github:own
 
 To free up disk space, run \`disk-use\` on the machine to measure it, which can take several minutes. List \`disk-use\` until it finishes, then list \`disk-use-copies\` for the largest repo folders.
 
-To keep the code, list \`clear-build-files\` with the machine ID as target. Check the build folders, then run \`ClearRebuildable\` with the revision, \`machineId\` and the selected copy or worktree \`paths\`. Give your person the single approval link. Approval permanently deletes everything in the listed build folders.
+To keep the code, list \`clear-build-files\` with the machine ID as target. Check the build folders, then run \`ClearRebuildable\` with the revision. Set \`input.machineId\` to the machine ID and \`input.paths\` to the absolute paths of the selected copies or worktrees. Give your person the single approval link. Approval permanently deletes everything in the listed build folders.
 
 Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied.
 
