@@ -189,7 +189,9 @@ export const HubEvent = Schema.TaggedUnion({
       "providerIcon",
     ]),
   },
-  ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
+  ClientRevoked: {
+    reason: Schema.Literals(["Owner", "SignedOut", "CodeReused", "RefreshTokenReused"]),
+  },
   ActionRequested: { action: ApprovalAction },
   ActionApproved: { action: ApprovalAction },
   ActionDeclined: { action: ApprovalAction },
@@ -206,6 +208,7 @@ export const ProjectChange = Schema.Literals([
   "ReferenceAdded",
   "ReferenceChanged",
   "ReferenceRemoved",
+  "ServicesOrdered",
   "RecordAdded",
   "RecordConfirmed",
   "RecordDeleted",

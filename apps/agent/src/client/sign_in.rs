@@ -1,5 +1,5 @@
-use super::connection::{Account, origin, path, saved, send};
-use crate::{config, files, machine};
+use super::connection::{Account, Refresh, origin, path, safe_header, saved, send};
+use crate::{config, files, machine, time::Utc};
 use aws_lc_rs::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -126,6 +126,10 @@ fn form(fields: &[(&str, &str)]) -> String {
 async fn post(hub: &str, endpoint: &str, kind: &str, body: &str) -> Result<Value, String> {
     let url = Url::parse(&format!("{hub}/oauth/{endpoint}")).map_err(|_| FAILED)?;
     let reply = send(&url, "POST", &[("Content-Type", kind)], body.as_bytes()).await?;
+    read_reply(endpoint, reply)
+}
+
+fn read_reply(endpoint: &str, reply: crate::http::Response) -> Result<Value, String> {
     if !(200..300).contains(&reply.status) {
         return Err(format!(
             "The hub refused {endpoint} (HTTP {}).",
@@ -145,32 +149,105 @@ async fn post(hub: &str, endpoint: &str, kind: &str, body: &str) -> Result<Value
 const FORM: &str = "application/x-www-form-urlencoded";
 
 async fn revoke(account: &Account) -> Result<(), String> {
-    post(
-        &account.hub,
-        "revoke",
-        FORM,
-        &form(&[("token", &account.token)]),
-    )
-    .await?;
+    let token = account
+        .refresh
+        .as_ref()
+        .map_or(&account.token, |r| &r.token);
+    post(&account.hub, "revoke", FORM, &form(&[("token", token)])).await?;
     Ok(())
 }
 
-fn lock() -> Result<fs::File, String> {
+fn open_lock() -> Result<fs::File, String> {
     if env::var_os("FLEETFROG_TOKEN").is_some() {
         return Err("Unset FLEETFROG_TOKEN to manage your saved sign-in.".into());
     }
     config::ensure_config_writable().map_err(|_| "Cannot save a sign-in in the config folder.")?;
-    let lock = fs::OpenOptions::new()
+    fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(format!("{}.lock", path()))
-        .map_err(|_| "Cannot lock the saved sign-in.")?;
+        .map_err(|_| "Cannot lock the saved sign-in.".into())
+}
+
+fn lock() -> Result<fs::File, String> {
+    let lock = open_lock()?;
     lock.try_lock()
         .map_err(|_| "Another login or logout is in progress.")?;
     Ok(lock)
+}
+
+fn credentials(hub: String, client_id: String, login: String, grant: &Value) -> Option<Account> {
+    let token = grant["access_token"]
+        .as_str()
+        .filter(|s| safe_header(s))?
+        .to_owned();
+    let refresh = if let Some(value) = grant.get("refresh_token") {
+        let lifetime = grant["expires_in"].as_i64()?.checked_mul(1000)?;
+        Some(Refresh {
+            login,
+            client_id,
+            token: value.as_str().filter(|s| safe_header(s))?.to_owned(),
+            expires_at: Utc::now().millis().checked_add(lifetime)?,
+        })
+    } else {
+        None
+    };
+    Some(Account {
+        hub,
+        token,
+        refresh,
+    })
+}
+
+pub(super) async fn access_token(account: &Account) -> Result<Option<String>, String> {
+    let Some(original) = &account.refresh else {
+        return Ok(Some(account.token.clone()));
+    };
+    let due = |refresh: &Refresh| refresh.expires_at <= Utc::now().millis() + 60_000;
+    if !due(original) {
+        return Ok(Some(account.token.clone()));
+    }
+    let lock = open_lock()?;
+    lock.lock().map_err(|_| "Cannot lock the saved sign-in.")?;
+    let changed = "The saved sign-in changed. Start the command again.";
+    let current = saved()?.ok_or(changed)?;
+    let refresh = current.refresh.ok_or(changed)?;
+    if current.hub != account.hub || refresh.login != original.login {
+        return Err(changed.into());
+    }
+    if !due(&refresh) {
+        return Ok(Some(current.token));
+    }
+    let fields = form(&[
+        ("grant_type", "refresh_token"),
+        ("client_id", &refresh.client_id),
+        ("resource", &format!("{}/mcp", account.hub)),
+        ("refresh_token", &refresh.token),
+    ]);
+    let url = Url::parse(&format!("{}/oauth/token", current.hub)).map_err(|_| FAILED)?;
+    let headers = [("Content-Type", FORM)];
+    let renew = || send(&url, "POST", &headers, fields.as_bytes());
+    let reply = match timeout(Duration::from_secs(20), renew()).await {
+        Ok(Ok(reply)) => reply,
+        _ => renew().await?,
+    };
+    if reply.status == 400
+        && serde_json::from_slice::<Value>(&reply.body)
+            .is_ok_and(|body| body["error"] == "invalid_grant")
+    {
+        return Ok(None);
+    }
+    let grant = read_reply("token", reply)?;
+    let next = credentials(current.hub, refresh.client_id, refresh.login, &grant)
+        .filter(|a| a.refresh.is_some())
+        .ok_or("The hub didn't return a new sign-in. Try again.")?;
+    files::replace_private(&path(), &serde_json::to_vec(&next).unwrap()).map_err(
+        |_| "Could not save the renewed sign-in. Check the config folder and try again.",
+    )?;
+    Ok(Some(next.token))
 }
 
 pub async fn logout() -> Result<Value, String> {
@@ -220,7 +297,7 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
         &hub,
         "register",
         "application/json",
-        &json!({"client_name":client_name(&machine::hostname()),"redirect_uris":[redirect]})
+        &json!({"client_name":client_name(&machine::hostname()),"redirect_uris":[redirect],"grant_types":["authorization_code","refresh_token"]})
             .to_string(),
     )
     .await?;
@@ -280,14 +357,7 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
     let grant = post(&hub, "token", FORM, &fields)
         .await
         .map_err(|_| unknown)?;
-    let token = grant["access_token"]
-        .as_str()
-        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
-        .ok_or(unknown)?;
-    let account = Account {
-        hub,
-        token: token.to_owned(),
-    };
+    let account = credentials(hub, id.to_owned(), nonce(), &grant).ok_or(unknown)?;
     if files::replace_private(&path(), &serde_json::to_vec(&account).unwrap()).is_err() {
         revoke(&account).await.map_err(
             |_| "Could not save your sign-in. Revoke FleetFrog CLI in Settings on the hub.",

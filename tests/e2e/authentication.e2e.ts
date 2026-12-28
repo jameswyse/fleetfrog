@@ -275,11 +275,17 @@ testOwner(
       await secret.press("Enter");
       await expectProviderOn(screen);
       await browser.goto(`${fleet.url}/settings/authentication/oidc`);
-      await screen
-        .getByRole("textbox", { name: "Admin group (optional)", exact: true })
-        .fill("fleetfrog-users");
+
+      const adminGroup = screen.getByRole("textbox", {
+        name: "Admin group (optional)",
+        exact: true,
+      });
+
+      await adminGroup.fill("fleetfrog-users");
       await screen.getByRole("button", { name: "Save", exact: true }).click();
       await expectProviderOn(screen);
+      await browser.goto(`${fleet.url}/settings/authentication/oidc`);
+      await expect(adminGroup).toHaveValue("fleetfrog-users");
       await app.clearState();
       await browser.goto(`${fleet.url}/login`);
       await screen.getByRole("link", { name: /E2E provider/ }).click();

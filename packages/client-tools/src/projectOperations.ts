@@ -39,8 +39,17 @@ const execute = Effect.fnUntraced(function* (client: Client, command: ProjectCom
   );
 });
 
-const { Create, Link, Rename, Correct, Unlink, AddReference, EditReference, RemoveReference } =
-  ProjectCommand.cases;
+const {
+  Create,
+  Link,
+  Rename,
+  Correct,
+  Unlink,
+  AddReference,
+  EditReference,
+  RemoveReference,
+  OrderServices,
+} = ProjectCommand.cases;
 
 const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
 
@@ -197,6 +206,16 @@ export const projectsEditReference = operation(
   Schema.Struct(inProject(Struct.omit(EditReference.fields, ["_tag"]))),
   (client, { project: projectId, ...input }) =>
     execute(client, { _tag: "EditReference", projectId, ...input }),
+);
+
+export const projectsOrderServices = operation(
+  "projects-order-services",
+  "destructive",
+  ["commandId"],
+  "Put services first on a project in the order given. Use the project revision and service linkIds from projects-show. Leave out folders. Other services keep their relative order.",
+  Schema.Struct(inProject(Struct.omit(OrderServices.fields, ["_tag"]))),
+  (client, { project: projectId, ...input }) =>
+    execute(client, { _tag: "OrderServices", projectId, ...input }),
 );
 
 export const projectsRemoveReference = operation(

@@ -41,7 +41,7 @@ In [Executor](https://executor.sh), add an app **From an MCP server** and enter 
 
 ### Other clients
 
-Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
+Use a client that supports Streamable HTTP, OAuth with dynamic client registration and refresh tokens. Access lasts 15 minutes. Your client renews it automatically. After 90 days without a renewal, sign in again. If yours can't sign in, [use a token](#use-a-token-instead). Clients on the web, such as claude.ai and ChatGPT, can only reach a hub with a public address.
 
 ## Choose what a client can do
 
@@ -62,7 +62,7 @@ To clone a GitHub repo even when no machine has a copy, call `actions-list` with
 
 Some changes need your [approval](#approve-a-request), even when a client has access. Only you can confirm a result or mark a problem as not worth fixing.
 
-In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Its access doesn't expire.
+In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Tokens you create there stay valid until you revoke them.
 
 ## Approve a request
 
@@ -131,6 +131,7 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 | `projects-list`, `projects-show`                                                 | List projects, and read one                                       |
 | `projects-create`, `projects-rename`                                             | Create and rename projects                                        |
 | `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
+| `projects-order-services`                                                        | Put services first by link ID at the project revision             |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
 | `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |

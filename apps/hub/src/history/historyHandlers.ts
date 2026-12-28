@@ -29,7 +29,11 @@ import {
   insightsReport,
 } from "./insights/readInsights.ts";
 import { readSkillInsights } from "./insights/readSkillInsights.ts";
-import { makeInsightRefresh, readStoredInsights } from "./insights/storedInsights.ts";
+import {
+  keepPreparingInsights,
+  makeInsightRefresh,
+  readStoredInsights,
+} from "./insights/storedInsights.ts";
 import {
   readLastSuccessfulCommand,
   readRecentSessions,
@@ -140,6 +144,14 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const skills = yield* makeInsightRefresh(readSkillInsights);
     const sectionReport = yield* makeInsightRefresh(readInsightSection);
 
+    yield* keepPreparingInsights({
+      overview,
+      skills,
+      tools: sectionReport,
+      turns: sectionReport,
+      filters: sectionReport,
+    });
+
     return HistoryRpcs.of({
       Sessions: (input) => read((reader) => readSessions(reader, input)),
       LastSuccessfulCommand: (input) => read((reader) => readLastSuccessfulCommand(reader, input)),
@@ -195,7 +207,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       InsightOverview: Effect.fnUntraced(function* (input) {
         const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
 
-        return yield* overview(
+        return yield* overview.read(
           scope,
           "overview",
           readSnapshot((reader) => readInsightOverview(reader, scope)),
@@ -216,7 +228,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
 
         const part = section === "skills" ? "filters" : section;
 
-        return yield* sectionReport(
+        return yield* sectionReport.read(
           scope,
           part,
           read((reader) => readInsightSection(reader, scope, part)),
@@ -225,7 +237,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       SkillInsights: Effect.fnUntraced(function* (input) {
         const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
 
-        return yield* skills(
+        return yield* skills.read(
           scope,
           "skills",
           read((reader) => readSkillInsights(reader, scope)),
