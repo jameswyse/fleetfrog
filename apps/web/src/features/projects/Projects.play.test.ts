@@ -503,7 +503,7 @@ test(
         yield* play.click(HtmlLocator.role("checkbox", { name }));
       }
 
-      yield* play.click(button("Link repos"));
+      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Link repos")));
       yield* play.expect(Locator.text("project isn't ready yet")).toExist();
       yield* play.click(button("Retry"));
       yield* play.expect(Locator.text("Some repositories couldn’t be linked")).toExist();
@@ -1208,7 +1208,7 @@ test(
 );
 
 test(
-  "opening any tab leaves an editor, and cancelling one returns to the tab it opened from",
+  "a service dialog keeps the resources tab mounted and protects an edited title",
   testEffect(() =>
     Effect.gen(function* () {
       const hub = yield* testSessionHub;
@@ -1218,9 +1218,9 @@ test(
         projectRoute(orchardId, { tab: "resources" }),
       );
 
-      const editor = HtmlLocator.role("heading", { name: "Add service" });
+      const editor = HtmlLocator.role("dialog", { name: "Add service" });
       yield* play.click(button("Add service"));
-      yield* play.expect(editor).toBeFocused();
+      yield* play.expect(editor).toExist();
       yield* visit(projectRoute(orchardId, { tab: "problems" }));
       assert.equal(play.root.query(editor), undefined);
       assert(play.root.query(button("Add problem")));
@@ -1228,12 +1228,13 @@ test(
       yield* visit(projectRoute(orchardId, { tab: "resources" }));
       assert.equal(play.root.query(editor), undefined);
       yield* play.click(button("Add service"));
-      yield* play.click("Cancel");
       const resources = HtmlLocator.role("region", { name: "Resources" });
-      yield* play.expect(resources).toBeFocused();
-      yield* play.click(button("Add service"));
-      yield* play.click(HtmlLocator.role("link", { name: "Resources" }));
-      assert.equal(play.root.query(editor), undefined);
+      yield* play.expect(resources).toExist();
+      yield* play.expect(Locator.inside(editor, button("Close"))).toExist();
+      yield* play.type(title, "Planning");
+      yield* play.expect(Locator.inside(editor, button("Close"))).toBeAbsent();
+      yield* play.click("Cancel");
+      yield* play.expect(editor).toBeAbsent();
       yield* play.expect(resources).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
