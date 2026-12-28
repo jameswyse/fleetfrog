@@ -285,7 +285,14 @@ function problemRow(
   const { problemId, title, workaround, cost, cameBack, reports } = problem;
   const origin = problem.kept ?? problem;
   const { machines, clients, project, saving, amongClosed, chosen } = state;
-  const lastSeen = instant(origin.reportedAt);
+  const at = instant(problem.reportedAt);
+
+  const lastSeen =
+    at &&
+    h.span.children(
+      reports > 1 && "Last seen ",
+      RelativeTime(h, { key: problemId, props: { at } }),
+    );
 
   return h.li
     .key(problemId)
@@ -298,8 +305,14 @@ function problemRow(
         )
         .children(
           h.span
-            .class("text-ink-muted tabular-nums @max-lg:mb-1")
-            .children(plural(reports, "report")),
+            .class("text-ink-muted tabular-nums @max-lg:mb-1 @lg:row-span-2")
+            .children(
+              plural(reports, "report"),
+              problem.kept &&
+                h.span
+                  .class("block text-[0.8125rem] @max-lg:ms-3 @max-lg:inline")
+                  .children(lastSeen),
+            ),
           h.p
             .attr("dir", "auto")
             .class("max-w-[95ch] font-semibold")
@@ -368,11 +381,7 @@ function problemRow(
                   machines,
                   project,
                 }),
-                lastSeen &&
-                  h.span.children(
-                    reports > 1 && "Last seen ",
-                    RelativeTime(h, { key: problemId, props: { at: lastSeen } }),
-                  ),
+                !problem.kept && lastSeen,
                 cameBack && h.span.class("text-changes").children("Came back after a fix"),
               ),
           ),

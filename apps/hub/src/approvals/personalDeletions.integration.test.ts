@@ -185,7 +185,22 @@ test(
         reports: 3,
         mergedTitles: ["Low\uFFFD pressure"],
       });
-      yield* page.approve(requestId, merged.revision);
+      assert.equal(merged.name, "Pressure low (merged with Low\uFFFD pressure)");
+
+      const long = yield* editor.client("ReportProblem", {
+        commandId: randomUUID(),
+        projectId,
+        title: "x".repeat(240),
+      });
+
+      yield* editor.client("MergeProblems", { projectId, problem: long.recordId, into: recordId });
+      const expanded = waiting(yield* page.approve(requestId, merged.revision));
+      assert.equal(
+        expanded.name,
+        "Pressure low (merged with Low\uFFFD pressure and 1 more merged problem)",
+      );
+      assert.match(expanded.findings, { reports: 4 });
+      yield* page.approve(requestId, expanded.revision);
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
     }),
   ),

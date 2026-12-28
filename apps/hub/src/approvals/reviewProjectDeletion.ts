@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
+import { problemLimits } from "@fleetfrog/protocol/projects";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -90,6 +91,31 @@ const decodeRecords = Schema.decodeUnknownEffect(
   ),
 );
 
+function deletionTitle(title: string, merged: ReadonlyArray<{ readonly title: string }>) {
+  if (merged.length === 0) {
+    return title;
+  }
+
+  const names: string[] = [];
+  let remaining = problemLimits.title - title.length - " (merged with )".length;
+
+  for (const problem of merged) {
+    if (problem.title.length <= remaining) {
+      names.push(problem.title);
+      remaining -= problem.title.length + 2;
+    }
+  }
+
+  const more = merged.length - names.length;
+  const named = names.length ? `merged with ${names.join(", ")}` : "";
+
+  const count = more
+    ? `and ${more} ${named ? "more " : ""}merged problem${more === 1 ? "" : "s"}`
+    : "";
+
+  return `${title} (${[named, count].filter(Boolean).join(" ")})`;
+}
+
 export const findRecord = Effect.fnUntraced(function* (
   owner: UserId,
   recordId: string,
@@ -121,7 +147,7 @@ export const findRecord = Effect.fnUntraced(function* (
   );
 
   return {
-    title: found?.title,
+    title: found && deletionTitle(found.title, found.merged),
     machine: undefined,
     facts: found,
     problem: found ? null : "This record is unavailable. Check the project before asking again.",
