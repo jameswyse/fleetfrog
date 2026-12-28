@@ -23,6 +23,8 @@ Choose a cell to open that repo on one machine. Choose a folder to see its chang
 
 Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups. On a touchscreen, hold the heading and choose **Move up** or **Move down**.
 
+Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one.
+
 To select text in a repo name or group heading, hold **Alt** while you drag across it.
 
 ## Show pull requests from GitHub

@@ -79,6 +79,34 @@ test("[deterministic] closing a checkout restores the filtered grid and Back ski
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
 });
 
+test("[deterministic] arrow keys move between grid cells after closing a repository menu", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await app.open("/repos/grid");
+
+  const repository = screen
+    .getByRole("rowheader")
+    .getByRole("button", { name: "clean-project", exact: true });
+
+  const checkout = screen
+    .getByRole("row")
+    .filter({ has: repository })
+    .getByRole("cell")
+    .first()
+    .getByRole("button");
+
+  await repository.secondaryTap();
+  await expect(screen.getByRole("menuitem", { name: "Pin to top" })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(repository).toBeFocused();
+  await browser.keyboard.press("ArrowRight");
+  await expect(checkout).toBeFocused();
+  await browser.keyboard.press("ArrowLeft");
+  await expect(repository).toBeFocused();
+});
+
 test("[deterministic] a repository joins a group from its menu and leaves it when dragged to the top", async ({
   app,
   screen,

@@ -277,6 +277,7 @@ export const RepositoryGrid = Html.component({
       const landingOn = landing(drag?.over ?? null) === null ? null : drag;
       const managed = dialog === null || dialog.action === "Choose" ? null : managedSection(dialog);
       const rows = visibleRows(arrangement);
+      const rowIndexes = new Map(rows.map((repository, index) => [repository, index]));
 
       const sessions = h.props.sessionOwner
         ? sessionByFolder(AsyncResult.getOrElse(h.queries.sessions, () => null))
@@ -289,8 +290,6 @@ export const RepositoryGrid = Html.component({
       const searching = fleet.machines.some(({ lastDiscoveryAt }) => lastDiscoveryAt === null);
 
       const menu = gridMenu(h, h.props, arrangement.sections, actions?.target);
-
-      let row = 0;
 
       return h.div.class("contents").children(
         fleet.repositories.length === 0 &&
@@ -434,7 +433,7 @@ export const RepositoryGrid = Html.component({
                                         machines,
                                         actions: h.children.actions(repository.key),
                                         rows,
-                                        row: row++,
+                                        row: rowIndexes.get(repository) ?? -1,
                                         repository,
                                         selection,
                                         runs,
