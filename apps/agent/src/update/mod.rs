@@ -8,7 +8,10 @@
 //! instead of refusing a binary changed in place.
 
 pub mod changelog;
+mod recovery;
 mod signature;
+
+pub use recovery::Recovery;
 
 use std::cmp::Ordering;
 use std::io::Write;
@@ -181,16 +184,16 @@ async fn download(version: &str, name: &str) -> Result<Vec<u8>, String> {
     })
 }
 
-/// The new binary while it's checked. Dropping it removes the file unless it was moved into place,
-/// including when an abandoned update stops partway.
 struct Download {
     path: PathBuf,
-    installed: bool,
+    suffix: String,
+    retained: bool,
 }
 
 impl Download {
     fn write(directory: &Path, contents: &[u8]) -> Result<Download, String> {
-        let path = directory.join(format!("{DOWNLOAD_PREFIX}{}", crate::random_suffix()));
+        let suffix = crate::random_suffix();
+        let path = directory.join(format!("{DOWNLOAD_PREFIX}{suffix}"));
         let failed = |error: std::io::Error| {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
                 format!(
@@ -213,7 +216,8 @@ impl Download {
         // From here the file is the download's, so a failed write still removes it.
         let download = Download {
             path: path.clone(),
-            installed: false,
+            suffix,
+            retained: false,
         };
 
         file.write_all(contents)
@@ -232,7 +236,7 @@ impl Download {
                 executable.display()
             )
         })?;
-        self.installed = true;
+        self.retained = true;
 
         Ok(())
     }
@@ -240,15 +244,18 @@ impl Download {
 
 impl Drop for Download {
     fn drop(&mut self) {
-        if !self.installed {
+        if !self.retained {
             let _ = std::fs::remove_file(&self.path);
         }
     }
 }
 
-/// Replaces this agent's binary with the release of `version`, which must be newer, and returns
-/// where it is. The running agent carries on with its old copy until it restarts.
-pub async fn install(version: &str) -> Result<PathBuf, String> {
+pub enum Source {
+    Client,
+    Agent(Option<PathBuf>),
+}
+
+pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
     if !UPDATES_ITSELF {
         return Err(BUILT_FROM_SOURCE.into());
     }
@@ -272,7 +279,13 @@ pub async fn install(version: &str) -> Result<PathBuf, String> {
             std::env::consts::ARCH
         )
     })?;
-    let executable = service::agent_executable()?;
+    let executable = match &source {
+        Source::Agent(Some(path)) => path.clone(),
+        _ => service::agent_executable()?,
+    };
+    if matches!(source, Source::Agent(_)) && recovery::pending(&executable, version)? {
+        return Ok(executable);
+    }
     let directory = executable
         .parent()
         .ok_or_else(|| format!("{} has no folder.", executable.display()))?;
@@ -311,6 +324,11 @@ pub async fn install(version: &str) -> Result<PathBuf, String> {
             "The downloaded agent reports version {}, not {version}, so it wasn't installed.",
             reported.trim()
         ));
+    }
+
+    if !matches!(source, Source::Client) {
+        recovery::stage(downloaded, &executable, version, checksum)?;
+        return Ok(executable);
     }
 
     downloaded.install(&executable)?;

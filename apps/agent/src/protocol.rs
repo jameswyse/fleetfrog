@@ -1699,6 +1699,8 @@ pub enum AgentRequest {
     ReportUpdateFailure {
         version: String,
         message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rolled_back: Option<bool>,
     },
 }
 

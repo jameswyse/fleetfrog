@@ -57,7 +57,6 @@ pub enum AgentStopped {
     ConfigUnavailable(ConfigUnavailable),
     /// The owner stopped the agent, such as with Ctrl-C or the service manager.
     Stopped,
-    /// The hub had the agent update itself, and the new binary is at `executable`.
     Updated {
         executable: PathBuf,
     },
@@ -99,7 +98,6 @@ enum SessionEnd {
     Closed,
     Disconnected(String),
     MachineRemoved,
-    /// An update was installed, so the agent restarts on it.
     Updated(PathBuf),
 }
 
@@ -135,6 +133,7 @@ fn read_command(received: Value) -> Result<HubCommand, Unreadable> {
 /// The session's timers, which restart whenever the configuration changes.
 struct Schedule {
     configuration: Option<Configuration>,
+    configured_at: Option<Instant>,
     last_discovery: Option<Instant>,
     timers: Option<JoinHandle<()>>,
 }
@@ -162,8 +161,8 @@ struct Session {
     records_coding_agents: watch::Sender<bool>,
     program_readers: Mutex<Vec<JoinHandle<()>>>,
     program_readers_stop: crate::process::Cancel,
-    /// Where an update the hub asked for was installed, once it has been. The session then ends.
-    installed: watch::Sender<Option<PathBuf>>,
+    recovery: Arc<update::Recovery>,
+    restart: watch::Sender<Option<PathBuf>>,
 }
 
 impl Session {
@@ -379,6 +378,7 @@ impl Session {
                         roots: next.discovery_roots.clone(),
                         archive_folder: next.archive_folder.clone(),
                     };
+                    schedule.configured_at.get_or_insert_with(Instant::now);
                     schedule.configuration = Some(next);
                     (changed, changed || timers_changed)
                 };
@@ -518,15 +518,13 @@ impl Session {
         }));
     }
 
-    /// Installs the hub's version beside the running session. An update the session ends before is
-    /// abandoned, and a failed one is reported so the hub stops waiting for the agent to restart.
     fn update(self: &Arc<Self>, version: String) {
         let session = self.clone();
 
         log::info(&format!("Updating the agent to {version}"));
         self.track(tokio::spawn(async move {
             let installed = if load_policy().is_ok_and(|policy| policy.allows(Tier::Update)) {
-                update::install(&version).await
+                update::install(&version, update::Source::Agent(session.recovery.installed.clone())).await
             } else {
                 Err(
                     "This machine's owner hasn't allowed updates from the hub. Run fleetfrog agent allow update on it, or fleetfrog update there."
@@ -536,8 +534,8 @@ impl Session {
 
             match installed {
                 Ok(executable) => {
-                    log::info(&format!("Installed the agent {version}"));
-                    session.installed.send_replace(Some(executable));
+                    log::info(&format!("Prepared the agent update to {version}"));
+                    session.restart.send_replace(Some(executable));
                 }
                 Err(message) => {
                     log::warning(
@@ -547,7 +545,7 @@ impl Session {
 
                     if let Err(error) = session
                         .client
-                        .call(AgentRequest::ReportUpdateFailure { version, message })
+                        .call(AgentRequest::ReportUpdateFailure { version, message, rolled_back: None })
                         .await
                     {
                         log::warning("Could not report the failed update", error);
@@ -599,11 +597,16 @@ impl Session {
     }
 }
 
+struct Pending {
+    reports: PendingReports,
+    recovery: Arc<update::Recovery>,
+}
+
 /// One connection to the hub: follows its commands until the connection ends.
 async fn run_session(
     config: &AgentConfig,
     stopping: &Cancel,
-    reports: &PendingReports,
+    pending: &Pending,
     usage_reader: &UsageReader,
     failing_limits: &FailingHomes,
     agent_versions: &AnsweredVersions,
@@ -617,7 +620,7 @@ async fn run_session(
 
     log::info("Connected to hub");
     if stopping
-        .unless_cancelled(reports.replay(&client))
+        .unless_cancelled(pending.reports.replay(&client))
         .await
         .is_none()
     {
@@ -645,7 +648,7 @@ async fn run_session(
         client.clone(),
         folders.clone(),
         default_trash_directory(),
-        reports.clone(),
+        pending.reports.clone(),
     );
     let session = Arc::new(Session {
         client: client.clone(),
@@ -655,6 +658,7 @@ async fn run_session(
         home: info.home_directory.clone(),
         schedule: Arc::new(Mutex::new(Schedule {
             configuration: None,
+            configured_at: None,
             last_discovery: None,
             timers: None,
         })),
@@ -671,9 +675,15 @@ async fn run_session(
         records_coding_agents: watch::channel(false).0,
         program_readers: Mutex::new(Vec::new()),
         program_readers_stop: crate::process::Cancel::new(),
-        installed: watch::channel(None).0,
+        recovery: pending.recovery.clone(),
+        restart: watch::channel(None).0,
     });
-    let mut installed = session.installed.subscribe();
+    let mut restart = session.restart.subscribe();
+    let recovery = pending.recovery.clone();
+    let reporting = client.clone();
+    session.track(tokio::spawn(
+        async move { recovery.report(&reporting).await },
+    ));
     let capabilities = read_capabilities();
 
     warn_if_unreadable(&capabilities);
@@ -743,12 +753,26 @@ async fn run_session(
     // The owner may change the policy at any time, so each heartbeat checks it.
     let heartbeat = {
         let client = client.clone();
+        let restart = session.restart.clone();
+        let schedule = session.schedule.clone();
         let mut advertised = capabilities.clone();
+        let recovery = pending.recovery.clone();
 
         tokio::spawn(async move {
             loop {
-                if let Err(error) = client.call(AgentRequest::Heartbeat(())).await {
-                    log::warning("Could not send a heartbeat", error);
+                match client.call(AgentRequest::Heartbeat(())).await {
+                    Ok(_) => {
+                        let connected = schedule
+                            .lock()
+                            .unwrap()
+                            .configured_at
+                            .map(|at| at.elapsed());
+                        if let Some(path) = recovery.heartbeat(connected) {
+                            restart.send_replace(Some(path));
+                            return;
+                        }
+                    }
+                    Err(error) => log::warning("Could not send a heartbeat", error),
                 }
 
                 let current = read_capabilities();
@@ -781,7 +805,7 @@ async fn run_session(
                 _ = client.dropped.cancelled() => break SessionEnd::Disconnected("The connection to the hub closed".into()),
                 _ = stopping.cancelled() => break SessionEnd::Closed,
                 // Ends as updated below, once running actions have finished.
-                _ = installed.wait_for(Option::is_some) => break SessionEnd::Closed,
+                _ = restart.wait_for(Option::is_some) => break SessionEnd::Closed,
             };
 
             match item {
@@ -804,8 +828,7 @@ async fn run_session(
     heartbeat.abort();
     session.shut_down().await;
 
-    // An update installed before the session ended for any other reason still needs a restart.
-    match session.installed.borrow().clone() {
+    match session.restart.borrow().clone() {
         Some(executable) => SessionEnd::Updated(executable),
         None => end,
     }
@@ -813,7 +836,21 @@ async fn run_session(
 
 /// Stays connected to the hub, reconnecting with backoff, until the machine is removed, the owner
 /// stops the agent, or it updates itself.
-pub async fn run_agent(stopping: Cancel) -> AgentStopped {
+pub async fn run_agent(stopping: Cancel, recovery: update::Recovery) -> AgentStopped {
+    let recovery = Arc::new(recovery);
+    let running = stay_connected(stopping.clone(), recovery.clone());
+    tokio::pin!(running);
+    tokio::select! {
+        result = &mut running => result,
+        Some(executable) = recovery.timeout() => {
+            stopping.cancel();
+            running.await;
+            AgentStopped::Updated { executable }
+        }
+    }
+}
+
+async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> AgentStopped {
     let config = match load_agent_config() {
         Err(error) => return AgentStopped::ConfigUnavailable(error),
         Ok(None) => return AgentStopped::NotPaired,
@@ -839,7 +876,10 @@ pub async fn run_agent(stopping: Cancel) -> AgentStopped {
         log::warning("Could not prepare the trash", error);
     }
 
-    let reports = PendingReports::default();
+    let pending = Pending {
+        reports: PendingReports::default(),
+        recovery,
+    };
     let usage_reader = UsageReader::default();
     let failing_limits = FailingHomes::default();
     let agent_versions = AnsweredVersions::default();
@@ -852,7 +892,7 @@ pub async fn run_agent(stopping: Cancel) -> AgentStopped {
         match run_session(
             &config,
             &stopping,
-            &reports,
+            &pending,
             &usage_reader,
             &failing_limits,
             &agent_versions,
