@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { Hub, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { keepTextMenu } from "#/ui/keepTextMenu.ts";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
@@ -28,8 +29,10 @@ import {
 } from "../actions/testActionTargets.ts";
 import { draggedHeading } from "../groups/groupDrag.ts";
 import { TrackGridDrag } from "./gridDrag.ts";
+import { keepGridFocusVisible } from "./gridFocus.ts";
 import { EditGrid } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
+import { compactHeadings } from "./machineColumns.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { testLayoutDashboard } from "./testLayoutDashboard.ts";
@@ -72,7 +75,26 @@ const startGrid = (initial: Component.Props<typeof RepositoryGrid>) =>
   HtmlScene.start(RepositoryGrid, initial)
     .keepPending("runs")
     .expectMount(TrackGridDrag())
+    .expectMount(watchOverflow())
+    .expectMount(keepGridFocusVisible())
     .expectMount(keepTextMenu());
+
+test("compact headings distinguish machines even when short names and initials collide", () => {
+  const labels = [
+    "Ash",
+    "Build runner staging",
+    "Build runner south",
+    "BRS",
+    "#2",
+    "Workstation",
+    "workshop",
+  ];
+
+  const headings = compactHeadings(labels);
+
+  assert.equal(headings[0], "Ash");
+  assert.equal(new Set(headings).size, labels.length);
+});
 
 test("machine columns follow the saved order, skip hidden machines and include new ones", () => {
   const second = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000002") };
@@ -84,6 +106,16 @@ test("machine columns follow the saved order, skip hidden machines and include n
     fleet: { ...fleet, machines: [machine, second, hidden, added] },
     columns: { hiddenColumns: [hidden.id], columnOrder: [second.id, machine.id, hidden.id] },
   });
+
+  scene.mounted(watchOverflow, true);
+  assert(
+    scene.query(
+      Locator.attr(
+        "title",
+        "Clean and up to date\ncurrent, not the default branch · 6 branches · 1 worktree",
+      ),
+    ),
+  );
 
   for (const [index, target] of [second, machine, added].entries()) {
     scene.click(Locator.attr("data-cell", `0:${index + 1}`)).emitted({

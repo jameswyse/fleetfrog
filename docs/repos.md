@@ -8,7 +8,7 @@ A parked branch isn't checked out in a folder. Stashes belong to the whole clone
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
-Choose **Grid** to find a clean copy or compare machines. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. When space is tight, focus or tap a machine heading for its full name. Choose a status mark for the branch and checkout details. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |

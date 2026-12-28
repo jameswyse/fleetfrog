@@ -16,6 +16,7 @@ export function machineCell<M>(
     readonly machine: Machine;
     readonly runs: RunsSnapshot;
     readonly align: "Start" | "Center";
+    readonly compact?: boolean;
     readonly absent: View.Input<M>;
   },
 ): View.Input<M> {
@@ -32,7 +33,9 @@ export function machineCell<M>(
             .class("mt-0.5 block text-xs")
             .children(RunActivity(h, { run, layout: "Inline", align }));
 
-    return h.span.class("block w-full min-w-0").children(CellContent(h, { cell, align, activity }));
+    return h.span
+      .class("block w-full min-w-0")
+      .children(CellContent(h, { cell, align, activity, compact: options.compact ?? false }));
   }
 
   if (machine.lastDiscoveryAt === null) {
