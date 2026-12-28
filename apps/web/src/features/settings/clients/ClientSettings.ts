@@ -30,7 +30,7 @@ const Message = UiSchema.TaggedEnum({
 class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   ...pushed,
   idleTimeToLive: 0,
-  args: { owner: Schema.String, revision: Schema.Int },
+  args: { owner: Schema.String },
   error: ClientError,
   success: Schema.Array(ClientGrant),
   reactivityKeys: () => ["clients"],
@@ -58,7 +58,6 @@ export const ClientSettings = Html.component({
   model: Schema.Struct({
     client: Schema.NullOr(Schema.Redacted(ClientTask)),
     lastResult: Schema.String,
-    revision: Schema.Int,
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -70,13 +69,12 @@ export const ClientSettings = Html.component({
     },
     grants: {
       query: ClientGrants,
-      args: ({ model, props }) =>
-        model.client ? undefined : { owner: props.owner, revision: model.revision },
+      args: ({ props }) => ({ owner: props.owner }),
     },
   },
 })
   .make({
-    init: () => ({ client: null, lastResult: "", revision: 0 }),
+    init: () => ({ client: null, lastResult: "" }),
     update: {
       Denied: ($) => ($.model.client ? $.evolve({ client: null }).run(focusHeading) : $.model),
       Retried: ($) => $.run(refreshClients.make({}), ...reopenRefused($.queries.projects)),
@@ -87,13 +85,17 @@ export const ClientSettings = Html.component({
           ? $.evolve({
               client: null,
               lastResult: result?.title ?? "",
-              revision: $.model.revision + 1,
             })
               .send(
                 ToastProvider,
                 result ? clientAccess[result.kind](result.title) : clientAccess.cleared,
               )
-              .run(focusHeading)
+              .run(
+                ...(result ? [refreshClients.make({})] : []),
+                ...(Redacted.value($.model.client)._tag === "Revoke" && result
+                  ? [focusHeading]
+                  : []),
+              )
           : $.model,
     },
     view: (h, { client, lastResult }) => {
@@ -130,26 +132,6 @@ export const ClientSettings = Html.component({
           );
         }
 
-        if (client) {
-          return ClientEditor(h, {
-            props: { owner: h.props.owner, origin, task: Redacted.value(client), data },
-            onEmit: {
-              Closed: ({ result }) => Message.ClosedClient({ result }),
-              Denied: () => Message.Denied(),
-            },
-            fallback: () =>
-              h.div.class("space-y-2").children(
-                h.p
-                  .attr("role", "alert")
-                  .children("Couldn’t show this client. Check its access before trying again."),
-                h.button
-                  .class(action)
-                  .on("click", Message.ClosedClient({ result: null }))
-                  .children("Back to clients"),
-              ),
-          });
-        }
-
         const open = (task: ClientTask) => Message.OpenedClient({ task: Redacted.make(task) });
 
         return [
@@ -167,6 +149,24 @@ export const ClientSettings = Html.component({
             address: origin + mcpPath,
             onCreateToken: () => open({ _tag: "Connect", id: SecureRandom.uuidV4Unsafe() }),
           }),
+          client &&
+            ClientEditor(h, {
+              props: { owner: h.props.owner, origin, task: Redacted.value(client), data },
+              onEmit: {
+                Closed: ({ result }) => Message.ClosedClient({ result }),
+                Denied: () => Message.Denied(),
+              },
+              fallback: () =>
+                h.div.class("space-y-2").children(
+                  h.p
+                    .attr("role", "alert")
+                    .children("Couldn’t show this client. Check its access before trying again."),
+                  h.button
+                    .class(action)
+                    .on("click", Message.ClosedClient({ result: null }))
+                    .children("Back to clients"),
+                ),
+            }),
         ];
       };
 
@@ -178,7 +178,6 @@ export const ClientSettings = Html.component({
             .class("space-y-8 text-sm wrap-anywhere max-xs:wrap-break-word")
             .children(
               !denied &&
-                !client &&
                 namesUnavailable &&
                 h.p
                   .attr("role", "alert")

@@ -29,6 +29,7 @@ test("linking an existing project checks keys and sends only the selected reposi
   );
   scene
     .click(HtmlLocator.role("checkbox", { name: /api/ }))
+    .emitted({ _tag: "ChangedDraft", dirty: true })
     .type(HtmlLocator.role("searchbox", { name: "Search repos" }), "APP");
   scene
     .keydown(HtmlLocator.role("searchbox", { name: "Search repos" }), "Enter")
@@ -36,6 +37,7 @@ test("linking an existing project checks keys and sends only the selected reposi
   assert.equal(scene.query(HtmlLocator.role("checkbox", { name: /api/ })), undefined);
   scene
     .click(HtmlLocator.role("checkbox", { name: /app/ }))
+    .emitted({ _tag: "ChangedDraft", dirty: true })
     .click(HtmlLocator.role("button", { name: "Link repos" }));
 
   scene.emitted({
@@ -55,6 +57,7 @@ test("the search shows above eight rows, counting a chosen repository that went 
 
   scene
     .click(HtmlLocator.role("checkbox", { name: /api/ }))
+    .emitted({ _tag: "ChangedDraft", dirty: true })
     .props({ ...props, snapshot: { ...snapshot, repositories: repositories.slice(1) } });
   assert(scene.query(search));
 

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { UiSchema, Component } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -13,7 +13,7 @@ import {
 import { cancelButton } from "./cancelButton.ts";
 import { serviceTarget } from "./destinations.ts";
 import { mark, serviceMarks } from "./directoryIcons.ts";
-import { Edit, editorProps, EditorEvents, Submission, input, primary } from "./directoryModel.ts";
+import { editorProps, EditorEvents, Submission, input, primary } from "./directoryModel.ts";
 import { linkMessages, remove } from "./linkControls.ts";
 import { visibleSpaces, referenceContext } from "./projectLabels.ts";
 import { Draft, saveReference, jiraTarget } from "./referenceDraft.ts";
@@ -95,7 +95,9 @@ export const ReferenceEditor = Html.component({
     Submitted: ($, { command }) =>
       $.emit(EditorEvents.Submitted({ submission: Submission.Project({ command }) })),
     Drafted: ($, { value }) =>
-      $.evolve({ value, confirm: false }).emit(EditorEvents.ChangedFeedback({ edit: Edit.Idle() })),
+      $.evolve({ value, confirm: false }).emit(
+        EditorEvents.ChangedDraft({ dirty: !Equal.equals(value, $.props.initial) }),
+      ),
     RejectedJiraUrl: ($) => $.run(HtmlCommand.focus(jiraField, () => Component.noop)),
   },
   view: (h, model) => {
