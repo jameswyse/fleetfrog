@@ -1,4 +1,4 @@
-import { DateTime, Predicate, Schema, Stream } from "effect";
+import { Predicate, Schema, Stream } from "effect";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Check } from "lucide";
@@ -30,8 +30,8 @@ import {
   Scan,
   scanStatus,
 } from "./measureCopies.ts";
-import { Completed, FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
-import { Choice, choice } from "./selection.ts";
+import { FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
+import { Choice, Completed, choice } from "./selection.ts";
 
 const Message = UiSchema.TaggedEnum({
   Picked: { machineId: MachineId },
@@ -49,7 +49,6 @@ const Message = UiSchema.TaggedEnum({
   ClosedReview: reviewClosed,
   ClearedFolders: {
     completed: Schema.Array(Completed),
-    scans: Schema.Record(Schema.String, Schema.Finite),
   },
   Searched: { query: Schema.String },
   FocusedSearch: {},
@@ -195,25 +194,17 @@ export const CleanUpPage = Html.component({
           scans: afterCleanup($.model.scans, completed),
         });
 
-        const scans = Object.fromEntries(
-          $.model.scans.flatMap(({ machineId, result }) =>
-            result?._tag === "Measured"
-              ? [[machineId, DateTime.toEpochMillis(result.measuredAt)]]
-              : [],
-          ),
-        );
-
         return watch
           ? next.run(
               focusStep,
-              FollowCleanup.make({ batchId: watch }).pipe(
-                Command.map((items) => Message.ClearedFolders({ completed: items, scans })),
+              FollowCleanup.make({ batchId: watch, items: $.model.review ?? [] }).pipe(
+                Command.map((items) => Message.ClearedFolders({ completed: items })),
               ),
             )
           : next.run(focusStep);
       },
-      ClearedFolders: ($, { completed, scans }) =>
-        $.evolve({ scans: afterCleanup($.model.scans, completed, scans) }),
+      ClearedFolders: ($, { completed }) =>
+        $.evolve({ scans: afterCleanup($.model.scans, completed) }),
       Searched: ($, { query }) =>
         $.evolve({ open: null }).run(
           Router.patchSearch(AppRoute, $.props.route, {
