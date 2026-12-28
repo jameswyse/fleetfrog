@@ -60,7 +60,7 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
   const { deletes, discards, removes, switches, end } = titles[phase];
 
   if (asked.action === "ChangeSettings") {
-    return phase === "Waiting" ? asked.name + "?" : "Request approved";
+    return phase === "Waiting" ? asked.name + "?" : `Approved "${asked.name}"`;
   }
 
   if (asked.action === "DeleteSession") {

@@ -1,4 +1,4 @@
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -9,6 +9,7 @@ import {
   type ApprovalFindings,
   type FoundItems,
 } from "@fleetfrog/protocol/dashboard/approvals";
+import { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
@@ -860,11 +861,15 @@ const backups = {
 
 type Settings = Extract<ApprovalFindings, { _tag: "ChangeSettings" }>;
 
-const reviewSettings = (change: Settings["change"], overrides: Partial<Settings> = {}) =>
+const reviewSettings = (
+  change: Settings["change"],
+  overrides: Partial<Settings> = {},
+  name = "Save backup settings",
+) =>
   open(
     waiting({
       action: "ChangeSettings",
-      name: "Save backup settings",
+      name,
       machine: null,
       reason: null,
       findings: {
@@ -881,25 +886,66 @@ const reviewSettings = (change: Settings["change"], overrides: Partial<Settings>
     }),
   );
 
-test("backup approval compares changed limits, including a limit removed entirely", () => {
+test("removing daily retention shows how many recent backups still survive", () => {
+  for (const keep of [1, 7]) {
+    const current = { ...backups, keep };
+
+    const scene = reviewSettings(
+      {
+        _tag: "SetBackups",
+        input: { ...current, keepDaily: 0, replaceKeys: false },
+      },
+      { backups: current },
+    );
+
+    assert(seen(scene, `${keep} latest · 7 daily → ${keep} latest`));
+    assert(seen(scene, "https://s3.example.test/orchard"));
+    assert(!seen(scene, "No changes"));
+
+    for (const text of ["Schedule", "Region", "Access keys", "Secret access key"]) {
+      assert(!seen(scene, text), text);
+    }
+  }
+});
+
+test("the approval keeps the whole retention policy when only the schedule changes", () => {
   const scene = reviewSettings({
     _tag: "SetBackups",
-    input: { ...backups, keepDaily: 0, keepWeekly: 4, replaceKeys: false },
+    input: { ...backups, hour: 6, replaceKeys: false },
   });
 
-  for (const text of [
-    "Keep · Daily",
-    "7 → 0",
-    "Keep · Weekly",
-    "0 → 4",
-    "https://s3.example.test/orchard",
-  ]) {
-    assert(seen(scene, text), text);
-  }
+  assert(seen(scene, "7 latest · 7 daily"));
+  assert(!seen(scene, "No changes"));
+});
 
-  for (const text of ["Schedule", "Region", "Keep · Latest", "Access keys", "Secret access key"]) {
-    assert(!seen(scene, text), text);
-  }
+test("the GitHub disconnect receipt distinguishes the organisation from the token owner", () => {
+  const name = "Disconnect GitHub for orchard";
+
+  const scene = reviewSettings(
+    Schema.decodeSync(RequestedSetting)({
+      _tag: "DisconnectGithub",
+      input: { disconnectOwner: "orchard" },
+    }),
+    { connected: true, login: "alice" },
+    name,
+  );
+
+  const receipt = show(
+    scene,
+    Approval.cases.Finished.make({
+      ...approved,
+      action: "ChangeSettings",
+      name,
+      machine: null,
+      batchId: null,
+      outcome: null,
+      done: 1,
+      kept: 0,
+    }),
+  ).resolve(focusOutcome, { found: true });
+
+  assert(seen(receipt, "Saved for alice → Removed"));
+  assert(receipt.query(title(`Approved "${name}"`)));
 });
 
 test("new destinations show both paths and key replacement before approval", () => {

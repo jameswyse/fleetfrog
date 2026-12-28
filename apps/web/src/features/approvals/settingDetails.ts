@@ -61,9 +61,11 @@ function backupChanges(
 
   const from = destination(current);
   const to = destination(next);
+  const keepBefore = retention(current);
+  const keepAfter = retention(next);
   const rows: Row[] = [["Destination", from === to ? to : changeTo(from, to)]];
 
-  const compare = (label: string, before: string | number, after: string | number) => {
+  const compare = (label: string, before: string, after: string) => {
     if (before !== after) {
       rows.push([label, changeTo(before, after)]);
     }
@@ -72,17 +74,15 @@ function backupChanges(
   compare("Region", current.region, next.region);
   compare("Schedule", schedule(current), schedule(next));
 
-  for (const [key, label] of limits) {
-    compare(`Keep · ${label}`, current[key], next[key]);
-  }
-
   if (next.replaceKeys) {
     rows.push(["Access keys", changeTo("Saved", "New")]);
   }
 
-  if (from === to && rows.length === 1) {
+  if (from === to && keepBefore === keepAfter && rows.length === 1) {
     rows.push(["Settings", "No changes"]);
   }
+
+  rows.push(["Keep", keepBefore === keepAfter ? keepAfter : changeTo(keepBefore, keepAfter)]);
 
   return rows;
 }

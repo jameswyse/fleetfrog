@@ -1,4 +1,4 @@
-import { Effect, Redacted, type Schema } from "effect";
+import { DateTime, Effect, Redacted, SubscriptionRef, type Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
@@ -327,6 +327,35 @@ test(
       const off = yield* ask("backups", "TurnOffBackups", { turnOff: true });
       assert.equal((yield* off.approve())._tag, "Finished");
       assert.match((yield* read("backups")).current, { settings: null });
+    }),
+  ),
+);
+
+test(
+  "clients can read scheduled and running backups without provider error details",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, read } = yield* setup();
+      const at = "2026-12-28T03:00:00.000Z";
+      const time = DateTime.makeUnsafe(at);
+
+      yield* SubscriptionRef.set(hub.backups.progress, {
+        next: time,
+        running: { startedAt: time, sent: 10, checking: false },
+        checked: { at: time },
+        finished: { at: time, bytes: 100 },
+        failed: { at: time, reason: "private provider detail" },
+      });
+
+      assert.deepEqual((yield* read("backups")).current, {
+        settings: null,
+        encrypted: false,
+        next: at,
+        running: { startedAt: at, sent: 10, checking: false },
+        checked: { at },
+        finished: { at, bytes: 100 },
+        failed: { at },
+      });
     }),
   ),
 );

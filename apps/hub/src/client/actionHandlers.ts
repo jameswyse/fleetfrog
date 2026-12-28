@@ -324,15 +324,21 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
         case "backups": {
           const state = yield* review.backupState();
-          const { failed, ...progress } = yield* SubscriptionRef.get(backups.progress);
+
+          const { running, checked, finished, failed, next } = yield* SubscriptionRef.get(
+            backups.progress,
+          );
 
           return settingsPage(
             area,
             {
               settings: publicPlan(state.settings),
               encrypted: state.recipient !== null,
-              ...progress,
+              running: running && { ...running, startedAt: DateTime.formatIso(running.startedAt) },
+              checked: checked && { at: DateTime.formatIso(checked.at) },
+              finished: finished && { at: DateTime.formatIso(finished.at), bytes: finished.bytes },
               failed: failed && { at: DateTime.formatIso(failed.at) },
+              next: next && DateTime.formatIso(next),
             },
             privateRevision(area, state),
           );
