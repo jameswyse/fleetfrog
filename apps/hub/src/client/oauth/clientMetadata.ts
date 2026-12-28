@@ -169,7 +169,7 @@ const decode = Schema.decodeUnknownOption(
     Schema.Struct({
       ...RegisteredClient.fields,
       client_id: Schema.String,
-      token_endpoint_auth_method: Schema.optionalKey(Schema.Literal("none")),
+      token_endpoint_auth_method: Schema.optionalKey(Schema.String),
       token_endpoint_auth_methods_supported: Schema.optionalKey(Schema.Array(Schema.String)),
       client_secret: Schema.optionalKey(Schema.Never),
       client_secret_expires_at: Schema.optionalKey(Schema.Never),
@@ -185,10 +185,12 @@ export const readMetadata = Effect.fnUntraced(function* (id: string) {
   }
 
   return decode(yield* download(url, yield* RequestDocument)).pipe(
-    Option.filter(
-      (client) =>
-        client.client_id === id &&
-        (client.token_endpoint_auth_methods_supported?.includes("none") ?? true),
-    ),
+    Option.filter((client) => {
+      const methods = client.token_endpoint_auth_methods_supported ?? [
+        client.token_endpoint_auth_method ?? "none",
+      ];
+
+      return client.client_id === id && methods.includes("none");
+    }),
   );
 });

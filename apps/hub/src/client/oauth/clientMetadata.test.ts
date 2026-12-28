@@ -119,6 +119,10 @@ test(
         { client_secret: "fixture" },
         { token_endpoint_auth_method: "private_key_jwt" },
         { token_endpoint_auth_methods_supported: ["private_key_jwt"] },
+        {
+          token_endpoint_auth_method: "none",
+          token_endpoint_auth_methods_supported: ["client_secret_basic"],
+        },
       ]) {
         assert(
           Option.isNone(
@@ -133,6 +137,23 @@ test(
       };
 
       assert(Option.isSome(yield* readMetadata(client_id).pipe(reply(JSON.stringify(supported)))));
+    }),
+  ),
+);
+
+test(
+  "a client that prefers signed requests can also offer sign-in without authentication",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const metadata = {
+        ...document,
+        token_endpoint_auth_method: "private_key_jwt",
+        token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      };
+
+      assert.match(yield* reviewSignIn(input, origin).pipe(reply(JSON.stringify(metadata))), {
+        _tag: "Ready",
+      });
     }),
   ),
 );
