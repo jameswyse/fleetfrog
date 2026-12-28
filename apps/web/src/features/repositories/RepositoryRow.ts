@@ -24,15 +24,16 @@ import type { RepositorySelection } from "./RepositorySelection.ts";
 type GridView = Html.H<typeof Message.Type>;
 
 function absentMark(h: GridView, machine: Machine) {
+  const label =
+    machine.connection._tag === "Offline"
+      ? "Not on this machine at the last scan"
+      : "Not on this machine";
+
   return [
-    h.span.class("size-3.5 rounded-full border-[1.5px] border-dashed border-ink-muted/40"),
     h.span
-      .class("sr-only")
-      .children(
-        machine.connection._tag === "Offline"
-          ? "Not on this machine at the last scan"
-          : "Not on this machine",
-      ),
+      .attr("title", label)
+      .class("size-3.5 rounded-full border-[1.5px] border-dashed border-ink-muted/40"),
+    h.span.class("sr-only").children(label),
   ];
 }
 
@@ -51,6 +52,7 @@ export function RepositoryRow<R>(
     selection: RepositorySelection | null;
     runs: RunsSnapshot;
     sessions: ReturnType<typeof sessionByFolder> | null;
+    compact: boolean;
     pinned: boolean;
     area: MenuArea<typeof Message.Type>;
     drag: GroupDrag | null;
@@ -205,6 +207,7 @@ export function RepositoryRow<R>(
                       machine,
                       runs,
                       align: "Center",
+                      compact: options.compact,
                       absent: absentMark(h, machine),
                     }),
                 offline && h.span.class("sr-only").children(", last known state, machine offline"),

@@ -984,3 +984,118 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     }
   }
 }
+
+[data-preview-grid][data-compact] {
+  container: repo-grid / inline-size;
+  scroll-padding-inline-start: 0;
+
+  td [data-cell],
+  thead th:not(:first-child) button {
+    scroll-margin-inline-start: 16.5rem;
+  }
+
+  table {
+    table-layout: fixed;
+    min-width: calc(16.5rem + var(--machines) * 4rem);
+  }
+
+  thead th:first-child {
+    width: 16.5rem;
+  }
+
+  th[scope="row"] > div {
+    min-width: 0;
+  }
+
+  td [data-cell] {
+    min-height: 2.125rem;
+    width: 100%;
+    padding: 0.25rem 0.125rem;
+    overflow-wrap: anywhere;
+  }
+
+  td:nth-child(odd).bg-surface,
+  th[scope="col"]:nth-child(odd).bg-surface:not(:first-child) {
+    background: var(--surface-raised);
+  }
+}
+
+@container repo-grid (width < 39rem) {
+  [data-preview-grid][data-compact] table {
+    td [data-cell],
+    thead th:not(:first-child) button {
+      scroll-margin-inline-start: 0;
+    }
+    .compact-connection {
+      display: none;
+    }
+    display: block;
+    min-width: calc(var(--machines) * 2.4375rem);
+
+    thead,
+    tbody {
+      display: block;
+    }
+
+    thead {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: repeat(var(--machines), minmax(0, 1fr));
+    }
+
+    tr:has(th[scope="rowgroup"]) {
+      display: contents;
+    }
+
+    thead th:first-child {
+      grid-column: 1 / -1;
+      width: 100cqi;
+      height: 1.75rem;
+      padding-inline: 0.875rem;
+      inset-inline-start: 0;
+      display: flex;
+      align-items: center;
+    }
+
+    th[scope="rowgroup"].sticky {
+      top: 4.8125rem;
+    }
+
+    tbody [data-cell] {
+      scroll-margin-block-start: 1.75rem;
+    }
+
+    th[scope="rowgroup"],
+    td[colspan] {
+      display: block;
+    }
+
+    th[scope="row"],
+    td[colspan] {
+      grid-column: 1 / -1;
+      width: 100cqi;
+      height: auto;
+      border: none;
+      inset-inline-start: 0;
+    }
+
+    th[scope="row"] > div {
+      width: 100%;
+      max-width: none;
+      padding-inline: 0.5rem;
+    }
+
+    td {
+      height: auto;
+    }
+
+    td [data-cell] {
+      min-height: 2.375rem;
+    }
+  }
+}

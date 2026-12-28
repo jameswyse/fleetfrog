@@ -56,6 +56,7 @@ const inspectPage = Mount.make("InspectView", {}, (bar: HTMLElement) =>
           ]).get(event.key);
 
           if (move) {
+            grid.scrollIntoView({ block: "nearest" });
             event.preventDefault();
             grid.scrollBy(move);
           }

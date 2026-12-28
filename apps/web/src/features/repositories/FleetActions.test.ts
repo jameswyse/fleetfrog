@@ -156,10 +156,11 @@ test(
       const play = yield* HtmlPlay.make(FleetActions, {
         fleet,
         machine,
+        heading: "#2",
         live: true,
       }).pipe(Effect.provide(layer(signedIn("user"))));
 
-      yield* play.click(onlineMachineTrigger);
+      yield* play.click(HtmlLocator.role("button", { name: "studio, online, #2" }));
       yield* play.expect(settings).toBeAbsent();
       assert.equal(play.root.query(settings), undefined);
       yield* play.expect(fetch).toExist();

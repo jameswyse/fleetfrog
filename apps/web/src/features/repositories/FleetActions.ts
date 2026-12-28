@@ -51,6 +51,7 @@ export const FleetActions = Html.component({
   props: Schema.Struct({
     fleet: RepositoryFleet,
     machine: Schema.NullOr(Machine),
+    heading: Schema.optionalKey(Schema.String),
     live: Schema.Boolean,
   }),
   model: Model,
@@ -98,7 +99,7 @@ export const FleetActions = Html.component({
         $.model.open ? $.evolve({ error: null, open: false }).run(focusTrigger) : $.model,
     },
     view: (h, model) => {
-      const { fleet, machine, live } = h.props;
+      const { fleet, machine, live, heading } = h.props;
       const admin = isAdmin(h.queries.session);
 
       const online = machine !== null && machine.connection._tag === "Online";
@@ -120,11 +121,20 @@ export const FleetActions = Html.component({
       const rescanning = h.isRunning(RescanFleet);
       const busy = fetching || rescanning;
 
+      const status = online ? ", online" : ", offline";
+
+      const dot = h.span
+        .attr("aria-hidden", "true")
+        .class("size-2 shrink-0 rounded-full", online ? "bg-clean" : "bg-ink-muted");
+
       const triggerClass =
         machine === null
           ? toolClass(false) + " @max-[65rem]:px-2.5"
-          : "group relative flex min-h-12 w-52 max-sm:w-40 max-sm:px-2 max-sm:gap-1 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
-            focusRing;
+          : heading !== undefined
+            ? "group flex w-full min-h-12 items-center justify-center gap-1 text-xs font-semibold hover:bg-surface-raised " +
+              focusRing
+            : "group relative flex min-h-12 w-52 max-sm:w-40 max-sm:px-2 max-sm:gap-1 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
+              focusRing;
 
       const triggerContent =
         machine === null
@@ -133,26 +143,36 @@ export const FleetActions = Html.component({
               Icon(h, Ellipsis, "size-4 @min-[65rem]:hidden"),
               Icon(h, ChevronDown, "size-4 text-ink-muted @max-[65rem]:hidden"),
             ]
-          : [
-              h.span
-                .attr("aria-hidden", "true")
-                .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
-              MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
-              h.span.class("min-w-0 truncate font-semibold").attr("title", label).children(label),
-              h.span.class("sr-only").children(online ? ", online" : ", offline"),
-              Icon(
-                h,
-                ChevronDown,
-                "absolute end-2 text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-              ),
-            ];
+          : heading !== undefined
+            ? [
+                dot.class("compact-connection"),
+                h.span
+                  .attr("title", label)
+                  .class("group-focus-visible:hidden wrap-anywhere")
+                  .children(heading),
+                h.span.class("hidden group-focus-visible:inline wrap-anywhere").children(label),
+              ]
+            : [
+                dot,
+                MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
+                h.span
+                  .class("min-w-0 font-semibold wrap-anywhere")
+                  .attr("title", label)
+                  .children(label),
+                h.span.class("sr-only").children(status),
+                Icon(
+                  h,
+                  ChevronDown,
+                  "absolute end-2 text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+                ),
+              ];
 
       const close = () => Message.ClosedDialog();
 
       return h.div.class("contents").children(
         Menu(h, {
           key: "actions",
-          label: menuLabel,
+          label: heading && heading !== label ? `${menuLabel}, ${heading}` : menuLabel,
           open: model.open,
           initialFocus: false,
           triggerRef: trigger,
@@ -160,6 +180,8 @@ export const FleetActions = Html.component({
           triggerClass,
           trigger: triggerContent,
           content: [
+            machine !== null &&
+              h.p.class("px-3 py-2 text-sm font-semibold wrap-anywhere").children(menuLabel),
             actionButton(h, fetch, { busy, progress: fetching ? "Starting…" : null }),
             actionButton(h, pull, { busy }),
             machine === null &&

@@ -140,26 +140,28 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await browser.setViewport({ width, height });
       await browser.goto(`${hub.url}/repos/grid`);
       await enlargeText();
+      await expect(screen.getByRole("button", { name: "MacBook Pro, online, MP" })).toBeAttached();
       await expect(screen.getByRole("rowheader").last()).toBeAttached();
       await browser.evaluate(
         `[...document.querySelectorAll("th[scope='row']")].at(-1).scrollIntoView({ block: "end" })`,
       );
       await expect(screen.getByRole("rowheader").last()).toBeInViewport();
       await expect(screen.getByRole("columnheader", { name: "Repository" })).toBeInViewport();
+      const machines = screen.getByRole("columnheader").getByRole("button");
+      await expect(machines.first()).toBeInViewport();
       await screen.getByRole("button", { name: "View options" }).click();
       const sort = screen.getByRole("dialog").getByRole("radio").first();
       await sort.focus();
       await expect(sort).toBeInViewport();
       await screen.getByRole("button", { name: "Preview", exact: true }).click();
       const back = screen.getByRole("button", { name: "Back to options" });
+
+      if (width === 320) {
+        await expect(machines.last()).not.toBeInViewport();
+      }
+
       await back.press("ArrowRight");
-      await expect
-        .poll(() =>
-          browser.evaluate<number>(
-            `document.querySelector("table").closest(".overflow-auto").scrollLeft`,
-          ),
-        )
-        .toBeGreaterThan(0);
+      await expect(machines.last()).toBeInViewport({ ratio: 1 });
       await back.click();
       await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     }
