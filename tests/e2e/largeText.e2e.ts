@@ -246,7 +246,7 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   try {
     await browser.goto(`${hub.url}/repos/pull-requests`);
     await expect(screen.getByRole("heading", { name: "Your review" })).toBeVisible();
-    await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeVisible();
+    await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeHidden();
     const list = screen.getByRole("list", { name: "Pull requests" });
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
     await expect(change).toContainText("Checks passed");
@@ -260,7 +260,12 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await expect(copy).toBeFocused();
     await screen.getByRole("link", { name: /All open/ }).click();
     await expect(screen.getByRole("heading", { name: "Other pull requests" })).toBeVisible();
-    await screen.getByRole("searchbox", { name: "Search pull requests" }).fill("webhook");
+    const search = screen.getByRole("searchbox", { name: "Search pull requests" });
+    await search.fill("nothing-matches-this");
+    await expect(
+      screen.getByText("No matches in the available readings.", { exact: false }),
+    ).toBeVisible();
+    await search.fill("webhook");
     await expect(list.getByRole("listitem")).toHaveCount(1);
     await screen
       .getByRole("navigation", { name: "Repos view" })
