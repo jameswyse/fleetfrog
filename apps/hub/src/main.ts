@@ -1,4 +1,4 @@
-import { NodeRuntime } from "@effect/platform-node";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 
 import { keepTrashEmptied } from "./actions/emptyOldTrash.ts";
@@ -16,6 +16,7 @@ import { keepReadingGithub } from "./github/keepReadingGithub.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
+import { finishUpgradeCopy } from "./installation/upgrade.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 import { keepReadingSandboxes } from "./sandboxes/keepReadingSandboxes.ts";
 import { keepReadingTailscale } from "./tailscale/keepReadingTailscale.ts";
@@ -38,13 +39,18 @@ const DoChores = Layer.effectDiscard(
   Effect.all([Effect.forkScoped(keepAgentsUpdated), Effect.forkScoped(keepTrashEmptied)]),
 );
 
-const PairedHub = Layer.mergeAll(
+const Servers = Layer.mergeAll(
   AgentServer,
   DashboardServer,
   BackUpToBucket,
   ReadConnections,
   DoChores,
 ).pipe(Layer.provide(Layer.effectDiscard(announceAccess)));
+
+const PairedHub = Layer.effectDiscard(Effect.forkScoped(finishUpgradeCopy)).pipe(
+  Layer.provide(NodeServices.layer),
+  Layer.provideMerge(Servers),
+);
 
 const DemoHub = DashboardServer.pipe(
   Layer.provide(VisitorSignedIn),

@@ -761,6 +761,49 @@ fn a_measurement_that_fails_at_once_does_not_say_it_started() {
 }
 
 #[test]
+fn an_offline_machine_explains_why_no_build_folders_are_available() {
+    let shown = at(
+        80,
+        "actions-list",
+        &json!({"current":{"machineId":"abc","blocked":"Barn is offline.","copies":[]}}),
+        json!({"area":"clear-build-files","target":"abc"}),
+    );
+    assert!(shown.contains("Barn is offline."), "{shown}");
+    assert!(!shown.contains("Measure"), "{shown}");
+}
+
+#[test]
+fn clearing_build_files_names_the_folders_before_confirmation() {
+    let answer = json!({"current":{"machineId":"abc","copies":[{"path":"/repos/orchard","bytes":4000,"folders":["node_modules","api/target"],"blocked":null},{"path":"/repos/other","bytes":37,"folders":["dist"],"blocked":null}]}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area":"clear-build-files","target":"abc"}),
+    );
+    assert!(
+        shown.contains("run clear-build-files --target abc"),
+        "{shown}"
+    );
+    let question = settings::review(
+        &plain(100),
+        "clear-build-files",
+        &answer,
+        &json!({"machineId":"abc","paths":["/repos/orchard"]}),
+        &Value::Null,
+    );
+    for text in [
+        "node_modules",
+        "api/target",
+        "The code stays",
+        "Ask to clear",
+    ] {
+        assert!(question.contains(text), "{question}");
+    }
+    assert!(!question.contains("/repos/other"));
+}
+
+#[test]
 fn clone_lists_the_github_target_even_without_repos() {
     for repos in [json!([]), json!([{"label":"orchard"}])] {
         let shown = at(
@@ -1691,6 +1734,8 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
         {"requestId": "r-3", "action": "DeleteSession",
             "name": "8a72b4e2 · 2026-06-10T01:00:00Z",
             "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"},
+        {"requestId": "r-5", "action":"ClearRebuildable", "name":"build files", "machine":"Studio",
+            "state":"Waiting","requestedAt":"2026-06-10T01:00:00Z"},
         {"requestId": "r-4", "action": "DeleteLibraryVersion", "name": "Notes · version 2",
             "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"}
     ]});
@@ -1700,6 +1745,7 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
         "Permanently delete the project record Fix pear press",
         "Permanently delete the session 8a72b4e2 · 2026-06-10T01:00:00Z",
         "Permanently delete Notes · version 2",
+        "Clear build files on Studio",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
@@ -1793,4 +1839,48 @@ fn revoke_prompt_identifies_the_client_and_the_action() {
         shown.contains("Revoke") && shown.contains("Reports"),
         "{shown}"
     );
+}
+
+#[test]
+fn sandbox_readings_show_their_age_cost_and_stops_without_hiding_failures() {
+    let answer = json!({"current":{"groups":[], "before":null, "providers":[
+        {"provider":"boat","connected":true,"read":true,"failed":false,
+        "reading":{"readAt":"2026-06-10T01:20:00.000Z","awake":[
+            {"name":"greenhouse","createdBy":"Morgan Lee","vcpus":2,"memoryBytes":4294967296_u64,
+            "usage":{"cpuShare":0.25,"memoryShare":0.5},"disk":{"share":0.2,"totalBytes":10000000000_u64},
+            "awakeSince":"2026-06-10T01:00:00.000Z","stops":{"_tag":"OnlyWhenAsked"},"dollarsThisMonth":1.25},
+            {"name":"orchard","stops":{"_tag":"At","time":"2026-06-10T03:30:00.000Z"}}
+        ],"notAwake":[],"ended":[{"name":"sprout","endedAt":"2026-06-10T01:00:00.000Z","lifetime":{"ranSeconds":60}}]}},
+        {"provider":"fly","connected":true,"read":true,"failed":true,"failure":"Fly.io asked the hub to wait.",
+        "reading":{"readAt":"2026-06-10T01:00:00.000Z","awake":[],"notAwake":[
+            {"name":"nursery","state":"asleep","dollarsThisMonth":0}],"ended":[]}},
+        {"provider":"exeDev","connected":true,"read":false,"failed":true,"failure":"Could not reach exe.dev."}
+    ]},"help":"Review this on the hub."});
+    let shown = at(80, "settings-list", &answer, json!({"area":"sandboxes"}));
+    let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    for detail in [
+        "greenhouse",
+        "Morgan Lee",
+        "2 vCPUs",
+        "4.0 GB RAM",
+        "CPU 25%",
+        "Memory 50%",
+        "Disk 20%",
+        "Up 20m",
+        "No auto-stop",
+        "$1.25",
+        "Stops",
+        "13:30",
+        "sprout",
+        "Ran 1m",
+        "nursery",
+        "asleep",
+        "$0.00 estimated",
+        "Fly.io asked the hub to wait.",
+        "Last read",
+        "Could not reach exe.dev.",
+    ] {
+        assert!(shown.contains(detail), "{detail:?} missing from {shown}");
+    }
+    assert!(!shown.contains("No sandboxes"), "{shown}");
 }

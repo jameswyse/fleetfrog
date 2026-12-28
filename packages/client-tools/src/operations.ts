@@ -16,6 +16,7 @@ import {
   projectsAddReference,
   projectsEditReference,
   projectsRemoveReference,
+  projectsOrderServices,
   projectsEditLink,
   projectsUnlink,
 } from "./projectOperations.ts";
@@ -46,6 +47,7 @@ export const operations = [
   projectsAddReference,
   projectsEditReference,
   projectsRemoveReference,
+  projectsOrderServices,
   projectsEditLink,
   projectsUnlink,
   limitsShow,
@@ -80,6 +82,7 @@ export const previousToolNames = {
   "projects-add-reference": "add-reference",
   "projects-edit-reference": "edit-reference",
   "projects-remove-reference": "remove-reference",
+  "projects-order-services": "order-services",
   "problems-list": "problems",
   "problems-report": "report-problem",
   "problems-merge": "merge-problems",

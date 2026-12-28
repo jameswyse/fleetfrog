@@ -425,6 +425,10 @@
       "reason": "CodeReused"
     },
     {
+      "_tag": "ClientRevoked",
+      "reason": "RefreshTokenReused"
+    },
+    {
       "_tag": "SessionDeleted"
     },
     {
@@ -437,6 +441,9 @@
     { "_tag": "ActionDeclined", "action": "Discard" },
     { "_tag": "ActionDeclined", "action": "DeleteLibraryItem" },
     { "_tag": "ActionRequested", "action": "DeleteCopy" },
+    { "_tag": "ActionRequested", "action": "ClearRebuildable" },
+    { "_tag": "ActionApproved", "action": "ClearRebuildable" },
+    { "_tag": "ActionDeclined", "action": "ClearRebuildable" },
     { "_tag": "ActionRequested", "action": "RemoveWorktree" },
     { "_tag": "ActionRequested", "action": "EmptyTrash" },
     { "_tag": "ActionApproved", "action": "DeleteCopy" },
@@ -507,6 +514,10 @@
     {
       "name": "Garden",
       "change": "ReferenceRemoved"
+    },
+    {
+      "name": "Garden",
+      "change": "ServicesOrdered"
     },
     {
       "name": "Garden",

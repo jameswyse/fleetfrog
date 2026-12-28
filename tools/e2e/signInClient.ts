@@ -47,6 +47,19 @@ export async function startSignInClient(address: string, name: string) {
         saveTokens: (tokens) => {
           saved = tokens;
         },
+        invalidateCredentials: (scope) => {
+          if (scope === "tokens" || scope === "all") {
+            saved = undefined;
+          }
+
+          if (scope === "client" || scope === "all") {
+            registration = undefined;
+          }
+
+          if (scope === "verifier" || scope === "all") {
+            verifier = "";
+          }
+        },
         redirectToAuthorization: (url) => {
           requests.push(url);
         },

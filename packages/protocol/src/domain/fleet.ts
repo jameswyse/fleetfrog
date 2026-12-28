@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { AgentCapabilities } from "./action.ts";
+import { AgentCapabilities, supportedHistoryTools } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { AutomationSettings } from "./automation.ts";
 import { BackupFailure } from "./backup.ts";
@@ -80,6 +80,27 @@ export const SessionCollection = Schema.Struct({
   enabled: Schema.Boolean,
 });
 export type SessionCollection = typeof SessionCollection.Type;
+
+export const CollectionChange = Schema.Struct({
+  tool: Schema.Literals([...HistoryTool.literals, "all"]),
+  enabled: Schema.Boolean,
+});
+export type CollectionChange = typeof CollectionChange.Type;
+
+export function collectionTargets(
+  machine: Pick<Machine, "features" | "sessionCollection">,
+  { tool, enabled }: CollectionChange,
+  capabilities: AgentCapabilities | undefined,
+) {
+  const supported =
+    machine.features.sessions && capabilities?.allowedTiers.includes("sessions")
+      ? supportedHistoryTools(capabilities)
+      : [];
+
+  return machine.sessionCollection.filter((current) =>
+    tool === "all" ? !enabled || supported.includes(current.tool) : current.tool === tool,
+  );
+}
 
 export const Machine = Schema.Struct({
   repositoryTotals: Schema.optionalKey(RepositoryTotals),

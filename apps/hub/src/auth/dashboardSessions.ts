@@ -19,7 +19,7 @@ const sessionCookie = "fleetfrog_session";
 export const sessionCookieLifetime = Duration.days(400);
 const sessionLifetime = Duration.days(30);
 
-function hashSessionToken(token: string) {
+export function hashSessionToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 

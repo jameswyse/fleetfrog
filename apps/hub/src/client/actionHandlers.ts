@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, SchemaIssue, SubscriptionRef } from "effect";
+import { DateTime, Effect, Option, Schema, SchemaIssue, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -12,7 +12,7 @@ import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
-import { SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
+import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -32,6 +32,7 @@ import { libraryEditor } from "../library/libraryAccess.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
+import { requestSandboxReading } from "../sandboxes/requestSandboxReading.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
@@ -135,6 +136,8 @@ const requireSettings = Effect.fnUntraced(function* (area: Area) {
 
   return caller;
 });
+
+const encodeSandboxReading = Schema.encodeOption(Schema.toCodecJson(SandboxReading));
 
 const ownAreas: readonly Area[] = ["repos", "clients", "preferences", "account"];
 
@@ -331,23 +334,50 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "sandboxes": {
           const saved = yield* review.sandboxState();
 
-          const providers = yield* Effect.forEach(SandboxProvider.literals, (provider, index) =>
-            Effect.gen(function* () {
-              const { failure, reading } = yield* SubscriptionRef.get(sandboxes[provider].readings);
+          const providers = yield* Effect.forEach(
+            SandboxProvider.literals,
+            Effect.fnUntraced(function* (provider, index) {
+              const connection = saved.providers[index];
+
+              if (!connection) {
+                return { provider, connected: false, failed: false, read: false };
+              }
+
+              const { failure, reading } = yield* requestSandboxReading(
+                sandboxes[provider],
+                connection,
+              );
+
+              const encoded = reading && Option.getOrNull(encodeSandboxReading(reading));
+
+              const problem =
+                failure?.message ??
+                (reading && !encoded ? "The provider returned an invalid sandbox reading." : null);
 
               return {
                 provider,
-                connected: Boolean(saved.providers[index]),
-                failed: Boolean(failure),
-                read: Boolean(reading),
+                connected: true,
+                failed: problem !== null,
+                read: encoded !== null,
+                failure: problem,
+                reading: encoded,
               };
             }),
+            { concurrency: "unbounded" },
           );
+
+          const machineGroups = yield* groups.all;
+          yield* requireSettings(area);
+          const latest = yield* review.sandboxState();
+
+          if (latest.providers.some((connection, index) => connection !== saved.providers[index])) {
+            return yield* invalid("A sandbox connection changed. Request the list again.");
+          }
 
           return settingsPage(
             area,
-            { providers, before: saved.before, groups: yield* groups.all },
-            privateRevision(area, saved),
+            { providers, before: latest.before, groups: machineGroups },
+            privateRevision(area, latest),
           );
         }
 

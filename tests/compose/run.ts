@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 
 import { setUpOwner } from "../../tools/e2e/environment.ts";
 import { startStorage } from "./bucket.ts";
@@ -149,17 +151,75 @@ await step("A backup that couldn't be read back left the older one in place", as
 
 bucket.remove();
 
-await step("A newer version saved a copy of the database before updating it", async () => {
-  const newer = install("fresh", image, { bundle: bundleWithAnotherMigration(image) });
-  await newer.start();
-  await checkOrchard(newer, orchard, 3);
+const newer = install("fresh", image, { bundle: bundleWithAnotherMigration(image) });
+const pausedDump = path.join(directory, "pg_dump");
+writeFileSync(
+  pausedDump,
+  `#!/bin/sh
+for option do
+  case "$option" in --file=*) echo incomplete > "\${option#--file=}" ;; esac
+done
+touch /tmp/copying
+exec sleep 180
+`,
+  { mode: 0o755 },
+);
+
+function pauseDuringDump() {
+  newer.compose(["up", "--no-start", "--force-recreate", "--no-deps", "hub"]);
+  newer.compose(["cp", pausedDump, "hub:/usr/local/bin/pg_dump"]);
+  newer.compose(["start", "hub"]);
+  newer.compose([
+    "exec",
+    "-T",
+    "hub",
+    "timeout",
+    "60",
+    "sh",
+    "-c",
+    "until test -f /tmp/copying; do sleep 0.1; done",
+  ]);
+}
+
+await step("A hub killed during a foreground copy left the database unchanged", () => {
+  hub.compose(["stop", "hub"]);
+  hub.compose(["exec", "-d", "postgres", "psql", "-U", "fleetfrog", "-c", "select pg_sleep(180)"]);
+  pauseDuringDump();
+  newer.kill("hub");
+  assert.doesNotMatch(
+    String(query(hub, "select max(migration_id) from hub.effect_sql_migrations")),
+    /9999/,
+  );
+  query(
+    hub,
+    "select pg_terminate_backend(pid, 5000) from pg_stat_activity where query = 'select pg_sleep(180)'",
+  );
 });
+
+await step(
+  "The next start saved a fresh copy and served requests while writing the dump",
+  async () => {
+    query(hub, "create table hub.before_upgrade as select 1 as saved");
+    pauseDuringDump();
+    await newer.start();
+    await checkOrchard(newer, orchard, 3);
+    query(newer, "update hub.before_upgrade set saved = 2");
+    assert.match(String(query(newer, "select datname from pg_database")), /fleetfrog_upgrade_/);
+    newer.kill("hub");
+  },
+);
 
 await step("The older version refused that database, then went back to the copy", async () => {
   hub.compose(["stop", "hub"]);
   assert.match(refusalOf(hub, "node dist/main.mjs"), /fleetfrog-hub undo-upgrade/);
   hub.compose(["run", "--rm", "hub", "fleetfrog-hub", "undo-upgrade"]);
+  assert.match(String(query(hub, "table hub.before_upgrade")), /\n\s*1\n/);
+  assert.doesNotMatch(String(query(hub, "select datname from pg_database")), /fleetfrog_upgrade_/);
   await hub.start();
+  assert.doesNotMatch(
+    String(hub.compose(["exec", "-T", "hub", "ls", "/data/before-upgrade"])),
+    /partial/,
+  );
   await checkOrchard(hub, { ...orchard, cookie: await recoverOwner(hub) }, 3);
 });
 

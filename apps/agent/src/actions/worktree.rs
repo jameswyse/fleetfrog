@@ -277,10 +277,6 @@ pub async fn remove_worktree(
             (true, false) => (0, 0),
         };
 
-        let mut args = vec!["worktree", "remove"];
-
-        args.extend(force_flags(&inspection));
-        args.push(worktree);
         if let Some(target) = context.cleanup {
             for sha in tips.lines().chain(inspection.sha.as_deref()) {
                 if super::detached::count_detached_commits(path, sha).await? > 0 {
@@ -290,9 +286,13 @@ pub async fn remove_worktree(
             if unique_reflog_commit(path, worktree, context).await? {
                 return Ok(failed("Only this worktree's reflog holds some commits. Create a branch for them first."));
             }
-            target.before_removal(worktree, &repository.common_directory).await?;
+            target.remove_reviewed_worktree(path,worktree, &repository.common_directory,context).await?;
+        } else {
+            let mut args = vec!["worktree", "remove"];
+            args.extend(force_flags(&inspection));
+            args.push(worktree);
+            run_git_action(GitAction::new(path, &args, context.output), context.cancel).await?;
         }
-        run_git_action(GitAction::new(path, &args, context.output), context.cancel).await?;
 
         let branch_deleted = if let Some(target) = delete_branch {
             match delete_branches(&survivor, std::slice::from_ref(target), context).await {

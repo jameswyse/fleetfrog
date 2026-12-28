@@ -190,7 +190,7 @@ test(
 );
 
 test(
-  "an awake sandbox has its size, price, key and readings, and one that never stops itself comes first",
+  "an awake sandbox has its size, price, creator, key and readings, and one that never stops itself comes first",
   testEffect(() =>
     Effect.gen(function* () {
       const boat = yield* setUp();
@@ -210,11 +210,18 @@ test(
       const { reading } = yield* boat.current;
 
       assert.match(reading?.awake, [
-        { name: "pergola", stops: { _tag: "OnlyWhenAsked" }, startedWith: null, usage: null },
+        {
+          name: "pergola",
+          createdBy: "morgan@example.com",
+          stops: { _tag: "OnlyWhenAsked" },
+          startedWith: null,
+          usage: null,
+        },
         {
           name: "trellis",
           stops: { _tag: "At", time: DateTime.makeUnsafe("2026-12-05T10:00:00Z") },
           startedWith: "Nightly tests",
+          createdBy: "morgan@example.com",
           vcpus: 8,
           memoryBytes: 17_179_869_184,
           dollarsPerHour: 0.072,
@@ -441,6 +448,73 @@ test(
       boat.remove("greenhouse", { deletedAt: "2026-12-04T09:30:15.000Z" });
       assert.deepEqual(names((yield* nextReading(boat)).reading?.ended), ["greenhouse"]);
       assert.deepEqual(names((yield* nextReading(boat)).reading?.ended), []);
+    }),
+  ),
+);
+
+test(
+  "a sandbox that ended yesterday before the billing month started has no cost this month",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      boat.sandboxes.push({ name: "november", stoppedAt: "2026-11-30T23:59:00Z", dollars: 2 });
+      yield* openAt("2026-12-01T00:10:00Z", boat);
+      const { reading } = yield* boat.current;
+      const november = reading?.ended.find(({ name }) => name === "november");
+      assert.equal(november?.dollarsThisMonth, null);
+    }),
+  ),
+);
+
+test(
+  "a zero billing multiplier leaves runtime unknown and the other readings usable",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      boat.sandboxes.push({
+        name: "archived",
+        stoppedAt: "2026-12-05T08:10:00Z",
+        seconds: 8,
+        multiplier: 0,
+      });
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+      const { reading } = yield* boat.current;
+      assert.equal(reading?.ended[0]?.lifetime, null);
+      assert.equal(reading?.awake.length, 2);
+    }),
+  ),
+);
+
+test(
+  "an estimated stop before midnight keeps only costs Boat reports for the new month",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      boat.sandboxes.splice(
+        0,
+        boat.sandboxes.length,
+        { name: "stopping", awakeSince: "2026-11-30T21:00:00Z", dollars: 2 },
+        { name: "waiting", awakeSince: "2026-11-30T21:00:00Z", dollars: 3 },
+      );
+      yield* openAt("2026-11-30T23:59:45Z", boat);
+      boat.sandboxes[1] = { name: "waiting", state: "archiving", dollars: 3 };
+      yield* nextReading(boat);
+      boat.sandboxes[0] = { name: "stopping", state: "archiving", dollars: 0.01 };
+
+      for (let index = 0; index < 2; index++) {
+        const { reading } = yield* nextReading(boat);
+        assert.deepEqual(
+          reading?.ended.map(({ name, estimatedEnd, dollarsThisMonth }) => [
+            name,
+            estimatedEnd,
+            dollarsThisMonth,
+          ]),
+          [
+            ["stopping", true, 0.01],
+            ["waiting", true, null],
+          ],
+        );
+      }
     }),
   ),
 );

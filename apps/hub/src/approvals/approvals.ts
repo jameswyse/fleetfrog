@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   Array as Arr,
   DateTime,
@@ -17,6 +19,12 @@ import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
 import { PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import {
+  BatchId,
+  type CleanupRun,
+  type ActionRun,
+  type TargetedRun,
+} from "@fleetfrog/protocol/domain/activity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
 
@@ -43,6 +51,7 @@ import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./ap
 import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
+import { buildClearance } from "./reviewBuildFiles.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
 import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
@@ -57,10 +66,9 @@ import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings
 import type { WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
 import type { ApprovalInput } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/action";
-import type { ActionRun, BatchId, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
-import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { RequestRow } from "./approvalRequests.ts";
 
@@ -105,6 +113,7 @@ export const approvals = Effect.gen(function* () {
   const audit = yield* AuditLog;
   const upkeep = yield* LibraryUpkeep;
   const inspections = yield* approvalInspections;
+  const builds = yield* buildClearance;
   const automation = yield* AutomationStore;
   const settings = yield* changeSettings;
   const settingReview = yield* reviewSettings;
@@ -115,12 +124,6 @@ export const approvals = Effect.gen(function* () {
     Effect.repeat(Schedule.spaced(cleanupInterval)),
     Effect.forkScoped,
   );
-
-  const lockedFleet = Effect.fnUntraced(function* (role: Role) {
-    yield* sql`select id from machines order by id for share`;
-
-    return yield* feed.git(role, true);
-  });
 
   const findRuns = Effect.fnUntraced(function* (
     fleet: Fleet,
@@ -138,6 +141,10 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow,
     lock?: "forDecision",
   ) {
+    if (request.action === "ClearRebuildable") {
+      return yield* builds.review(fleet, request.id, request.input_json, inspections);
+    }
+
     if (request.action === "RemoveMachine") {
       return findMachineRemoval(fleet, yield* decodeMachineRemoval(request.input_json));
     }
@@ -165,17 +172,26 @@ export const approvals = Effect.gen(function* () {
       request.expired ||
       !request.permitted ||
       request.role !== "admin" ||
-      (request.action !== "DeleteCopy" && request.action !== "RemoveWorktree")
+      (request.action !== "DeleteCopy" &&
+        request.action !== "RemoveWorktree" &&
+        request.action !== "ClearRebuildable")
     ) {
-      return;
+      return undefined;
     }
 
     const fleet = yield* feed.git(request.role);
+
+    if (request.action === "ClearRebuildable") {
+      return yield* builds.review(fleet, request.id, request.input_json, inspections, opened);
+    }
+
     const check = removalCheck(fleet, yield* decodeRemoval(request.input_json));
 
     if (check) {
       yield* inspections.start(request.id, check, opened);
     }
+
+    return undefined;
   });
 
   const eraseItem = Effect.fnUntraced(function* (target: Parameters<typeof trash>[0]) {
@@ -310,7 +326,7 @@ export const approvals = Effect.gen(function* () {
       }
     }
 
-    const fleet = yield* lock ? lockedFleet(request.role) : feed.git(request.role);
+    const fleet = yield* feed.git(request.role, lock ? "plan" : undefined);
 
     if (request.action !== "Discard") {
       const found = yield* findChange(fleet, request, lock);
@@ -431,7 +447,7 @@ export const approvals = Effect.gen(function* () {
   const startDiscard = Effect.fnUntraced(function* (owner: UserId, request: RequestRow) {
     const input = yield* decodeDiscard(request.input_json);
     const by = yield* audit.person(owner);
-    const fleet = yield* lockedFleet(request.role);
+    const fleet = yield* feed.git(request.role, "plan");
 
     const plan = yield* planGit(fleet, { _tag: "Discard", input }, ({ identities }) =>
       Effect.succeed(identities),
@@ -442,10 +458,48 @@ export const approvals = Effect.gen(function* () {
       label: request.label,
       checkRuns: Effect.gen(function* () {
         return (yield* stillGranted(owner, request))
-          ? plan.check(yield* lockedFleet(request.role))
+          ? plan.check(yield* feed.git(request.role, "dispatch"))
           : () => changed;
       }),
     });
+  });
+
+  const startBuilds = Effect.fnUntraced(function* (
+    owner: UserId,
+    request: RequestRow,
+    runs: readonly CleanupRun[],
+  ) {
+    if (!Arr.isReadonlyArrayNonEmpty(runs)) {
+      return yield* Effect.die("No build folders to clear.");
+    }
+
+    const by = yield* audit.person(owner);
+    const fleet = yield* feed.git(request.role, "plan");
+
+    return yield* dispatcher.start(
+      { _tag: "CleanUp", batchId: BatchId.make(randomUUID()), runs },
+      by && { ...by, viaClient: true },
+      {
+        fleet,
+        label: request.label,
+        checkRuns: Effect.gen(function* () {
+          if (!(yield* stillGranted(owner, request))) {
+            return () => changed;
+          }
+
+          const latest = yield* builds.review(
+            yield* feed.git(request.role, "dispatch"),
+            request.id,
+            request.input_json,
+            inspections,
+          );
+
+          return latest.checking || latest.problem || !Equal.equals(latest.builds, runs)
+            ? () => changed
+            : () => null;
+        }),
+      },
+    );
   });
 
   const startRuns = Effect.fnUntraced(function* (
@@ -458,7 +512,7 @@ export const approvals = Effect.gen(function* () {
     }
 
     const by = yield* audit.person(owner);
-    const fleet = yield* lockedFleet(request.role);
+    const fleet = yield* feed.git(request.role, "plan");
 
     return yield* dispatcher.start({ _tag: "Targeted", runs }, by && { ...by, viaClient: true }, {
       fleet,
@@ -468,7 +522,7 @@ export const approvals = Effect.gen(function* () {
           return () => changed;
         }
 
-        const latest = yield* findRuns(yield* lockedFleet(request.role), request);
+        const latest = yield* findRuns(yield* feed.git(request.role, "dispatch"), request);
 
         return (
           machineId: MachineId,
@@ -690,6 +744,8 @@ export const approvals = Effect.gen(function* () {
                 return null;
               }
 
+              case "ClearRebuildable":
+                return yield* startBuilds(owner, request, "builds" in found ? found.builds : []);
               case "DeleteCopy":
               case "RemoveWorktree":
               case "EmptyTrash":
@@ -763,9 +819,9 @@ export const approvals = Effect.gen(function* () {
           Effect.fnUntraced(function* () {
             yield* projects;
             const request = yield* findRequest(owner, id);
-            yield* checkFolder(request, false);
+            const checked = yield* checkFolder(request, false);
 
-            return yield* describe(owner, request);
+            return yield* describe(owner, request, checked);
           }),
         ),
         Stream.changesWith(sameApproval),

@@ -76,6 +76,7 @@ impl Field {
                 .parse::<bool>()
                 .map(Value::Bool)
                 .map_err(|_| format!("Choose true or false for --{}.", self.flag)),
+            "ids" => Ok(json!(text.split(',').map(str::trim).collect::<Vec<_>>())),
             "json" => serde_json::from_str::<Value>(text)
                 .ok()
                 .filter(Value::is_object)
@@ -126,6 +127,7 @@ impl Command {
 
     pub fn placeholder<'a>(&self, field: &'a Field) -> &'a str {
         match (self.name.as_str(), field.key.as_str()) {
+            ("projects-order-services", "linkIds") => "link-id,...",
             ("projects-rename", "name") => "new-name",
             ("projects-link", "key") => "repo",
             ("projects-edit-link" | "projects-unlink", "linkId") => "repo",

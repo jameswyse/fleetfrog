@@ -24,13 +24,14 @@ const endedStayFor = Duration.hours(24);
 type LastDisks = ReadonlyMap<string, EndedSandbox["disk"]>;
 
 const describe = (
-  { id, name, vcpu, memoryGB, createdByApiKey, labels, cost }: ListedSandbox,
+  { id, name, vcpu, memoryGB, createdBy, createdByApiKey, labels, cost }: ListedSandbox,
   lastDisks: LastDisks,
 ) => ({
   id,
   name,
   vcpus: vcpu,
   memoryBytes: memoryGB * 1024 ** 3,
+  ...(createdBy && { createdBy }),
   startedWith: createdByApiKey?.name ?? null,
   dollarsThisMonth: cost.dollars,
   disk: lastDisks.get(id) ?? null,
@@ -58,12 +59,20 @@ const readLoad = Effect.fnUntraced(function* (key: string, id: string, awakeSinc
 const lifetimeOf = (
   { seconds, billingMultiplier, peakCpu, peakMemoryBytes }: Usage,
   memoryBytes: number | null,
-): SandboxLifetime => ({
-  ranSeconds: seconds / billingMultiplier,
-  peakCpuShare: peakCpu === null ? null : peakCpu / 100,
-  peakMemoryShare:
-    peakMemoryBytes === null || memoryBytes === null ? null : peakMemoryBytes / memoryBytes,
-});
+) => {
+  const ranSeconds = seconds / billingMultiplier;
+
+  if (!Number.isFinite(ranSeconds)) {
+    return null;
+  }
+
+  return {
+    ranSeconds,
+    peakCpuShare: peakCpu === null ? null : peakCpu / 100,
+    peakMemoryShare:
+      peakMemoryBytes === null || !memoryBytes ? null : peakMemoryBytes / memoryBytes,
+  } satisfies SandboxLifetime;
+};
 
 const readEnding = Effect.fnUntraced(function* (key: string, sandbox: EndedSandbox) {
   const [usage, metrics] = yield* Effect.all(
@@ -144,8 +153,10 @@ const readEnded = Effect.fnUntraced(function* (
   const listedIds = new Set([...notStopped, ...stopped].map(({ id }) => id));
   const awakeIds = new Set(awake.map(({ id }) => id));
 
+  const monthChanged = earlier !== null && DateTime.isLessThan(earlier.readAt, monthStart);
+
   for (const sandbox of earlier?.ended ?? []) {
-    ended.set(sandbox.id, sandbox);
+    ended.set(sandbox.id, monthChanged ? { ...sandbox, dollarsThisMonth: null } : sandbox);
   }
 
   for (const { stoppedAt, ...sandbox } of stopped) {
@@ -199,7 +210,14 @@ const readEnded = Effect.fnUntraced(function* (
     { concurrency: askedAtOnce },
   );
 
-  return measured.filter(recent).toSorted(latestEndFirst);
+  return measured
+    .filter(recent)
+    .map((sandbox) =>
+      !sandbox.estimatedEnd && DateTime.isLessThan(sandbox.endedAt, monthStart)
+        ? { ...sandbox, dollarsThisMonth: null }
+        : sandbox,
+    )
+    .toSorted(latestEndFirst);
 });
 
 export const checkBoatKey = Effect.fn("Boat.checkKey")(

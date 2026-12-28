@@ -14,15 +14,15 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 ## Find and open items
 
-Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open. When there are many projects, the ones with nothing saved in the last 30 days fold into one line at the bottom.
+Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open.
 
 **View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. Choose small tiles to fit more items in the grid. In the list, you can choose which columns to show and drag them into another order. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly. Right-click a project in the panel to open the project itself, or hold it on a touchscreen.
 
-Right-click an item to copy its link, download it, pin it, move it, archive it or move it to the trash. On a touchscreen, hold it instead. You can also drag an item to another project or folder.
+Right-click an item to copy its link, download its main file, pin it, move it, archive it or move it to the trash. On a touchscreen, hold it instead. You can also drag an item to another project or folder.
 
 Filter by type, project, folder, machine or date, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
-Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
+Open an item to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
 A Markdown document shows pictures saved with it. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
 
@@ -46,7 +46,7 @@ Saving a changed file to the same item adds a new version, and the earlier ones 
 
 An open item follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
 
-To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back. Versions saved a few minutes apart share a line, and choosing **+3**, or however many there are, shows each one.
+To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back.
 
 To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. For Markdown, choose **Formatted** to see the changes marked in the formatted document. Other files are listed as added, removed or changed.
 

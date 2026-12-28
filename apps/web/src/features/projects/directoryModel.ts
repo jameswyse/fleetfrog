@@ -122,7 +122,7 @@ export const Message = UiSchema.TaggedEnum({
   CreatedSeveral: {},
   Submitted: { submission: Submission },
   ChangedFeedback: { edit: EditorFeedback },
-  Committed: { receipt: ProjectReceipt },
+  Committed: { receipt: ProjectReceipt, orderedServices: Schema.Boolean },
   Failed: { ...ProjectWrite.fields, error: ClientError },
   SavedDirectory: { ...DirectoryReceipt.fields, receipt: Schema.optionalKey(ProjectReceipt) },
   FailedDirectory: { error: ClientError, receipt: Schema.optionalKey(ProjectReceipt) },

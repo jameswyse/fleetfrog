@@ -163,6 +163,7 @@ impl Account {
                     | "disks"
                     | "disk-use"
                     | "disk-use-copies"
+                    | "clear-build-files"
                     | "folders"
                     | "update-agent"
                     | "forget"
@@ -427,7 +428,8 @@ impl Account {
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
                 Some(
-                    "machines" | "rescan" | "disk-use" | "folders" | "forget" | "remove-machine",
+                    "machines" | "rescan" | "disk-use" | "clear-build-files" | "folders" | "forget"
+                    | "remove-machine",
                 ) => "machine-id",
                 Some("trash" | "delete-copy" | "remove-worktree") => "inspection-id",
                 Some("update-agent") => "target",

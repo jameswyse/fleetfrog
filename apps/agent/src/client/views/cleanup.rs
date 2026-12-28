@@ -399,6 +399,73 @@ fn trash_contents(page: &mut Page, current: &Value) -> Option<()> {
     Some(())
 }
 
+fn build_contents(page: &mut Page, current: &Value, selected: Option<&[Value]>) -> Option<()> {
+    let copies = current["copies"].as_array()?;
+    if copies.is_empty() {
+        if let Some(reason) = current["blocked"].as_str() {
+            page.prose(0, Tone::Warning, &one_line(reason), None);
+            return Some(());
+        }
+        page.prose(
+            0,
+            Tone::Plain,
+            "No build folders found. Measure disk use to check again.",
+            None,
+        );
+    }
+    for copy in copies {
+        if selected.is_some_and(|paths| !paths.contains(&copy["path"])) {
+            continue;
+        }
+        page.heading(one_line(copy["path"].as_str()?));
+        if let Some(reason) = copy["blocked"].as_str() {
+            page.prose(2, Tone::Warning, &one_line(reason), None);
+            continue;
+        }
+        page.prose(
+            2,
+            Tone::Plain,
+            &format!("About {}", bytes(copy["bytes"].as_f64()?)),
+            None,
+        );
+        for folder in copy["folders"].as_array()? {
+            page.prose(2, Tone::Plain, &one_line(folder.as_str()?), None);
+        }
+    }
+    Some(())
+}
+
+pub fn build_files(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    build_contents(page, current, None)?;
+    if let Some(copy) = current["copies"]
+        .as_array()?
+        .iter()
+        .find(|copy| copy["blocked"].is_null())
+    {
+        let paths = json!([copy["path"]]);
+        page.hint(
+            "Ask for approval with",
+            format!(
+                "fleetfrog actions run clear-build-files --target {} {}",
+                shell_word(typed(input, "target")),
+                shell_word(&format!("paths={paths}"))
+            ),
+        );
+    }
+    Some(())
+}
+
+pub fn build_question(page: &mut Page, current: &Value, change: &Value) -> Option<String> {
+    build_contents(page, current, Some(change["paths"].as_array()?))?;
+    page.prose(
+        0,
+        Tone::Warning,
+        "Approval permanently deletes everything in these build folders. The code stays.",
+        None,
+    );
+    Some("Ask to clear these build folders?".into())
+}
+
 pub fn trash(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     trash_contents(page, current)?;
     if current["blocked"].is_null() {

@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{is_cache, status_with_ignored, tracked_files_hidden_from_status};
-use crate::process::{GitError, run_git, run_tool_bytes};
+use crate::process::{Cancel, GitAction, GitError, run_git, run_git_action, run_tool_bytes};
 use crate::protocol::{
     ActionOutcome, ActionResult, BuildFolder, CleanupTarget, Inspection, RemoteCheck, SkipReason,
     skipped, succeeded,
@@ -15,19 +15,22 @@ fn refuse(message: &str) -> GitError {
     GitError::Failed(message.into())
 }
 
-fn folder_id(location: &CheckoutLocation) -> Option<String> {
+fn folder_id(location: &CheckoutLocation, measured_path: &str) -> Option<String> {
     let mut key = String::new();
-    for path in [
-        &location.path,
-        &location.git_directory,
-        &location.common_directory,
+    for (path, original) in [
+        (&location.path, measured_path),
+        (&location.git_directory, location.git_directory.as_str()),
+        (
+            &location.common_directory,
+            location.common_directory.as_str(),
+        ),
     ] {
         let info = std::fs::symlink_metadata(path).ok()?;
         if !info.is_dir() {
             return None;
         }
         key.push_str(&format!(
-            "{path}\0{}:{}:{:?}\0",
+            "{original}\0{}:{}:{:?}\0",
             info.dev(),
             info.ino(),
             info.created().ok()
@@ -37,7 +40,7 @@ fn folder_id(location: &CheckoutLocation) -> Option<String> {
 }
 
 impl CleanupTarget {
-    async fn read(path: &str) -> Option<(Self, CheckoutLocation)> {
+    async fn read(path: &str, measured_path: &str) -> Option<(Self, CheckoutLocation)> {
         let (current, head, commit) = tokio::join!(
             git::locate_checkout(path),
             run_git(path, &["rev-parse", "--symbolic-full-name", "HEAD"]),
@@ -54,8 +57,9 @@ impl CleanupTarget {
         Some((
             Self {
                 build_stamp: None,
+                reviewed_ignored_stamp: None,
                 repository_key: current.identity.key(),
-                folder_id: folder_id(&current)?,
+                folder_id: folder_id(&current, measured_path)?,
                 branch,
                 commit: commit.ok()?.trim_end().to_string(),
             },
@@ -64,35 +68,36 @@ impl CleanupTarget {
     }
 
     pub async fn measure(location: &CheckoutLocation) -> Option<Self> {
-        let (target, current) = Self::read(&location.path).await?;
+        let (target, current) = Self::read(&location.path, &location.path).await?;
         (current.identity == location.identity
             && current.git_directory == location.git_directory
             && current.common_directory == location.common_directory)
             .then_some(target)
     }
 
-    pub async fn verify(
-        &self,
-        path: &str,
-        common: &str,
-    ) -> Result<(CheckoutLocation, Vec<String>), GitError> {
-        let location = self.verify_location(path, common).await?;
+    pub async fn verify(&self, path: &str, common: &str) -> Result<CheckoutLocation, GitError> {
+        let location = self.verify_location(path, common, path).await?;
         if location.common_directory == location.git_directory {
             check_remote_locations(path, common).await?;
         }
-        let ignored = check_files(path, false).await?;
-        Ok((location, ignored))
+        check_files(
+            path,
+            FileCheck::Remove(self.reviewed_ignored_stamp.as_deref()),
+        )
+        .await?;
+        Ok(location)
     }
 
     async fn verify_location(
         &self,
         path: &str,
         common: &str,
+        measured_path: &str,
     ) -> Result<CheckoutLocation, GitError> {
         let changed = || {
             refuse("The folder or repository has changed since the disk scan. Measure it again.")
         };
-        let (current, location) = Self::read(path).await.ok_or_else(changed)?;
+        let (current, location) = Self::read(path, measured_path).await.ok_or_else(changed)?;
         if location.common_directory != common
             || current.repository_key != self.repository_key
             || current.folder_id != self.folder_id
@@ -279,8 +284,14 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
     Ok(())
 }
 
-async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitError> {
+enum FileCheck<'a> {
+    Builds,
+    Remove(Option<&'a str>),
+}
+
+async fn check_files(path: &str, check: FileCheck<'_>) -> Result<Vec<String>, GitError> {
     let mut ignored = Vec::new();
+    let mut other = Vec::new();
     let (status, hidden) = tokio::try_join!(
         status_with_ignored(path),
         tracked_files_hidden_from_status(path),
@@ -303,10 +314,20 @@ async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitErr
             if let Some(folder) = name.strip_suffix('/') {
                 ignored.push(folder.to_owned());
             }
-        } else if !build_only {
+        } else if let FileCheck::Remove(None) = check {
             return Err(GitError::Failed(format!(
                 "This folder has {name}, which Git ignores. Save it before removing this folder."
             )));
+        } else {
+            other.push(std::path::PathBuf::from(name));
+        }
+    }
+    if let FileCheck::Remove(Some(expected)) = check {
+        let current = crate::inspect::saved_files_snapshot(path, other).await;
+        if !current.complete || current.digest != expected {
+            return Err(refuse(
+                "Ignored files changed after review. Review this worktree again.",
+            ));
         }
     }
     Ok(ignored)
@@ -320,8 +341,8 @@ pub(super) async fn clear_rebuildable(
 ) -> Result<ActionOutcome, GitError> {
     let path = &location.path;
     let common = &location.common_directory;
-    target.verify_location(path, common).await?;
-    check_files(path, true).await?;
+    target.verify_location(path, common, path).await?;
+    check_files(path, FileCheck::Builds).await?;
     let mut tracked = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
     for folder in folders {
         let dir = Path::new(path).join(&folder.path);
@@ -350,7 +371,7 @@ pub(super) async fn clear_rebuildable(
     if scan != folders {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
-    let current = target.verify_location(path, common).await?;
+    let current = target.verify_location(path, common, path).await?;
     check_idle(&current).await?;
     let mut check = crate::disk_use::recheck_build_folders();
     for folder in folders {
@@ -373,43 +394,127 @@ pub(super) async fn clear_rebuildable(
 
 impl CleanupTarget {
     pub async fn before_removal(&self, path: &str, common: &str) -> Result<(), GitError> {
-        let scan = if let Some(expected) = &self.build_stamp {
-            let Some(scan) = crate::disk_use::build_folders(path, Default::default()).await else {
-                return Err(refuse("Couldn't check the build files."));
-            };
-            if crate::disk_use::build_stamp(&scan) != *expected {
-                return Err(refuse(
-                    "Build files changed since the disk scan. Measure this folder again.",
-                ));
-            }
-            Some(scan)
-        } else {
-            None
+        let location = self.verify(path, common).await?;
+        check_idle(&location).await
+    }
+
+    pub async fn remove_reviewed_worktree(
+        &self,
+        main: &str,
+        path: &str,
+        common: &str,
+        context: &super::Context<'_>,
+    ) -> Result<(), GitError> {
+        let Some(scan) = crate::disk_use::build_folders(path, Default::default()).await else {
+            return Err(refuse("Couldn't check the build files."));
         };
-        let (location, ignored) = self.verify(path, common).await?;
-        check_idle(&location).await?;
-        if let Some(scan) = scan {
-            for folder in ignored {
-                if scan
-                    .binary_search_by(|item| item.path.cmp(&folder))
-                    .is_err()
-                {
+        if Some(&crate::disk_use::build_stamp(&scan)) != self.build_stamp.as_ref() {
+            return Err(refuse(
+                "Build files changed since the disk scan. Measure this folder again.",
+            ));
+        }
+        self.before_removal(path, common).await?;
+        let name = format!(".fleetfrog-removing-{}", crate::random_suffix());
+        let staged = crate::paths::join(&crate::paths::dirname(path), &name);
+        let move_tree =
+            |from: &str, to: &str| GitAction::quiet(main, &["worktree", "move", from, to]);
+        let result = async {
+            run_git_action(move_tree(path, &staged), context.cancel).await?;
+            let location = self.verify_location(&staged, common, path).await?;
+            check_idle(&location).await?;
+            #[cfg(target_os = "linux")]
+            check_bind_mounts(staged.clone()).await?;
+            if crate::disk_use::recheck_build_folders()
+                .unchanged(&staged, &scan)
+                .await
+                .is_none()
+            {
+                return Err(refuse("Build files changed during the check. Measure this folder again."));
+            }
+            let check = FileCheck::Remove(self.reviewed_ignored_stamp.as_deref());
+            for folder in check_files(&staged, check).await? {
+                if scan.binary_search_by(|item| item.path.cmp(&folder)).is_err() {
                     return Err(GitError::Failed(format!(
                         "Couldn't verify {folder}. Check its contents before removing this worktree."
                     )));
                 }
             }
-            if crate::disk_use::recheck_build_folders()
-                .unchanged(path, &scan)
-                .await
-                .is_none()
+            let remove = GitAction::new(main, &["worktree", "remove", &staged], context.output);
+            run_git_action(remove, context.cancel).await
+        }
+        .await;
+        if result.is_ok() || matches!(Path::new(&staged).try_exists(), Ok(false)) {
+            return result;
+        }
+        if Path::new(path).symlink_metadata().is_err() {
+            let _ = run_git_action(move_tree(&staged, path), &Cancel::new()).await;
+        }
+        let nested = crate::paths::join(path, &name);
+        let kept = if Path::new(&nested).is_dir() {
+            nested
+        } else if Path::new(&staged).is_dir() {
+            staged
+        } else {
+            return result;
+        };
+        Err(GitError::Failed(format!(
+            "Couldn't restore this worktree. Check {kept} before trying again."
+        )))
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn check_bind_mounts(path: String) -> Result<(), GitError> {
+    let mounted = tokio::task::spawn_blocking(move || {
+        let find_alias = crate::disks::checkout_aliases(Path::new(&path))?;
+        let mut seen = std::collections::HashSet::new();
+        for process in std::fs::read_dir("/proc").ok()? {
+            let process = process.ok()?;
+            if !process
+                .file_name()
+                .as_encoded_bytes()
+                .iter()
+                .all(u8::is_ascii_digit)
             {
-                return Err(refuse(
-                    "Build files changed during the check. Measure this folder again.",
-                ));
+                continue;
+            }
+            let namespace = process
+                .path()
+                .join("ns/mnt")
+                .metadata()
+                .ok()
+                .map(|ns| ns.ino());
+            if namespace.is_some_and(|id| seen.contains(&id)) {
+                continue;
+            }
+            match std::fs::read(process.path().join("mountinfo")) {
+                Ok(mounts) => {
+                    seen.extend(namespace);
+                    if let Some(point) = find_alias(&String::from_utf8_lossy(&mounts)) {
+                        return Some(Some(point));
+                    }
+                }
+                Err(err)
+                    if matches!(
+                        err.raw_os_error(),
+                        Some(libc::ENOENT | libc::ESRCH | libc::EINVAL)
+                    ) => {}
+                Err(_) => return None,
             }
         }
-        Ok(())
+        Some(None)
+    })
+    .await
+    .ok()
+    .flatten();
+    match mounted {
+        Some(None) => Ok(()),
+        Some(Some(point)) => Err(GitError::Failed(format!(
+            "Can't remove this worktree while {point} is mounted. Close the app that mounted it, or unmount it if you mounted it yourself."
+        ))),
+        None => Err(refuse(
+            "The agent couldn't check whether this worktree is mounted elsewhere.",
+        )),
     }
 }
 
@@ -471,7 +576,7 @@ impl CleanupTarget {
         cancel: &crate::process::Cancel,
     ) -> Result<(), GitError> {
         let common = crate::paths::join(path, ".git");
-        let (location, _) = self.verify(path, &common).await?;
+        let location = self.verify(path, &common).await?;
         let inspection =
             crate::inspect::inspect_checkout(&location, super::runner::inspection_fetch(), cancel)
                 .await?;
