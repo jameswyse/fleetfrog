@@ -6,6 +6,7 @@ import { describeFailure, unavailableReasons } from "../libraryFailure.ts";
 
 import type { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import type {
+  LibraryAllowanceExceeded,
   LibraryChecksumNeeded,
   LibraryFileTooLarge,
   LibrarySave,
@@ -17,6 +18,7 @@ import type { FileUnreadable, UploadInterrupted, UploadRefused } from "./FileUpl
 export type SaveRefusal =
   | ClientError
   | FileUnreadable
+  | LibraryAllowanceExceeded
   | LibraryChecksumNeeded
   | LibraryFileTooLarge
   | LibraryUploadError
@@ -41,6 +43,7 @@ export const startSave = Effect.fnUntraced(function* (
   const answer = yield* api.request(owner, (client) =>
     client("StartLibrarySave", input).pipe(
       Effect.catchTags({
+        LibraryAllowanceExceeded: (refusal) => Effect.succeed(refusal),
         LibraryChecksumNeeded: (refusal) => Effect.succeed(refusal),
         LibraryFileTooLarge: (refusal) => Effect.succeed(refusal),
         LibraryFull: (refusal) => Effect.succeed(refusal),
@@ -69,6 +72,10 @@ export function describeRefusal(refusal: SaveRefusal) {
     return refusal.status === 413
       ? `${refusal.path} is too large for this connection to the hub.`
       : `The server refused ${refusal.path} (HTTP ${refusal.status}).`;
+  }
+
+  if (refusal._tag === "LibraryAllowanceExceeded") {
+    return "This save would exceed your Library allowance. Free space by deleting items permanently, or ask an admin to raise it.";
   }
 
   if (refusal._tag === "LibraryFull") {

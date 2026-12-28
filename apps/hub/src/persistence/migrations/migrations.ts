@@ -136,6 +136,7 @@ import { insightVisits } from "./0136_insightVisits.ts";
 import { upgradeClone } from "./0137_upgradeClone.ts";
 import { oidcCallbacks } from "./0138_oidcCallbacks.ts";
 import { buildClearance } from "./0139_buildClearance.ts";
+import { storageAllowance } from "./0140_storageAllowance.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -276,4 +277,5 @@ export const migrations = {
   "0137_upgradeClone": upgradeClone,
   "0138_oidcCallbacks": oidcCallbacks,
   "0139_buildClearance": buildClearance,
+  "0140_storageAllowance": storageAllowance,
 };

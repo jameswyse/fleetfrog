@@ -431,6 +431,11 @@ export class LibraryChecksumNeeded extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LibraryChecksumNeeded", { path: LibraryFile.fields.path }) {}
 
+export class LibraryAllowanceExceeded extends Schema.TaggedError<
+  LibraryAllowanceExceeded,
+  { readonly brand: unique symbol }
+>()("LibraryAllowanceExceeded", {}) {}
+
 export class LibraryFull extends Schema.TaggedError<
   LibraryFull,
   { readonly brand: unique symbol }

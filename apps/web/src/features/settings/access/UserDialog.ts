@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { sessionFailure } from "#/features/account/signInFailures.ts";
 import { Hub } from "#/rpc/Hub.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
@@ -14,11 +15,14 @@ import {
   Email,
   minimumPasswordLength,
   Role,
+  StorageAllowance,
   User,
   UserId,
 } from "@fleetfrog/protocol/domain/user";
 
-import { decodeEmail, FieldError, messageFor, validateFields, type Field } from "./userForm.ts";
+import { ReadStorage } from "../library/readUsage.ts";
+import { allowanceInGb, parseAllowance, storageUsed } from "../library/storageAllowance.ts";
+import { decodeEmail, Field, messageFor, validateFields } from "./userForm.ts";
 
 export const UserAction = Schema.TaggedUnion({
   Setup: { user: User },
@@ -40,11 +44,27 @@ const identity = { email: Email, displayName: DisplayName };
 
 const Change = Schema.TaggedUnion({
   EnablePasswords: { ...identity, password: Secret },
-  Create: { ...identity, role: Role, password: Schema.NullOr(Secret) },
-  Update: { ...identity, role: Role, userId: UserId },
+  Create: {
+    ...identity,
+    role: Role,
+    storageAllowanceBytes: StorageAllowance,
+    password: Schema.NullOr(Secret),
+  },
+  Update: {
+    email: Email,
+    displayName: Schema.optionalKey(DisplayName),
+    role: Role,
+    storageAllowanceBytes: StorageAllowance,
+    userId: UserId,
+  },
   SetPassword: { userId: UserId, password: Secret },
   UnlinkTailscale: { userId: UserId },
   Delete: { userId: UserId },
+});
+
+const FieldError = Schema.Struct({
+  field: Schema.Literals([...Field.literals, "allowance"]),
+  message: Schema.String,
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -68,21 +88,20 @@ export class SaveUser extends Command.Service<SaveUser>()("web/SaveUser", {
       return ({ change }) => {
         const request = Change.match(change, {
           EnablePasswords: (input) => session.changeMethods(input),
-          Create: ({ displayName, email, role, password }) =>
+          Create: ({ displayName, email, role, password, storageAllowanceBytes }) =>
             hub
               .write((client) =>
                 client.CreateUser({
                   displayName,
+                  storageAllowanceBytes,
                   email,
                   role,
                   password: password === null ? null : Redacted.value(password),
                 }),
               )
               .pipe(Effect.asVoid),
-          Update: ({ userId, displayName, email, role }) =>
-            hub
-              .write((client) => client.UpdateUser({ userId, displayName, email, role }))
-              .pipe(Effect.tap(session.refresh)),
+          Update: ({ _tag: _, ...input }) =>
+            hub.write((client) => client.UpdateUser(input)).pipe(Effect.tap(session.refresh)),
           SetPassword: ({ userId, password }) =>
             hub.write((client) =>
               client.SetUserPassword({ userId, password: Redacted.value(password) }),
@@ -115,6 +134,7 @@ const refs = {
   displayName: Html.ref("Name", "input"),
   email: Html.ref("Email", "input"),
   password: Html.ref("Password", "input"),
+  allowance: Html.ref("Library allowance", "input"),
   confirm: Html.ref("Confirm", "input"),
 };
 
@@ -137,10 +157,12 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
     values.append(name, value);
   }
 
+  const managedName = action._tag === "Edit" && action.user.displayNameFromProvider;
+
   const required: Record<typeof action._tag, ReadonlyArray<Field>> = {
     Setup: ["displayName", "email", "password", "confirm"],
     Add: ["displayName", "email", "password"],
-    Edit: ["displayName", "email"],
+    Edit: managedName ? ["email"] : ["displayName", "email"],
     Password: ["password"],
   };
 
@@ -165,12 +187,9 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
 
   const email = decodeEmail(fields.email);
 
-  const displayName =
-    action._tag === "Edit" && action.user.displayNameFromProvider
-      ? action.user.displayName
-      : (fields.displayName ?? "").trim();
+  const displayName = (fields.displayName ?? "").trim();
 
-  if (Option.isNone(email) || !Schema.is(DisplayName)(displayName)) {
+  if (Option.isNone(email) || (!managedName && !Schema.is(DisplayName)(displayName))) {
     return invalid;
   }
 
@@ -182,6 +201,19 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
 
   const role = action._tag === "Edit" && roleLock(action) !== null ? action.user.role : fields.role;
 
+  const storageAllowanceBytes = parseAllowance(fields.allowance ?? "");
+
+  if (storageAllowanceBytes === undefined) {
+    return Message.InvalidFields({
+      errors: [
+        {
+          field: "allowance",
+          message: "Enter a size in GB, such as 2.5, or leave it blank for unlimited storage.",
+        },
+      ],
+    });
+  }
+
   if (!Schema.is(Role)(role)) {
     return invalid;
   }
@@ -189,8 +221,21 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
   return Message.Submitted({
     change:
       action._tag === "Add"
-        ? { _tag: "Create", ...details, role, password: raw === "" ? null : password }
-        : { _tag: "Update", ...details, userId: action.user.id, role },
+        ? {
+            _tag: "Create",
+            ...details,
+            role,
+            storageAllowanceBytes,
+            password: raw === "" ? null : password,
+          }
+        : {
+            _tag: "Update",
+            email: email.value,
+            ...(!managedName && { displayName }),
+            userId: action.user.id,
+            role,
+            storageAllowanceBytes,
+          },
   });
 }
 
@@ -226,8 +271,13 @@ const Model = Schema.Struct({
   pending: Schema.Boolean,
 });
 
-function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof Model.Type) {
-  const error = (field: Field) => messageFor(model.errors, field);
+function controls(
+  h: Html.H<typeof Message.Type>,
+  action: Action,
+  model: typeof Model.Type,
+  used: number | undefined,
+) {
+  const error = (field: (typeof FieldError.Type)["field"]) => messageFor(model.errors, field);
   const minimum = `At least ${minimumPasswordLength} characters.`;
 
   const secret = (label: string, hint: string) =>
@@ -310,6 +360,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
 
   const setup = action._tag === "Setup";
   const user = action._tag === "Add" ? null : action.user;
+  const allowance = user?.storageAllowanceBytes ?? null;
   const locked = action._tag === "Edit" && action.user.displayNameFromProvider;
   const reason = action._tag === "Edit" ? roleLock(action) : null;
 
@@ -348,6 +399,18 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
     action._tag === "Edit" &&
       reason === null &&
       h.p.class("text-sm text-ink-muted").children("Changing their role signs them out."),
+    !setup &&
+      TextField(h, {
+        name: "allowance",
+        label: "Library allowance (GB)",
+        hint: (used === undefined ? "" : storageUsed(used) + " used. ") + "Blank means unlimited.",
+        error: error("allowance"),
+        element: h.input.ref(refs.allowance).attrs({
+          inputmode: "decimal",
+          autocomplete: "off",
+          value: allowance === null ? "" : allowanceInGb(allowance),
+        }),
+      }),
     action._tag === "Add" &&
       (action.passwordsOn
         ? secret(
@@ -374,6 +437,13 @@ export const UserDialog = Html.component({
   model: Model,
   message: Message,
   events: Events,
+  queries: {
+    storage: {
+      query: ReadStorage,
+      args: ({ props: { action } }) =>
+        action._tag === "Edit" ? { userId: action.user.id } : undefined,
+    },
+  },
 })
   .make({
     init: () => ({ errors: [], failure: "", pending: false }),
@@ -428,7 +498,7 @@ export const UserDialog = Html.component({
             .class("space-y-4")
             .on("submit", (data) => (unavailable ? undefined : submit(action, data)))
             .children(
-              ...controls(h, action, model),
+              ...controls(h, action, model, loadedValue(h.queries.storage)?.used),
               h.p
                 .attr("role", "status")
                 .class("text-sm text-danger empty:hidden")
@@ -452,4 +522,4 @@ export const UserDialog = Html.component({
       });
     },
   })
-  .pipe(Component.provide(SaveUser.layer));
+  .pipe(Component.provide([SaveUser.layer, ReadStorage.layer]));

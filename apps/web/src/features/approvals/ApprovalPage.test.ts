@@ -932,6 +932,22 @@ test("adding a user shows a password row only when no password will be set", () 
   assert(seen(add(false), "None"));
 });
 
+test("an allowance change shows the exact size being approved", () => {
+  const change = Schema.decodeSync(RequestedSetting)({
+    _tag: "UpdateUser",
+    input: {
+      userId: id,
+      displayName: "Ivy",
+      email: "ivy@example.test",
+      storageAllowanceBytes: 2_500_000_001,
+    },
+  });
+
+  const scene = reviewSettings(change);
+  assert(seen(scene, "Library allowance"));
+  assert(seen(scene, "Unlimited → 2.500000001 GB"));
+});
+
 test("enabling or replacing the provider names the sign-in step", () => {
   const change = Schema.decodeSync(RequestedSetting)({
     _tag: "SetOidcSettings",

@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -12,6 +12,7 @@ import { settingsLoadingMark } from "#/ui/Loading.ts";
 import { saveFailure, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import {
   LibrarySettings as Settings,
   LibraryUsage,
@@ -20,39 +21,10 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { unavailableNotice } from "../../library/unavailableNotice.ts";
+import { ReadStorage, ReadUsage } from "./readUsage.ts";
+import { describeAllowance, storageUsed } from "./storageAllowance.ts";
 
 const gigabyte = 1_000_000_000;
-
-class UsageUnread extends Schema.TaggedError<UsageUnread, { readonly brand: unique symbol }>()(
-  "UsageUnread",
-  { cause: Schema.Defect() },
-) {}
-
-class ReadUsage extends Query.Service<ReadUsage>()("LibrarySettings/usage", {
-  args: {},
-  success: LibraryUsage,
-  reactivityKeys: () => ["librarySettings"],
-  error: UsageUnread,
-  staleTime: "30 seconds",
-  refetchInterval: "30 seconds",
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => () =>
-        hub
-          .watch((client) => Stream.fromEffect(client.ReadLibraryUsage()))
-          .pipe(
-            Stream.runHead,
-            Effect.flatMap(Effect.fromOption),
-            Effect.flatMap((read) =>
-              read._tag === "Ready" ? Effect.succeed(read.value) : Effect.fail(read.message),
-            ),
-            Effect.mapError((cause) => new UsageUnread({ cause })),
-          ),
-    ),
-  );
-}
 
 class ReadMissing extends Query.Service<ReadMissing>()("LibrarySettings/missing", {
   args: { owner: Schema.String },
@@ -105,7 +77,7 @@ const { lowest, highest } = maximumFileBytes;
 
 export const LibrarySettings = Html.component({
   name: "LibrarySettings",
-  props: Schema.Struct({ owner: Schema.String }),
+  props: Schema.Struct({ owner: UserId, admin: Schema.Boolean }),
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.String),
     invalid: Schema.Boolean,
@@ -113,8 +85,12 @@ export const LibrarySettings = Html.component({
   }),
   message: Message,
   queries: {
-    usage: { query: ReadUsage, args: () => ({}) },
-    missing: { query: ReadMissing, args: ({ props }) => ({ owner: props.owner }) },
+    usage: { query: ReadUsage, args: ({ props }) => (props.admin ? {} : undefined) },
+    storage: { query: ReadStorage, args: ({ props }) => ({ userId: props.owner }) },
+    missing: {
+      query: ReadMissing,
+      args: ({ props }) => (props.admin ? { owner: props.owner } : undefined),
+    },
   },
 })
   .make({
@@ -155,11 +131,36 @@ export const LibrarySettings = Html.component({
       const without = loadedValue(missing) ?? [];
       const saving = h.isRunning(SaveLimit);
 
+      const storage = loadedValue(h.queries.storage);
+
+      const own = SettingsRow(h, {
+        title: "Storage used",
+        alignEnd: true,
+        control: h.p
+          .class("text-sm tabular-nums text-end")
+          .children(
+            storage === null
+              ? AsyncResult.isFailure(h.queries.storage)
+                ? "Couldn’t load storage use."
+                : "Loading…"
+              : storage.storageAllowanceBytes === null
+                ? `${storageUsed(storage.used)} · Unlimited`
+                : `${storageUsed(storage.used)} of ${describeAllowance(storage.storageAllowanceBytes)}`,
+          ),
+      });
+
+      const personal = SettingsSection(h, { title: "Your Library", children: [own] });
+
+      if (!h.props.admin) {
+        return SidebarPage(h, { title: "Library", content: [personal] });
+      }
+
       return SidebarPage(h, {
         title: "Library",
         content:
           usage === null
             ? [
+                personal,
                 AsyncResult.isFailure(read)
                   ? h.p
                       .key("failure")
@@ -171,9 +172,10 @@ export const LibrarySettings = Html.component({
                   : settingsLoadingMark(h, "Hub"),
               ]
             : [
+                personal,
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),
                 SettingsSection(h, {
-                  title: "Storage",
+                  title: "Hub storage",
                   status: SaveStatus(h, { state: saving ? SaveState.Saving() : state }),
                   children: [
                     SettingsRow(h, {
@@ -219,9 +221,10 @@ export const LibrarySettings = Html.component({
                       }),
                     }),
                     SettingsRow(h, {
-                      title: "Storage used",
+                      title: "All Libraries",
+                      alignEnd: true,
                       control: h.p
-                        .class("text-sm tabular-nums sm:text-end")
+                        .class("text-sm tabular-nums text-end")
                         .children(
                           formatBytes(usage.used),
                           usage.free !== null &&
@@ -275,4 +278,6 @@ export const LibrarySettings = Html.component({
       });
     },
   })
-  .pipe(Component.provide([ReadUsage.layer, ReadMissing.layer, SaveLimit.layer]));
+  .pipe(
+    Component.provide([ReadStorage.layer, ReadUsage.layer, ReadMissing.layer, SaveLimit.layer]),
+  );

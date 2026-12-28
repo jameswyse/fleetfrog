@@ -56,6 +56,7 @@ import {
   Password,
   PasswordAttempt,
   Role,
+  StorageAllowance,
   User,
   UserId,
 } from "../domain/user.ts";
@@ -499,13 +500,20 @@ export const UserRpcs = RpcGroup.make(
       email: Email,
       displayName: DisplayName,
       role: Role,
+      storageAllowanceBytes: Schema.optionalKey(StorageAllowance),
       password: Schema.NullOr(Password),
     },
     success: User,
     error: EmailTaken,
   }),
   Rpc.make("UpdateUser", {
-    payload: { userId: UserId, email: Email, displayName: DisplayName, role: Role },
+    payload: {
+      userId: UserId,
+      email: Email,
+      displayName: Schema.optionalKey(DisplayName),
+      role: Role,
+      storageAllowanceBytes: Schema.optionalKey(StorageAllowance),
+    },
     error: Schema.Union([
       UserNotFound,
       EmailTaken,
@@ -546,7 +554,17 @@ export const AuthenticationRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
+export const LibraryStorageUsage = Schema.Struct({
+  used: Count,
+  storageAllowanceBytes: StorageAllowance,
+});
+
 export const LibrarySettingsRpcs = RpcGroup.make(
+  Rpc.make("ReadLibraryStorage", {
+    payload: { userId: UserId },
+    success: LibraryStorageUsage,
+    error: UserNotFound,
+  }).annotate(Access, "user"),
   Rpc.make("ReadLibraryUsage", { success: LibraryUsage }),
   Rpc.make("SetLibrarySettings", { payload: { settings: LibrarySettings } }),
 ).middleware(DashboardAuthentication);

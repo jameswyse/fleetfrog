@@ -166,8 +166,15 @@ testOwner(
     await openPage(screen, "Settings");
     await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
     const settings = await settingsNavigation(screen);
-    await expect(settings.getByRole("link")).toHaveCount(3);
-    await settings.getByRole("link", { name: "Audit log", exact: true }).click();
+    await expect(settings.getByRole("link")).toHaveCount(4);
+    await settings.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Your Library", exact: true })).toBeVisible();
+    await expect(screen.getByText("Storage used", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Hub storage", exact: true })).toHaveCount(0);
+    await expect(screen.getByText("Maximum upload size", { exact: true })).toHaveCount(0);
+    await expect(screen.getByText("All Libraries", { exact: true })).toHaveCount(0);
+    const librarySettings = await settingsNavigation(screen);
+    await librarySettings.getByRole("link", { name: "Audit log", exact: true }).click();
     await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
     await expect(screen.getByRole("table")).toBeVisible();
     await expect(screen.getByRole("table")).not.toContainText("E2E regular user");

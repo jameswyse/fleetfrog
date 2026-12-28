@@ -13,9 +13,6 @@ export const decodeEmail = Schema.decodeUnknownOption(Email);
 export const Field = Schema.Literals(["displayName", "email", "password", "confirm"]);
 export type Field = typeof Field.Type;
 
-export const FieldError = Schema.Struct({ field: Field, message: Schema.String });
-export type FieldError = typeof FieldError.Type;
-
 const problems = {
   displayName: (values: FormData) => {
     const name = formText(values, "displayName").trim();

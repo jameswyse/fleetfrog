@@ -13,11 +13,37 @@ import { Session } from "@fleetfrog/protocol/dashboard/auth";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
-import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
+import { defaultAuthSettings, Email } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { UserDialog, SaveUser } from "./UserDialog.ts";
 import { UsersSettings } from "./UsersSettings.ts";
+
+test("setting an allowance preserves the provider's name even when it exceeds the local limit", () => {
+  const user = {
+    ...admin,
+    displayName: "A".repeat(81),
+    displayNameFromProvider: true,
+    storageAllowanceBytes: 12_500_000_000,
+  };
+
+  const scene = HtmlScene.start(UserDialog, {
+    action: { _tag: "Edit", user, isMe: true, roleFromGroup: null },
+  }).loaded("storage", { used: 0, storageAllowanceBytes: user.storageAllowanceBytes });
+
+  assert.equal(HtmlLocator.value(scene.get(Locator.attr("name", "allowance"))), "12.5");
+  scene.submit(Locator.attr("novalidate")).expectExact(
+    SaveUser.make({
+      change: {
+        _tag: "Update",
+        userId: user.id,
+        email: Email.make(user.email),
+        role: user.role,
+        storageAllowanceBytes: 12_500_000_000,
+      },
+    }),
+  );
+});
 
 test("a refused user change keeps the dialog open and ready for correction", () => {
   const story = Story.start(UserDialog, { action: { _tag: "Delete", user: admin } })
@@ -256,6 +282,15 @@ test(
       yield* play.click(trigger);
       yield* play.click(HtmlLocator.role("button", { name: "Edit…" }));
       assert(play.root.query(Locator.text("Members of the operators group")));
+      const storage = yield* Queue.take(requests);
+      assert.equal(storage.tag, "ReadLibraryStorage");
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: storage.id,
+        exit: Exit.succeed({ used: 12000000, storageAllowanceBytes: null }),
+      });
+      yield* play.expect(Locator.text("12 MB used. Blank means unlimited.")).toExist();
       yield* write({
         _tag: "Chunk",
         clientId: 0,
