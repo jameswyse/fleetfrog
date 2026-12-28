@@ -14,6 +14,7 @@ import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/f
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { inspectCheckout } from "../agents/inspectCheckout.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -68,6 +69,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
     const updatesToSettings = (yield* changeSettings)(recordChange);
     const machineSettings = (yield* changeMachineSettings)(recordChange);
+    const setMenuBar = yield* changeMenuBar;
 
     const recordCompleted = (event: SharedEvent, machineId: MachineId) =>
       recordChange(event).pipe(
@@ -208,6 +210,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings
           .SetMachineFeature(update)
           .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+      SetMenuBar: setMenuBar,
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
       WatchLiveReadings: () => liveUsage.watch,

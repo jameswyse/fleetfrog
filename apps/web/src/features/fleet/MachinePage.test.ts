@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
-import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { MachineNotFound, MenuBarUnavailable } from "@fleetfrog/protocol/dashboard/rpcs";
 import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -335,6 +335,65 @@ test(
           exit: Exit.fail(new MachineNotFound({ machineId: machine.id })),
         });
         yield* play.expect(sessions).toHaveAttribute("aria-checked", "true");
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a connected Mac that can show the menu bar gets a switch for it, and other machines don't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub, state } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          rescanning: false,
+          removing: null,
+        });
+
+        const menuBar = HtmlLocator.role("switch", { name: "Menu bar" });
+        assert.equal(play.root.query(menuBar), undefined);
+
+        const { connection } = machine;
+        assert(connection._tag === "Online");
+        yield* SubscriptionRef.set(
+          state,
+          live({
+            ...fleet,
+            machines: [
+              {
+                ...machine,
+                connection: {
+                  ...connection,
+                  capabilities: { ...connection.capabilities, menuBarVisible: true },
+                },
+              },
+            ],
+          }),
+        );
+        yield* TestHost.settle;
+        yield* play.expect(menuBar).toHaveAttribute("aria-checked", "true");
+
+        yield* play.click(menuBar);
+        const save = yield* Queue.take(sent);
+        assert.equal(save.tag, "SetMenuBar");
+        assert.deepEqual(save.payload, { machineId: machine.id, visible: false });
+
+        yield* SubscriptionRef.set(state, live(fleet));
+        yield* TestHost.settle;
+        assert(play.root.query(Locator.text("Saving…")));
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: save.id,
+          exit: Exit.fail(new MenuBarUnavailable()),
+        });
+        yield* TestHost.settle;
+        assert.equal(play.root.query(menuBar), undefined);
+        assert.equal(play.root.query(Locator.text("Saving…")), undefined);
+        assert(play.root.query(Locator.text("This Mac didn't answer")));
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

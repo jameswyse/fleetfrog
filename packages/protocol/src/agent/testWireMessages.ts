@@ -141,6 +141,7 @@ const capabilities = {
   fastForwardsBranches: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  menuBarVisible: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -175,6 +176,7 @@ const stream = [
     recordsCodingAgents: true,
   }),
   tag("Refresh"),
+  tag("SetMenuBar", { visible: false }),
   tag("RefreshLimits"),
   ...actions.map(run),
   ...[
@@ -661,6 +663,20 @@ const replies = (position: WireFields) => [
   tag("Unavailable"),
 ];
 
+const ahead = {
+  name: "Week",
+  usedPercent: 62.5,
+  resetsAt: at,
+  pace: { passed: 0.5, difference: 13, runsOutAt: at },
+};
+
+const behind = {
+  name: "5 hours",
+  usedPercent: 10,
+  resetsAt: at,
+  pace: { passed: 0.5, difference: -40, runsOutAt: null },
+};
+
 export const wireMessages = {
   Pair,
   Connect,
@@ -930,6 +946,33 @@ export const wireMessages = {
       tag("Held"),
       tag("Denied"),
       tag("Unavailable"),
+    ],
+  ),
+  ReadMenuBar: rpc(
+    [{ refresh: true }, { refresh: false }],
+    [
+      { dashboard: null, limits: [] },
+      {
+        dashboard: "https://fleetfrog.example.com",
+        limits: ["codex", "claude-code", "grok-build", "antigravity"].map((tool) => ({
+          tool,
+          plan: null,
+          readAt: at,
+          windows: [{ name: "Limit", usedPercent: 100, resetsAt: null, pace: null }],
+        })),
+      },
+      {
+        dashboard: "https://fleetfrog.example.com",
+        limits: [
+          {
+            tool: "codex",
+            plan: "ChatGPT Pro 200",
+            readAt: at,
+            windows: [ahead, behind, { ...behind, resetsAt: null, pace: null }],
+          },
+          { tool: "codex", plan: null, readAt: at, windows: [behind, ahead] },
+        ],
+      },
     ],
   ),
   Heartbeat: rpc([null]),

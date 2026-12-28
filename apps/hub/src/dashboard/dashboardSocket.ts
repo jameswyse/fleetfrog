@@ -8,6 +8,7 @@ import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
+import { DashboardAddresses } from "./dashboardAddresses.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
@@ -15,6 +16,7 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
     const router = yield* HttpRouter.HttpRouter;
     const sessions = yield* DashboardSessions;
+    const addresses = yield* DashboardAddresses;
 
     yield* router.add(
       "GET",
@@ -34,6 +36,7 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
           return HttpServerResponse.text("Sign in first.", { status: 401 });
         }
 
+        yield* addresses.remember(viewer.value, request.headers);
         yield* sessions.connect(viewer.value, httpEffect);
 
         return HttpServerResponse.empty();

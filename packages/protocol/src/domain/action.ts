@@ -156,6 +156,7 @@ export const AgentCapabilities = Schema.Struct({
   fastForwardsBranches: Schema.optionalKey(Schema.Boolean),
   clearsRebuildable: Schema.optionalKey(Schema.Boolean),
   checksCleanup: Schema.optionalKey(Schema.Boolean),
+  menuBarVisible: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
 
