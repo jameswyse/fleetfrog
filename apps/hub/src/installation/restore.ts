@@ -17,7 +17,7 @@ import { detailsFile, dumpFile, readDetails, restoreDatabase, runTool } from "./
 import { describeInstallation } from "./describeInstallation.ts";
 import { InstallationFailure } from "./installationFailure.ts";
 import { requireStoppedHub } from "./requireStoppedHub.ts";
-import { discardCopy } from "./upgrade.ts";
+import { discardRestoredCopy } from "./upgrade.ts";
 
 const libraryFolders = Effect.map(HubConfig, ({ libraryDirectory }) => {
   const library = path.resolve(libraryDirectory);
@@ -125,7 +125,7 @@ const putFilesInPlace = Effect.fnUntraced(
     const { items, restoring, marker } = yield* libraryFolders;
     const installation = (yield* fs.readFileString(path.join(restoring, markerFile))).trim();
 
-    yield* discardCopy;
+    yield* discardRestoredCopy;
 
     if (Option.isSome(key)) {
       yield* saveBackupKey(key.value);

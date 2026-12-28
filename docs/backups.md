@@ -154,7 +154,7 @@ docker compose run --rm hub fleetfrog-hub undo-upgrade
 docker compose up -d --wait
 ```
 
-The hub keeps one copy, from the last update that changed the database. If there wasn't enough disk space for it, the hub's log says so, and you need to [restore a backup](#restore) instead.
+The hub keeps one copy, from the last update that changed the database. If the disk fills while the hub finishes saving that copy in the background, free some space and run `undo-upgrade` again. You only need to [restore a backup](#restore) if the hub's log says the update continued without a copy.
 
 ## Change the PostgreSQL version
 
