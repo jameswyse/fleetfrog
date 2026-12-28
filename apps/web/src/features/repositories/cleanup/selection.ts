@@ -1,5 +1,6 @@
 import { Array as Arr, Schema } from "effect";
 
+import { plural } from "#/ui/plural.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { BuildFolder, CleanupTarget } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -60,7 +61,7 @@ export function choice(copy: Copy, { builds }: { builds: boolean }): Choice | st
 
   if (!builds && checkout.worktree._tag === "Main") {
     if (git.worktrees.length) {
-      return "Remove worktrees first";
+      return "Has " + plural(git.worktrees.length, "worktree");
     }
 
     if (git.stashes.total) {
@@ -72,31 +73,34 @@ export function choice(copy: Copy, { builds }: { builds: boolean }): Choice | st
     }
   }
 
+  if (builds && use && !use.incomplete && !use.rebuildableBytes) {
+    return "No build files";
+  }
+
+  if (!git.lastCommit) {
+    return "No commits";
+  }
+
   const target = use?.cleanup;
 
-  if (
-    !use ||
-    !target ||
-    use.incomplete ||
-    (checkout.worktree._tag === "Linked" && !target.buildStamp)
-  ) {
-    return "Measure disk again";
+  if (use?.incomplete) {
+    return "Scan incomplete";
+  }
+
+  if (!target || (checkout.worktree._tag === "Linked" && !target.buildStamp)) {
+    return "Couldn't verify folder";
   }
 
   if (
     target.repositoryKey !== repository.key ||
-    target.commit !== git.lastCommit?.sha ||
+    target.commit !== git.lastCommit.sha ||
     target.branch !== (git.head._tag === "Branch" ? git.head.name : null)
   ) {
-    return "Changed · measure again";
-  }
-
-  if (builds && !use.rebuildableBytes) {
-    return "No rebuildable files";
+    return "Changed since scan";
   }
 
   if (builds && !use.rebuildableFolders?.length) {
-    return "Measure disk again";
+    return "Scan incomplete";
   }
 
   const folders = builds ? (use.rebuildableFolders ?? []) : [];
@@ -126,10 +130,6 @@ export function choice(copy: Copy, { builds }: { builds: boolean }): Choice | st
 export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun | string {
   const { machineId, target, path, main, folders } = item;
 
-  if (Arr.isReadonlyArrayNonEmpty(folders)) {
-    return { machineId, target, request: { _tag: "ClearRebuildable", path, folders } };
-  }
-
   if (!result) {
     return "Checking…";
   }
@@ -144,14 +144,11 @@ export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun |
     return "Local edits or untracked files";
   }
 
-  if (ignored.total) {
-    return "Has " + (ignored.items[0]?.path ?? "local files") + ", which Git ignores";
-  }
-
-  if (result._tag === "WorktreeInspected" && path !== main) {
+  if (result._tag === "WorktreeInspected") {
     const tree = result.inspection;
 
     if (
+      path === main ||
       tree.path !== path ||
       tree.branch !== target.branch ||
       tree.sha !== target.commit ||
@@ -159,6 +156,20 @@ export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun |
     ) {
       return "Worktree changed";
     }
+  } else if (path !== main) {
+    return "Folder changed";
+  }
+
+  if (Arr.isReadonlyArrayNonEmpty(folders)) {
+    return { machineId, target, request: { _tag: "ClearRebuildable", path, folders } };
+  }
+
+  if (ignored.total) {
+    return "Move " + (ignored.items[0]?.path ?? "ignored files") + " somewhere safe first";
+  }
+
+  if (result._tag === "WorktreeInspected") {
+    const tree = result.inspection;
 
     if (tree.locked !== null) {
       return "Locked worktree";
@@ -184,10 +195,6 @@ export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun |
         discardChanges: false,
       },
     };
-  }
-
-  if (result._tag !== "Inspected" || path !== main) {
-    return "Folder changed";
   }
 
   const repo = result.inspection;
