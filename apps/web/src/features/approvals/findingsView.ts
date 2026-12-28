@@ -120,7 +120,10 @@ function details<M>(
         ([label, value, tone, detail]) =>
           [
             label,
-            findings.change._tag === "UnlinkGithub"
+            findings.change._tag === "UnlinkGithub" ||
+            label === "Email" ||
+            label === "Name" ||
+            label === "Tailscale login"
               ? h.span.attr("data-personal", "").children(value)
               : detail
                 ? h.div.children(
@@ -166,6 +169,14 @@ function details<M>(
 
     case "DeleteRecord":
       return [
+        findings.mergedTitles &&
+          scrollingList(h, "Merged problems to delete", revision, [
+            h.ul.children(
+              findings.mergedTitles.map((title) =>
+                listRow(h, { name: h.bdi.children(title), note: "Merged problem" }),
+              ),
+            ),
+          ]),
         findings.previous !== null &&
           h.p.children(
             h.bdi.children("“" + findings.previous + "”"),

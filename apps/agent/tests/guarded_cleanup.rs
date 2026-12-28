@@ -683,3 +683,186 @@ async fn a_mapping_keeps_build_output_in_use_after_the_file_closes() {
     world.stop().await;
     assert_eq!(retry["result"]["_tag"], "RebuildableCleared", "{retry}");
 }
+
+#[tokio::test]
+async fn only_unchanged_ignored_files_from_the_review_go_with_the_worktree() {
+    let world = start(true).await;
+    world.write("Projects/試験/.env", "first", 0);
+    world.write("Projects/試験/tiny.log", "x", 0);
+    for i in 0..104 {
+        world.write(
+            &format!("Projects/試験/{i}.log"),
+            "longer than the env file",
+            0,
+        );
+    }
+    let mut target = measure(&world, TREE).await;
+    let review = inspection(&world, true).await;
+    assert_eq!(review["ignored"]["total"], 106);
+    assert_eq!(review["ignored"]["items"].as_array().unwrap().len(), 100);
+    assert!(review["ignoredStamp"].is_string());
+    let request = remove(&world, review["fingerprint"].clone());
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    assert!(!review["ignored"]["items"].to_string().contains("tiny.log"));
+    world.write("Projects/試験/tiny.log", "y", 0);
+    refused(&world, &target, &request, "Ignored files changed").await;
+    let review = inspection(&world, true).await;
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    world.write("Projects/試験/new.log", "new", 0);
+    refused(
+        &world,
+        &target,
+        &remove(&world, review["fingerprint"].clone()),
+        "Ignored files changed",
+    )
+    .await;
+    let review = inspection(&world, true).await;
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    let request = remove(&world, review["fingerprint"].clone());
+    let outcome = run(&world, &target, &request).await;
+    assert_eq!(outcome["result"]["deletedIgnored"], 107, "{outcome}");
+    assert!(!world.path(TREE).exists());
+    world.git(MAIN, &["rev-parse", "--verify", "topic"]);
+}
+
+#[tokio::test]
+async fn reviewed_ignored_files_saved_during_the_final_git_check_survive() {
+    let mut world = start_with(true, |world| {
+        world.write("Projects/試験/.env", "reviewed", 0);
+        world.program("git", r#"#!/bin/sh
+if [ -f "$HOME/armed" ] && [ "$2" = "$HOME/Projects/試験" ]; then
+    case "$*" in
+        *"show-ref --verify --quiet REVERT_HEAD") printf edited > "$2/.env" && touch "$HOME/wrote" ;;
+    esac
+fi
+PATH="${PATH#*:}" exec git "$@"
+"#);
+    }).await;
+    let mut target = measure(&world, TREE).await;
+    let review = inspection(&world, true).await;
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    world.write("armed", "", 0);
+    let result = run(
+        &world,
+        &target,
+        &remove(&world, review["fingerprint"].clone()),
+    )
+    .await;
+    assert!(world.path("wrote").exists(), "{result}");
+    let contents = std::fs::read_to_string(world.path("Projects/試験/.env"));
+    world.stop().await;
+    assert_eq!(contents.as_deref().ok(), Some("edited"), "{result}");
+    assert!(
+        result.to_string().contains("Ignored files changed"),
+        "{result}"
+    );
+}
+
+#[tokio::test]
+async fn ignored_directories_count_their_files_and_prioritise_env_files() {
+    let mut world = start(true).await;
+    world.write("Projects/試験/local.log/.env", "secret", 0);
+    for i in 0..105 {
+        world.write(
+            &format!("Projects/試験/local.log/{i}"),
+            "longer than the env file",
+            0,
+        );
+    }
+    let review = inspection(&world, true).await;
+    world.stop().await;
+    assert_eq!(review["ignored"]["total"], 106);
+    assert_eq!(review["ignored"]["items"][0]["path"], "local.log/.env");
+}
+
+#[tokio::test]
+async fn a_save_to_the_original_path_during_git_removal_is_not_deleted() {
+    let mut world = start_with(true, |world| {
+        world.write("Projects/試験/.env", "reviewed", 0);
+        world.program(
+            "git",
+            r#"#!/bin/sh
+case "$*" in
+    *"worktree remove "*)
+        mkdir -p "$HOME/Projects/試験"
+        printf new > "$HOME/Projects/試験/.env" ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+        );
+    })
+    .await;
+    let mut target = measure(&world, TREE).await;
+    let review = inspection(&world, true).await;
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    let result = run(
+        &world,
+        &target,
+        &remove(&world, review["fingerprint"].clone()),
+    )
+    .await;
+    let contents = std::fs::read_to_string(world.path("Projects/試験/.env"));
+    world.stop().await;
+    assert_eq!(result["result"]["_tag"], "WorktreeRemoved", "{result}");
+    assert_eq!(contents.as_deref().ok(), Some("new"), "{result}");
+}
+
+#[tokio::test]
+async fn rollback_reports_the_worktree_when_the_original_folder_is_recreated() {
+    let mut world = start_with(true, |world| {
+        world.write("Projects/試験/.env", "reviewed", 0);
+        world.program(
+            "git",
+            r#"#!/bin/sh
+case "$*" in
+    *"worktree remove "*) exit 1 ;;
+    *"worktree move "*" $HOME/Projects/試験") mkdir -p "$HOME/Projects/試験" ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+        );
+    })
+    .await;
+    let mut target = measure(&world, TREE).await;
+    let review = inspection(&world, true).await;
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    let result = run(
+        &world,
+        &target,
+        &remove(&world, review["fingerprint"].clone()),
+    )
+    .await;
+    let entry = std::fs::read_dir(world.path(TREE))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(entry.join(".env").is_file());
+    world.stop().await;
+    assert!(
+        result["message"]
+            .as_str()
+            .unwrap()
+            .contains(entry.to_str().unwrap()),
+        "{result}"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_ignored_directory_does_not_block_a_reviewed_removal() {
+    let mut world = start(true).await;
+    std::fs::create_dir(world.path("Projects/試験/empty.log")).unwrap();
+    let mut target = measure(&world, TREE).await;
+    let review = inspection(&world, true).await;
+    assert_eq!(review["ignored"]["total"], 0);
+    target["reviewedIgnoredStamp"] = review["ignoredStamp"].clone();
+    let result = run(
+        &world,
+        &target,
+        &remove(&world, review["fingerprint"].clone()),
+    )
+    .await;
+    world.stop().await;
+    assert_eq!(result["result"]["_tag"], "WorktreeRemoved", "{result}");
+}

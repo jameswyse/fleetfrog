@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { ResultClaim } from "@fleetfrog/protocol/dashboard/settingApproval";
+import { DisplayChange, ResultClaim } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -14,26 +14,10 @@ import { currentOrigin } from "../client/currentOrigin.ts";
 import { settingsPage } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { shownClient, showUnseen } from "./untrustedText.ts";
+import { distinguishingPrefix, shownClient, showUnseen } from "./untrustedText.ts";
 
 import type { PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
-
-function distinguishingPrefix(id: string, matching: ReadonlyArray<{ readonly id: string }>) {
-  const others = matching.filter((g) => g.id !== id);
-
-  if (!others.length) {
-    return undefined;
-  }
-
-  let length = 4;
-
-  while (others.some((g) => g.id.slice(0, length) === id.slice(0, length))) {
-    length++;
-  }
-
-  return id.slice(0, length);
-}
 
 export function clientHint(
   grants: ReadonlyArray<{ readonly id: string; readonly label: string | null }>,
@@ -67,12 +51,7 @@ export const personalSettings = Effect.gen(function* () {
   const { demo } = yield* HubConfig;
 
   const display = Effect.fnUntraced(function* (owner: UserId) {
-    return Struct.pick(yield* preferences.get(owner), [
-      "colorScheme",
-      "fahrenheit",
-      "blurPersonal",
-      "libraryScripts",
-    ]);
+    return Struct.pick(yield* preferences.get(owner), Struct.keys(DisplayChange.fields));
   });
 
   const account = Effect.fnUntraced(function* (owner: UserId) {
@@ -231,6 +210,10 @@ export const personalSettings = Effect.gen(function* () {
           name: scripts ? "Run scripts in Library pages" : "Show emails and usernames",
           target: "preferences",
           revision: revision("preferences", current),
+          identity: revision(
+            "preferences",
+            Struct.pick(current, ["colorScheme", "fahrenheit", "blurPersonal", "libraryScripts"]),
+          ),
           values: {},
           problem: (scripts ? current.libraryScripts : !current.blurPersonal)
             ? "This preference is already set."

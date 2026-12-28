@@ -439,10 +439,12 @@ testOwner(
     await session.click();
 
     await openSettings(screen, "Sessions");
+    await button(screen, "E2E machine").click();
     const codex = collectionSwitch(screen, "Codex");
     await codex.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
+    await button(screen, "E2E machine").click();
     await expect(codex).not.toBeChecked();
     await openPage(screen, "Sessions");
     await session.click();
@@ -617,11 +619,13 @@ testOwner(
     await session.click();
     await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
     await openSettings(screen, "Sessions");
+    await button(screen, "E2E machine").click();
     const deepseek = collectionSwitch(screen, "DeepSeek");
     await expect(deepseek).toBeChecked();
     await deepseek.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
+    await button(screen, "E2E machine").click();
     await expect(deepseek).not.toBeChecked();
     await expect(collectionSwitch(screen, "Codex")).toBeChecked();
   },
@@ -650,16 +654,30 @@ testZcode(
     await session.click();
     await expect(screen.getByText("Saved the count.", { exact: true })).toBeVisible();
     await openSettings(screen, "Sessions");
+    await button(screen, "E2E machine").click();
     const zcode = collectionSwitch(screen, "ZCode");
     await expect(zcode).toBeChecked();
     await zcode.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
+    await button(screen, "E2E machine").click();
     await expect(zcode).not.toBeChecked();
+    await button(screen, "E2E clone machine").click();
     await expect(
       screen.getByRole("checkbox", { name: /ZCode sessions on E2E clone machine/ }),
     ).toBeChecked();
     await expect(collectionSwitch(screen, "OpenCode")).toBeChecked();
+    await button(screen, "E2E machine").click();
+    await button(screen, "All off for E2E machine").click();
+    await expect(button(screen, "All on for E2E machine")).toBeEnabled();
+    await button(screen, "E2E machine").click();
+    await expect(collectionSwitch(screen, "OpenCode")).not.toBeChecked();
+    await button(screen, "All on for E2E machine").click();
+    await expect(zcode).toBeChecked();
+    await expect(button(screen, "All off for E2E machine")).toBeEnabled();
+    await browser.reload();
+    await button(screen, "E2E machine").click();
+    await expect(zcode).toBeChecked();
   },
 );
 
@@ -687,11 +705,13 @@ testOwner(
       await expect(screen.getByText(/200 tokens/)).toBeVisible();
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");
+      await button(screen, "E2E machine").click();
       const grok = collectionSwitch(screen, "Grok Build");
       await expect(grok).toBeChecked();
       await grok.uncheck();
       await expect(screen.getByText("Saved")).toBeVisible();
       await browser.reload();
+      await button(screen, "E2E machine").click();
       await expect(grok).not.toBeChecked();
       await expect(collectionSwitch(screen, "DeepSeek")).toBeChecked();
     } finally {

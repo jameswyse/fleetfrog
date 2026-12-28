@@ -53,6 +53,7 @@ import type {
 
 export const orchard = "f036d74d-b741-4c46-a7ea-cf941322049a";
 export const workshop = "f036d74d-9bad-4101-9980-137910dc4934";
+export const server = "4fb1a9b0-0000-4000-8000-3f1c5a0a7d11";
 export const studio = "f5e72945-9dfe-4537-9617-cd0af1b41e7c";
 export const pumpSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01");
 export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02");
@@ -88,6 +89,7 @@ export const snapshot = {
   ],
   machines: [
     { machineId: studio, label: "Studio", features: { repositories: true, sessions: true } },
+    { machineId: server, label: "Server", features: { repositories: true, sessions: false } },
   ],
   repositories: [],
 };
@@ -558,6 +560,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
+      MergeProblems: answer("MergeProblems", Effect.succeed),
+      SeparateProblem: answer("SeparateProblem", Effect.succeed),
       CloseProblem: answer(
         "CloseProblem",
         Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
@@ -724,7 +728,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
           if (text === "orchard pump") {
             return {
               words: true,
-              sessions: items.filter((item) => item.session === pumpSession),
+              sessions: items
+                .filter((item) => item.session === pumpSession)
+                .map((item) => ({ ...item, machine: server })),
               before: null,
             };
           }

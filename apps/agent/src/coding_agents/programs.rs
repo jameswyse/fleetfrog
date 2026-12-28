@@ -16,7 +16,6 @@ const PNPM_TARGET: &str = "# cmd-shim-target=";
 const ZCODE_COMMAND: &str = "exec node \"";
 const ZCODE_APP: &str = "Applications/ZCode.app/Contents";
 const GROK_NPM_LAUNCHER: &str = "@xai-official/grok/bin/grok";
-const GROK_LAUNCHER: &str = ".grok/bin/grok";
 const APP_INFORMATION: &str = "Info.plist";
 const APP_VERSION: &str = "<key>CFBundleShortVersionString</key>";
 
@@ -136,14 +135,14 @@ fn behind_script(script: &Path) -> Option<PathBuf> {
     fs::canonicalize(script.parent()?.join(target)).ok()
 }
 
-fn behind_grok_npm_launcher(launcher: &Path, home: &Path) -> Option<PathBuf> {
+fn behind_grok_npm_launcher(launcher: &Path, grok_home: &Path) -> Option<PathBuf> {
     if !launcher.ends_with(GROK_NPM_LAUNCHER) {
         return None;
     }
 
     [
         launcher.with_file_name("grok-native"),
-        home.join(GROK_LAUNCHER),
+        grok_home.join("bin/grok"),
     ]
     .iter()
     .find_map(|program| fs::canonicalize(program).ok())
@@ -295,7 +294,7 @@ fn versioned(version: Option<String>) -> Option<Found> {
         .map(Found::Version)
 }
 
-pub fn find(tool: HistoryTool, folders: &[PathBuf], home: &Path) -> Found {
+pub fn find(tool: HistoryTool, folders: &[PathBuf], home: &Path, grok_home: &Path) -> Found {
     let Distribution {
         launcher,
         npm,
@@ -311,7 +310,7 @@ pub fn find(tool: HistoryTool, folders: &[PathBuf], home: &Path) -> Found {
         };
     };
     let entry = behind_script(&resolved).unwrap_or(resolved);
-    let entry = behind_grok_npm_launcher(&entry, home).unwrap_or(entry);
+    let entry = behind_grok_npm_launcher(&entry, grok_home).unwrap_or(entry);
 
     versioned(package_version(&entry, npm))
         .or_else(|| versioned(homebrew_version(&entry, homebrew)))
@@ -358,7 +357,12 @@ mod tests {
         }
 
         fn find(&self, tool: HistoryTool) -> Found {
-            find(tool, &[self.path("bin")], &self.path(""))
+            find(
+                tool,
+                &[self.path("bin")],
+                &self.path(""),
+                &self.path(".grok"),
+            )
         }
 
         fn version(&self, tool: HistoryTool) -> Option<String> {
