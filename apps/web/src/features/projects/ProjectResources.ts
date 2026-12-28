@@ -237,6 +237,8 @@ function directory(
             className: unclippedBody,
             listClass: "grid auto-rows-fr divide-y divide-line",
             rowClass: "h-full",
+            dragFrom: "handle",
+            scrollPage: true,
             revision: project.revision,
             disabled: blocked,
             heading: (moving) => [

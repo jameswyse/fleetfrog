@@ -74,6 +74,25 @@ const keepPageStill = Mount.make("KeepPageStill", {}, () =>
   ).pipe(Effect.as(Component.noop)),
 );
 
+const dragByHandle = Mount.make("DragByHandle", {}, (row: HTMLElement) =>
+  Effect.callback<typeof Component.noop>((_resume, signal) => {
+    row.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (
+          event.pointerType === "mouse" &&
+          event.button === 0 &&
+          event.target instanceof Element &&
+          !event.target.closest("[data-sortable-handle]")
+        ) {
+          event.stopPropagation();
+        }
+      },
+      { signal },
+    );
+  }),
+);
+
 export interface SortableRow<Id extends string, M, R> {
   readonly id: Id;
   readonly name: string;
@@ -87,6 +106,8 @@ export function SortableRows<Id extends string, M, R = never>(
     readonly className: string;
     readonly disabled?: boolean;
     readonly revision?: number;
+    readonly dragFrom?: "handle" | "row";
+    readonly scrollPage?: boolean;
     readonly listClass: string;
     readonly rowClass: string;
     readonly heading: (movingByHandle: string | null) => View.Children<M, R>;
@@ -97,6 +118,8 @@ export function SortableRows<Id extends string, M, R = never>(
   const ids = rows.map(({ id }) => id);
   const handleId = (id: Id) => (options.revision === undefined ? id : `${options.revision}:${id}`);
   const several = rows.length > 1;
+  const handleOnly = options.dragFrom === "handle";
+  const rowContent = handleOnly && several ? h.div.onMount(dragByHandle()) : h.div;
   const nameOf = (id: string) => rows.find((row) => handleId(row.id) === id)?.name ?? "";
   const handle = h.button.forward((node) => node.attr("style", undefined));
 
@@ -109,8 +132,7 @@ export function SortableRows<Id extends string, M, R = never>(
       return h.div.class(className).children(
         ...heading(moving !== undefined && !dragging ? nameOf(moving.id) : null),
         sortable
-          .list(h.ul)
-          .onMount(keepPageStill())
+          .list(options.scrollPage ? h.ul : h.ul.onMount(keepPageStill()))
           .class(
             listClass +
               (dragging
@@ -135,10 +157,11 @@ export function SortableRows<Id extends string, M, R = never>(
                       : "data-drop-position:before:absolute data-drop-position:before:inset-x-0 data-drop-position:before:z-20 data-drop-position:before:h-0.5 data-drop-position:before:bg-accent data-[drop-position=after]:before:-bottom-px data-[drop-position=before]:before:-top-px"),
                 )
                 .children(
-                  h.div
+                  rowContent
                     .class(
                       `flex items-center rounded-lg bg-surface ${liftedRow}${rowClass} ` +
-                        (several ? "cursor-grab ps-1 " : "ps-3 ") +
+                        (several ? "ps-1 " : "ps-3 ") +
+                        (several && !handleOnly ? "cursor-grab " : "") +
                         (dragging ? slidingRow + layout.content : ""),
                     )
                     .children(
