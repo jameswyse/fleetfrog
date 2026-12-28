@@ -78,6 +78,8 @@ Only admins can approve the actions above. Clients need **All projects** and **A
 
 With **Allow changing settings**, a client can ask you to change your password, link or unlink GitHub, show personal details, enable Library scripts or manage your clients. Check the client that asked and the access the other client will have. Only you can approve a sign-in or copy a new token. For OpenID Connect and Tailscale, follow the link to **Profile** and link the account there.
 
+Admins can also let a client with **All projects** and **Allow changing settings** ask to manage users, configure sign-in, pair machines or start or stop session collection. Enter passwords and client secrets on the approval page. Copy pairing commands there too. To enable OpenID Connect or change who can sign in, the admin signs in through the provider from the approval page. To grant admin access or change an admin's email, use **Settings** yourself.
+
 With **Allow editing projects and saving to the Library**, a client can ask you to confirm a result. Check the claim before you approve it.
 
 A client with the same permission can also ask you to delete your own data for good. These requests skip the Trash.
@@ -114,7 +116,7 @@ Ask in your own words, such as:
 - "Which repos have changes I haven't committed?"
 - "Which worktrees take up the most space on this machine, and which can go?"
 
-Session search matches an exact phrase, so a word or two that someone probably used works better than a description.
+Session search tries the exact phrase first. If nothing matches, it looks for all the words in any order in one entry. Use up to eight words, including one of at least three letters or digits.
 
 ## Tools
 
@@ -128,7 +130,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
-| `problems-report`, `problems-list`, `problems-fix`                               | Report, list and fix problems                                     |
+| `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
 | `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly         |
 | `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls              |

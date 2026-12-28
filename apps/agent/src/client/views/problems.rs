@@ -26,6 +26,17 @@ pub struct Problem {
     came_back: bool,
     reported_at: Option<Utc>,
     closing: Option<Closing>,
+    #[serde(default)]
+    merged: Vec<Duplicate>,
+}
+
+#[derive(Deserialize)]
+struct Duplicate {
+    title: String,
+    workaround: Option<String>,
+    cost: Option<String>,
+    status: String,
+    closing: Option<Closing>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +73,7 @@ pub fn brief(page: &mut Page, problem: &Problem) {
         });
     page.facts(4, &[&reports, &seen, back], None);
     page.prose(4, Tone::Quiet, &workaround, Some(2));
+    duplicates(page, problem);
 }
 
 fn full(page: &mut Page, problem: &Problem) {
@@ -85,6 +97,35 @@ fn full(page: &mut Page, problem: &Problem) {
         workaround.unwrap_or("No workaround yet."),
         None,
     );
+    duplicates(page, problem);
+}
+
+fn duplicates(page: &mut Page, problem: &Problem) {
+    for duplicate in &problem.merged {
+        page.prose(
+            4,
+            Tone::Quiet,
+            &format!(
+                "Merged ({}): {}",
+                duplicate.status,
+                one_line(&duplicate.title)
+            ),
+            None,
+        );
+        if let Some(cost) = &duplicate.cost {
+            page.prose(6, Tone::Quiet, &format!("Cost: {}", one_line(cost)), None);
+        }
+        if let Some(note) = duplicate
+            .closing
+            .as_ref()
+            .and_then(|closing| closing.note.as_deref())
+        {
+            page.prose(6, Tone::Quiet, note, None);
+        }
+        if let Some(text) = &duplicate.workaround {
+            page.prose(6, Tone::Plain, text, None);
+        }
+    }
 }
 
 pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
@@ -162,6 +203,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 if let Some(note) = note {
                     page.prose(4, Tone::Quiet, note, Some(2));
                 }
+                duplicates(page, problem);
             }
         }
     }
@@ -176,6 +218,12 @@ pub fn reported(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     } else {
         "Reported. Agents working on the project will see it."
     });
+    Some(())
+}
+
+pub fn merged(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    answer["into"].as_str()?;
+    page.title("Merged the problems. Both IDs still work.");
     Some(())
 }
 

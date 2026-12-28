@@ -16,6 +16,7 @@ import { SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { machineSettings } from "../approvals/adminSettings.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
 import { askForDeletion, PersonalDeletion, readDeletion } from "../approvals/personalDeletions.ts";
 import { emptiesSooner, settingSeen } from "../approvals/reviewAutomaticEmptying.ts";
@@ -26,6 +27,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { readingsFrom as githubReadingsFrom, GithubReadings } from "../github/githubReadings.ts";
 import { githubStatus } from "../github/githubStatus.ts";
 import { GithubStore, saveIgnoredOwners, type GithubSettings } from "../github/githubStore.ts";
+import { collectionCounts } from "../history/manageHistory.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -134,25 +136,6 @@ const requireSettings = Effect.fnUntraced(function* (area: Area) {
   return caller;
 });
 
-function machineSettings(machine: MachineRecord) {
-  const { id, customName, customIcon, purpose, links, diskFigure, groupId } = machine;
-  const { archiveFolder, features, sshName } = machine;
-
-  return {
-    machineId: id,
-    name: machineLabel(machine),
-    customName,
-    sshName,
-    customIcon,
-    purpose,
-    links,
-    diskFigure,
-    groupId,
-    archiveFolder,
-    repos: features.repositories,
-  };
-}
-
 const ownAreas: readonly Area[] = ["repos", "clients", "preferences", "account"];
 
 const member = (machine: MachineRecord) => ({
@@ -226,6 +209,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
       }
 
       switch (area) {
+        case "users":
+        case "sign-in":
+        case "pairing":
+          return yield* review.admin.read(area, owner);
         case "clients":
         case "preferences":
         case "account":
@@ -254,7 +241,25 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return yield* invalid("Choose a machine ID from the machines area.");
           }
 
-          return settingsPage(area, machineSettings(found));
+          const current = machineSettings(found);
+          const caller = yield* CurrentCaller;
+
+          const counts = yield* caller.history.pipe(
+            Effect.flatMap((projects) =>
+              projects === "all"
+                ? collectionCounts(owner).pipe(
+                    Effect.map((rows) => rows.find((entry) => entry.machine === found.id)?.counts),
+                  )
+                : Effect.undefined,
+            ),
+            Effect.catchTag("Denied", () => Effect.undefined),
+          );
+
+          return settingsPage(
+            area,
+            { ...current, ...(counts && { counts }) },
+            revisionOf(area, current),
+          );
         }
 
         case "machine-groups":
@@ -456,6 +461,24 @@ export const ActionHandlers = ActionRpcs.toLayer(
               return yield* sql.afterCommit(notices.publish(owner, ["preferences"]));
             }),
           );
+        case "DisableGravatar":
+        case "SetProviderIcon":
+          return yield* review.admin.direct(action, revision, caller, note);
+        case "CreateUser":
+        case "UpdateUser":
+        case "DemoteUser":
+        case "SetUserPassword":
+        case "UnlinkTailscale":
+        case "DeleteUser":
+        case "EnableTailscale":
+        case "EnablePasswords":
+        case "DisableSignIn":
+        case "SetOidcSettings":
+        case "EnableGravatar":
+        case "PairMachine":
+        case "ReconnectMachine":
+        case "SetMachineSessions":
+        case "SetSessionCollection":
         case "CreateToken":
         case "UpdateClient":
         case "RevokeClient":

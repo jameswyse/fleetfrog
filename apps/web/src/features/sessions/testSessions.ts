@@ -558,6 +558,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
+      MergeProblems: answer("MergeProblems", Effect.succeed),
+      SeparateProblem: answer("SeparateProblem", Effect.succeed),
       CloseProblem: answer(
         "CloseProblem",
         Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
@@ -721,10 +723,19 @@ export const makeTestHub = Effect.fnUntraced(function* (
             return { sessions: [], before: `${searchedTo}/${pumpSession}`, searchedTo };
           }
 
+          if (text === "orchard pump") {
+            return {
+              words: true,
+              sessions: items.filter((item) => item.session === pumpSession),
+              before: null,
+            };
+          }
+
           if (text !== undefined) {
             const match = { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" };
 
             return {
+              ...(text === "order sent." && { words: true }),
               sessions: items.filter(isMatched).map((item) => ({ ...item, match })),
               before: null,
             };

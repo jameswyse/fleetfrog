@@ -456,6 +456,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     };
   }
 
+  if (action === "ChangeSettings" && outcome._tag === "Failed") {
+    return {
+      title: "The account couldn’t be deleted",
+      lead: outcome.message,
+      text: "Check Users before you try again.",
+      trash: false,
+    };
+  }
+
   if (done > 0 && kept > 0) {
     const { summary, detail } = describeOutcome(outcome);
 

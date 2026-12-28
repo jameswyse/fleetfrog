@@ -1,4 +1,4 @@
-import { hasPhrase } from "./searchText.ts";
+import { hasText } from "./searchText.ts";
 import {
   afterWrappedWords,
   beforeOwnWords,
@@ -12,6 +12,7 @@ import type { SqlClient, Statement } from "effect/sql";
 
 import type { Speaker } from "@fleetfrog/protocol/domain/history";
 
+import type { SearchTerms } from "./searchText.ts";
 import type { HistoryReader } from "./visibleHistory.ts";
 
 type Sql = SqlClient.SqlClient;
@@ -34,7 +35,12 @@ export function saidByAnyone(sql: Sql): Said {
   };
 }
 
-export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, text: string): Said {
+export function saidBy(
+  sql: Sql,
+  { owner }: HistoryReader,
+  speaker: Speaker,
+  text: SearchTerms,
+): Said {
   const fromOwnWords = (body: Statement.Fragment) =>
     sql`regexp_replace(${body},${beforeOwnWords},'')`;
 
@@ -58,8 +64,8 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
       and own.owner=${sql(event)}.owner and own.session=${sql(event)}.session)`;
 
     const matchingPrompt = (sent: Statement.Fragment) =>
-      sql`case when ${sql(event)}.prompt and ${hasPhrase(sql, body, text)}
-        then ${hasPhrase(sql, ownWords(body), text)} and ${sent} else false end`;
+      sql`case when ${sql(event)}.prompt and ${hasText(sql, body, text)}
+        then ${hasText(sql, ownWords(body), text)} and ${sent} else false end`;
 
     switch (speaker) {
       case "person":

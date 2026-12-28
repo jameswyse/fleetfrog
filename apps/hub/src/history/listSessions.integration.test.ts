@@ -412,14 +412,19 @@ test(
   "a slow search stops early, says how far back it got and finds the rest from there",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { record, database, account } = yield* sessionLibrary;
+      const {
+        record,
+        database,
+        account,
+        reader: { client },
+      } = yield* sessionLibrary;
 
       const quiet = Array.makeBy(320, () => ({
         at: "2026-09-05T00:00:00Z",
         events: [say("Prune")],
       }));
 
-      const [newest] = yield* record([{ at: "2026-09-09T00:00:00Z", events: [say("Valve")] }]);
+      const [newest] = yield* record([{ at: "2026-09-09T00:00:00Z", events: [say("Valve pump")] }]);
       yield* record(quiet);
       const [oldest] = yield* record([{ at: "2026-09-01T00:00:00Z", events: [say("Valve")] }]);
       const reader = { owner: account, projects: "all" } as const;
@@ -466,6 +471,13 @@ test(
       }
 
       assert.equal(yield* slowly(readSessionCounts(reader, { text })), null);
+
+      const reordered = { text: "pump valve" };
+      const paused = yield* slowly(searchHistory(reader, reordered));
+      assert(paused.before);
+      assert.deepEqual(paused.hits, []);
+      const resumed = yield* client("Search", { ...reordered, before: paused.before });
+      assert.match(resumed.hits, [{ session: newest }]);
     }),
   ),
 );
@@ -1285,6 +1297,57 @@ test(
           .slice(0, historyPageSize)
           .map((session) => ({ session })),
       });
+    }),
+  ),
+);
+
+test(
+  "a phrase outside the reader's projects doesn't hide separate words in a single message",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, project, otherProject, limitReader } = yield* sessionLibrary;
+      const text = "pump 50%";
+
+      const [older, newer, exact] = yield* record([
+        { at: "2026-09-01T00:00:00Z", events: [say("50% of the pump")] },
+        { at: "2026-09-02T00:00:00Z", events: [say("🌱 50% PUMP")] },
+        { project: otherProject, events: [say(text)] },
+        { events: [say("50%"), say("pump"), say("500 pump")] },
+      ]);
+
+      assert(newer && exact);
+
+      const filtered = yield* reader.client("Sessions", { text, projects: [project] });
+      assert(filtered.words);
+      assert.equal(filtered.sessions.length, 2);
+      assert.match((yield* reader.client("Search", { text })).hits, [{ session: exact }]);
+      assert.match((yield* reader.client("Sessions", { text })).sessions, [{ session: exact }]);
+      yield* limitReader([project]);
+
+      const first = yield* reader.client("Sessions", { text, limit: 1 });
+      assert.match(first.sessions, [
+        { session: newer, match: { offset: 6, word: "pump", snippet: "🌱 50% PUMP" } },
+      ]);
+      assert(first.before);
+      const next = yield* reader.client("Sessions", { text, before: first.before });
+      assert.match(next, { sessions: [{ session: older }], before: null });
+      assert.match(yield* reader.client("SessionCounts", { text }), [{ project, sessions: 2 }]);
+
+      const search = { text, saidBy: "agent", limit: 1 } as const;
+      const page = yield* reader.client("Search", search);
+      assert.match(page.hits, [{ session: newer, offset: 6, word: "pump" }]);
+      assert(page.before);
+      assert.match(yield* reader.client("Search", { ...search, before: page.before }), {
+        hits: [{ session: older, offset: 11 }],
+        before: null,
+      });
+      assert.match(yield* reader.client("Search", { text, session: older }), {
+        hits: [{ ordinal: 1, offset: 11 }],
+      });
+      assert.deepEqual(yield* reader.client("SessionMatches", { text, session: older }), [
+        { ordinal: 1, offset: 11, length: 4 },
+      ]);
+      assert.deepEqual((yield* reader.client("Search", { text, saidBy: "person" })).hits, []);
     }),
   ),
 );

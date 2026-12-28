@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Effect, Redacted, Schema, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { AdminSetting } from "@fleetfrog/protocol/dashboard/adminSettings";
 import { BackupSettings } from "@fleetfrog/protocol/domain/backup";
 import { GithubToken } from "@fleetfrog/protocol/domain/github";
 import { NewSandboxConnection } from "@fleetfrog/protocol/domain/sandbox";
@@ -22,17 +23,20 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { readAccount } from "../github/githubApi.ts";
 import { manageRecord } from "../projects/projectRecords.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
+import { prepareAdminSetting } from "./prepareAdminSetting.ts";
 import { rejectSetting } from "./reviewSettings.ts";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 import type { ApprovalInput } from "@fleetfrog/protocol/dashboard/settingApproval";
 
+import type { ProviderApproval } from "../auth/oidcSignIn.ts";
 import type { Owner } from "../client/clientAuthenticationLive.ts";
 import type { RecordChange } from "../settings/changeSettings.ts";
 
 const invalid = () => rejectSetting("Check the credential and its permissions, then try again.");
 
 export const prepareSetting = Effect.gen(function* () {
+  const admin = yield* prepareAdminSetting;
   const preferences = yield* PreferencesStore;
   const users = yield* UserStore;
   const preparePassword = yield* preparePasswordChange;
@@ -50,9 +54,14 @@ export const prepareSetting = Effect.gen(function* () {
     findings: Extract<ApprovalFindings, { _tag: "ChangeSettings" }>,
     input: ApprovalInput,
     record: RecordChange<never>,
+    approval: ProviderApproval,
   ) {
     const { owner } = caller;
     const { change } = findings;
+
+    if (Schema.is(AdminSetting)(change)) {
+      return yield* admin(caller, change, findings.login, input, record, approval);
+    }
 
     const notify = (topic: "clients" | "preferences") =>
       sql.afterCommit(notices.publish(owner, [topic]));

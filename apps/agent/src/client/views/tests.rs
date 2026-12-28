@@ -284,6 +284,16 @@ fn projects_that_share_a_name_keep_their_own_problems() {
 }
 
 #[test]
+fn a_search_for_separate_words_keeps_the_matching_word_on_screen() {
+    let answer = json!({"hits": [{
+        "session": "s", "ordinal": 1, "tool": "codex", "kind": "assistant",
+        "snippet": format!("{}PUMP by the pond", "start ".repeat(13)), "word": "pump"
+    }]});
+    let shown = at(60, "sessions-search", &answer, json!({"text": "pump pond"}));
+    assert!(shown.contains("PUMP by the pond"), "{shown}");
+}
+
+#[test]
 fn a_search_that_paused_does_not_say_nothing_matches() {
     for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
         let answer = json!({list: [], "before": "1/a"});
