@@ -85,7 +85,7 @@ export const AboutPage = Html.component({
                 ? [{ name: "People", value: installation && String(installation.people) }]
                 : []),
               {
-                name: "Installed",
+                name: "First installed",
                 value: installation && dateOnly.format(DateTime.toDate(installation.installedAt)),
               },
               { name: "PostgreSQL", value: installation?.postgresVersion },

@@ -54,14 +54,19 @@ test(
       assert.deepEqual(about.facts(), [
         "Machines",
         "People",
-        "Installed",
+        "First installed",
         "PostgreSQL",
         "Database size",
       ]);
 
       const open = yield* openAbout("Open");
       yield* open.answer(Exit.succeed({ ...installation, people: null }));
-      assert.deepEqual(open.facts(), ["Machines", "Installed", "PostgreSQL", "Database size"]);
+      assert.deepEqual(open.facts(), [
+        "Machines",
+        "First installed",
+        "PostgreSQL",
+        "Database size",
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
