@@ -1,15 +1,5 @@
 import { NodeHttpClient, NodeServices } from "@effect/platform-node";
-import {
-  DateTime,
-  Deferred,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Option,
-  Predicate,
-  Stream,
-} from "effect";
+import { DateTime, Effect, Fiber, FileSystem, Layer, Option, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -250,18 +240,8 @@ test(
   "a hub that was killed during a backup removes what it had uploaded and tells only admins",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        backups,
-        dashboard,
-        headers,
-        location,
-        keys,
-        unfinishedUploads,
-        save,
-        signIn,
-        status,
-        sql,
-      } = yield* setup;
+      const { backups, checkAlerts, location, keys, unfinishedUploads, save, status, sql } =
+        yield* setup;
 
       const halfADayFromNow = DateTime.add(yield* DateTime.now, { hours: 12 });
       yield* save({ hour: DateTime.getPartUtc(halfADayFromNow, "hour"), timeZone: "UTC" });
@@ -283,17 +263,6 @@ test(
       })}`;
       assert.equal(yield* unfinishedUploads, 1);
 
-      const watching = yield* Deferred.make<void>();
-
-      const shownOnAnOpenPage = yield* dashboard.WatchFleet(undefined, { headers }).pipe(
-        Stream.map(({ failedBackup }) => failedBackup),
-        Stream.tap(() => Deferred.succeed(watching, undefined)),
-        Stream.filter(Predicate.isNotNull),
-        Stream.runHead,
-        Effect.forkChild,
-      );
-
-      yield* Deferred.await(watching);
       yield* Effect.forkScoped(backups.keepBackingUp);
 
       const { failed, next } = yield* status.pipe(
@@ -306,13 +275,14 @@ test(
       assert.equal(yield* unfinishedUploads, 0);
       assert.deepEqual(yield* keys, []);
 
-      assert.deepEqual(yield* Fiber.join(shownOnAnOpenPage), Option.some(failed));
-
-      const [visitor] = yield* dashboard
-        .WatchFleet(undefined, { headers: { cookie: yield* signIn("visitor", "user") } })
-        .pipe(Stream.take(1), Stream.runCollect);
-
-      assert.equal(visitor?.failedBackup, null);
+      assert.match(yield* checkAlerts(), [
+        {
+          condition: "backup-failed",
+          title: "Backup to the bucket failed",
+          detail: failed.reason,
+          startedAt: failed.at,
+        },
+      ]);
     }),
   ),
 );

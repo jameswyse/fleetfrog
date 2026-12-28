@@ -1,7 +1,5 @@
 import { plural } from "#/ui/plural.ts";
-import { diskUsedBytes, shownDisk } from "@fleetfrog/protocol/domain/disk";
-
-import { diskLabel } from "./diskNames.ts";
+import { diskLabel, diskUsedBytes, shownDisk } from "@fleetfrog/protocol/domain/disk";
 
 import type { Disk, ShownDisk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";

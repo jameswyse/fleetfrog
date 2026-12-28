@@ -146,24 +146,27 @@ const setUp = Effect.fnUntraced(function* (
 });
 
 test(
-  "GitHub hears nothing until a dashboard opens, then every two minutes while it stays open",
+  "GitHub is read hourly, and every two minutes while a dashboard is open",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, requests, settled } = yield* setUp(["orchard/pump"]);
-      yield* TestClock.adjust("1 day");
-      assert.equal(requests.length, 0);
-
-      const dashboard = yield* open;
       yield* settled(1);
-      yield* TestClock.adjust("119 seconds");
+      yield* TestClock.adjust("59 minutes");
       assert.equal(requests.length, 1);
 
-      yield* TestClock.adjust("1 second");
+      const dashboard = yield* open;
       yield* settled(2);
+      yield* TestClock.adjust("119 seconds");
+      assert.equal(requests.length, 2);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled(3);
 
       yield* Fiber.interrupt(dashboard);
-      yield* TestClock.adjust("1 day");
-      assert.equal(requests.length, 2);
+      yield* TestClock.adjust("1 hour");
+      assert.equal(requests.length, 3);
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(4);
     }),
   ),
 );
@@ -289,6 +292,36 @@ test(
       assert.deepEqual(yield* numbers("orchard/gate"), [1]);
       assert.deepEqual(yield* numbers("orchard/pump"), [3]);
       assert.deepEqual(yield* reading("orchard/gate"), first);
+    }),
+  ),
+);
+
+test(
+  "each token records whether GitHub last answered it, so one failing owner stands out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, requests, settled } = yield* setUp(
+        ["orchard/pump", "meadow/hive"],
+        [connected("orchard"), connected("meadow")],
+      );
+
+      const answering = (count: number) =>
+        settled(count).pipe(Effect.map((latest) => Object.fromEntries(latest.answering ?? [])));
+
+      assert.deepEqual(yield* answering(2), {
+        github_pat_orchard: true,
+        github_pat_meadow: true,
+      });
+
+      answerReadsWith((asked) =>
+        asked.includes("meadow/hive") ? new Response("", { status: 502 }) : null,
+      );
+      const before = requests.length;
+      yield* TestClock.adjust("65 minutes");
+      assert.deepEqual(yield* answering(before + 2), {
+        github_pat_orchard: true,
+        github_pat_meadow: false,
+      });
     }),
   ),
 );

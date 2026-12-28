@@ -10,10 +10,13 @@ import {
   mainGit,
   repository,
 } from "../actions/testActionTargets.ts";
+import { testAlert } from "../alerts/testAlerts.ts";
 import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
 import { countPassing, currentReadings, describeFleet, fleetSections } from "./fleetView.ts";
 import { at, cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
+import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
+import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -38,11 +41,12 @@ const everything = { selection: null, search: "", filters: [] } as const;
 function shown(
   machines: ReadonlyArray<Machine>,
   options: Partial<Parameters<typeof fleetSections>[2]> & Partial<FleetView> = {},
+  alerts: ReadonlyArray<ActiveAlert> = [],
 ) {
   const { selection, search, filters, ...view } = { ...everything, ...options };
   const value: Fleet = { ...fleet, groups: [cloud, homelab], machines };
 
-  return fleetSections(value, describeFleet({ fleet: value, receivedAt: at }), {
+  return fleetSections(value, describeFleet({ fleet: value, receivedAt: at }, alerts), {
     selection,
     search,
     filters,
@@ -77,7 +81,7 @@ test("a filter counts only the machines in the chosen group that match the searc
   const value: Fleet = { ...fleet, groups: [homelab], machines: [laptop, nas, spare] };
 
   const counts = (selection: typeof homelab.id | null, search: string) => {
-    const count = countPassing(value, describeFleet({ fleet: value, receivedAt: at }), {
+    const count = countPassing(value, describeFleet({ fleet: value, receivedAt: at }, []), {
       selection,
       search,
     });
@@ -128,16 +132,7 @@ test("a reading from before a machine disconnected doesn't count as current", ()
   );
 });
 
-test("running coding agents do not put the machine in Needs attention", () => {
-  const busy = named(1, "work", { usage: { ...usage, runningCodingAgents: 8 } });
-
-  assert.deepEqual(
-    shown([busy], { grouped: false, filters: ["attention"] }).flatMap(([, found]) => found),
-    [],
-  );
-});
-
-test("a nearly full home filesystem needs attention even when its thin pool has room", () => {
+test("a home filesystem is nearly full even when its thin pool has room", () => {
   const pool = {
     name: "vg/store",
     holdsHome: false,
@@ -162,44 +157,30 @@ test("a nearly full home filesystem needs attention even when its thin pool has 
   assert.equal(currentReadings({ ...computer, diskFigure: { _tag: "FullestDisk" } }).disk, 0.95);
 });
 
-test("a disk at 90% needs attention beside a large empty one, and that filter combines with online and offline", () => {
-  const disk = (freeBytes: number) => ({
-    usage: {
-      ...usage,
-      disks: [
-        { name: "/", holdsHome: true, totalBytes: 100, freeBytes, purgeableBytes: 0 },
-        { name: "crates", holdsHome: false, totalBytes: 9000, freeBytes: 9000, purgeableBytes: 0 },
-      ],
-    },
-  });
+test("Needs attention shows the machines with an alert, and combines with online and offline", () => {
+  const full = named(3, "full");
+  const quiet = named(4, "quiet");
+  const failed = named(5, "failed", { connection: offline.connection });
 
-  const full = named(3, "full", disk(10));
-  const roomy = named(4, "roomy", disk(11));
-
-  const failed = named(5, "failed", {
-    connection: offline.connection,
-    update: {
-      _tag: "Failed",
-      version: "1.1.0",
-      failures: 1,
-      message: "Disk full",
-      at: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
-    },
-  });
+  const alerts = [
+    testAlert(1, { machineId: full.id }),
+    testAlert(2, { machineId: failed.id, condition: "agent-update-failed", level: "critical" }),
+    testAlert(3, { condition: "backup-failed" }),
+  ];
 
   const names = (filters: ReadonlyArray<"online" | "offline" | "attention">) =>
-    shown([full, roomy, failed], { grouped: false, filters }).flatMap(([, found]) => found);
+    shown([full, quiet, failed], { grouped: false, filters }, alerts).flatMap(([, found]) => found);
 
   assert.deepEqual(names(["attention"]), ["full", "failed"]);
   assert.deepEqual(names(["attention", "online"]), ["full"]);
-  assert.deepEqual(names(["online", "offline"]), ["full", "roomy", "failed"]);
+  assert.deepEqual(names(["online", "offline"]), ["full", "quiet", "failed"]);
 });
 
 test("the choice for machines without a group appears only when there are some", () => {
   const labels = (machines: ReadonlyArray<Machine>) => {
     const value = { ...fleet, groups: [homelab], machines };
 
-    return groupChoices(value.groups, describeFleet({ fleet: value, receivedAt: at }), {
+    return groupChoices(value.groups, describeFleet({ fleet: value, receivedAt: at }, []), {
       hideEmptyGroups: false,
       others: "Other machines",
     }).map(({ label, count }) => [label, count]);
@@ -220,23 +201,26 @@ test("a repository with commits on GitHub that haven't been fetched counts as on
   const checkout = checkoutWith(mainGit);
   assert(checkout.github);
 
-  const [described] = describeFleet({
-    receivedAt: at,
-    fleet: {
-      ...fleet,
-      repositories: [
-        {
-          ...repository,
-          checkouts: [
-            {
-              machineId: machine.id,
-              checkout: { ...checkout, github: { ...checkout.github, remoteSha: "newer-sha" } },
-            },
-          ],
-        },
-      ],
+  const [described] = describeFleet(
+    {
+      receivedAt: at,
+      fleet: {
+        ...fleet,
+        repositories: [
+          {
+            ...repository,
+            checkouts: [
+              {
+                machineId: machine.id,
+                checkout: { ...checkout, github: { ...checkout.github, remoteSha: "newer-sha" } },
+              },
+            ],
+          },
+        ],
+      },
     },
-  });
+    [],
+  );
 
   assert.equal(described?.repositories.toPull, 1);
 });
@@ -244,55 +228,64 @@ test("a repository with commits on GitHub that haven't been fetched counts as on
 test("commits waiting in a worktree count as something to push", () => {
   const upstream = { name: "origin/feature", ahead: 2, behind: 0, gone: false };
 
-  const [described] = describeFleet({
-    receivedAt: at,
-    fleet: {
-      ...fleet,
-      repositories: [
-        {
-          ...repository,
-          checkouts: [
-            { machineId: machine.id, checkout: checkoutWith(mainGit) },
-            {
-              machineId: machine.id,
-              checkout: {
-                ...featureCheckout,
-                status: {
-                  _tag: "Read",
-                  git: { ...mainGit, head: { _tag: "Branch", name: "feature", upstream } },
+  const [described] = describeFleet(
+    {
+      receivedAt: at,
+      fleet: {
+        ...fleet,
+        repositories: [
+          {
+            ...repository,
+            checkouts: [
+              { machineId: machine.id, checkout: checkoutWith(mainGit) },
+              {
+                machineId: machine.id,
+                checkout: {
+                  ...featureCheckout,
+                  status: {
+                    _tag: "Read",
+                    git: { ...mainGit, head: { _tag: "Branch", name: "feature", upstream } },
+                  },
                 },
               },
-            },
-          ],
-        },
-      ],
+            ],
+          },
+        ],
+      },
     },
-  });
+    [],
+  );
 
   assert.equal(described?.repositories.toPush, 1);
   assert.equal(described?.repositories.toPull, 0);
 });
 
-test("Git state and enough purgeable space leave the machine out of Needs attention", () => {
-  const disk = { name: "/", holdsHome: true, totalBytes: 100, freeBytes: 1, purgeableBytes: 10 };
-  const item = { ...machine, usage: { ...usage, disks: [disk] } };
-
-  const [described] = describeFleet({
-    receivedAt: at,
-    fleet: {
-      ...fleet,
-      machines: [item],
-      repositories: [
-        {
-          ...repository,
-          checkouts: [
-            { machineId: machine.id, checkout: checkoutWith({ ...mainGit, operation: "rebase" }) },
-          ],
+test("purgeable space and a large disk with room to spare aren't nearly full", () => {
+  const names = (...disks: ReadonlyArray<Partial<Disk>>) =>
+    currentReadings(
+      named(1, "work", {
+        usage: {
+          ...usage,
+          disks: disks.map((disk, index) => ({
+            name: `disk ${index}`,
+            holdsHome: false,
+            totalBytes: 100e9,
+            freeBytes: 50e9,
+            purgeableBytes: 0,
+            ...disk,
+          })),
         },
-      ],
-    },
-  });
+      }),
+    ).nearlyFullDisks.map(({ name }) => name);
 
-  assert.equal(described?.repositories.problems, 1);
-  assert.equal(described?.needsAttention, false);
+  assert.deepEqual(
+    names(
+      { freeBytes: 10e9 },
+      { freeBytes: 1e9, purgeableBytes: 10e9 },
+      { totalBytes: 4e12, freeBytes: 200e9 },
+      { totalBytes: 4e12, freeBytes: 99e9 },
+      { totalBytes: 20e12, freeBytes: 600e9 },
+    ),
+    ["disk 0", "disk 3", "disk 4"],
+  );
 });

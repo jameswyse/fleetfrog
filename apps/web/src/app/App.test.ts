@@ -14,6 +14,7 @@ import {
   machine,
   repository,
 } from "#/features/actions/testActionTargets.ts";
+import { LiveAlerts } from "#/features/alerts/liveAlerts.ts";
 import { saveFolder } from "#/features/fleet/CreateFolder.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
 import { SaveText } from "#/features/library/editing/SaveText.ts";
@@ -129,6 +130,7 @@ const dashboard = Effect.fnUntraced(function* (
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
     LoadedPreferences.toLayer(() => SubscriptionRef.changes(preferences)),
     LiveFleet.toLayer(() => SubscriptionRef.changes(hubState)),
+    LiveAlerts.toLayer(() => Stream.make([])),
     MachineIcons.toLayer(() => Stream.never),
     LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
     DashboardVersion.toLayer(() => Stream.never),

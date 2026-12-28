@@ -256,7 +256,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     memoryUsedGiB: 19,
     disks: [
       { name: "rpool", totalGiB: 225, freeGiB: 126 },
-      { name: "backups", totalGiB: 1862, freeGiB: 121, growthGiBPerDay: 4.6 },
+      { name: "backups", totalGiB: 1862, freeGiB: 84, growthGiBPerDay: 4.6 },
       { name: "tank", totalGiB: 21_600, freeGiB: 8440 },
     ],
     load: 0.9,

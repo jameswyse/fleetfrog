@@ -1,0 +1,92 @@
+import { DateTime } from "effect";
+
+import type { ActiveAlert, AlertId } from "@fleetfrog/protocol/domain/alert";
+
+import type { AlertAnswer, AlertWording, HoldingAnswer } from "./alertAnswer.ts";
+
+export interface OpenAlert extends ActiveAlert {
+  readonly subject: string;
+}
+
+export interface AlertChanges {
+  readonly started: ReadonlyArray<HoldingAnswer & { readonly startedAt: DateTime.Utc }>;
+  readonly reworded: ReadonlyArray<AlertWording & { readonly id: AlertId }>;
+  readonly ended: ReadonlyArray<{
+    readonly id: AlertId;
+    readonly because: "cleared" | "removed";
+  }>;
+  readonly pending: ReadonlyMap<string, DateTime.Utc>;
+}
+
+const keyOf = ({ condition, subject }: { readonly condition: string; readonly subject: string }) =>
+  JSON.stringify([condition, subject]);
+
+const sameWording = (left: AlertWording, right: AlertWording) =>
+  left.title === right.title &&
+  left.detail === right.detail &&
+  left.path === right.path &&
+  left.machineId === right.machineId;
+
+export function alertChanges(
+  answers: ReadonlyArray<AlertAnswer>,
+  {
+    open,
+    pending,
+    now,
+  }: {
+    readonly open: ReadonlyArray<OpenAlert>;
+    readonly pending: AlertChanges["pending"];
+    readonly now: DateTime.Utc;
+  },
+): AlertChanges {
+  const openByKey = new Map(open.map((alert) => [keyOf(alert), alert]));
+  const answered = new Set<string>();
+  const started: Array<AlertChanges["started"][number]> = [];
+  const reworded: Array<AlertChanges["reworded"][number]> = [];
+  const ended: Array<AlertChanges["ended"][number]> = [];
+  const stillPending = new Map<string, DateTime.Utc>();
+
+  for (const answer of answers) {
+    const key = keyOf(answer);
+    const current = openByKey.get(key);
+    const firstHeld = pending.get(key);
+    answered.add(key);
+
+    if (answer.state !== "holds") {
+      if (answer.state === "clear") {
+        ended.push(
+          ...(current === undefined ? [] : [{ id: current.id, because: "cleared" as const }]),
+        );
+      } else if (firstHeld !== undefined) {
+        stillPending.set(key, firstHeld);
+      }
+
+      continue;
+    }
+
+    if (current !== undefined) {
+      if (!sameWording(current, answer)) {
+        const { title, detail, path, machineId } = answer;
+        reworded.push({ id: current.id, title, detail, path, machineId });
+      }
+
+      continue;
+    }
+
+    const startedAt = DateTime.min(answer.since ?? firstHeld ?? now, now);
+
+    if (DateTime.isLessThanOrEqualTo(DateTime.addDuration(startedAt, answer.after), now)) {
+      started.push({ ...answer, startedAt });
+    } else {
+      stillPending.set(key, startedAt);
+    }
+  }
+
+  for (const [key, { id }] of openByKey) {
+    if (!answered.has(key)) {
+      ended.push({ id, because: "removed" });
+    }
+  }
+
+  return { started, reworded, ended, pending: stillPending };
+}

@@ -13,12 +13,12 @@ import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { testAlert } from "../alerts/testAlerts.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { usageCosting } from "../usage/testUsage.ts";
 import { FleetPage, FleetRoute } from "./FleetPage.ts";
 import { sandboxGroup } from "./sandboxGroup.ts";
 import {
-  at,
   cloud,
   controlledHub,
   fleet,
@@ -26,12 +26,12 @@ import {
   live,
   machine,
   offline,
-  tailscaleDevice,
   takeRequest,
   testPreferences,
 } from "./testFleet.ts";
 import { boat, boatReading, compost, exeDev, onlyBoat } from "./testSandboxes.ts";
 
+import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 import type { CloudSandboxesStatus } from "@fleetfrog/protocol/domain/sandbox";
@@ -101,6 +101,7 @@ const withFleet = <A, E, R>(
     costsFail = false,
     shown = grouped,
     sandboxes = { connected: [], before: null },
+    alerts = [],
   }: {
     readonly route?: typeof FleetRoute.Type;
     readonly owner?: string | null;
@@ -109,6 +110,7 @@ const withFleet = <A, E, R>(
     readonly costsFail?: boolean;
     readonly shown?: Fleet;
     readonly sandboxes?: CloudSandboxesStatus | typeof notAdmin;
+    readonly alerts?: ReadonlyArray<ActiveAlert>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -127,6 +129,7 @@ const withFleet = <A, E, R>(
     }
 
     yield* SubscriptionRef.set(dashboard.state, live(shown));
+    yield* SubscriptionRef.set(dashboard.alerts, alerts);
 
     const history = Router.memoryHistory(AppRoute.print(route));
 
@@ -332,6 +335,9 @@ test(
       Effect.gen(function* () {
         const disk = { holdsHome: false, totalBytes: 4e12, purgeableBytes: 0 };
 
+        yield* SubscriptionRef.set(dashboard.alerts, [
+          testAlert(1, { machineId: machine.id, detail: "plums is 95% full, 90 GB free" }),
+        ]);
         yield* SubscriptionRef.set(
           dashboard.state,
           live({
@@ -362,7 +368,9 @@ test(
           }));
           yield* TestHost.settle;
           assert(play.root.query(Locator.text("crates, 2 of 4 TB")));
-          assert(play.root.query(HtmlLocator.role("link", { name: /plums disk is 95% full/ })));
+          assert(
+            play.root.query(HtmlLocator.role("link", { name: /plums is 95% full, 90 GB free/ })),
+          );
         }
       }),
     ),
@@ -1194,101 +1202,56 @@ test(
 );
 
 test(
-  "Needs attention names expired keys and failed updates on offline machines",
+  "Needs attention shows each machine's alerts with where to fix them, even with Disk hidden",
   testEffect(() =>
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
-          assert(play.root.query(link("Tailscale key expired on Cedar")));
+          const settings = "/fleet/bbbbbbbb-0000-4000-8000-000000000000?tab=settings";
+
           yield* play
-            .expect(link("Tailscale key expired on Oak"))
-            .toHaveAttribute(
-              "href",
-              AppRoute.Machine.href({ params: { machineId: laptopId }, search: {} }),
-            );
-          yield* play.expect(link("Agent update failed on Cedar")).toHaveAttribute(
-            "href",
-            AppRoute.Machine.href({
-              params: { machineId: offline.id },
-              search: { tab: "settings" },
-            }),
-          );
+            .expect(link("Disk is 90% full, 10 GB free on Oak"))
+            .toHaveAttribute("href", "/repos/clean-up");
+          yield* play
+            .expect(link("Agent update failed on Cedar"))
+            .toHaveAttribute("href", settings);
+          yield* play.expect(Locator.text("Cedar is offline")).toBeAbsent();
+          assert.equal(play.root.query(link("Quiet")), undefined);
         }),
       {
+        hiddenColumns: ["disk"],
         shown: {
           ...fleet,
           machines: [
-            {
-              ...offline,
-              id: laptopId,
-              customName: "Oak",
-              tailscale: { ...tailscaleDevice, keyExpiresAt: at },
-            },
-            {
-              ...offline,
-              customName: "Cedar",
-              tailscale: { ...tailscaleDevice, keyExpiresAt: at },
-              update: { _tag: "Failed", version: "1.1.0", failures: 1, message: "Disk full", at },
-            },
+            { ...machine, id: laptopId, customName: "Oak" },
+            { ...offline, customName: "Cedar" },
+            { ...machine, customName: "Quiet" },
           ],
         },
+        alerts: [
+          testAlert(1, {
+            machineId: laptopId,
+            title: "Disk nearly full on Oak",
+            detail: "Disk is 90% full, 10 GB free",
+            path: "/repos/clean-up",
+          }),
+          testAlert(2, {
+            machineId: offline.id,
+            condition: "agent-update-failed",
+            title: "Agent update failed on Cedar",
+            path: "/fleet/bbbbbbbb-0000-4000-8000-000000000000?tab=settings",
+          }),
+          testAlert(3, {
+            machineId: offline.id,
+            condition: "server-offline",
+            title: "Cedar is offline",
+          }),
+        ],
         route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
       },
     ),
   ),
 );
-
-for (const repositories of [true, false]) {
-  test(
-    `Needs attention shows usable space and links to ${repositories ? "Clean up" : "Disk"} even when Disk is hidden`,
-    testEffect(() =>
-      withFleet(
-        ({ play }) =>
-          Effect.sync(() => {
-            assert.equal(
-              play.root.get(
-                HtmlLocator.role("link", { name: /Disk is 90% full, with 10 GB available/ }),
-              ).attrs?.href,
-              repositories
-                ? AppRoute.CleanUp.href({ search: { machine: machine.id } })
-                : AppRoute.Machine.href({
-                    params: { machineId: machine.id },
-                    search: { tab: "disk" },
-                  }),
-            );
-          }),
-        {
-          hiddenColumns: ["disk"],
-          route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
-          shown: {
-            ...fleet,
-            machines: [
-              {
-                ...machine,
-                features: { ...machine.features, repositories },
-                usage: {
-                  cpuUsedShare: null,
-                  memoryUsedBytes: null,
-                  loadAverage: [0, 0, 0],
-                  sampledAt: at,
-                  disks: [
-                    {
-                      name: "/",
-                      holdsHome: true,
-                      totalBytes: 100e9,
-                      freeBytes: 1e9,
-                      purgeableBytes: 9e9,
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        },
-      ),
-    ),
-  );
-}
 
 test(
   "a repository can have a Git status without a machine alert or any changes to sync",

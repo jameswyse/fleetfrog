@@ -1,6 +1,4 @@
-import type { Disk } from "@fleetfrog/protocol/domain/disk";
-
-export const diskLabel = ({ name }: Pick<Disk, "name">) => (name === "/" ? "Root" : name);
+import { diskLabel, type Disk } from "@fleetfrog/protocol/domain/disk";
 
 export function describeDiskPlace(disk: Pick<Disk, "name">) {
   return disk.name.startsWith("/")

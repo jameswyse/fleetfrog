@@ -47,6 +47,7 @@ const keepReading = Effect.fnUntraced(function* (provider: SandboxProvider, read
     }),
     interval: Effect.succeed(readInterval),
     freshFor: Effect.succeed(readInterval),
+    unwatched: true,
     task: `Reading sandboxes from ${sandboxProviderNames[provider]}`,
   });
 });

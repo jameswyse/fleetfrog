@@ -36,6 +36,7 @@ export const keepReadingTailscale = Effect.gen(function* () {
     }),
     interval: readInterval,
     freshFor: readInterval,
+    unwatched: true,
     task: "Reading devices from Tailscale",
   });
 });

@@ -7,13 +7,13 @@ import { cornerDot, statusDot } from "./statusDot.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { FleetMachine } from "./fleetView.ts";
+import type { DescribedMachine } from "./fleetView.ts";
 
 const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-danger" };
 
 export function machineIdentity<M>(
   h: Html.H<M>,
-  { machine, name, hardware, online, agentUpdate: update }: FleetMachine,
+  { machine, name, hardware, online, agentUpdate: update }: DescribedMachine,
   { compact, marksStatus }: { compact: boolean; marksStatus: boolean },
 ) {
   const { connection } = machine;

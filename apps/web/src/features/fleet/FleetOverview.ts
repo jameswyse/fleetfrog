@@ -24,6 +24,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
+import { alertsQuery, currentAlerts } from "../alerts/liveAlerts.ts";
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
@@ -166,6 +167,7 @@ export const FleetOverview = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
+    alerts: alertsQuery,
     sandboxes: {
       query: AnsweredSandboxes,
       args: ({ props: { owner } }) => (owner === null ? undefined : {}),
@@ -276,7 +278,7 @@ export const FleetOverview = Html.component({
         .class("sr-only")
         .children(describeSandboxStatus(status));
 
-      if (snapshot === null || readingSandboxes) {
+      if (snapshot === null || AsyncResult.isInitial(h.queries.alerts) || readingSandboxes) {
         return page.children(
           announcement,
           h.div.class("flex justify-end").children(addMachineLink(h)),
@@ -359,7 +361,7 @@ export const FleetOverview = Html.component({
       }
 
       const { route } = h.props;
-      const machines = describeFleet(snapshot);
+      const machines = describeFleet(snapshot, currentAlerts(h.queries.alerts));
       const searchable = machines.length > 1 || active !== null;
       const search = (searchable && route.search.q) || "";
       const chosen = (searchable && route.search.filters) || [];

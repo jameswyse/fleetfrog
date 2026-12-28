@@ -21,6 +21,7 @@ import { sidebarList } from "#/ui/sidebarList.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { defaultFleetView, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
+import { alertsQuery, currentAlerts } from "../alerts/liveAlerts.ts";
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog } from "../groups/groupDraft.ts";
@@ -91,6 +92,9 @@ const focusMachine = (id: string) =>
     found ? Component.noop : Message.RequestedSearch(),
   );
 
+const hasNearlyFullDisk = ({ alerts }: FleetMachine) =>
+  alerts.some(({ condition }) => condition === "disk-nearly-full");
+
 function machineHref(machine: Machine, open: MachineRoute | null) {
   const { tab: openTab, ...charted } = open?.search ?? {};
   const tab = shownTab(machine, openTab);
@@ -116,7 +120,7 @@ function machineLink(
   },
 ) {
   const { machine, name } = described;
-  const diskNearlyFull = described.nearlyFullDisks.length > 0;
+  const diskNearlyFull = hasNearlyFullDisk(described);
   const current = open?.params.machineId === machine.id;
 
   return h.li.key(machine.id).children(
@@ -175,6 +179,7 @@ export const MachineSidebar = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
+    alerts: alertsQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
@@ -291,13 +296,17 @@ export const MachineSidebar = Html.component({
       const sections =
         snapshot === null
           ? []
-          : fleetSections(snapshot.fleet, describeFleet(snapshot), {
-              selection: null,
-              search,
-              filters: [],
-              view: { ...view, hideEmptyGroups: true },
-              costs: recentCosts(h.queries.usage),
-            });
+          : fleetSections(
+              snapshot.fleet,
+              describeFleet(snapshot, currentAlerts(h.queries.alerts)),
+              {
+                selection: null,
+                search,
+                filters: [],
+                view: { ...view, hideEmptyGroups: true },
+                costs: recentCosts(h.queries.usage),
+              },
+            );
 
       const groups = fleet?.groups ?? [];
       const grouped = view.grouped && groups.length > 0;
@@ -346,7 +355,7 @@ export const MachineSidebar = Html.component({
             drag,
             area,
             foldedNote:
-              items.some(({ nearlyFullDisks }) => nearlyFullDisks.length > 0) &&
+              items.some(hasNearlyFullDisk) &&
               h.span
                 .class("text-danger")
                 .children(

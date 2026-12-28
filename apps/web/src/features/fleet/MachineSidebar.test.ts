@@ -8,6 +8,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
+import { testAlert } from "../alerts/testAlerts.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
 import {
   controlledHub,
@@ -84,7 +85,14 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: /Homelab/ }));
       yield* play.expect(link("nas")).toBeAbsent();
       yield* play.expect(Locator.text("Has a disk that is nearly full")).toExist();
-    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
+    }).pipe(
+      Effect.provide(
+        unconfirmedHub(Stream.make(live(value)), undefined, [
+          testAlert(1, { machineId: nas.id }),
+          testAlert(2, { machineId: machine.id, condition: "checkout-unreadable" }),
+        ]),
+      ),
+    ),
   ),
 );
 

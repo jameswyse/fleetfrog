@@ -138,6 +138,7 @@ import { oidcCallbacks } from "./0138_oidcCallbacks.ts";
 import { buildClearance } from "./0139_buildClearance.ts";
 import { storageAllowance } from "./0140_storageAllowance.ts";
 import { backupFolder } from "./0141_backupFolder.ts";
+import { alerts } from "./0143_alerts.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -280,4 +281,5 @@ export const migrations = {
   "0139_buildClearance": buildClearance,
   "0140_storageAllowance": storageAllowance,
   "0141_backupFolder": backupFolder,
+  "0143_alerts": alerts,
 };

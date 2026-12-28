@@ -8,7 +8,7 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. Use **View** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
-Use **Needs attention** to find nearly full disks, expiring or expired Tailscale keys and failed agent updates. On a Mac, available space includes storage macOS can reclaim. Git changes don't put a machine in this list.
+Use **Needs attention** to find machines with an [alert](alerts.md). Git changes don't put a machine in this list.
 
 In the list beside an open machine, your browser remembers which groups you collapse. Opening a machine reveals its group.
 
@@ -86,7 +86,7 @@ With [billing access](repos.md#show-pull-requests-from-github), admins can also 
 
 ## Watch your Tailscale network
 
-A machine drops off your Tailscale network when its key expires, after 180 days by default. Connect Tailscale in **Settings › Tailscale** and FleetFrog warns admins 14 days before. To renew a key, run `tailscale up --force-reauth` on the machine, or [turn off its key expiry](https://tailscale.com/docs/features/access-control/key-expiry) on Tailscale. The command can drop the machine's connection, so don't run it over Tailscale unless you have another way in.
+A machine drops off your Tailscale network when its key expires, after 180 days by default. Connect Tailscale in **Settings › Tailscale** and admins get an [alert](alerts.md) 14 days before. To renew a key, run `tailscale up --force-reauth` on the machine, or [turn off its key expiry](https://tailscale.com/docs/features/access-control/key-expiry) on Tailscale. The command can drop the machine's connection, so don't run it over Tailscale unless you have another way in.
 
 You need an OAuth credential with only **Read** for **Core**, under **Devices**, so FleetFrog can look but not change anything. An Owner, Admin or IT admin of the network can create one.
 

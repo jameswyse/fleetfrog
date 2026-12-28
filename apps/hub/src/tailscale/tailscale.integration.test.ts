@@ -44,10 +44,7 @@ const setUp = Effect.gen(function* () {
   const fleetFor = (viewer: typeof admin) =>
     dashboard.WatchFleet(undefined, viewer).pipe(
       fleetsFrom,
-      Stream.map(({ machines, tailscaleFailure }) => ({
-        device: machines[0]?.tailscale?.name ?? null,
-        failed: tailscaleFailure !== null,
-      })),
+      Stream.map(({ machines }) => machines[0]?.tailscale?.name ?? null),
     );
 
   const status = dashboard.WatchTailscale(undefined, admin);
@@ -83,8 +80,8 @@ test(
       const { admin, user, dashboard, feed, fleetFor, lists, machineId, machines, now, ...hub } =
         yield* setUp;
 
-      const greenhouse = { device: "greenhouse.tail1234.ts.net", failed: false };
-      const notFound = { device: null, failed: false };
+      const greenhouse = "greenhouse.tail1234.ts.net";
+      const notFound = null;
 
       yield* dashboard.ConnectTailscale({ clientSecret }, admin);
       yield* becomes(lists, { unpaired: ["greenhouse", machine.hostname], ignored: [] });
@@ -178,15 +175,15 @@ test(
 );
 
 test(
-  "only admins are told that the hub can no longer read the network",
+  "a secret Tailscale starts to refuse keeps the devices it read, and only admins see the alert",
   liveEffect(() => {
     const { fetch, refuseWith } = testTailscale([testDevice("greenhouse")]);
 
     return Effect.gen(function* () {
-      const { admin, user, dashboard, fleetFor, lists, reportUsage } = yield* setUp;
+      const { admin, user, checkAlerts, dashboard, fleetFor, lists, reportUsage } = yield* setUp;
       yield* reportUsage(nodeIdOf("greenhouse"));
       yield* dashboard.ConnectTailscale({ clientSecret }, admin);
-      yield* becomes(fleetFor(admin), { device: "greenhouse.tail1234.ts.net", failed: false });
+      yield* becomes(fleetFor(admin), "greenhouse.tail1234.ts.net");
 
       refuseWith(401, "/tailnet/-/devices");
       yield* dashboard.ChangeIgnoredTailscaleDevices(
@@ -194,9 +191,24 @@ test(
         admin,
       );
 
-      yield* becomes(fleetFor(admin), { device: "greenhouse.tail1234.ts.net", failed: true });
       yield* becomes(lists, { unpaired: [], ignored: [] });
-      assert.deepEqual(yield* latest(fleetFor(user)), { device: null, failed: false });
+
+      const alerts = yield* checkAlerts().pipe(
+        Effect.repeat({ until: ({ length }) => length > 0 }),
+        Effect.timeout("10 seconds"),
+      );
+
+      assert.match(alerts, [
+        {
+          condition: "integration-not-working",
+          title: "Tailscale refused the client secret",
+          path: "/settings/tailscale",
+        },
+      ]);
+      assert.deepEqual(yield* latest(dashboard.WatchAlerts(undefined, admin)), alerts);
+      assert.deepEqual(yield* latest(dashboard.WatchAlerts(undefined, user)), []);
+      assert.equal(yield* latest(fleetFor(admin)), "greenhouse.tail1234.ts.net");
+      assert.equal(yield* latest(fleetFor(user)), null);
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );

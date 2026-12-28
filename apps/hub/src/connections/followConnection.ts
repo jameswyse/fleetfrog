@@ -6,6 +6,9 @@ import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
 
+const unwatchedInterval = Duration.hours(1);
+const unwatchedRetry = Duration.minutes(10);
+
 export const retryDelay = (failure: ConnectionFailure) =>
   Duration.max(failure.wait, Duration.minutes(1));
 
@@ -20,7 +23,8 @@ export const followConnection = Effect.fnUntraced(function* <
   read,
   interval,
   freshFor,
-  requested,
+  requested = Effect.never,
+  unwatched = false,
   task,
 }: {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
@@ -30,6 +34,7 @@ export const followConnection = Effect.fnUntraced(function* <
   readonly interval: Effect.Effect<Duration.Duration>;
   readonly freshFor: Effect.Effect<Duration.Duration>;
   readonly requested?: Effect.Effect<void>;
+  readonly unwatched?: boolean;
   readonly task: string;
 }) {
   const presence = yield* DashboardPresence;
@@ -45,22 +50,37 @@ export const followConnection = Effect.fnUntraced(function* <
     Stream.runHead,
   );
 
+  const dueUnwatched = Effect.gen(function* () {
+    const { failure } = yield* SubscriptionRef.get(readings);
+    yield* Effect.sleep(failure === null ? unwatchedInterval : unwatchedRetry);
+  });
+
+  const wanted = Effect.raceAllFirst([
+    dashboardOpen,
+    requested,
+    unwatched ? dueUnwatched : Effect.never,
+  ]);
+
+  const readThenPause = Effect.fnUntraced(function* (connection: Connection) {
+    yield* outliveFailures(read(connection), task);
+    const { failure } = yield* SubscriptionRef.get(readings);
+
+    const pause = failure === null ? Duration.zero : retryDelay(failure);
+
+    const longest = Duration.max(yield* interval, pause);
+    const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
+
+    yield* Effect.sleep(shortest);
+    yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
+      Effect.raceFirst(anotherDashboardOpened),
+    );
+  });
+
   const follow = (connection: Connection) =>
-    Effect.gen(function* () {
-      yield* requested ? Effect.raceFirst(dashboardOpen, requested) : dashboardOpen;
-      yield* outliveFailures(read(connection), task);
-      const { failure } = yield* SubscriptionRef.get(readings);
-
-      const pause = failure === null ? Duration.zero : retryDelay(failure);
-
-      const longest = Duration.max(yield* interval, pause);
-      const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
-
-      yield* Effect.sleep(shortest);
-      yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
-        Effect.raceFirst(anotherDashboardOpened),
-      );
-    }).pipe(Effect.forever);
+    Effect.andThen(
+      unwatched ? Effect.void : wanted,
+      Effect.forever(Effect.andThen(readThenPause(connection), wanted)),
+    );
 
   const untilReconnected = Effect.gen(function* () {
     const connection = yield* SubscriptionRef.get(connections);

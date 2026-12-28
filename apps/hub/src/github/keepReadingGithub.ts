@@ -61,6 +61,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   let requests = 0;
   let failure: ConnectionFailure | null = null;
   let nearLimit = false;
+  let answering: boolean | undefined;
 
   for (const batch of repositories.length
     ? Array.chunksOf(repositories, repositoriesPerRequest)
@@ -69,6 +70,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     const outcome = yield* Effect.result(readPullRequests(token, batch));
 
     if (Result.isSuccess(outcome)) {
+      answering = true;
       const readAt = yield* DateTime.now;
       answers.push(...outcome.success.answers.map((answered) => ({ ...answered, readAt })));
       ({ nearLimit } = outcome.success);
@@ -82,6 +84,10 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
 
     if (problem) {
       const { reason, status } = problem;
+
+      if (reason === "Unavailable") {
+        answering ??= false;
+      }
 
       if (reason === "Unavailable" && (status === undefined || status === 408 || status >= 500)) {
         for (const { key } of batch) {
@@ -97,7 +103,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     }
   }
 
-  return { answers, missed, failure, nearLimit, requests, account };
+  return { answers, missed, failure, nearLimit, requests, account, answering };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -184,6 +190,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   const selected = [...queue.keys()].flatMap((key) => byKey.get(key) ?? []);
 
   const accounts = new Map(earlier.accounts);
+  const answering = new Map(earlier.answering);
   const oldestProof = DateTime.subtract(yield* DateTime.now, { hours: 1 });
   const rejected = new Set(earlier.rejected);
   const answered: Array<GithubConnection> = [];
@@ -253,6 +260,10 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     }
 
     budget -= result.requests;
+
+    if (result.answering !== undefined) {
+      answering.set(token, result.answering);
+    }
 
     if (result.account) {
       rejected.delete(connection);
@@ -389,6 +400,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     repositories,
     rejected: [...rejected],
     accounts,
+    answering,
     next,
     queue,
     tokenExpiries: earlier.tokenExpiries,
@@ -428,6 +440,7 @@ export const keepReadingGithub = Effect.gen(function* () {
       return (yield* requestsToSpare) ? Duration.min(saved, longestWhileOpen) : saved;
     }),
     freshFor: Effect.succeed(Duration.infinity),
+    unwatched: true,
     task: "Reading pull requests from GitHub",
   });
 });

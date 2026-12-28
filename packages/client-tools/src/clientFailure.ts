@@ -37,6 +37,10 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
   "Invalid",
   { problems: Schema.Array(Problem) },
 ) {}
+export class AlertsDenied extends Schema.TaggedError<
+  AlertsDenied,
+  { readonly brand: unique symbol }
+>()("AlertsDenied", {}) {}
 export class PlanLimitsDenied extends Schema.TaggedError<
   PlanLimitsDenied,
   { readonly brand: unique symbol }
@@ -116,6 +120,7 @@ export type ClientFailure =
   | Invalid
   | ActionChanged
   | InvalidAction
+  | AlertsDenied
   | PlanLimitsDenied
   | ProblemConflict
   | Unavailable
@@ -139,6 +144,7 @@ const messages = {
     "Check the project's current records. Replace only a current record of the same kind and use a fresh command ID for each change.",
   ProblemConflict:
     "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check the list of problems, and use a fresh command ID for each change.",
+  AlertsDenied: "Alerts need an admin's token that can change settings in all projects.",
   PlanLimitsDenied: "Plan limits need a token that can read sessions in all projects.",
   Denied:
     "Not found, or this token doesn't have access. Check any ID you gave, then what the token can do in Settings › Clients.",

@@ -72,15 +72,11 @@ export const testFleet = (
   hubVersion: "0.1.0",
   hubCommit: null,
   newerVersion: null,
-  failedBackup: null,
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
   automation: defaultAutomationSettings,
   prices: [],
-  rejectedGithubOwners: [],
-  githubTokenExpiries: [],
-  tailscaleFailure: null,
   pullRequests: new Map(),
   machines: new Map(
     members.map(([machine, checkouts]) => [

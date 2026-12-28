@@ -31,14 +31,11 @@ const names = (awake: ReadonlyArray<{ readonly name: string }> | undefined) =>
   awake?.map(({ name }) => name);
 
 test(
-  "Boat hears nothing until a dashboard opens, then only awake sandboxes are kept, longest first",
+  "only awake sandboxes are kept, longest first, with what they cost this month",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, pagesOf, requests, until } = yield* setUp();
       pagesOf(1);
-      yield* TestClock.adjust("1 day");
-      assert.equal(requests.length, 0);
-
       yield* open;
       const { reading } = yield* until((current) => current.reading !== null);
 
@@ -139,11 +136,16 @@ test(
 
 const openAt = Effect.fnUntraced(function* (
   time: string,
-  { open, until }: Effect.Success<ReturnType<typeof setUp>>,
+  { connection, open, until }: Effect.Success<ReturnType<typeof setUp>>,
 ) {
+  const connected = yield* SubscriptionRef.get(connection);
+  yield* SubscriptionRef.set(connection, null);
   yield* TestClock.setTime(Date.parse(time));
-  yield* open;
+  yield* SubscriptionRef.set(connection, connected);
+  const dashboard = yield* open;
   yield* until(({ reading }) => reading !== null);
+
+  return dashboard;
 });
 
 const nextReading = Effect.fnUntraced(function* ({
@@ -372,9 +374,7 @@ test(
       const boat = yield* setUp();
       const [greenhouse] = boat.sandboxes;
       assert(greenhouse);
-      yield* TestClock.setTime(Date.parse("2026-12-05T09:30:00Z"));
-      const dashboard = yield* boat.open;
-      yield* boat.until(({ reading }) => reading !== null);
+      const dashboard = yield* openAt("2026-12-05T09:30:00Z", boat);
       boat.sandboxes[0] = { ...greenhouse, state: "archiving" };
       const stopping = yield* nextReading(boat);
       assert(stopping.reading?.ended[0]?.lifetime);

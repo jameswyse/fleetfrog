@@ -38,6 +38,28 @@ export function diskShare(disk: DiskSpace) {
   return disk.totalBytes === 0 ? null : Math.min(1, diskUsedBytes(disk) / disk.totalBytes);
 }
 
+interface DiskLimits {
+  readonly share: number;
+  readonly availableBytes: number;
+  readonly shareOfAnyDisk: number;
+}
+
+export const nearlyFullDisk = {
+  starts: { share: 0.9, availableBytes: 100e9, shareOfAnyDisk: 0.97 },
+  ends: { share: 0.88, availableBytes: 120e9, shareOfAnyDisk: 0.95 },
+} as const satisfies Record<string, DiskLimits>;
+
+export function isDiskPast(limits: DiskLimits, disk: DiskSpace) {
+  const share = diskShare(disk) ?? 0;
+
+  return (
+    share >= limits.shareOfAnyDisk ||
+    (share >= limits.share && disk.totalBytes - diskUsedBytes(disk) < limits.availableBytes)
+  );
+}
+
+export const diskLabel = ({ name }: Pick<Disk, "name">) => (name === "/" ? "Root" : name);
+
 export function disksForTotal(disks: ReadonlyArray<Disk>) {
   return disks.filter(
     (disk) => disk.thinPool === undefined || !disks.some((pool) => pool.name === disk.thinPool),

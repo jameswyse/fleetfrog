@@ -1,6 +1,6 @@
 import { DateTime, Schema } from "effect";
 
-import { diskShare, shownDisk } from "@fleetfrog/protocol/domain/disk";
+import { diskShare, isDiskPast, nearlyFullDisk, shownDisk } from "@fleetfrog/protocol/domain/disk";
 import {
   machineLabel,
   type Fleet,
@@ -25,6 +25,7 @@ import { valuesOf } from "./readingSeries.ts";
 import { shortHardwareName, shortProcessorName } from "./systemFormat.ts";
 import { endingKey, type EndingKey } from "./tailscaleKey.ts";
 
+import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
 import type { ChartedMetric, FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
@@ -34,19 +35,18 @@ import type { RecentCosts } from "../usage/recentCosts.ts";
 export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
 export type MachineFilter = typeof MachineFilter.Type;
 
-export const isNearlyFull = (share: number | null) => share !== null && share >= 0.9;
-
 interface CurrentReadings {
   readonly cpu: number | null;
   readonly memory: number | null;
   readonly disk: number | null;
   readonly diskName: string | null;
+  readonly diskNearlyFull: boolean;
   readonly nearlyFullDisks: ReadonlyArray<Disk>;
   readonly network: NetworkSpeed | null;
   readonly temperature: number | null;
 }
 
-export interface FleetMachine extends CurrentReadings {
+export interface DescribedMachine extends CurrentReadings {
   readonly machine: Machine;
   readonly name: string;
   readonly groupId: Machine["groupId"];
@@ -55,7 +55,10 @@ export interface FleetMachine extends CurrentReadings {
   readonly repositories: RepositoryTotals;
   readonly agentUpdate: AgentUpdateNote | null;
   readonly endingKey: EndingKey | null;
-  readonly needsAttention: boolean;
+}
+
+export interface FleetMachine extends DescribedMachine {
+  readonly alerts: ReadonlyArray<ActiveAlert>;
 }
 
 interface FleetSnapshot {
@@ -91,7 +94,8 @@ export function currentReadings(machine: Machine): CurrentReadings {
     memory: shares?.memory ?? null,
     disk: shown && diskShare(shown),
     diskName: shown?.name ?? null,
-    nearlyFullDisks: current?.disks.filter((disk) => isNearlyFull(diskShare(disk))) ?? [],
+    diskNearlyFull: shown !== null && isDiskPast(nearlyFullDisk.starts, shown),
+    nearlyFullDisks: current?.disks.filter((disk) => isDiskPast(nearlyFullDisk.starts, disk)) ?? [],
     network: current?.networkSpeed ?? null,
     temperature: current?.cpuCelsius ?? null,
   };
@@ -101,15 +105,12 @@ function describe(
   { fleet, receivedAt }: FleetSnapshot,
   machine: Machine,
   copies: ReadonlyArray<MachineCheckout>,
-): FleetMachine {
+): DescribedMachine {
   const { info } = machine;
   const readings = currentReadings(machine);
 
   const repositories =
     machine.repositoryTotals ?? machineRepositoryTotals(copies.map(({ checkout }) => checkout));
-
-  const key = endingKey(machine, receivedAt);
-  const agentUpdate = describeAgentUpdate(machine, fleet);
 
   return {
     machine,
@@ -119,10 +120,8 @@ function describe(
     online: machine.connection._tag === "Online",
     ...readings,
     repositories,
-    agentUpdate,
-    endingKey: key,
-    needsAttention:
-      key !== null || readings.nearlyFullDisks.length > 0 || agentUpdate?.tone === "danger",
+    agentUpdate: describeAgentUpdate(machine, fleet),
+    endingKey: endingKey(machine, receivedAt),
   };
 }
 
@@ -133,25 +132,30 @@ function copiesByMachine(fleet: Fleet) {
   );
 }
 
-export function describeFleet(snapshot: FleetSnapshot) {
+export function describeFleet(
+  snapshot: FleetSnapshot,
+  alerts: ReadonlyArray<ActiveAlert>,
+): ReadonlyArray<FleetMachine> {
   const copies = copiesByMachine(snapshot.fleet);
+  const alertsByMachine = Map.groupBy(alerts, ({ machineId }) => machineId);
 
-  return snapshot.fleet.machines.map((machine) =>
-    describe(snapshot, machine, copies.get(machine.id) ?? []),
-  );
+  return snapshot.fleet.machines.map((machine) => ({
+    ...describe(snapshot, machine, copies.get(machine.id) ?? []),
+    alerts: alertsByMachine.get(machine.id) ?? [],
+  }));
 }
 
 export const describeMachine = (snapshot: FleetSnapshot, machine: Machine) =>
   describe(snapshot, machine, copiesByMachine(snapshot.fleet).get(machine.id) ?? []);
 
-function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
+function passesFilter({ online, alerts }: FleetMachine, filter: MachineFilter) {
   switch (filter) {
     case "online":
       return online;
     case "offline":
       return !online;
     case "attention":
-      return needsAttention;
+      return alerts.length > 0;
 
     default: {
       const _exhaustive: never = filter;
@@ -166,7 +170,7 @@ function passesFilters(machine: FleetMachine, filters: ReadonlyArray<MachineFilt
 
   return (
     (connections.length === 0 || connections.some((filter) => passesFilter(machine, filter))) &&
-    (!filters.includes("attention") || machine.needsAttention)
+    (!filters.includes("attention") || machine.alerts.length > 0)
   );
 }
 
