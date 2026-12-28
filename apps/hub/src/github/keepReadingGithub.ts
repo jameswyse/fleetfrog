@@ -4,6 +4,7 @@ import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 
 import { sameSecret } from "../auth/sameSecret.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { unavailable } from "../connections/connectionFailure.ts";
 import { followConnection } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
@@ -55,6 +56,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   repositories: ReadonlyArray<KnownRepository>,
 ) {
   const answers = [];
+  const missed = new Set<RepositoryKey>();
   let account: { readonly id: string; readonly readAt: DateTime.Utc } | undefined;
   let requests = 0;
   let failure: ConnectionFailure | null = null;
@@ -74,24 +76,28 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
       if (outcome.success.viewer) {
         account = { id: outcome.success.viewer.id, readAt };
       }
-
-      failure = outcome.success.failure ?? failure;
-
-      if (nearLimit || (failure && failure.reason !== "Unavailable")) {
-        break;
-      }
-
-      continue;
     }
 
-    failure = outcome.failure;
+    const problem = Result.isFailure(outcome) ? outcome.failure : outcome.success.failure;
 
-    if (failure.reason !== "Unavailable") {
+    if (problem) {
+      const { reason, status } = problem;
+
+      if (reason === "Unavailable" && (status === undefined || status === 408 || status >= 500)) {
+        for (const { key } of batch) {
+          missed.add(key);
+        }
+      } else {
+        failure = problem;
+      }
+    }
+
+    if (nearLimit || (failure && failure.reason !== "Unavailable")) {
       break;
     }
   }
 
-  return { answers, failure, nearLimit, requests, account };
+  return { answers, missed, failure, nearLimit, requests, account };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -160,10 +166,12 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
   const byKey = new Map(known.map((repo) => [repo.key, repo]));
   const queue = new Map(earlier.queue);
+  const misses = new Map(earlier.misses);
 
   for (const key of queue.keys()) {
     if (!byKey.has(key)) {
       queue.delete(key);
+      misses.delete(key);
     }
   }
 
@@ -225,6 +233,12 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     for (const { key } of candidates.slice(0, result.requests * repositoriesPerRequest)) {
       queue.delete(key);
       queue.set(key, connections[next]?.owner);
+
+      if (result.missed.has(key)) {
+        misses.set(key, (earlier.misses?.get(key) ?? 0) + 1);
+      } else {
+        misses.delete(key);
+      }
     }
 
     budget -= result.requests;
@@ -330,7 +344,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     if (result.failure !== null) {
       failures.push(result.failure);
-    } else {
+    } else if (!result.missed.size) {
       answered.push(connection);
     }
 
@@ -348,7 +362,17 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     }
   }
 
+  if (!failures.length && misses.values().some((count) => count >= 3)) {
+    failures.push(unavailable("Pull requests may be out of date. The hub will try again."));
+  }
+
   const failure = Array.isArrayNonEmpty(failures) ? Array.max(failures, longestWait) : null;
+
+  if (misses.size > 0) {
+    checkedAt = earlier.checkedAt ?? checkedAt;
+  } else if (failure === null && rejected.size === 0) {
+    checkedAt = yield* DateTime.now;
+  }
 
   yield* SubscriptionRef.set(readings, {
     repositories,
@@ -357,9 +381,10 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     next,
     queue,
     tokenExpiries: earlier.tokenExpiries,
-    checkedAt: failure === null && rejected.size === 0 ? yield* DateTime.now : checkedAt,
+    checkedAt,
+    misses,
     failure,
-    nearLimit: nearLimit || (failure !== null && earlier.nearLimit),
+    nearLimit: nearLimit || (earlier.nearLimit && (failure !== null || misses.size > 0)),
   });
 
   if (!nearLimit) {
