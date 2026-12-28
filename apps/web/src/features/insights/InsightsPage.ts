@@ -11,7 +11,6 @@ import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
-import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { InsightSection, previousPeriod } from "@fleetfrog/protocol/domain/insights";
@@ -26,7 +25,7 @@ import { LoadFailed } from "../overview/LoadFailed.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { usagePeriodFilter } from "../usage/usageFilters.ts";
-import { describeDays, describeUnpriced, groupName } from "../usage/usageLabels.ts";
+import { describeDays, groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
 import { InsightTotals } from "./InsightTotals.ts";
@@ -335,9 +334,7 @@ export const InsightsView = Html.component({
       );
     }
 
-    const uncounted = Math.max(primary?.uncounted ?? 0, matching?.uncounted ?? 0);
-
-    const pending = uncounted > 0;
+    const pending = Math.max(primary?.uncounted ?? 0, matching?.uncounted ?? 0) > 0;
     const filtered = isFiltered(filters);
     const skillReport = result && samePeriod(result) ? result : null;
 
@@ -376,32 +373,6 @@ export const InsightsView = Html.component({
       skillReport &&
       !skillReport.skills.length;
 
-    const notice = h.div
-      .attr("role", "status")
-      .class(
-        tab
-          ? "space-y-1 text-ink-muted empty:hidden"
-          : "flex flex-wrap gap-x-4 text-ink-muted empty:sr-only",
-      )
-      .children(
-        pending &&
-          h.p.children(
-            `Still reading ${plural(uncounted, "session")} across both periods. Figures may change.`,
-          ),
-        noResults &&
-          !pending &&
-          h.p.children(
-            filtered
-              ? "No results match these filters."
-              : "No activity in this period. Try a longer date range.",
-          ),
-        matching?.incomplete &&
-          h.p.children("Some sessions have incomplete activity. Times and results may be missing."),
-        totals &&
-          totals.current.unpriced > 0 &&
-          h.p.children(describeUnpriced(totals.current.unpriced)),
-      );
-
     if (!tab) {
       const turns = matching;
 
@@ -420,7 +391,16 @@ export const InsightsView = Html.component({
                 sessions,
                 trends: scope.from && scope.to ? scope.from !== scope.to : scope.range !== "today",
               }),
-          notice,
+          noResults &&
+            !pending &&
+            h.p
+              .attr("role", "status")
+              .class("text-ink-muted")
+              .children(
+                filtered
+                  ? "No results match these filters."
+                  : "No activity in this period. Try a longer date range.",
+              ),
           h.div.class("grid gap-4 @min-[48rem]/page:grid-cols-3").children(
             ReportPreview(h, {
               label: insightNames.turns,
@@ -471,7 +451,6 @@ export const InsightsView = Html.component({
 
         return page.children(
           content.children(
-            notice,
             skillFailure
               ? failure("skill-failure", message, skills.waiting)
               : PanelLoading(h, "Loading skills…", "min-h-64"),
@@ -481,7 +460,6 @@ export const InsightsView = Html.component({
 
       return page.children(
         content.children(
-          notice,
           skillReport.skills.length
             ? Skills(h, {
                 names,
@@ -501,7 +479,6 @@ export const InsightsView = Html.component({
     if (!current.tools.length && !current.models.length && !current.time.length) {
       return page.children(
         content.children(
-          notice,
           empty(
             tab === "tools"
               ? "No tool calls in this period. Try a longer date range."
@@ -513,7 +490,6 @@ export const InsightsView = Html.component({
 
     return page.children(
       content.children(
-        notice,
         tab === "turns" &&
           TurnTimes(h, {
             names,

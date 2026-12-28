@@ -131,11 +131,6 @@ test("missing activity alone never promises that the hub is still reading", () =
   assert(page.query(Locator.text("Insights will appear as sessions are read.")));
   page.loaded("insights", { ...empty, uncounted: 0, incomplete: true });
   assert.equal(page.query(Locator.text("Insights will appear as sessions are read.")), undefined);
-  assert(
-    page.query(
-      Locator.text("Some sessions have incomplete activity. Times and results may be missing."),
-    ),
-  );
   assert(page.query(Locator.text("No tool calls in this period. Try a longer date range.")));
 });
 
