@@ -32,7 +32,7 @@ impl MenuBar {
 
     pub async fn read_from_hub(self, _: Arc<HubClient>) {}
 
-    pub fn read_again(&self) {}
+    pub fn forget_readings(&self) {}
 
     pub fn show_action(&self, _: &ActionRequest) -> ShownWork {
         ShownWork

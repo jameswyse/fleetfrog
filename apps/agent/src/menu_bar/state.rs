@@ -206,7 +206,8 @@ impl MenuBar {
         });
     }
 
-    pub fn read_again(&self) {
+    pub fn forget_readings(&self) {
+        self.update(|state| state.limits.clear());
         self.0.outdated.notify_one();
     }
 

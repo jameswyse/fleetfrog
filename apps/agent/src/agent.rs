@@ -374,7 +374,7 @@ impl Session {
                     if collection_changed {
                         self.collected_tools
                             .send_replace(next.collect_sessions.clone());
-                        self.menu_bar.read_again();
+                        self.menu_bar.forget_readings();
                         self.limit_tools.send_replace(next.tools_with_limits());
                     }
 
