@@ -50,7 +50,6 @@ const CACHE_NAMES: [&str; 26] = [
 
 /// Build output with a name of its own, such as `.next-e2e` for a second Next.js build.
 const CACHE_PREFIXES: [(&str, &str); 1] = [(".next-", ".next")];
-const CACHE_SUFFIXES: [&str; 2] = [".tsbuildinfo", ".pyc"];
 
 pub fn cache_folder_name(name: &str) -> Option<&'static str> {
     CACHE_NAMES
@@ -74,7 +73,7 @@ pub(crate) fn is_cache(entry: &str) -> bool {
     }
 
     matches!(name, ".DS_Store" | ".eslintcache")
-        || (!name.starts_with(".env") && CACHE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)))
+        || (!name.starts_with(".env") && name.ends_with(".tsbuildinfo"))
 }
 
 /// How many ignored entries the dashboard lists by name.
@@ -1157,11 +1156,12 @@ mod tests {
         assert!(is_cache("tsconfig.tsbuildinfo"));
         assert!(is_cache("apps/hub/.ubq/"));
         assert!(is_cache("sub/.eslintcache"));
-        assert!(is_cache("sub/module.pyc"));
-        assert!(!is_cache("sub/module.pyc/"));
+        assert!(is_cache("sub/__pycache__/"));
+        assert!(!is_cache("sub/module.pyc"));
+        assert!(!is_cache("sub/a.tsbuildinfo/"));
         assert!(!is_cache(".DS_Store/"));
         assert!(!is_cache(".env"));
-        assert!(!is_cache("sub/.env.pyc"));
+        assert!(!is_cache("sub/.env.tsbuildinfo"));
     }
 
     #[test]

@@ -135,12 +135,19 @@ async fn keeps_ignored_local_files_and_links_but_allows_pnpm_directories() {
     let mut world = start(true).await;
     world.write(
         "Projects/orchard/.git/info/exclude",
-        "build\ntarget\nnode_modules\n.pnpm/\n",
+        "build\ntarget\nnode_modules\n.pnpm/\n*.pyc\n*.tsbuildinfo\n",
         0,
     );
     world.write("saved/note", "keep", 0);
     let target = measure(&world, TREE).await;
-    for name in [".env", "build", "target", "node_modules"] {
+    for name in [
+        ".env",
+        ".env.tsbuildinfo",
+        "local_tool.pyc",
+        "build",
+        "target",
+        "node_modules",
+    ] {
         let path = world.path(&format!("{TREE}/{name}"));
         if name == "node_modules" {
             std::os::unix::fs::symlink(world.path("saved"), &path).unwrap();
