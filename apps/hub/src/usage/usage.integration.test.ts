@@ -1875,6 +1875,8 @@ test(
       const reports = [
         report("gemini-3.8-flash", "flash", 200_000),
         report("gemini-3.5-flash", "flash35", 200_000),
+        report("gemini-4-hydrogen", "hydrogen", 200_000),
+        report("gemini-hydrogen", "named-hydrogen", 200_000),
         report("gemini-3.1-pro", "short", 100_000),
         report("gemini-3.1-pro", "long", 100_001),
       ];
@@ -1893,6 +1895,8 @@ test(
         "gemini-3.1-pro": 0.690004,
         "gemini-3.8-flash": 0.3225,
         "gemini-3.5-flash": 0.324,
+        "gemini-4-hydrogen": 0.315,
+        "gemini-hydrogen": 0.315,
       });
     }),
   ),
