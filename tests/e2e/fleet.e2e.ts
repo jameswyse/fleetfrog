@@ -220,11 +220,15 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
   const tabs = screen.getByRole("navigation", { name: "Machine", exact: true });
   const counts = screen.getByText(/^\d+ repos?$|^No repos$/);
 
+  const cloneColumn = screen.getByRole("button", {
+    name: new RegExp(`^${RegExp.escape(name)}, online(?:, ECM)?$`),
+  });
+
   try {
     await app.open("/fleet");
     await expect(counts).toHaveCount(2);
     await app.open("/repos/grid");
-    await expect(screen.getByRole("button", { name: `${name}, online` })).toHaveCount(1);
+    await expect(cloneColumn).toHaveCount(1);
 
     await app.open(`/fleet/${id}?tab=settings`);
     await expect(folder).toBeVisible();
@@ -239,7 +243,7 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
     await expect(counts).toHaveCount(1);
     await app.open("/repos/grid");
     await expect(screen.getByRole("button", { name: "E2E machine, online" })).toHaveCount(1);
-    await expect(screen.getByRole("button", { name: `${name}, online` })).toHaveCount(0);
+    await expect(cloneColumn).toHaveCount(0);
 
     await app.open(`/fleet/${id}?tab=settings`);
     await repositories.click();
