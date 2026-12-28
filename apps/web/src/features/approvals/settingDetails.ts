@@ -88,7 +88,6 @@ function backupChanges(
 }
 
 const exposure = "Bucket readers can access all data and impersonate machines.";
-const pruning = "Backups can count towards multiple limits. Older backups may be deleted now.";
 
 const details = (rows: Row[], ...warnings: string[]) => ({ rows, warnings });
 
@@ -97,7 +96,7 @@ export function settingDetails({ change, connected, login, ignored, backups, enc
   const token = login ? `Saved for ${login}` : "None";
   const encryption: Row = ["Encryption", encrypted ? "On" : "Off"];
   const credential = changeTo(connected ? "Saved" : "None", "New");
-  const backupWarnings = encrypted ? [pruning] : [pruning, exposure];
+  const backupWarnings = encrypted ? [] : [exposure];
 
   switch (change._tag) {
     case "ConnectGithub":

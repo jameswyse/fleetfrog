@@ -886,6 +886,9 @@ const reviewSettings = (
     }),
   );
 
+const retentionWarning =
+  "Backups can count towards multiple limits. Older backups may be deleted now.";
+
 test("removing daily retention shows how many recent backups still survive", () => {
   for (const keep of [1, 7]) {
     const current = { ...backups, keep };
@@ -899,6 +902,7 @@ test("removing daily retention shows how many recent backups still survive", () 
     );
 
     assert(seen(scene, `${keep} latest · 7 daily → ${keep} latest`));
+    assert(!seen(scene, retentionWarning));
     assert(seen(scene, "https://s3.example.test/orchard"));
     assert(!seen(scene, "No changes"));
 
@@ -973,6 +977,7 @@ test("only a manual run warns that a settings change can cancel it", () => {
   const run = reviewSettings({ _tag: "BackUpNow", input: { runNow: true } });
   assert(seen(run, warning));
   assert(seen(run, "7 latest · 7 daily"));
+  assert(!seen(run, retentionWarning));
   const off = reviewSettings({ _tag: "TurnOffBackups", input: { turnOff: true } });
   assert(!seen(off, warning));
   assert(seen(off, "Saved → Removed"));
