@@ -19,6 +19,7 @@ import { User } from "@fleetfrog/protocol/domain/user";
 
 import { PreferencesService } from "../preferences/PreferencesService.ts";
 import { ThemePicker } from "../preferences/ThemePicker.ts";
+import { UpdateCheck } from "../updateCheck/UpdateCheck.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
@@ -96,6 +97,7 @@ export const UserMenu = Html.component({
     colorScheme: ColorScheme,
     version: Schema.NullOr(Schema.String),
     commit: Schema.NullOr(Schema.String),
+    newerVersion: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({
     open: Schema.Boolean,
@@ -136,7 +138,7 @@ export const UserMenu = Html.component({
       SavedTheme: ($) => $.model,
     },
     view: (h, model) => {
-      const { user, colorScheme, version, commit } = h.props;
+      const { user, colorScheme, version, commit, newerVersion } = h.props;
       const close = Message.ChangedMenu({ open: false });
 
       const alert = h.p
@@ -237,6 +239,8 @@ export const UserMenu = Html.component({
                   Icon(h, ArrowUpRight, "size-3.5"),
                   h.span.class("sr-only").children(" (opens in a new tab)"),
                 ),
+              user?.role !== "user" &&
+                UpdateCheck(h, { key: "updates", props: { newerVersion, place: "Menu" } }),
             ),
         ],
       });

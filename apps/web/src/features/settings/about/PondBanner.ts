@@ -15,7 +15,7 @@ const distantPads = [
 const aroundFrog = { viewBox: "0 3 158 137", "aria-hidden": "true" } as const;
 
 const overRipples =
-  "relative w-fit before:absolute before:-inset-x-8 before:-inset-y-3 before:-z-10 before:bg-water before:blur-lg";
+  "relative w-fit before:absolute before:-inset-x-8 before:-inset-y-6 before:-z-10 before:bg-water before:blur-lg";
 
 export function PondBanner<M, R = never>(
   h: Html.H<M>,
@@ -44,7 +44,7 @@ export function PondBanner<M, R = never>(
       )
       .children(
         h.div
-          .class(overRipples, "@min-[36rem]:pb-3")
+          .class(overRipples, update === null && "@min-[36rem]:pb-3")
           .children(
             h.h1
               .attrs({ tabindex: "-1", autofocus: "" })

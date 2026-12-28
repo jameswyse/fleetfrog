@@ -28,7 +28,9 @@ import { readingsFrom as githubReadingsFrom, GithubReadings } from "../github/gi
 import { githubStatus } from "../github/githubStatus.ts";
 import { GithubStore, saveIgnoredOwners, type GithubSettings } from "../github/githubStore.ts";
 import { collectionCounts } from "../history/manageHistory.ts";
+import { hubVersion } from "../hubBuild.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
+import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -53,6 +55,7 @@ import {
 import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
 import { FleetAction, fleetActions, fleetAreasFor } from "./fleetActions.ts";
+import { blockedAction } from "./gitActions.ts";
 import {
   areaOf,
   areas,
@@ -170,6 +173,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const githubReadings = yield* GithubReadings;
     const tailscale = yield* TailscaleStore;
     const tailscaleReadings = yield* TailscaleReadings;
+    const releases = yield* ReleaseCheck;
     const settings = yield* changeSettings;
     const machineChanges = yield* changeMachineSettings;
 
@@ -217,12 +221,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
       switch (area) {
         case "about": {
-          const {
-            hubVersion,
-            hubCommit,
-            newerVersion,
-            machines: paired,
-          } = yield* feed.current(role);
+          const { hubCommit, newerVersion, machines: paired } = yield* feed.current(role);
 
           const visible = { hubVersion, hubCommit, machines: paired.length };
 
@@ -474,6 +473,16 @@ export const ActionHandlers = ActionRpcs.toLayer(
             { models, runners: runnerSettings(rates) },
             revisionOf(area, { models, rates }),
           );
+        }
+
+        case "updates": {
+          const { newerVersion } = yield* releases.checkNow.pipe(
+            Effect.mapError(() =>
+              blockedAction("The hub couldn't check for updates. Try again later."),
+            ),
+          );
+
+          return settingsPage(area, { hubVersion, newerVersion });
         }
 
         case "scanning":

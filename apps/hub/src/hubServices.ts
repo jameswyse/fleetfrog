@@ -91,7 +91,7 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
-  Layer.provide(ReleaseCheck.layer),
+  Layer.provideMerge(ReleaseCheck.layer),
   Layer.provideMerge(
     Layer.mergeAll(
       GithubBilling.layer,

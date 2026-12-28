@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 fn about(area: &str) -> &'static str {
     match area {
         "about" => "This hub's version, machines and database",
+        "updates" => "Check for a new version of the hub",
         "users" => "Users and roles",
         "sign-in" => "Sign-in methods, OpenID Connect and Gravatar",
         "pairing" => "Pair a new machine",
@@ -142,7 +143,27 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             values(page, current.as_object()?, &["users"]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
         }
-        ("about", _) => values(page, current.as_object()?, &[]),
+        ("about", _) => {
+            let hidden: &[&str] = if current["newerVersion"].is_null() {
+                &["newerVersion"]
+            } else {
+                &[]
+            };
+            values(page, current.as_object()?, hidden);
+        }
+        ("updates", _) => {
+            let version = one_line(current["hubVersion"].as_str()?);
+            let answer = current["newerVersion"].as_str().map_or_else(
+                || format!("FleetFrog {version} is up to date."),
+                |newer| {
+                    format!(
+                        "FleetFrog {} is available. This hub runs {version}.",
+                        one_line(newer)
+                    )
+                },
+            );
+            page.prose(0, Tone::Plain, &answer, None);
+        }
         ("pairing" | "sign-in", _) => {
             values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);

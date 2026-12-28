@@ -1798,6 +1798,14 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
         about.contains("1.4.0") && about.contains("16 MB") && !about.contains("settings set"),
         "{about}"
     );
+    let updates = |newer: Value| {
+        list(
+            "updates",
+            json!({"hubVersion":"1.4.0","newerVersion":newer}),
+        )
+    };
+    assert!(updates(Value::Null).contains("FleetFrog 1.4.0 is up to date."));
+    assert!(updates(json!("1.5.0")).contains("FleetFrog 1.5.0 is available. This hub runs 1.4.0."));
     let github = list(
         "github",
         json!({"connections":[{"owner":"orchard","login":"kit"}],"ignored":[],"owners":[]}),

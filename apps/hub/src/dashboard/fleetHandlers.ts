@@ -21,6 +21,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
+import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -55,6 +56,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const inspect = yield* inspectCheckout;
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
+    const releases = yield* ReleaseCheck;
     const liveUsage = yield* LiveUsage;
     const remove = yield* removeMachine;
     const installation = yield* readInstallation;
@@ -253,6 +255,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
           yield* feed.invalidate;
           yield* recordCompleted(started, machineId);
         }).pipe(rpcStorage),
+      CheckForUpdates: () => releases.checkNow,
       UpdatePolling: ({ patch }) => updatesToSettings.UpdatePolling(patch).pipe(rpcStorage),
       UpdateCleanup: ({ change }) => updatesToSettings.UpdateCleanup(change).pipe(rpcStorage),
       UpdateAutomation: ({ patch }) => updatesToSettings.UpdateAutomation(patch).pipe(rpcStorage),

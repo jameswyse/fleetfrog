@@ -178,8 +178,8 @@ export const areaOf = {
   DeleteMachineGroup: "machine-groups",
 } as const satisfies Record<SettingAction["_tag"], string>;
 
-export type Area = (typeof areaOf)[SettingAction["_tag"]] | "about";
-export const areas: readonly Area[] = ["about", ...new Set(Object.values(areaOf))];
+export type Area = (typeof areaOf)[SettingAction["_tag"]] | "about" | "updates";
+export const areas: readonly Area[] = ["about", "updates", ...new Set(Object.values(areaOf))];
 
 const help: Record<Area, string> = {
   about:
@@ -204,6 +204,8 @@ const help: Record<Area, string> = {
   cleanup: "Ignore a branch when looking for branches to clean up, or stop ignoring it.",
   automation:
     "Set only fields to change. emptyTrashDays is how long a copy stays in the Trash before FleetFrog deletes it for good, or null to keep it until someone empties the Trash. Setting it to null or a longer time applies now. Starting it or choosing a shorter time asks your person to approve it on a page that lists the copies that would go first. Ask for that on its own, with a short reason for them to read, without secrets.",
+  updates:
+    "Each read asks fleetfrog.dev for the latest version. newerVersion is null when the hub is up to date. Your person updates the hub on the machine that runs it.",
   library: "Set the maximum upload size in bytes.",
   repos:
     "Send the whole layout with your changes. Use hidden for repo keys to hide from your dashboard only. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",

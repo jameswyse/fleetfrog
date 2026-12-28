@@ -238,6 +238,11 @@ export class AgentNotUpdatable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("AgentNotUpdatable", { machineId: MachineId, busy: Schema.optionalKey(Schema.Boolean) }) {}
 
+export class UpdateCheckFailed extends Schema.TaggedError<
+  UpdateCheckFailed,
+  { readonly brand: unique symbol }
+>()("UpdateCheckFailed", {}) {}
+
 export class BatchNotFound extends Schema.TaggedError<
   BatchNotFound,
   { readonly brand: unique symbol }
@@ -413,6 +418,10 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("UpdateAgent", {
     payload: { machineId: MachineId },
     error: Schema.Union([MachineNotFound, AgentNotUpdatable]),
+  }),
+  Rpc.make("CheckForUpdates", {
+    success: Schema.Struct({ newerVersion: Schema.NullOr(Schema.String) }),
+    error: UpdateCheckFailed,
   }),
   Rpc.make("InspectCheckout", {
     payload: {

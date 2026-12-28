@@ -30,6 +30,7 @@ const failureMessages = {
   NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",
   NoCloneSource:
     "No machine has an HTTPS or SSH origin for this repository, so there's nothing to clone from.",
+  UpdateCheckFailed: "The hub couldn't check for updates. Try again.",
   BatchNotFound: "That action is no longer in the history.",
   InvalidArchiveFolder:
     "That folder can't be this machine's Archive folder. It may hold one of its repository folders.",
