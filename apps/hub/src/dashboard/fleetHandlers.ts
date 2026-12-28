@@ -5,6 +5,7 @@ import {
   CurrentViewer,
   FleetRpcs,
   RefreshTarget,
+  SessionCollectionUnavailable,
   isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -219,9 +220,13 @@ export const FleetHandlers = FleetRpcs.toLayer(
           .SetDiscoveryRoots(input)
           .pipe(commitMachineChange(sessions.reconfigure(input.machineId)), rpcStorage),
       SetSessionCollection: (update) =>
-        machineSettings
-          .SetSessionCollection(update)
-          .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+        machineSettings.SetSessionCollection(update).pipe(
+          Effect.flatMap((available) =>
+            available ? Effect.void : Effect.fail(new SessionCollectionUnavailable()),
+          ),
+          commitMachineChange(sessions.reconfigure(update.machineId)),
+          rpcStorage,
+        ),
       CreateRepositoryFolder: (input) =>
         createFolder(input, (event) => recordCompleted(event, input.machineId)).pipe(rpcStorage),
       ForgetCheckout: (selection) =>
