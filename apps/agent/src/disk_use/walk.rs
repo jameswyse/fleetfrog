@@ -128,7 +128,7 @@ struct SharedFile {
 }
 
 #[derive(Default)]
-struct SharedFiles(HashMap<(u64, u64), SharedFile>);
+pub(super) struct SharedFiles(HashMap<(u64, u64), SharedFile>);
 
 impl SharedFiles {
     fn digest(
@@ -158,7 +158,18 @@ impl SharedFiles {
 }
 
 fn read_shared_file(path: &Path, device: u64, size: &FileSize, stop: &Cancel) -> Option<Digest> {
-    if !path.symlink_metadata().ok()?.is_file() {
+    let info = path.symlink_metadata().ok()?;
+    if info.dev() != device || info.ino() != size.inode {
+        return None;
+    }
+    if info.is_symlink() {
+        let target = path.read_link().ok()?;
+        return Some(aws_lc_rs::digest::digest(
+            &SHA256,
+            target.as_os_str().as_encoded_bytes(),
+        ));
+    }
+    if !info.is_file() {
         return None;
     }
     let mut file = std::fs::OpenOptions::new()
@@ -217,28 +228,53 @@ impl Walk {
     }
 
     fn measure(&mut self, start: &Path, part: Part) -> Result<CheckoutUse, Stopped> {
-        self.measure_from(start, start, part, Vec::new(), &HashSet::new())
+        let mut candidates = Vec::new();
+        let mut found =
+            self.measure_from(start, start, part, &mut candidates, &SharedFiles::default())?;
+        count_rebuildable(start, candidates, &self.stop, &mut found);
+        found.build_folders.sort();
+        if self.stop.is_cancelled() {
+            Err(Stopped)
+        } else {
+            Ok(found)
+        }
     }
 
-    pub fn shared_inodes(self) -> HashSet<(u64, u64)> {
-        self.shared_files.0.into_keys().collect()
+    pub fn shared_files(self) -> SharedFiles {
+        self.shared_files
     }
 
-    pub fn recheck(
+    pub fn unchanged(
         &mut self,
         root: &Path,
-        path: &Path,
-        linked: &HashSet<(u64, u64)>,
-    ) -> Option<BuildFolder> {
+        folders: &[BuildFolder],
+        linked: &SharedFiles,
+    ) -> bool {
+        for batch in folders.chunks(PATHS_PER_CHECK) {
+            let paths: Vec<_> = batch.iter().map(|folder| Path::new(&folder.path)).collect();
+            let Some(ignored) = ignored_by_git(root, &paths) else {
+                return false;
+            };
+            if !paths.iter().all(|path| ignored.contains(*path)) {
+                return false;
+            }
+        }
+        folders.iter().all(|folder| {
+            let path = root.join(&folder.path);
+            self.recheck(root, &path, linked).as_ref() == Some(folder)
+        })
+    }
+
+    fn recheck(&mut self, root: &Path, path: &Path, linked: &SharedFiles) -> Option<BuildFolder> {
         let name = cache_folder_name(path.file_name()?.to_str()?)?;
-        let candidate = Candidate::new(path.to_owned(), name);
-        let mut found = self
-            .measure_from(root, path, Part::Candidate(0), vec![candidate], linked)
+        let mut candidates = vec![Candidate::new(path.to_owned(), name)];
+        let found = self
+            .measure_from(root, path, Part::Candidate(0), &mut candidates, linked)
             .ok()?;
         if found.incomplete {
             return None;
         }
-        found.build_folders.pop()
+        candidates.first()?.snapshot(root)
     }
 
     fn measure_from(
@@ -246,8 +282,8 @@ impl Walk {
         root: &Path,
         start: &Path,
         part: Part,
-        mut candidates: Vec<Candidate>,
-        linked: &HashSet<(u64, u64)>,
+        candidates: &mut Vec<Candidate>,
+        linked: &SharedFiles,
     ) -> Result<CheckoutUse, Stopped> {
         let mut found = CheckoutUse::default();
         let mut pending = vec![(start.to_path_buf(), part)];
@@ -308,7 +344,10 @@ impl Walk {
                                 size.inode,
                             )
                                 .hash(contents);
-                            if size.linked || linked.contains(&(folder.device, size.inode)) {
+                            let prior = linked.0.get(&(folder.device, size.inode));
+                            if let Some(file) = prior.filter(|file| file.changed == size.changed) {
+                                file.digest.as_ref().hash(contents);
+                            } else if size.linked || prior.is_some() {
                                 match self.shared_files.digest(
                                     &path.join(&name),
                                     folder.device,
@@ -376,13 +415,6 @@ impl Walk {
             }
         }
 
-        count_rebuildable(root, candidates, &self.stop, &mut found);
-        found.build_folders.sort();
-
-        if self.stop.is_cancelled() {
-            Err(Stopped)
-        } else {
-            Ok(found)
-        }
+        Ok(found)
     }
 }

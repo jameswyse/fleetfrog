@@ -274,19 +274,19 @@ async fn measure_folders(
 
 pub struct BuildScan {
     pub folders: Vec<crate::protocol::BuildFolder>,
-    linked: Arc<HashSet<(u64, u64)>>,
+    linked: Arc<walk::SharedFiles>,
 }
 
 impl BuildScan {
-    pub async fn recheck(&self, root: &str, path: &Path) -> Option<crate::protocol::BuildFolder> {
+    pub async fn unchanged(&self, root: &str, folders: &[crate::protocol::BuildFolder]) -> bool {
         let linked = self.linked.clone();
         let root = PathBuf::from(root);
-        let path = path.to_owned();
+        let folders = folders.to_vec();
         tokio::task::spawn_blocking(move || {
-            Walk::new(Cancel::new(), HashSet::new()).recheck(&root, &path, &linked)
+            Walk::new(Cancel::new(), HashSet::new()).unchanged(&root, &folders, &linked)
         })
         .await
-        .ok()?
+        .unwrap_or(false)
     }
 }
 
@@ -303,7 +303,7 @@ pub async fn build_folders(path: &str, claimed: HashSet<PathBuf>) -> Option<Buil
         let found = walk.measure_checkout(Path::new(&path)).ok()?;
         (!found.incomplete).then(|| BuildScan {
             folders: found.build_folders,
-            linked: Arc::new(walk.shared_inodes()),
+            linked: Arc::new(walk.shared_files()),
         })
     })
     .await

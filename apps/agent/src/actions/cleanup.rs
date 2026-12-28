@@ -355,7 +355,7 @@ pub(super) async fn clear_rebuildable(
     check_idle(&current).await?;
     for folder in folders {
         let dir = Path::new(path).join(&folder.path);
-        if (folders.len() > 1 && scan.recheck(path, &dir).await.as_ref() != Some(folder))
+        if !scan.unchanged(path, std::slice::from_ref(folder)).await
             || dir.canonicalize().ok().as_ref() != Some(&dir)
         {
             return Err(refuse(
@@ -401,6 +401,11 @@ impl CleanupTarget {
                         "Couldn't verify {folder}. Check its contents before removing this worktree."
                     )));
                 }
+            }
+            if !scan.unchanged(path, &scan.folders).await {
+                return Err(refuse(
+                    "Build files changed during the check. Measure this folder again.",
+                ));
             }
         }
         Ok(())
