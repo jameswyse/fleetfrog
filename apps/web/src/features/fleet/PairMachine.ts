@@ -15,15 +15,11 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { NewMachineSettings } from "@fleetfrog/protocol/dashboard/rpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import {
-  MachineFeature,
-  MachinePurpose,
-  suggestedFeatures,
-} from "@fleetfrog/protocol/domain/machineFeature";
+import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
 import { addMachineCommand, isRelease } from "./addMachineCommand.ts";
-import { NewMachineFields } from "./NewMachineFields.ts";
+import { MachineChoices, NewMachineFields } from "./NewMachineFields.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -58,20 +54,20 @@ export const PairMessage = UiSchema.TaggedEnum({
 });
 
 export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer", {
-  args: { machineId: Schema.NullOr(MachineId), settings: NewMachineSettings },
+  args: { target: Schema.Union([MachineId, NewMachineSettings]) },
   success: PairMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
       (hub) =>
-        ({ machineId, settings }) =>
+        ({ target }) =>
           hub
             .write(
               (client) =>
-                machineId === null
-                  ? client.CreatePairingOffer(settings)
-                  : client.CreatePairingOfferFor({ machineId }),
+                Schema.is(MachineId)(target)
+                  ? client.CreatePairingOfferFor({ machineId: target })
+                  : client.CreatePairingOffer(target),
               { whenLate: "ignore" },
             )
             .pipe(
@@ -108,7 +104,7 @@ const Model = Schema.Struct({
   ),
   paired: Schema.NullOr(MachineId),
   pairing: Pairing,
-  settings: NewMachineSettings,
+  settings: MachineChoices,
 });
 
 type Pairings = ReadonlyArray<Pick<Machine, "id" | "pairedAt">>;
@@ -154,8 +150,9 @@ function instructions(
   pairing: typeof Pairing.Type,
   hubVersion: string,
   known: Machine | undefined,
-  features: MachineFeatures,
+  features: MachineFeatures | typeof MachineChoices.Type,
 ) {
+  const unanswered = features.sessions === null;
   const creating = h.isRunning(CreateOffer);
   const name = known === undefined ? "the new machine" : machineLabel(known);
   const released = isRelease(hubVersion);
@@ -195,9 +192,19 @@ function instructions(
           .children(
             pairing._tag === "Failed" &&
               h.p.attr("role", "alert").class("text-danger").children(pairing.message),
-            Button(h, { type: "submit", tone: "primary", disabled: creating }).children(
-              creating ? "Creating code…" : "Create pairing code",
-            ),
+            unanswered &&
+              h.span
+                .attr("id", "sessions-required")
+                .class("sr-only")
+                .children("Choose whether to send coding sessions first."),
+            Button(h, {
+              type: "submit",
+              tone: "primary",
+              disabled: creating || unanswered,
+              focusableWhenDisabled: unanswered,
+            })
+              .attrs({ "aria-describedby": unanswered ? "sessions-required" : undefined })
+              .children(creating ? "Creating code…" : "Create pairing code"),
           ),
       ];
     case "Outdated":
@@ -274,7 +281,7 @@ export const PairMachine = Html.component({
       before: null,
       paired: null,
       pairing: Pairing.Idle(),
-      settings: { purpose: null, features: suggestedFeatures(null) },
+      settings: { purpose: null, repositories: true, sessions: null },
     }),
     subscriptions: ({ model }) => [
       model.pairing._tag === "Active" &&
@@ -318,26 +325,33 @@ export const PairMachine = Html.component({
               HtmlCommand.focus(openMachine, () => Component.noop),
             );
       },
-      RequestedCode: ($) =>
-        $.evolve({
+      RequestedCode: ($) => {
+        const { purpose, repositories, sessions } = $.model.settings;
+
+        const target =
+          $.props.route.search.machine ??
+          (sessions === null ? null : { purpose, features: { repositories, sessions } });
+
+        if (target === null) {
+          return $.model;
+        }
+
+        return $.evolve({
           pairing: $.model.pairing._tag === "Failed" ? Pairing.Idle() : $.model.pairing,
-        }).run(
-          CreateOffer.make({
-            machineId: $.props.route.search.machine ?? null,
-            settings: $.model.settings,
-          }),
-        ),
+        }).run(CreateOffer.make({ target }));
+      },
       ChosePurpose: ($, { purpose }) =>
         $.evolve({
-          settings: { purpose, features: suggestedFeatures(purpose) },
+          settings: {
+            ...$.model.settings,
+            purpose,
+            repositories: purpose === null || purpose === "development",
+          },
           pairing: withChangedSettings($.model.pairing),
         }),
       SwitchedFeature: ($, { feature, enabled }) =>
         $.evolve({
-          settings: {
-            ...$.model.settings,
-            features: { ...$.model.settings.features, [feature]: enabled },
-          },
+          settings: { ...$.model.settings, [feature]: enabled },
           pairing: withChangedSettings($.model.pairing),
         }),
       CreatedCode: ($, { offer }) =>
@@ -393,9 +407,7 @@ export const PairMachine = Html.component({
           fleet.machines.length > 0 &&
           h.p
             .class("text-ink-muted")
-            .children(
-              "For a machine already in Fleet, choose Pair again in its settings to keep its name, settings and history.",
-            ),
+            .children("Already in Fleet? Use Pair again to keep your settings and history."),
         known !== undefined &&
           machine === undefined &&
           h.p
@@ -419,7 +431,7 @@ export const PairMachine = Html.component({
                   model.pairing,
                   fleet.hubVersion,
                   known,
-                  known?.features ?? model.settings.features,
+                  known?.features ?? model.settings,
                 )
               : null,
             h.p

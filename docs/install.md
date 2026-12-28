@@ -40,12 +40,12 @@ Open the dashboard at the hub's private address, such as `http://192.168.1.20:74
 
 ## 3. Add your computers
 
-1. Open **Fleet** and choose **Add machine**. Pick what the computer is for, then choose **Create pairing code**.
+1. Open **Fleet** and choose **Add machine**. Choose what the computer is for and whether to send its coding sessions to the hub. Then choose **Create pairing code**.
 2. Run the command it gives you on the computer you're adding, from the account that owns your repos.
 
 The computer appears in Fleet within a few seconds. [Fleet](fleet.md#add-a-machine) covers what the computer needs and what to do if it doesn't appear.
 
-The agent also sends the hub that computer's coding agent sessions, unless you turn off **Agent sessions** when you add it. It always reports which coding agents are installed, and their versions.
+The agent always reports which coding agents are installed, and their versions.
 
 ## Next steps
 

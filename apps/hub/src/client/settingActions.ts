@@ -179,7 +179,7 @@ const help: Record<Area, string> = {
   "sign-in":
     "Use SetOidcSettings with all public fields. Replace the secret when the issuer or client ID changes. The admin enters it on the approval page. Never send a secret. For OpenID Connect, the admin signs in through the provider from the approval page before access changes take effect. For EnableTailscale, open the approval link through Tailscale Serve. Only people can set an admin group. Use base64 for providerIcon, or null to reset it.",
   pairing:
-    "Give a purpose or null and the repositories and sessions switches. Only the person approving gets the command. To reconnect a machine, use machines with its ID.",
+    "Ask whether to send coding sessions to the hub before requesting a pairing code. Set features.sessions to their answer (true or false). Give features.repositories and a purpose or null. Only the person approving gets the command. To reconnect a machine, use machines with its ID.",
   clients:
     "Use current.clients[].id as clientId. current.requester is your ID. Supply the complete permissions. Omit label unless creating or renaming a client. You cannot change whether a client can edit projects. Project editors, settings and fleet access require all projects. A new token is read-only and cannot read sessions until edited. Only your person can approve access, copy a token or finish a client sign-in in the browser. Never send tokens or sign-in codes.",
   account:

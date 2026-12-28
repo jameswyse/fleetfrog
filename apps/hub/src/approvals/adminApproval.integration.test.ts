@@ -145,9 +145,15 @@ test(
   "pairing gives only the deciding browser the endpoint and never returns the code",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, ask, approve, page } = yield* setup;
+      const { hub, ask, approve, page, run } = yield* setup;
       const code = "browser-only-code";
       const tokenHash = createHash("sha256").update(code).digest("hex");
+
+      const missing = { purpose: "development", features: { repositories: true } };
+      assert.equal(
+        (yield* Effect.flip(run("pairing", "PairMachine", missing)))._tag,
+        "InvalidAction",
+      );
 
       const { id, revision } = yield* ask("pairing", "PairMachine", {
         purpose: "development",
