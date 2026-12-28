@@ -570,6 +570,8 @@ test(
       yield* hub.dashboard.ConnectSandboxes({ provider: "fly", key: fly.key }, admin);
       const pending = yield* Effect.forkScoped(Effect.result(read("sandboxes")));
       yield* Effect.promise(() => started.promise);
+      const { requested } = yield* SubscriptionRef.get(hub.sandboxes.fly.readings);
+      yield* requested.await;
       yield* hub.dashboard.DisconnectSandboxes({ provider: "boat" }, admin);
       finish.resolve();
       const result = yield* Fiber.join(pending);

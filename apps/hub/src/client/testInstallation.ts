@@ -59,6 +59,7 @@ import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
+import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { keepReadingTailscale } from "../tailscale/keepReadingTailscale.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -352,6 +353,7 @@ function* serveInstallation(
     machines: Context.get(context, MachineStore),
     agents: Context.get(context, AgentSessions),
     checkouts: Context.get(context, CheckoutStore),
+    sandboxes: Context.get(context, SandboxConnections),
   };
 }
 
