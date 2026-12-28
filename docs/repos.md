@@ -29,6 +29,8 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 Choose **Hide** to leave a repo out of your **Local work** and **Grid** lists and their counts. Its files, pins and groups stay where they are. Search and **Clean up** still find it, and other people and agents still see it. To bring it back, filter the grid by **Hidden** and choose **Unhide**.
 
+Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one.
+
 To select text in a repo name or group heading, hold **Alt** while you drag across it.
 
 ## Show pull requests from GitHub
