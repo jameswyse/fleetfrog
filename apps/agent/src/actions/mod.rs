@@ -2,6 +2,7 @@
 //! them.
 
 pub mod archive;
+mod cleanup;
 pub mod detached;
 pub mod git_actions;
 pub mod moves;
@@ -16,6 +17,7 @@ use crate::protocol::{ActionOutcome, failed};
 
 /// What an action writes its output to, and what stops it part-way.
 pub struct Context<'a> {
+    pub cleanup: Option<&'a crate::protocol::CleanupTarget>,
     pub guard: Option<&'a crate::protocol::GitGuard>,
     pub output: &'a ActionOutput,
     /// Cancelled for a cancellable action the owner or a lost connection stops. Actions that move,

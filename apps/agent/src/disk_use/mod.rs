@@ -186,7 +186,7 @@ struct Measured {
     checkouts: Vec<CheckoutDiskUse>,
 }
 
-fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
+async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
     let package_caches = measure_places(walk, DiskUseKind::PackageCaches, &starts.package_caches)?;
     let mut rebuildable = Sizes::default();
     let mut repositories = Sizes::default();
@@ -194,6 +194,7 @@ fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> 
     let mut checkouts = Vec::new();
 
     for Start { path, of: checkout } in starts.checkouts {
+        let target = crate::protocol::CleanupTarget::measure(&checkout).await;
         let found = walk.measure_checkout(&path)?;
         let rebuildable_bytes = found.rebuildable.values().sum();
         let last_commit = modified_seconds(&Path::new(&checkout.git_directory).join("logs/HEAD"));
@@ -213,6 +214,7 @@ fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> 
         let can_estimate =
             !starts.shares_blocks && !found.incomplete && !found.private_size_unknown;
         checkouts.push(CheckoutDiskUse {
+            cleanup: target.filter(|_| !found.incomplete),
             path: checkout.path,
             bytes: found.bytes,
             rebuildable_bytes,
@@ -251,11 +253,13 @@ async fn measure_folders(
     let (sender, measured) = tokio::sync::oneshot::channel();
     let stop = stop.clone();
 
+    let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
         priority::run_in_background();
 
         let (starts, claimed) = Starts::claim(folders, &disk);
-        let _ = sender.send(measure_starts(starts, &mut Walk::new(stop, claimed)));
+        let _ =
+            sender.send(runtime.block_on(measure_starts(starts, &mut Walk::new(stop, claimed))));
     });
 
     measured.await.ok()

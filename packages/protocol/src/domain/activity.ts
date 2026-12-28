@@ -11,6 +11,7 @@ import {
 } from "./action.ts";
 import { ChangedFile } from "./checkout.ts";
 import { Count } from "./count.ts";
+import { GithubClonePath } from "./github.ts";
 import { ActivityKind, HubEvent, OwnerDetail } from "./hubEvent.ts";
 import { MachineId } from "./machine.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
@@ -46,6 +47,8 @@ const CloneTarget = Schema.Struct({
   machineId: MachineId,
   destination: Schema.NonEmptyString,
 });
+
+const CloneTargets = Schema.NonEmptyArray(CloneTarget).check(Schema.isMaxLength(maximumBatchRuns));
 
 export const GitGuard = Schema.Struct({
   repositoryKey: RepositoryKey,
@@ -86,7 +89,11 @@ export const BatchRequest = Schema.TaggedUnion({
   },
   Clone: {
     repositoryKey: RepositoryKey,
-    targets: Schema.NonEmptyArray(CloneTarget).check(Schema.isMaxLength(maximumBatchRuns)),
+    targets: CloneTargets,
+  },
+  CloneGithub: {
+    path: GithubClonePath,
+    targets: CloneTargets,
   },
   CloneRepositories: {
     groupName: GroupName,
@@ -110,7 +117,9 @@ export function batchKind(request: BatchRequest): ActionKind {
     return request.runs[0].request._tag;
   }
 
-  return request._tag === "CloneRepositories" ? "Clone" : request._tag;
+  return request._tag === "CloneRepositories" || request._tag === "CloneGithub"
+    ? "Clone"
+    : request._tag;
 }
 
 export function batchTier(request: BatchRequest): Tier {

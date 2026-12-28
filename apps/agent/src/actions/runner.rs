@@ -23,8 +23,8 @@ use crate::paths::{self, DestinationCheck};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{
     ActionOutcome, ActionRequest, ActionResult, ActionUpdate, AgentRequest, BranchAtCommit,
-    GitGuard, InspectionResult, Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed,
-    skipped,
+    CleanupTarget, GitGuard, InspectionResult, Placement, SkipReason, StashAtCommit, Tier,
+    TrashTarget, failed, skipped,
 };
 use crate::scanner::Scanner;
 use crate::silent_drives::{NOT_ANSWERING, is_silent};
@@ -110,14 +110,20 @@ enum Plan {
 
 struct Run {
     guard: Option<Box<GitGuard>>,
+    cleanup: Option<Box<CleanupTarget>>,
     cancel: Cancel,
     by_owner: AtomicBool,
 }
 
 impl Run {
-    fn new(ending: &Cancel, guard: Option<Box<GitGuard>>) -> Self {
+    fn new(
+        ending: &Cancel,
+        guard: Option<Box<GitGuard>>,
+        cleanup: Option<Box<CleanupTarget>>,
+    ) -> Self {
         Self {
             guard,
+            cleanup,
             cancel: ending.child(),
             by_owner: AtomicBool::new(false),
         }
@@ -196,7 +202,7 @@ fn policy_refusal(tier: Tier) -> Option<(String, ActionOutcome)> {
 }
 
 /// An inspection fetches only when the owner allows Git actions, which cover fetching.
-fn inspection_fetch() -> Fetch {
+pub(super) fn inspection_fetch() -> Fetch {
     if load_policy().is_ok_and(|policy| policy.allows(Tier::Git)) {
         Fetch::Allowed
     } else {
@@ -506,6 +512,33 @@ impl ActionRunner {
         work: &Work,
         context: &Context<'_>,
     ) -> Result<ActionOutcome, Interrupted> {
+        if let Some(target) = context.cleanup {
+            let (location, path) = match work {
+                Work::RemoveWorktree {
+                    repository,
+                    worktree,
+                    delete_branch: None,
+                    discard_changes: false,
+                    ..
+                } => (repository, worktree),
+                Work::Archive(location)
+                | Work::Trash { location, .. }
+                | Work::Delete {
+                    location,
+                    discard_unique_work: false,
+                    ..
+                } => (location, &location.path),
+                _ => return Ok(failed("Clean up can't run this action or discard work.")),
+            };
+            if location.identity.key() != target.repository_key
+                || location.placement != Placement::Repositories
+            {
+                return Ok(failed("This repository has changed since the disk scan."));
+            }
+            if let Err(error) = target.verify(path, &location.common_directory).await {
+                return settle(Err(error));
+            }
+        }
         let shared = &self.0;
         let folders = || shared.folders.lock().unwrap().clone();
         if context.guard.is_some()
@@ -762,7 +795,9 @@ impl ActionRunner {
         let Some(repository) = unless_cancelled(cancel, lock.lock()).await else {
             return self.interrupted(run_id, by_owner, &output).await;
         };
-        let slot = if network {
+        let slot = if network
+            || (run.cleanup.is_some() && matches!(work, Work::Archive(_) | Work::Trash { .. }))
+        {
             match unless_cancelled(cancel, self.0.slots.clone().acquire_owned()).await {
                 None => {
                     drop(repository);
@@ -829,6 +864,7 @@ impl ActionRunner {
         let never = Cancel::new();
         let context = Context {
             guard: run.guard.as_deref(),
+            cleanup: run.cleanup.as_deref(),
             output: &output,
             cancel: if atomic { &never } else { cancel },
         };
@@ -859,8 +895,14 @@ impl ActionRunner {
     }
 
     /// Starts an action, unless one with this run id is already running.
-    pub fn run(&self, run_id: String, request: ActionRequest, guard: Option<Box<GitGuard>>) {
-        let run = Arc::new(Run::new(&self.0.ending, guard));
+    pub fn run(
+        &self,
+        run_id: String,
+        request: ActionRequest,
+        guard: Option<Box<GitGuard>>,
+        cleanup: Option<Box<CleanupTarget>>,
+    ) {
+        let run = Arc::new(Run::new(&self.0.ending, guard, cleanup));
 
         {
             let mut runs = self.0.runs.lock().unwrap();

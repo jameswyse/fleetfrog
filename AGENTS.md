@@ -14,6 +14,12 @@
 - Run CLI and MCP process tests from the repository root with `pnpm test:unit --filter=@fleetfrog/client-tests` so Turbo builds the agent binary first. Running the package script directly skips that build.
 - Write commit messages as Conventional Commits, such as `fix(web): centre rows in the Projects grid`.
 - Add a changeset for each change people will notice, naming the package it changes, such as `pnpm changeset --patch @fleetfrog/web -m 'Centre rows in the Projects grid.'`. Don't run `pnpm changeset version`: the release workflow runs it in a Version packages pull request, and merging that pull request releases the version. Leave merging it to the user. `docs/development/releasing.md` explains the process.
+- After each major or minor release, have Pullfrog check its learnings for this repository. Every Pullfrog review reads them, and nothing removes one when the code changes. Run this, then read the report at the URL it prints and check the changes against the code:
+
+  ```sh
+  pullfrog run --repo jameswyse/fleetfrog "Audit all repository learnings against the current codebase. Correct outdated information, remove obsolete or redundant entries, and consolidate duplicates. Preserve useful knowledge that isn't obvious from the code. Update the learnings only. Report what changed and why."
+  ```
+
 - If `AGENTS.local.md` exists, read and follow it. It holds the maintainer's instructions for their own machines and is ignored by Git.
 
 ## Learning more about Effect

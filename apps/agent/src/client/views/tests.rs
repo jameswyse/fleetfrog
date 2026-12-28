@@ -751,6 +751,19 @@ fn a_measurement_that_fails_at_once_does_not_say_it_started() {
 }
 
 #[test]
+fn clone_lists_the_github_target_even_without_repos() {
+    for repos in [json!([]), json!([{"label":"orchard"}])] {
+        let shown = at(
+            80,
+            "actions-list",
+            &json!({"current": repos}),
+            json!({"area": "clone"}),
+        );
+        assert!(shown.contains("--target github:owner/repo"), "{shown}");
+    }
+}
+
+#[test]
 fn a_repo_that_cannot_be_cloned_says_why_and_suggests_nothing() {
     let answer = |blocked: Value| {
         json!({"current": {

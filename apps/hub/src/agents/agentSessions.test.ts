@@ -15,7 +15,9 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
+import { RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
@@ -70,6 +72,49 @@ const onlineSession = AgentSessions.use(({ online }) =>
 );
 
 describe("AgentSessions", () => {
+  test(
+    "only sends guarded removals to an agent that checks disk measurements",
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* pairStudio;
+        const sessions = yield* AgentSessions;
+
+        for (const support of [{}, { checksCleanup: true }]) {
+          const commands = yield* sessions.connect({
+            machineId: studio,
+            capabilities: {
+              allowedTiers: ["cleanup"],
+              policyReadable: true,
+              updatesItself: false,
+              ...support,
+            },
+          });
+
+          const sent = yield* sessions.send(studio, {
+            _tag: "RunCleanup",
+            runId: RunId.make("aaaaaaaa-0000-4000-8000-000000000001"),
+            request: { _tag: "Archive", path: "/orchard" },
+            target: {
+              repositoryKey: RepositoryKey.make("root:abc"),
+              folderId: "a",
+              branch: "main",
+              commit: "abc",
+            },
+          });
+
+          yield* sessions.disconnect(studio);
+
+          const messages = yield* Stream.runCollect(commands);
+          assert.equal(sent !== null, "checksCleanup" in support);
+          assert.equal(
+            messages.some((command) => command._tag === "RunCleanup"),
+            sent !== null,
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
   test(
     "configures a connected agent again only when its configuration changes",
     testEffect(() =>

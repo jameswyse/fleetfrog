@@ -2,8 +2,10 @@ import { Record, Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { TextField } from "#/ui/TextField.ts";
 import { suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { GithubClonePath, githubClone } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { RepositoryFleet } from "../repositories/repositoryFleet.ts";
@@ -18,10 +20,14 @@ import {
 import { CloneDestinationField, destinationRef } from "./CloneDestinationField.ts";
 import { StartBatch, startBatch } from "./StartBatch.ts";
 
-const Props = Schema.Struct({ fleet: RepositoryFleet, repository: Schema.NullOr(Repository) });
+const Props = Schema.Struct({
+  fleet: RepositoryFleet,
+  repository: Schema.Union([Schema.NullOr(Repository), Schema.Literal("github")]),
+});
 
 const Message = UiSchema.TaggedEnum({
   ...formMessages,
+  ChangedSource: { value: Schema.String },
   CheckedMachine: { id: MachineId, checked: Schema.Boolean },
   ChangedDestination: { id: MachineId, draft: DestinationDraft },
   AcceptedFolder: { id: MachineId, draft: DestinationDraft },
@@ -29,17 +35,38 @@ const Message = UiSchema.TaggedEnum({
 
 const Model = Schema.Struct({
   ...submission,
+  source: Schema.String,
   error: Schema.Union([submission.error, Schema.String]),
   chosen: Schema.Array(MachineId),
   drafts: Schema.Record(Schema.String, DestinationDraft),
   problems: Schema.Record(Schema.String, Schema.String),
 });
 
-function destinations({ fleet, repository }: typeof Props.Type) {
-  if (repository === null) {
-    return [];
+function cloneSource({ fleet, repository }: typeof Props.Type, input: string) {
+  if (repository !== "github") {
+    return { repository, github: null };
   }
 
+  const path = input
+    .trim()
+    .replace(/^https:\/\/github\.com\//iu, "")
+    .replace(/\/$/u, "")
+    .replace(/\.git$/iu, "");
+
+  if (!Schema.is(GithubClonePath)(path)) {
+    return { repository: null, github: null };
+  }
+
+  const github = githubClone(path);
+  const existing = fleet.repositories.find(({ key }) => key === github.repository.key);
+
+  return {
+    github,
+    repository: { ...github.repository, checkouts: existing?.checkouts ?? [] },
+  };
+}
+
+function destinations(fleet: RepositoryFleet, repository: Repository) {
   const holders = new Set(repository.checkouts.map(({ machineId }) => machineId));
 
   return fleet.machines
@@ -88,12 +115,15 @@ export const CloneDialog = Html.component({
   .make({
     init: () => ({
       ...ready,
+      source: "",
       chosen: [],
       drafts: {},
       problems: {},
     }),
     update: {
       Closed: ($) => $.emit(ActionEvents.Closed()),
+      ChangedSource: ($, { value }) =>
+        $.evolve({ source: value, chosen: [], drafts: {}, problems: {}, error: null }),
       CheckedMachine: ($, { id, checked }) =>
         $.evolve({
           chosen: (chosen) => (checked ? [...chosen, id] : chosen.filter((other) => other !== id)),
@@ -106,13 +136,14 @@ export const CloneDialog = Html.component({
           problems: (problems) => Record.remove(problems, id),
         }).run(HtmlCommand.focus(destinationRef.at(`destination-${id}`), () => Component.noop)),
       Submitted: ($) => {
-        if ($.model.pending || $.props.repository === null) {
+        const { fleet } = $.props;
+        const { repository, github } = cloneSource($.props, $.model.source);
+
+        if ($.model.pending || repository === null) {
           return $.model;
         }
 
-        const { fleet, repository } = $.props;
-
-        const targets = selectedDestinations(destinations($.props), $.model.chosen).map(
+        const targets = selectedDestinations(destinations(fleet, repository), $.model.chosen).map(
           ({ machine, draft }) => ({ machine, draft: $.model.drafts[machine.id] ?? draft }),
         );
 
@@ -140,44 +171,70 @@ export const CloneDialog = Html.component({
         }
 
         return $.evolve({ pending: true, error: null, problems: {} }).run(
-          startBatch({ _tag: "Clone", repositoryKey: repository.key, targets: [head, ...rest] }),
+          startBatch(
+            github
+              ? { _tag: "CloneGithub", path: github.path, targets: [head, ...rest] }
+              : { _tag: "Clone", repositoryKey: repository.key, targets: [head, ...rest] },
+          ),
         );
       },
       Started: ($, { batchId }) => $.emit(ActionEvents.Started({ batchId })),
       FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
     },
     view: (h, model) => {
-      const { repository } = h.props;
+      const { repository, github: remote } = cloneSource(h.props, model.source);
+      const github = h.props.repository === "github";
+
+      const source =
+        github &&
+        TextField(h, {
+          name: "github-repository",
+          label: "GitHub repository",
+          element: h.input.attrs({
+            autofocus: "",
+            placeholder: "owner/repo",
+            spellcheck: "false",
+            autocapitalize: "none",
+            autocomplete: "off",
+          }),
+          hint: remote?.url ?? "Enter owner/repo or paste a GitHub HTTPS URL.",
+          value: model.source,
+          disabled: model.pending,
+          onUpdate: (value) => Message.ChangedSource({ value }),
+        });
 
       if (repository === null) {
         return ActionForm(h, {
           ...model,
-          title: "Clone repository",
-          label: null,
+          title: github ? "Clone from GitHub" : "Clone repository",
+          label: github ? "Clone" : null,
+          disabled: true,
           onClose: Message.Closed(),
           onSubmit: Message.Submitted(),
-          body: [h.p("This repository is no longer in the fleet.")],
+          body: github ? [source] : [h.p("This repository is no longer in the fleet.")],
         });
       }
 
-      const candidates = destinations(h.props);
+      const candidates = destinations(h.props.fleet, repository);
       const count = selectedDestinations(candidates, model.chosen).length;
 
       return ActionForm(h, {
         ...model,
-        title: `Clone ${repository.label}`,
+        title: github ? "Clone from GitHub" : `Clone ${repository.label}`,
         label: candidates.length === 0 ? null : count > 1 ? `Clone to ${count} machines` : "Clone",
         onClose: Message.Closed(),
         onSubmit: Message.Submitted(),
-        submitOnEnter: true,
+        disabled: github && count === 0,
+        submitOnEnter: !github,
         body:
           candidates.length === 0
-            ? [h.p(`Every paired machine already has ${repository.label}.`)]
+            ? [source, h.p(`Every paired machine already has ${repository.label}.`)]
             : [
+                source,
                 h.fieldset.class("min-w-0 space-y-3").children(
                   h.legend
                     .class("mb-2 font-medium")
-                    .children(`Machines without ${repository.label}`),
+                    .children(github ? "Choose machines" : `Machines without ${repository.label}`),
                   candidates.map(({ machine, blocked, warning, draft }) => {
                     const { id } = machine;
                     const checked = model.chosen.includes(id);

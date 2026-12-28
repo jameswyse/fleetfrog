@@ -8,7 +8,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { AuditLog, nameOf } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
-import { recordingsOfConversation } from "./copies/conversationCopies.ts";
+import { compareMovedForks, recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { placeScratchSessions } from "./matchSessions.ts";
 import { updateThreads } from "./threadEvidence.ts";
@@ -68,9 +68,7 @@ export const moveSession = Effect.fnUntraced(function* (
   yield* placeScratchSessions(owner);
 
   if (current.moved) {
-    yield* sql`update history_sessions set compared_events=0
-      where owner=${owner} and source_tool is null and copy_of is null and fork_of is not null
-        and (fork_of=any(${recordings}::uuid[]) or session=any(${recordings}::uuid[]))`;
+    yield* compareMovedForks(owner, recordings);
 
     yield* audit.recordForOwner({
       owner,

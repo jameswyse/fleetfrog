@@ -23,6 +23,71 @@ const other = {
 const mini = HtmlLocator.role("checkbox", { name: "mini" });
 const name = HtmlLocator.role("textbox", { name: /New folder/ });
 
+test("the first GitHub copy can go to several machines without an existing checkout", () => {
+  const scene = HtmlScene.start(CloneDialog, {
+    fleet: { ...fleet, repositories: [], machines: [machine, other] },
+    repository: "github",
+  });
+
+  const input = HtmlLocator.role("textbox", { name: "GitHub repository" });
+
+  for (const value of [
+    "owner",
+    "https://other.test/acme/shop",
+    "owner/repo/tree/main",
+    "https://user@github.com/acme/shop",
+  ]) {
+    scene.type(input, value);
+    assert.equal(scene.query(mini), undefined);
+    assert.equal(scene.get(clone).attrs?.disabled, "");
+  }
+
+  scene.type(input, "https://github.com/Acme/Books.git");
+  assert.equal(scene.get(clone).attrs?.disabled, "");
+  scene.click(mini);
+  assert.equal(HtmlLocator.value(scene.get(name)), "Books");
+  scene.type(name, "old").type(input, "Acme/Shop");
+  assert.equal(HtmlLocator.checked(scene.get(mini)), false);
+  scene.click(HtmlLocator.role("checkbox", { name: "studio" })).click(mini);
+  scene.click(HtmlLocator.role("button", { name: "Clone to 2 machines" })).expectExact(
+    startBatch({
+      _tag: "CloneGithub",
+      path: "Acme/Shop",
+      targets: [
+        { machineId: machine.id, destination: "/work/Shop" },
+        { machineId: other.id, destination: "/work/Shop" },
+      ],
+    }),
+  );
+});
+
+test("a dot-prefixed GitHub repo gets a visible folder without changing the source", () => {
+  const scene = HtmlScene.start(CloneDialog, { fleet, repository: "github" });
+
+  scene
+    .type(HtmlLocator.role("textbox", { name: "GitHub repository" }), "acme/.github")
+    .click(HtmlLocator.role("checkbox", { name: "studio" }));
+  assert.equal(HtmlLocator.value(scene.get(name)), "repo.github");
+  scene.click(clone).expectExact(
+    startBatch({
+      _tag: "CloneGithub",
+      path: "acme/.github",
+      targets: [{ machineId: machine.id, destination: "/work/repo.github" }],
+    }),
+  );
+});
+
+test("an explicit GitHub source still excludes existing copies", () => {
+  const scene = HtmlScene.start(CloneDialog, {
+    fleet: { ...fleet, machines: [machine, other] },
+    repository: "github",
+  });
+
+  scene.type(HtmlLocator.role("textbox", { name: "GitHub repository" }), "acme/shop");
+  assert.equal(scene.query(HtmlLocator.role("checkbox", { name: "studio" })), undefined);
+  assert(scene.query(mini));
+});
+
 test("clone excludes machines that already hold the repository and explains offline targets", () => {
   const all = HtmlScene.start(CloneDialog, { fleet, repository });
   assert(all.query(Locator.text("Every paired machine")));

@@ -6,7 +6,7 @@ import { GitGuard, RunId } from "../domain/activity.ts";
 import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Count } from "../domain/count.ts";
-import { DiskUseResult } from "../domain/diskUse.ts";
+import { CleanupTarget, DiskUseResult } from "../domain/diskUse.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
@@ -60,6 +60,23 @@ export const HubCommand = Schema.TaggedUnion({
   Refresh: {},
   RefreshLimits: {},
   RunAction: { runId: RunId, request: ActionRequest, guard: Schema.optionalKey(GitGuard) },
+  RunCleanup: {
+    runId: RunId,
+    request: Schema.Union([
+      Schema.Struct({
+        ...ActionRequest.cases.RemoveWorktree.fields,
+        deleteBranch: Schema.Null,
+        discardChanges: Schema.Literal(false),
+      }),
+      Schema.Struct({
+        ...ActionRequest.cases.Delete.fields,
+        discardUniqueWork: Schema.Literal(false),
+      }),
+      ActionRequest.cases.Archive,
+      ActionRequest.cases.Trash,
+    ]),
+    target: CleanupTarget,
+  },
   CancelAction: { runId: RunId },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {

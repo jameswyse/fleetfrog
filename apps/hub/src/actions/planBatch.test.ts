@@ -245,6 +245,41 @@ describe("planBatch", () => {
   );
 
   test(
+    "the first GitHub clone uses the selected machines and respects each machine's Git policy",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const plan = yield* planBatch(
+          {
+            _tag: "CloneGithub",
+            path: "Acme/Books",
+            targets: [
+              { machineId: online.id, destination: "~/Code/Books" },
+              { machineId: locked.id, destination: "/work/Books" },
+            ],
+          },
+          { ...onEveryMachine, repositories: [] },
+        );
+
+        assert.equal(plan.kind, "Clone");
+        assert.deepEqual(plan.scope, { _tag: "Repository", repositoryName: "Acme/Books" });
+        assert.match(plan.runs[0], {
+          machineId: online.id,
+          repositoryKey: "remote:github.com/acme/books",
+          path: "/home/dev/Code/Books",
+          request: {
+            _tag: "Clone",
+            url: "https://github.com/Acme/Books.git",
+            destination: "~/Code/Books",
+          },
+          outcome: null,
+        });
+        assert.equal(plan.runs[1]?.machineId, locked.id);
+        assert.equal(plan.runs[1]?.outcome?._tag, "Skipped");
+      }),
+    ),
+  );
+
+  test(
     "clones from the most common origin into each chosen destination",
     testEffect(() =>
       Effect.gen(function* () {

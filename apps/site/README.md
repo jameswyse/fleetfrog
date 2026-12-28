@@ -31,6 +31,8 @@ Cloudflare Workers serves the site as static assets, and Workers Builds builds i
 | Build watch paths | Include `apps/site/*`                             |
 | Build variable    | `SKIP_DEPENDENCY_INSTALL` set to `1`              |
 
+Cloudflare keeps a second copy of these settings for previews, under **Settings › Builds › Previews Base**, and each branch copies it when its first preview is created. Set the build watch paths there too. Otherwise every push builds a preview and comments on its pull request.
+
 Cloudflare's own install step would fail, because pnpm needs Cargo while the Rust agent is in the workspace and Cloudflare's build image doesn't have it. `SKIP_DEPENDENCY_INSTALL` turns that step off, and [`scripts/cloudflareBuild.sh`](scripts/cloudflareBuild.sh) moves the agent out of the checkout, installs only the site's dependencies and builds it. pnpm switches itself to the version in the root `package.json` and downloads the Node.js version pinned there. The deploy and preview commands then run the Wrangler version in this package's `package.json`.
 
 `public/_headers` sets the page's security headers and lets browsers cache the built assets for good. Its content security policy allows nothing from other origins, so anything added from another origin, such as Cloudflare Web Analytics, needs adding there too.

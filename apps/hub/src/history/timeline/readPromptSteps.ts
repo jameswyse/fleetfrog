@@ -10,7 +10,7 @@ import { excerptLength } from "../sessionSummary.ts";
 import { failureSample } from "../toolFailure.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { buildSteps } from "./buildSteps.ts";
-import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
+import { delayed, eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
 import { readPromptMachineUsage } from "./readPromptMachineUsage.ts";
@@ -187,7 +187,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       run,
       buildSteps(events.get(run) ?? [], responsesByEvent(responses.get(run) ?? []), {
         startedAt: run.at,
-        origin: prompt.at,
+        origin: delayed(prompt.at, -run.copyDelay),
         endOf: (call, ordinal) => endOf(run.session, call, ordinal),
         failureOf: (call, result, guess) =>
           failureOf({ session: run.session, call, result }, guess),
@@ -213,7 +213,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     );
 
     return {
-      end: ends.reduce<number | null>(later, null),
+      end: delayed(ends.reduce<number | null>(later, null), run.copyDelay),
       known: cost.known,
       complete: cost.complete && family.isSettled(run),
     };
@@ -231,7 +231,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       ordinal: run.from,
       parent: (run.host && position.get(run.host)) ?? null,
       title: family.titles.get(run.session) ?? null,
-      start: offsetFrom(prompt.at, run.at),
+      start: offsetFrom(prompt.at, delayed(run.at, run.copyDelay)),
       end: offsetFrom(prompt.at, total?.end ?? null),
       cost: costOf(total),
       ownCost: costOf(ownTotal(run)),
