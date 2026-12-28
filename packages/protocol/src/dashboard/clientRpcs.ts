@@ -469,7 +469,7 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("SavePageStorage", {
     payload: SavePageStorage,
     success: Schema.NullOr(Schema.Int),
-    error: LibraryItemMissing,
+    error: Schema.Union([LibraryItemMissing, Conflict]),
   }),
   Rpc.make("ReadLibraryFile", {
     payload: LibraryRead.File,

@@ -278,7 +278,7 @@ test(
         value: "</script><p>typed</p>\u0000",
       } as const;
 
-      const update = dashboard("SavePageStorage", { item, change });
+      const update = dashboard("SavePageStorage", { item, change, expectedRevision: 0 });
       assert.equal((yield* Effect.flip(update))._tag, "Denied");
       yield* setScripts(true);
       assert.equal(yield* update, 1);
@@ -317,6 +317,44 @@ test(
       yield* setScripts(false);
       assert.notContains(yield* text(address), "typed");
       assert.equal((yield* Effect.flip(update))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "a stale page or an older dashboard cannot replace a newer checklist",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        dashboard,
+        saved: { item },
+        setScripts,
+        editor,
+      } = yield* setup;
+
+      yield* setScripts(true);
+
+      const tick = (value: string) => ({
+        item,
+        expectedRevision: 0,
+        change: { _tag: "Set", key: "ticks", value } as const,
+      });
+
+      assert.equal(yield* dashboard("SavePageStorage", tick("[true,false]")), 1);
+      const stale = yield* dashboard("SavePageStorage", tick("[false,true]")).pipe(Effect.result);
+      const read = editor.client("LibraryItem", { item });
+      assert.deepEqual((yield* read).pageStorage, [["ticks", "[true,false]"]]);
+      assert.match(stale, { _tag: "Failure", failure: { _tag: "Conflict" } });
+
+      const clear = { item, change: { _tag: "Clear" } as const };
+      assert.equal((yield* Effect.flip(dashboard("SavePageStorage", clear)))._tag, "Denied");
+      const repeated = { ...tick("[true,false]"), expectedRevision: 1 };
+      assert.equal(yield* dashboard("SavePageStorage", repeated), 1);
+      const { call } = yield* connect(editor.env);
+      yield* call("library-edit", { item, pageKey: "ticks", pageValue: "[true,true]" });
+      const older = dashboard("SavePageStorage", { ...clear, expectedRevision: 1 });
+      assert.equal((yield* Effect.flip(older))._tag, "Conflict");
+      assert.deepEqual((yield* read).pageStorage, [["ticks", "[true,true]"]]);
     }),
   ),
 );

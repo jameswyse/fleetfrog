@@ -30,7 +30,7 @@ For maths, put TeX between single dollar signs for an inline expression such as 
 
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its files and what you tick or type to other sites. You can turn scripts off again in **Settings › Profile**.
 
-A page that uses `localStorage` can remember things like ticked boxes. FleetFrog saves them with the item across devices and versions. Agents that can read the item can read these values too. Downloaded pages use your browser's own storage.
+A page that uses `localStorage` can remember things like ticked boxes. FleetFrog saves them with the item across devices and versions. If you change the page on another device, reload it here before making more changes. Agents that can read the item can read these values too. Downloaded pages use your browser's own storage.
 
 ## Folders and pins
 
