@@ -1063,6 +1063,60 @@ async fn a_private_folder_counts_while_only_unmerged_changes_name_it() {
 }
 
 #[tokio::test]
+async fn a_session_stays_private_while_the_folder_of_any_copy_is_unknown() {
+    let mut world = World::with_a_dashboard_open().await;
+    let [private, elsewhere] = ["clients/acme", "work"].map(|folder| world.text_path(folder));
+    let session = numbered(1);
+    let transcript = include_str!("fixtures/activity/antigravity.jsonl");
+    let beginning: String = transcript.split_inclusive('\n').take(4).collect();
+    let conversation = |home: &str| format!(".gemini/{home}/conversations/{session}.db");
+
+    for folder in [&private, &elsewhere] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    for (home, copy) in [
+        ("antigravity-cli", beginning.as_str()),
+        ("antigravity", transcript),
+    ] {
+        world.write(
+            &format!(".gemini/{home}/brain/{session}/.system_generated/logs/transcript_full.jsonl"),
+            copy,
+            20,
+        );
+    }
+    let db = database(&world, &conversation("antigravity-cli"));
+    let workspace = field(1, &field(1, &format!("file://{elsewhere}")));
+
+    db.execute_batch("create table trajectory_metadata_blob(id text,data blob);")
+        .unwrap();
+    db.execute(
+        "insert into trajectory_metadata_blob values('main',?1)",
+        [workspace.as_bytes()],
+    )
+    .unwrap();
+    world.write(&conversation("antigravity"), "not a database", 20);
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some(&elsewhere), None),
+        30,
+    );
+    world.collect(&["antigravity", "codex"]);
+    run(&world, &["agent", "deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until("only the shared session is counted", |state| {
+            state.counts
+                == json!([
+                    {"tool":"antigravity","found":0,"collected":0},
+                    {"tool":"codex","found":1,"collected":1}
+                ])
+        })
+        .await;
+
+    assert_eq!(world.state().stored.len(), 1);
+}
+
+#[tokio::test]
 async fn every_folder_that_other_tools_record_counts() {
     let mut world = World::with_a_dashboard_open().await;
     let private = world.text_path("clients/acme");
