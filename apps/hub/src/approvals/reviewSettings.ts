@@ -4,16 +4,20 @@ import { Effect, Schema, Struct, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SettingRejected, type ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
-import { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import { RequestedSetting, PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { sandboxProviderNames, SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 
 import { BackupEncryption } from "../backups/backupEncryption.ts";
 import { BackupStore, type StoredBackups } from "../backups/backupStore.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
+import { listGrants } from "../client/clientGrants.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 import { TailscaleStore } from "../tailscale/tailscaleStore.ts";
+import { clientHint, personalSettings } from "./personalSettings.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export const publicPlan = (saved: StoredBackups | null) =>
   saved && Struct.omit(saved, ["accessKeyId", "secretAccessKey", "addressing"]);
@@ -43,6 +47,7 @@ export const reviewSettings = Effect.gen(function* () {
       .update(JSON.stringify([area, value]))
       .digest("hex");
 
+  const personal = (yield* personalSettings)(privateRevision);
   const github = yield* GithubStore;
   const tailscale = yield* TailscaleStore;
   const placement = yield* SandboxesPlaceStore;
@@ -75,7 +80,12 @@ export const reviewSettings = Effect.gen(function* () {
       return { settings, recipient };
     });
 
-  const inspect = Effect.fnUntraced(function* (change: RequestedSetting, lock?: "forDecision") {
+  const inspect = Effect.fnUntraced(function* (
+    ownerId: UserId,
+    requester: string,
+    change: RequestedSetting,
+    lock?: "forDecision",
+  ) {
     const result = (
       name: string,
       target: string,
@@ -103,6 +113,35 @@ export const reviewSettings = Effect.gen(function* () {
         changedSinceAsked: !seen.has(facts),
       }),
     });
+
+    if (Schema.is(PersonalSetting)(change)) {
+      const found = yield* personal.inspect(ownerId, change, lock);
+
+      const grants = "grants" in found ? found.grants : yield* listGrants(ownerId);
+      const requesterHint = clientHint(grants, requester);
+
+      const targetHint =
+        "clientId" in change.input ? clientHint(grants, change.input.clientId) : undefined;
+
+      const facts = privateRevision("personal", [
+        "identity" in found ? found.identity : found.revision,
+        requesterHint,
+        targetHint,
+      ]);
+
+      return result(
+        found.name,
+        found.target,
+        facts,
+        {
+          ...found.values,
+          ...(requesterHint && { requesterHint }),
+          ...(targetHint && { clientHint: targetHint }),
+        },
+        found.problem,
+        found.revision,
+      );
+    }
 
     const disconnected = "This connection is already off.";
 
@@ -217,5 +256,5 @@ export const reviewSettings = Effect.gen(function* () {
     }
   });
 
-  return { inspect, sandboxState, backupState, privateRevision };
+  return { personal, inspect, sandboxState, backupState, privateRevision };
 });

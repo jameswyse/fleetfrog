@@ -1,4 +1,4 @@
-import { DateTime, Schema } from "effect";
+import { DateTime, Redacted, Schema } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -19,6 +19,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   ApprovalMessage,
   ApprovalPage,
+  copyToken,
   Decide,
   focusLoss,
   focusOutcome,
@@ -1015,4 +1016,132 @@ test("a request that is already satisfied reports the actual state", () => {
 test("a settings request keeps a live status region for changes", () => {
   const scene = reviewSettings({ _tag: "ConnectTailscale", input: { connect: true } });
   assert(scene.query(HtmlLocator.role("status")));
+});
+
+test("an access review identifies both clients and includes unchanged access", () => {
+  const clientId = crypto.randomUUID();
+  const requesterHint = "d51f";
+
+  const access = {
+    label: "Reports",
+    projects: "all",
+    fleetActions: true,
+    settingsWrite: false,
+  } as const;
+
+  const scene = reviewSettings(
+    { _tag: "UpdateClient", input: { clientId, ...access, historyRead: true } },
+    {
+      requesterHint,
+      clientHint: "c12a",
+      client: {
+        id: clientId,
+        ...access,
+        access: "edit",
+        historyRead: false,
+        revision: 2,
+        signedIn: null,
+      },
+    },
+    "Change client access",
+  );
+
+  for (const text of [
+    "Reports",
+    "c12a",
+    "Read and edit",
+    "All, including future projects",
+    "Read, save and archive",
+    "No → Yes",
+    "Prompts, tool results, usage, plan limits, credits and spending",
+    "Change settings",
+    "Repo and machine actions",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  assert(seen(scene, requesterHint));
+});
+
+test("expanding the project list shows the extra Library, fleet and session access", () => {
+  const clientId = crypto.randomUUID();
+  const access = { label: "Reports", historyRead: true, settingsWrite: false, fleetActions: false };
+
+  const scene = reviewSettings(
+    { _tag: "UpdateClient", input: { clientId, ...access, projects: "all" } },
+    {
+      client: {
+        id: clientId,
+        ...access,
+        access: "read",
+        projects: [crypto.randomUUID()],
+        revision: 2,
+        signedIn: null,
+      },
+    },
+    "Change client access",
+  );
+
+  for (const text of [
+    "Read selected projects’ items → Read all items",
+    "Linked machines and repos → All machines and repos",
+    "Selected projects → All projects",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+});
+
+test("approval distinguishes the account password from the GitHub identity token", () => {
+  const password = reviewSettings({ _tag: "ChangePassword", input: { change: true } });
+
+  for (const label of ["Current password", "New password", "Confirm new password"]) {
+    assert(seen(password, label), label);
+  }
+
+  const github = reviewSettings({ _tag: "LinkGithub", input: { link: true } });
+  assert(seen(github, "Public read-only access"));
+  assert(seen(github, "Create a token on GitHub"));
+  assert(!seen(github, "New password"));
+});
+
+test("a token approval identifies the requester, reports a refused copy and explains a lost reply", () => {
+  const requesterHint = "d51f";
+
+  const change = {
+    _tag: "CreateToken",
+    input: { label: "Greenhouse", projects: "all", settingsWrite: false, fleetActions: false },
+  } as const;
+
+  const about = { action: "ChangeSettings", name: "Create a client token", machine: null } as const;
+
+  const created = Approval.cases.Finished.make({
+    ...approved,
+    ...about,
+    batchId: null,
+    outcome: null,
+    done: 1,
+    kept: 0,
+  });
+
+  const request = () => reviewSettings(change, { requesterHint }, about.name);
+  const scene = request();
+  assert(seen(scene, requesterHint));
+  scene
+    .click(button("Approve"))
+    .resolve(
+      Decide,
+      ApprovalMessage.Answered({ approval: created, token: Redacted.make("fixture") }),
+    )
+    .resolve(focusOutcome, { found: true });
+  scene
+    .click(button("Copy token"))
+    .resolve(copyToken, ApprovalMessage.CopiedToken({ success: false }));
+  assert(seen(scene, "Couldn’t copy. Show the token and copy it yourself."));
+  scene
+    .click(button("Copy token"))
+    .resolve(copyToken, ApprovalMessage.CopiedToken({ success: true }));
+  assert(seen(scene, "Token copied."));
+  const interrupted = show(request(), created);
+  assert(seen(interrupted, "The token is unavailable here."));
+  assert(!interrupted.query(button("Copy token")));
 });

@@ -475,3 +475,47 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] a new token is available only on the page that issued it",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "clients" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "CreateToken",
+          revision,
+          input: {
+            label: "Garden planner",
+            projects: "all",
+            settingsWrite: false,
+            fleetActions: false,
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await expect(screen.getByText("Garden planner")).toBeVisible();
+      await expect(screen.getByText("All, including future projects")).toBeVisible();
+      await expect(screen.getByText("Read only")).toBeVisible();
+      await button(screen, "Approve").click();
+      await expect(button(screen, "Copy token")).toBeVisible();
+      await browser.goto(result.link);
+      await expect(screen.getByText("You can check the result in Settings.")).toBeVisible();
+      await expect(button(screen, "Copy token")).not.toBeVisible();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await client.close();
+    }
+  },
+);

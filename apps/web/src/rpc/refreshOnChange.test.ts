@@ -1,18 +1,31 @@
-import { Deferred, type Duration, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import {
+  Deferred,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Query } from "effect/ui";
 import { assert, test } from "ubqtest";
 
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { OpenPage } from "../features/library/preview/page/OpenPage.ts";
 import { testSessionHub } from "../features/sessions/testSessions.ts";
 import { Hub } from "./Hub.ts";
 import { makeOwnerClient, OwnerClient } from "./OwnerClient.ts";
 import { pushed } from "./pushed.ts";
 import { refreshOnChange } from "./refreshOnChange.ts";
 import { SessionService } from "./SessionService.ts";
-import { testDashboard } from "./testDashboard.ts";
+import { testDashboard, admin } from "./testDashboard.ts";
 
 class CountSaves extends Query.Service<CountSaves>()("test/CountSaves", {
   success: Schema.Int,
@@ -26,6 +39,8 @@ const setup = Effect.gen(function* () {
   const fetches = yield* Queue.unbounded<Deferred.Deferred<number>>();
   const told = yield* Queue.unbounded<void>();
   const refreshed = yield* Queue.unbounded<void>();
+  const scripts = yield* SubscriptionRef.make(true);
+  const opened = yield* Queue.unbounded<void>();
   const shown = yield* Queue.unbounded<number>();
   const visibility = Query.makeSignal(true);
 
@@ -52,6 +67,11 @@ const setup = Effect.gen(function* () {
 
   const services = yield* Layer.build(
     Layer.mergeAll(
+      OpenPage.toLayer(() =>
+        Queue.offer(opened, undefined).pipe(
+          Effect.as({ _tag: "Page" as const, address: "/sample", scripts: "off" as const }),
+        ),
+      ),
       CountSaves.toLayer(() =>
         OwnerClient.use((api) => api.request("ada", () => answer)).pipe(Effect.orDie),
       ),
@@ -62,7 +82,20 @@ const setup = Effect.gen(function* () {
         client,
         Reactivity.layer,
         Layer.mock(SessionService, {
-          refresh: () => Queue.offer(refreshed, undefined).pipe(Effect.as({ hubAway: false })),
+          changes: SubscriptionRef.changes(scripts).pipe(
+            Stream.map((libraryScripts) => ({
+              _tag: "SignedIn" as const,
+              user: admin,
+              methods: { passwords: true, provider: null, tailscale: null },
+              preferences: { ...defaultPreferences, libraryScripts },
+              repositoryLayout: unsavedRepositoryLayout,
+            })),
+          ),
+          refresh: () =>
+            Queue.offer(refreshed, undefined).pipe(
+              Effect.andThen(SubscriptionRef.set(scripts, false)),
+              Effect.as({ hubAway: false }),
+            ),
         }),
         Layer.mock(Hub, { watch }),
         Layer.succeed(Query.Visibility, visibility),
@@ -107,7 +140,47 @@ const setup = Effect.gen(function* () {
     values: [["repositoryLayout"]],
   }).pipe(Effect.andThen(Queue.take(told)));
 
-  return { tell, load, nextFetch, fetches, shown, visibility, refreshed, layoutChanged };
+  const preferencesChanged = write({
+    _tag: "Chunk",
+    clientId: 0,
+    requestId: id,
+    values: [["preferences"]],
+  }).pipe(Effect.andThen(Queue.take(told)));
+
+  const resume = Effect.gen(function* () {
+    visibility.set(false);
+    yield* TestClock.adjust("1 second");
+    visibility.set(true);
+    yield* load(2);
+    const next = yield* Queue.take(requests);
+    yield* write({
+      _tag: "Chunk",
+      clientId: 0,
+      requestId: next.id,
+      values: [["repositoryLayout"]],
+    }).pipe(Effect.andThen(Queue.take(told)));
+  });
+
+  const preview = OpenPage.changes({ source: "/sample" }).pipe(
+    Stream.runDrain,
+    Effect.provideContext(services),
+    Effect.forkScoped,
+  );
+
+  return {
+    tell,
+    load,
+    nextFetch,
+    fetches,
+    shown,
+    visibility,
+    refreshed,
+    layoutChanged,
+    preview,
+    opened,
+    preferencesChanged,
+    resume,
+  };
 });
 
 test(
@@ -220,3 +293,29 @@ test(
     }),
   ),
 );
+
+for (const trigger of ["preferencesChanged", "resume"] as const) {
+  test(
+    `an open Library page rechecks scripts after ${trigger} only if the setting changed`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const state = yield* setup;
+        const { load, preview, opened, refreshed } = state;
+        yield* load(1);
+        yield* preview;
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* Queue.size(opened), 1);
+        yield* state[trigger];
+        yield* TestClock.adjust("50 millis");
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* Queue.size(refreshed), 1);
+        assert.equal(yield* Queue.size(opened), 2);
+        yield* state.resume;
+        yield* TestClock.adjust("50 millis");
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* Queue.size(refreshed), 2);
+        assert.equal(yield* Queue.size(opened), 2);
+      }),
+    ),
+  );
+}

@@ -11,6 +11,10 @@ use serde_json::{Map, Value};
 
 fn about(area: &str) -> &'static str {
     match area {
+        "account" => "Sign-in methods and linked accounts",
+        "clients" => "Clients and their permissions",
+        "preferences" => "Display and Library scripts",
+        "confirm-result" => "Ask to confirm a project result",
         "scanning" => "How often machines and GitHub are checked",
         "prices" => "What models and GitHub Actions runners cost",
         "cleanup" => "Branches to leave out of the clean-up",
@@ -125,6 +129,36 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     let target = input["target"].as_str().map(shell_word);
     match (area, &target) {
+        ("clients", _) => {
+            for client in current["clients"].as_array()? {
+                page.title(one_line(
+                    client["label"].as_str().unwrap_or("Unnamed client"),
+                ));
+                values(page, client.as_object()?, &["label", "revision"]);
+                page.gap();
+            }
+            values(page, current.as_object()?, &["clients"]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+        }
+        ("account" | "preferences" | "confirm-result", _) => {
+            values(page, current.as_object()?, &[]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+            match area {
+                "account" if current["password"] != true => {}
+                "account" => page.hint(
+                    "Ask to change your password with",
+                    "fleetfrog settings set account change=true",
+                ),
+                "preferences" => page.hint(
+                    "Change the theme with",
+                    "fleetfrog settings set preferences color-scheme=dark",
+                ),
+                _ => page.hint(
+                    "Ask to confirm this result with",
+                    format!("fleetfrog settings set confirm-result --target {}", target?),
+                ),
+            }
+        }
         ("machines", None) => {
             #[derive(Deserialize)]
             struct Machine {
@@ -695,6 +729,12 @@ pub fn review(
         page.title("Stop what hasn't run yet?");
         return page.finish();
     }
+    if area == "confirm-result" {
+        page.title(one_line(typed(current, "project")));
+        page.prose(0, Tone::Plain, &one_line(typed(current, "title")), None);
+        page.title("Request confirmation? Nothing changes until you approve it.");
+        return page.finish();
+    }
     let changes: Vec<(String, String)> = change
         .as_object()
         .into_iter()
@@ -735,7 +775,8 @@ pub fn review(
     let needs_approval = match area {
         "github" | "tailscale" => change.get("ignored").is_none(),
         "sandboxes" => change.get("before").is_none(),
-        "backups" => true,
+        "backups" | "clients" | "account" => true,
+        "preferences" => change.get("enable").is_some() || change.get("show").is_some(),
         _ => false,
     };
     if needs_approval {

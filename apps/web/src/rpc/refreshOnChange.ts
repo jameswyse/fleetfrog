@@ -37,7 +37,7 @@ export const refreshOnChange = Layer.effectDiscard(
         return;
       }
 
-      if (topics.includes("repositoryLayout")) {
+      if (topics.includes("repositoryLayout") || topics.includes("preferences")) {
         yield* session.refresh();
       }
 
@@ -45,6 +45,15 @@ export const refreshOnChange = Layer.effectDiscard(
 
       yield* Effect.sleep(Duration.max(took, shortestRest));
     });
+
+    yield* session.changes.pipe(
+      Stream.filter((state) => state._tag === "SignedIn" || state._tag === "Open"),
+      Stream.map((state) => state.preferences.libraryScripts),
+      Stream.changes,
+      Stream.drop(1),
+      Stream.runForEach(() => Reactivity.invalidate(["libraryScripts"])),
+      Effect.forkScoped,
+    );
 
     yield* whileVisible(watch((rpc) => rpc.WatchChanges())).pipe(
       Stream.runForEach((notice) =>

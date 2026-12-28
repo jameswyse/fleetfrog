@@ -3,6 +3,8 @@ import { AsyncResult } from "effect/reactivity";
 declare module "effect/reactivity/Reactivity" {
   interface Keys {
     readonly clients: never;
+    readonly libraryScripts: never;
+    readonly preferences: never;
     readonly repositoryLayout: never;
     readonly librarySettings: never;
     readonly limits: never;

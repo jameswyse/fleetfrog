@@ -19,7 +19,12 @@ type Review = Extract<ApprovalFindings, { _tag: "ChangeSettings" }>;
 
 const guides = { boat: boatGuide, exeDev: exeDevGuide, fly: flyGuide };
 
-type Row = readonly [label: string, value: string];
+type Row = readonly [
+  label: string,
+  value: string,
+  tone?: "changed" | "quiet",
+  detail?: string | undefined,
+];
 
 const changeTo = (before: string | number, after: string | number) => `${before} → ${after}`;
 
@@ -91,7 +96,82 @@ const exposure = "Bucket readers can access all data and impersonate machines.";
 
 const details = (rows: Row[], ...warnings: string[]) => ({ rows, warnings });
 
-export function settingDetails({ change, connected, login, ignored, backups, encrypted }: Review) {
+function accessRows({ client, clientHint, change, projectNames }: Review) {
+  const changed: Row[] = [];
+  const rows: Row[] = [];
+  const name = (client?.label ?? "Unnamed client") + (clientHint ? " (" + clientHint + ")" : "");
+
+  if (client) {
+    if (change._tag === "UpdateClient" && client.label !== change.input.label) {
+      changed.push(["Client", changeTo(name, change.input.label), "changed"]);
+    } else {
+      rows.push(["Client", name]);
+    }
+
+    if (client.signedIn) {
+      rows.push(["Signed in through", client.signedIn.through]);
+    }
+  }
+
+  if (change._tag !== "CreateToken" && change._tag !== "UpdateClient") {
+    return rows;
+  }
+
+  const next = change.input;
+
+  if (!client) {
+    rows.push(["Client", next.label, "changed"]);
+  }
+
+  const projects = (ids: typeof next.projects) =>
+    ids === "all"
+      ? "All, including future projects"
+      : ids.map((id) => projectNames?.[id] ?? id).join(", ");
+
+  const compare = (label: string, before: string | undefined, after: string, detail?: string) => {
+    if (before !== undefined && before !== after) {
+      changed.push([label, changeTo(before, after), "changed", detail]);
+    } else {
+      rows.push([label, after, !client && after === "Yes" ? "changed" : "quiet", detail]);
+    }
+  };
+
+  const on = (value: boolean | undefined) => (value ? "Yes" : "No");
+  const all = next.projects === "all";
+  const edit = client?.access === "edit";
+  const previousAll = client?.projects === "all";
+
+  const library = (every: boolean) =>
+    edit ? "Read, save and archive" : every ? "Read all items" : "Read selected projects’ items";
+
+  const fleet = (every: boolean) =>
+    every ? "All machines and repos" : "Linked machines and repos";
+
+  compare("Projects", client && projects(client.projects), projects(next.projects));
+  rows.push(["Project access", edit ? "Read and edit" : "Read only", "quiet"]);
+  compare("Library", client && library(previousAll), library(all));
+  compare("Fleet", client && fleet(previousAll), fleet(all));
+  const history = change._tag === "UpdateClient" && change.input.historyRead;
+  const scope = (every: boolean) => (every ? "All projects" : "Selected projects");
+  const moved = history && client?.historyRead && all !== previousAll;
+  compare(
+    "Read sessions",
+    client && (moved ? scope(previousAll) : on(client.historyRead)),
+    moved ? scope(all) : on(history),
+    history
+      ? all
+        ? "Prompts, tool results, usage, plan limits, credits and spending"
+        : "Prompts, tool results and usage"
+      : undefined,
+  );
+  compare("Change settings", client && on(client.settingsWrite), on(next.settingsWrite));
+  compare("Repo and machine actions", client && on(client.fleetActions), on(next.fleetActions));
+
+  return [...changed, ...rows];
+}
+
+export function settingDetails(review: Review) {
+  const { change, connected, login, ignored, backups, encrypted, result } = review;
   const target: Row[] = backups ? [["Destination", destination(backups)]] : [];
   const token = login ? `Saved for ${login}` : "None";
   const encryption: Row = ["Encryption", encrypted ? "On" : "Off"];
@@ -99,6 +179,37 @@ export function settingDetails({ change, connected, login, ignored, backups, enc
   const backupWarnings = encrypted ? [] : [exposure];
 
   switch (change._tag) {
+    case "CreateToken":
+    case "UpdateClient":
+      return details(accessRows(review));
+    case "RevokeClient":
+      return details(accessRows(review), "This client will lose all access.");
+    case "ConfirmResult":
+      return details(
+        result
+          ? [
+              ["Project", result.project],
+              ["Result", result.title],
+              ...(result.explanation ? [["Details", result.explanation] as const] : []),
+              ...(result.item
+                ? [["Library item", `${result.item} · version ${result.version}`] as const]
+                : []),
+            ]
+          : [],
+      );
+    case "ChangePassword":
+      return details([], "This signs you out everywhere else.");
+    case "LinkGithub":
+      return details([]);
+    case "UnlinkGithub":
+      return details([["GitHub account", login ?? "Linked"]]);
+    case "EnableLibraryScripts":
+      return details(
+        [["Library scripts", "Off → On"]],
+        "Pages can send files and what you type to other sites.",
+      );
+    case "ShowPersonalDetails":
+      return details([["Blur emails and usernames", "On → Off"]]);
     case "ConnectGithub":
       return details(
         [["Token", changeTo(token, "New")]],
@@ -208,15 +319,15 @@ function connectionGuide(change: RequestedSetting) {
 export function credentialFields<M>(
   h: Html.H<M>,
   change: RequestedSetting,
-  { disabled }: { disabled: boolean },
+  { disabled, email }: { disabled: boolean; email: string },
 ) {
-  const field = (label: string, name: string, placeholder?: string) =>
+  const field = (label: string, name: string, placeholder?: string, autocomplete = "off") =>
     TextField(h, {
       name,
       label,
       element: h.input.attrs({
         type: "password",
-        autocomplete: "off",
+        autocomplete,
         autocapitalize: "none",
         spellcheck: "false",
         required: "",
@@ -224,6 +335,33 @@ export function credentialFields<M>(
         placeholder,
       }),
     });
+
+  if (change._tag === "ChangePassword") {
+    return [
+      h.input.attrs({
+        hidden: "",
+        readonly: "",
+        name: "username",
+        autocomplete: "username",
+        value: email,
+      }),
+      field("Current password", "currentPassword", undefined, "current-password"),
+      field("New password", "credential", "8 to 256 characters", "new-password"),
+      field("Confirm new password", "confirm", undefined, "new-password"),
+    ];
+  }
+
+  if (change._tag === "LinkGithub") {
+    return [
+      h.p.children("Public read-only access"),
+      externalLink(
+        h,
+        "Create a token on GitHub",
+        "https://github.com/settings/personal-access-tokens/new?name=FleetFrog+identity&expires_in=1",
+      ),
+      field("GitHub token", "credential", "github_pat_…"),
+    ];
+  }
 
   if (change._tag === "SetBackups" && change.input.replaceKeys) {
     return [

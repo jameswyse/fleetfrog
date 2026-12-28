@@ -42,8 +42,9 @@ const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: reado
   return undefined;
 });
 
-export const issueGrant = Effect.fnUntraced(function* (
+export const saveGrant = Effect.fnUntraced(function* (
   caller: Owner,
+  tokenHash: string,
   {
     id,
     label,
@@ -65,8 +66,6 @@ export const issueGrant = Effect.fnUntraced(function* (
     yield* ProjectStore.use((store) => store.available);
   }
 
-  const token = randomBytes(32).toString("base64url");
-
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* write;
@@ -79,8 +78,8 @@ export const issueGrant = Effect.fnUntraced(function* (
 
       const [created] =
         yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids,settings_write,fleet_actions)
-          values (${id},${owner},${hashGrant(token)},${access},${label},${selected}::text[],${settingsWrite},${fleetActions})
-          on conflict (owner, id) do nothing returning id`;
+          values (${id},${owner},${tokenHash},${access},${label},${selected}::text[],${settingsWrite},${fleetActions})
+          on conflict do nothing returning id`;
 
       if (!created) {
         return yield* conflict;
@@ -97,9 +96,19 @@ export const issueGrant = Effect.fnUntraced(function* (
         },
       });
 
-      return { id, token: Redacted.make(token) };
+      return { id };
     }),
   );
+});
+
+export const issueGrant = Effect.fnUntraced(function* (
+  caller: Owner,
+  change: Extract<GrantChange, { _tag: "IssueGrant" }>,
+) {
+  const token = randomBytes(32).toString("base64url");
+  yield* saveGrant(caller, hashGrant(token), change);
+
+  return { id: change.id, token: Redacted.make(token) };
 });
 
 export const revokeGrant = Effect.fnUntraced(function* (
