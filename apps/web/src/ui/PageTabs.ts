@@ -55,12 +55,15 @@ interface PageTab {
 }
 
 function totalLabel<M>(h: Html.H<M>, total: number | null) {
+  const label = total !== null && total > highestShown ? `${highestShown}+` : String(total ?? "…");
+
   return h.span
+    .attr("aria-hidden", total === null ? "true" : undefined)
     .class(
-      "min-w-6 rounded-md px-1.5 py-0.5 text-center text-xs tabular-nums empty:invisible " +
+      "w-8 shrink-0 rounded-md py-0.5 text-center text-xs tabular-nums " +
         (total ? "bg-fill-hover font-semibold text-ink" : "bg-fill font-medium text-ink-muted"),
     )
-    .children(total !== null && (total > highestShown ? `${highestShown}+` : String(total)));
+    .children(label);
 }
 
 export function PageTabs<M>(

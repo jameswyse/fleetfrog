@@ -947,6 +947,26 @@ test(
 );
 
 test(
+  "pending counts keep their badges without announcing a number",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const services = projectLayer({
+        watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+      });
+
+      const { play } = yield* openPage(services, projectRoute(projectId));
+
+      const pending = Locator.inside(
+        HtmlLocator.role("link", { name: /^Problems/ }),
+        Locator.attr("aria-hidden", "true"),
+      );
+
+      assert.equal(Locator.textOf(play.root.get(pending)), "…");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "Back returns to the tab you came from, and the tabs total its open problems, Library items and repositories",
   testEffect(() =>
     Effect.gen(function* () {
