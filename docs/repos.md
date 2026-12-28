@@ -66,7 +66,7 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 ## Clean up
 
-In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
+In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. Each machine has up to an hour to finish its scan. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
 **Finished** means no local edits and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
