@@ -12,7 +12,7 @@ How the agent collects sessions and how the hub stores, matches and titles them.
 
 A machine belongs to the account that created its pairing code, and so do its sessions. When two machines hold the same session, the first to upload it keeps it until that machine is removed. The hub logs the number of sessions it refuses for this reason in each position request or initial upload, with the requesting machine and tool.
 
-When you change how the agent reads or filters sessions, raise `PARSER_VERSION` in [`record.rs`](../../apps/agent/src/history/record.rs) so it reads every file again. It sends only the sessions whose events changed.
+When you change how the agent reads or filters sessions, raise [`parser_version`](../../apps/agent/src/history/transcript.rs) for the affected tools so it reads their files again. It sends only the sessions whose events changed.
 
 When you add an event kind or field that an older hub would refuse, raise `eventVersion` in [`history.ts`](../../packages/protocol/src/agent/history.ts). The hub sends it with the positions it holds, and [`EventForm`](../../apps/agent/src/history/transcript.rs) writes events in a form that hub can read. After the hub is updated, the agent sends the sessions that differ.
 

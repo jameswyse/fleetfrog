@@ -510,3 +510,58 @@ fn a_blocked_kimi_turn_does_not_record_a_failed_reply() {
 
     assert_eq!(facts, [json!({"kind":"turn","key":"1","event":1})]);
 }
+
+#[test]
+fn kimi_keeps_both_runs_of_a_resumed_subagent() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::KimiCode;
+    let first = fixture("kimi-code.jsonl");
+    let resumed = r#"{"type":"subagent.spawned","subagentId":"agent-0","taskId":"agent-limes","parentToolCallId":"Agent:9","time":1797588020000}
+{"type":"subagent.completed","subagentId":"agent-0","time":1797588022000}
+"#;
+    let file = log_file(tool, &home, &format!("{first}{resumed}"));
+    let (before, checkpoint) = facts_from(
+        &file,
+        &Checkpoint::start(tool, Some(3)),
+        Some(first.len() as u64),
+    );
+    let (after, _) = facts_from(&file, &checkpoint, None);
+    let runs = |facts: Vec<Value>| {
+        facts
+            .into_iter()
+            .filter(|row| row["kind"] == "subagent")
+            .collect::<Vec<_>>()
+    };
+    let before = runs(before);
+    let after = runs(after);
+    for run in [&before, &after] {
+        assert_eq!(run.len(), 2);
+        assert_eq!(run[0]["key"], run[1]["key"]);
+        assert_eq!(run[1]["outcome"], "finished");
+    }
+    assert_ne!(before[0]["key"], after[0]["key"]);
+}
+
+#[test]
+fn kimi_keeps_swarm_siblings_and_resumes_without_task_ids_separate() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::KimiCode;
+    let mut log = String::from("{\"type\":\"metadata\",\"protocol_version\":\"1.5\"}\n");
+    for (call, agent, time) in [
+        ("Swarm:1", "agent-0", 1797588012000_i64),
+        ("Swarm:1", "agent-1", 1797588012000),
+        ("Swarm:2", "agent-0", 1797588020000),
+    ] {
+        let start = json!({"type":"subagent.spawned","subagentId":agent,"parentToolCallId":call,"time":time});
+        let end = json!({"type":"subagent.completed","subagentId":agent,"time":time+1000});
+        log.push_str(&format!("{start}\n{end}\n"));
+    }
+    let file = log_file(tool, &home, &log);
+    let (facts, _) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
+    let completed = facts
+        .iter()
+        .filter(|row| row["outcome"] == "finished")
+        .map(|row| row["key"].as_str().unwrap())
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(completed.len(), 3);
+}

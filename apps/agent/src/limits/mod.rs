@@ -86,7 +86,7 @@ async fn ask_program(home: &ToolHome) -> io::Result<Option<Reading>> {
             (HistoryTool::Codex, Some(variable)) => codex::read(&selected(variable)).await,
             (HistoryTool::GrokBuild, _) => {
                 grok::read(&Home {
-                    variable: grok::HOME_VARIABLE,
+                    variable: crate::paths::GROK_HOME,
                     path: Some(path),
                 })
                 .await
@@ -179,7 +179,7 @@ fn unchanged(home: &ToolHome) -> HomeLimits {
 fn signed_in_home(used: ToolHome) -> ToolHome {
     match used.tool {
         HistoryTool::GrokBuild => ToolHome {
-            path: grok::home(),
+            path: crate::paths::grok_home(),
             ..used
         },
         _ => used,
