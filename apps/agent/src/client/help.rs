@@ -152,7 +152,9 @@ fn placeholder(command: &Command, field: &Field) -> String {
         (_, "from" | "to") => " <date>".into(),
         (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
         (_, "project") if field.generate => " <id>".into(),
-        (_, "target") if command.name.starts_with("settings-") => " <machine or model>".into(),
+        (_, "target") if command.name.starts_with("settings-") => {
+            " <machine, model or result>".into()
+        }
         (_, "sha256") => " <path>".into(),
         (
             _,
@@ -175,7 +177,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "remote") => "Git address, such as github.com/acme/shop",
         (_, "worktrees") => "Include linked worktrees",
         (_, "jira") => "Project or issue key",
-        ("projects-find", "only") => "Leave out everything but names",
+        ("projects-find", "only") => "Show only project names",
         ("library-show", "only") => "Leave out the contents",
         ("actions-list" | "actions-run", "target") => "Repo, machine, ID or all",
         ("settings-list" | "settings-set", "target") => "Which machine, model or result to change",
@@ -201,9 +203,10 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("problems-report", "problem") => "Report this known problem again, by title or ID",
         ("problems-report", "title") => "What goes wrong",
         (_, "workaround") => "How to get past it",
-        (_, "cost") => "What it cost you, such as time lost",
+        (_, "cost") => "What it cost you, such as two failed builds",
         (_, "note") => "What fixed it",
         (_, "title") => "Name to show in the Library",
+        ("sessions-list", "folder") => "Full path to the working folder",
         (_, "folder") => "Library folder",
         ("library-edit", "pageKey") => "Set this localStorage key with --page-value",
         ("library-edit", "pageValue") => "New value for --page-key",
@@ -218,7 +221,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "explanation") => "Why it matters",
         (_, "replaces") => "ID of the record this one replaces",
         (_, "library") => "Saved item it's about, as {\"item\":\"<id>\",\"version\":1}",
-        (_, "confirmed") => "Only results you confirmed",
+        (_, "confirmed") => "Find items with a confirmed result",
         (_, "archived") => "Look through archived items instead",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
@@ -232,7 +235,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "from" | "to") => "Day, as YYYY-MM-DD",
         (_, "timeZone") => "Such as Australia/Brisbane (default this machine's)",
         (_, "startedBy") => "Only sessions this one started",
-        (_, "edited") => "Only sessions that changed this file",
+        (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
         (_, "offset") => "Where to start in a long entry",
         (_, "prompt") => "Show the steps of this prompt",
@@ -269,7 +272,7 @@ fn detail(page: &mut Page, command: &Command) {
     match command.name.as_str() {
         "library-download" => usage.push_str(" [folder]"),
         "actions-run" => usage.push_str(" [field=value]..."),
-        "settings-set" => usage.push_str(" <field=value>..."),
+        "settings-set" => usage.push_str(" [field=value]..."),
         _ => {}
     }
     page.title(&command.summary);
@@ -298,7 +301,9 @@ fn detail(page: &mut Page, command: &Command) {
         "actions-list" => {
             "Give an action or a reading. For a pull of one repo, add machine-id=<machine> to review clean working trees."
         }
-        "actions-run" => "Shows what will happen and asks first.",
+        "actions-run" => {
+            "Shows what will happen and asks first unless you pass --yes or --revision."
+        }
         "settings-list" => "Leave out the area to see them all.",
         "settings-set" => "Run fleetfrog settings <area> to see its fields and values.",
         _ => "",
@@ -395,7 +400,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions\n\nOnly sessions accepts a folder. Use an absolute path.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions\n\nOnly the sessions tier takes a folder with allow or deny.\n");
                     }
                     if name == "pair" {
                         text.push_str(

@@ -181,7 +181,7 @@ pub async fn read_uncommitted_files(path: &str) -> Result<UncommittedFiles, Comm
         has_changes: status
             .split(|byte| *byte == 0)
             .any(|entry| !entry.is_empty() && !entry.starts_with(b"!! ")),
-        not_stashed_digest: saved_files_digest(path, not_stashed).await,
+        not_stashed_digest: saved_files_snapshot(path, not_stashed).await.digest,
     })
 }
 
@@ -345,10 +345,16 @@ pub async fn unsaved_files_digest(path: &str) -> Result<String, CommandFailed> {
         tokio::try_join!(changed_and_untracked_files(path), read_ignored(path))?;
 
     files.extend(ignored.other);
-    Ok(saved_files_digest(path, files).await)
+    Ok(saved_files_snapshot(path, files).await.digest)
 }
 
-async fn saved_files_digest(path: &str, files: Vec<PathBuf>) -> String {
+pub(crate) struct FileSnapshot {
+    pub digest: String,
+    pub complete: bool,
+    files: Capped<SizedPath>,
+}
+
+pub(crate) async fn saved_files_snapshot(path: &str, files: Vec<PathBuf>) -> FileSnapshot {
     let root = PathBuf::from(path);
 
     tokio::task::spawn_blocking(move || digest_saved_files(&root, &files))
@@ -356,29 +362,51 @@ async fn saved_files_digest(path: &str, files: Vec<PathBuf>) -> String {
         .expect("reading file details doesn't panic")
 }
 
-fn digest_saved_files(root: &Path, files: &[PathBuf]) -> String {
+fn digest_saved_files(root: &Path, files: &[PathBuf]) -> FileSnapshot {
     let mut remaining: Vec<PathBuf> = files.iter().map(|file| root.join(file)).collect();
     let mut saved = Vec::new();
+    let mut entries = Vec::new();
+    let mut complete = true;
 
     while let Some(path) = remaining.pop() {
+        let relative = path.strip_prefix(root).expect("file under the checkout");
         let state = match std::fs::symlink_metadata(&path) {
-            Ok(details) if details.is_dir() => match std::fs::read_dir(&path) {
-                Ok(entries) => {
-                    remaining.extend(entries.flatten().map(|entry| entry.path()));
-                    continue;
+            Ok(details) => {
+                if details.is_dir() {
+                    match std::fs::read_dir(&path) {
+                        Ok(entries) => {
+                            for entry in entries {
+                                match entry {
+                                    Ok(entry) => remaining.push(entry.path()),
+                                    Err(_) => complete = false,
+                                }
+                            }
+                        }
+                        Err(_) => complete = false,
+                    }
+                } else {
+                    entries.push(SizedPath {
+                        path: relative.to_string_lossy().into_owned(),
+                        size_bytes: details.size(),
+                    });
                 }
-                Err(error) => error.to_string(),
-            },
-            Ok(details) => format!(
-                "{} {} {}",
-                details.size(),
-                details.mtime(),
-                details.mtime_nsec()
-            ),
-            Err(error) => error.to_string(),
+                format!(
+                    "{} {} {} {} {} {} {}",
+                    details.dev(),
+                    details.ino(),
+                    details.size(),
+                    details.mtime(),
+                    details.mtime_nsec(),
+                    details.ctime(),
+                    details.ctime_nsec()
+                )
+            }
+            Err(error) => {
+                complete = false;
+                error.to_string()
+            }
         };
-
-        saved.push((path, state));
+        saved.push((relative.to_owned(), state));
     }
 
     saved.sort_unstable();
@@ -392,7 +420,18 @@ fn digest_saved_files(root: &Path, files: &[PathBuf]) -> String {
         listing.push(0);
     }
 
-    sha256_hex(&listing)
+    entries.sort_unstable_by_key(|item| {
+        let name = item.path.rsplit('/').next().unwrap_or_default();
+        (
+            !name.starts_with(".env"),
+            std::cmp::Reverse(item.size_bytes),
+        )
+    });
+    FileSnapshot {
+        files: capped_ignored(entries),
+        digest: sha256_hex(&listing),
+        complete,
+    }
 }
 
 fn digest(parts: &[&str]) -> String {
@@ -1036,6 +1075,7 @@ pub async fn inspect_worktree(
             None => return Err(unreadable()),
         };
         return Ok(Some(WorktreeInspection {
+            ignored_stamp: None,
             fingerprint: digest(&[
                 "missing",
                 &locked_text,
@@ -1098,18 +1138,20 @@ pub async fn inspect_worktree(
     let (head, commit, status) = (head?, commit.unwrap_or_default(), status?);
     let ignored = read_ignored(worktree).await?;
     let not_stashed = shown(&ignored.other);
-    let saved_files = saved_files_digest(worktree, ignored.other).await;
-    let (cache_sizes, other_sizes) = tokio::join!(
-        disk_usage(worktree, &ignored.caches),
-        disk_usage(worktree, &not_stashed)
-    );
-    let other = sized(&not_stashed, &other_sizes);
+    let saved_files = saved_files_snapshot(worktree, ignored.other).await;
+    if !saved_files.complete {
+        return Err(GitError::Failed(
+            "Couldn't check all ignored files. Check permissions and review the worktree again."
+                .into(),
+        ));
+    }
+    let cache_sizes = disk_usage(worktree, &ignored.caches).await;
     let mut parts = vec![
         head.as_str(),
         commit.as_str(),
         status.as_str(),
         locked_text.as_str(),
-        saved_files.as_str(),
+        saved_files.digest.as_str(),
     ];
 
     parts.extend(not_stashed.iter().map(String::as_str));
@@ -1125,6 +1167,7 @@ pub async fn inspect_worktree(
     };
 
     Ok(Some(WorktreeInspection {
+        ignored_stamp: (!not_stashed.is_empty()).then_some(saved_files.digest.clone()),
         fingerprint: digest(&parts),
         path: worktree.to_string(),
         missing: None,
@@ -1144,7 +1187,7 @@ pub async fn inspect_worktree(
                 .await?
                 .map(|path| path.display().to_string()),
         },
-        ignored: capped_ignored(other),
+        ignored: saved_files.files,
         caches: sized(&ignored.caches, &cache_sizes),
         names,
     }))

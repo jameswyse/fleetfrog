@@ -207,6 +207,42 @@ test(
   ),
 );
 test(
+  "a settings client cannot use the dashboard's All on action to bypass approval",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, run } = yield* setup;
+      const { machineId, agents, machines, dashboard } = hub;
+      const admin = { headers: { cookie: owner } };
+      const all = { machineId, tool: "all", enabled: true } as const;
+
+      yield* agents
+        .connect({
+          machineId,
+          capabilities: {
+            historyTools: ["codex"],
+            allowedTiers: ["sessions"],
+            policyReadable: true,
+            updatesItself: false,
+          },
+        })
+        .pipe(Effect.asVoid);
+      yield* dashboard.SetSessionCollection({ ...all, enabled: false }, admin);
+
+      const denied = yield* Effect.flip(run("machines", "SetSessionCollection", all));
+      assert.equal(denied._tag, "InvalidAction");
+      assert((yield* machines.find(machineId)).sessionCollection.every(({ enabled }) => !enabled));
+
+      yield* dashboard.SetSessionCollection(all, admin);
+      const tools = (yield* machines.find(machineId)).sessionCollection;
+      assert.deepEqual(
+        tools.filter(({ enabled }) => enabled).map(({ tool }) => tool),
+        ["codex"],
+      );
+    }),
+  ),
+);
+
+test(
   "starting or stopping session collection needs approval, including per-tool changes",
   liveEffect(() =>
     Effect.gen(function* () {

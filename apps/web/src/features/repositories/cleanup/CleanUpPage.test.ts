@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -13,10 +13,11 @@ import {
   mainGit,
   repository,
 } from "../../actions/testActionTargets.ts";
-import { button, live } from "../../cleanup/testCleanupDialog.ts";
+import { batchId, button, live } from "../../cleanup/testCleanupDialog.ts";
 import { revealSearch } from "../../overview/revealSearch.ts";
 import { CleanUpPage, focusStep } from "./CleanUpPage.ts";
 import { afterCleanup, MeasureCopies } from "./measureCopies.ts";
+import { FollowCleanup } from "./ReviewRemoval.ts";
 
 assert(machine.connection._tag === "Online");
 
@@ -95,9 +96,12 @@ test("one click selects finished worktrees and leaves main copies for manual sel
   assert(!scene.query(tree));
   assert(scene.query(Locator.text("1 hidden by filters")));
   assert(!scene.query(HtmlLocator.role("button", { name: /shop.*1 selected/ })));
-  assert(scene.query(button("Review")));
-  scene.props({ route: AppRoute.CleanUp({ search: {} }) });
+  assert(scene.query(button("Review 1 folder")));
   scene.click(main);
+  assert(scene.query(button("Review 2 folders")));
+  assert(scene.query(Locator.text("1 hidden by filters")));
+  scene.props({ route: AppRoute.CleanUp({ search: {} }) });
+  assert(HtmlLocator.checked(scene.get(tree)));
   assert(HtmlLocator.checked(scene.get(main)));
 
   scene.click(button("Clear build files")).click(button("Select 2 with files"));
@@ -128,13 +132,44 @@ test("an incomplete or failed scan offers a retry without using yesterday's size
     .expectMount(revealSearch({}));
 
   assert(scene.query(Locator.text("Scan incomplete")));
-  assert(!scene.query(button("Review")));
+  assert(!scene.query(HtmlLocator.role("button", { name: /^Review/ })));
   scene
     .click(button("Try again"))
     .resolve(MeasureCopies, { _tag: "Failed", message: "Lost connection" });
   assert(scene.query(Locator.text("Lost connection")));
   assert(scene.query(button("Try again")));
   assert(!scene.query(Locator.text("0 folders")));
+});
+
+test("closing a running review follows removals until the list reflects the result", () => {
+  const page = Story.start(CleanUpPage, { route: AppRoute.CleanUp({ search: {} }) })
+    .loaded("hub", live({ ...fleet, machines: [online] }))
+    .send({ _tag: "Started", ids: [machine.id] })
+    .resolve(focusStep, { found: true })
+    .keepPending(Router.PatchSearch)
+    .resolve(MeasureCopies, {
+      _tag: "Measured",
+      machineId: machine.id,
+      measuredAt: machine.pairedAt,
+      incomplete: false,
+      checkouts: ["kept", "removed"].map((path) => ({
+        path,
+        bytes: 1,
+        rebuildableBytes: 0,
+        changedAt: null,
+        incomplete: false,
+      })),
+    })
+    .send({ _tag: "ClosedReview", submitted: true, completed: [], watch: batchId })
+    .resolve(focusStep, { found: true })
+    .resolve(FollowCleanup, [{ machineId: machine.id, path: "removed", builds: false }]);
+
+  const scan = page.model.scans[0]?.result;
+  assert(scan?._tag === "Measured");
+  assert.deepEqual(
+    scan.checkouts.map((item) => item.path),
+    ["kept"],
+  );
 });
 
 test("returning from results drops successful removals and keeps skipped and cleared folders", () => {

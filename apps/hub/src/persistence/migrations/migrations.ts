@@ -131,6 +131,8 @@ import { storedInsights } from "./0131_storedInsights.ts";
 import { adminApprovals } from "./0132_adminApprovals.ts";
 import { mergedProblems } from "./0133_mergedProblems.ts";
 import { oauthTokens } from "./0134_oauthTokens.ts";
+import { servicesOrdered } from "./0135_servicesOrdered.ts";
+import { insightVisits } from "./0136_insightVisits.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -266,4 +268,6 @@ export const migrations = {
   "0132_adminApprovals": adminApprovals,
   "0133_mergedProblems": mergedProblems,
   "0134_oauthTokens": oauthTokens,
+  "0135_servicesOrdered": servicesOrdered,
+  "0136_insightVisits": insightVisits,
 };

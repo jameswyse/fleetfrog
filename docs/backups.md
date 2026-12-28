@@ -50,7 +50,7 @@ These steps restore a backup into a new installation.
    docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar
    ```
 
-3. The command ends with a list of the people, machines and clients that can connect. A backup can bring back ones you've removed and passwords you've changed. If it has, put `127.0.0.1:` before both ports in `compose.yaml` until you've fixed them, so only this machine can reach the hub.
+3. The command prints a list of the people, machines and clients that can connect. A backup can bring back ones you've removed and passwords you've changed. If it has, put `127.0.0.1:` before both ports in `compose.yaml` until you've fixed them, so only this machine can reach the hub.
 
 4. Start the hub.
 

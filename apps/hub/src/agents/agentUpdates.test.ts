@@ -3,6 +3,8 @@ import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { AgentNotUpdatable } from "@fleetfrog/protocol/dashboard/rpcs";
+import { willRetryUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
+import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -82,6 +84,46 @@ const studioUpdate = MachineStore.use((machines) =>
 const start = { machineId: studio, automatic: false };
 
 describe("AgentUpdates", () => {
+  test(
+    "a rollback stops automatic retries but the owner can try again",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
+        yield* addStudio;
+        yield* connect().pipe(Effect.asVoid);
+
+        for (const reportFirst of [false, true]) {
+          yield* updates.start(start);
+
+          const report = updates.fail({
+            machineId: studio,
+            version: updates.targetVersion,
+            message: "Kept the previous agent.",
+            rolledBack: true,
+          });
+
+          const reconnect = updates.connected({
+            machineId: studio,
+            agentVersion: info.agentVersion,
+          });
+
+          yield* reportFirst ? report : reconnect;
+          yield* reportFirst ? reconnect : report;
+          const update = yield* studioUpdate;
+          assert.match(update, {
+            _tag: "Failed",
+            failures: 1,
+            message: "Kept the previous agent.",
+          });
+          assert.equal(
+            willRetryUpdate(update, { ...defaultAutomationSettings, updateAgents: true }),
+            false,
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
+  );
+
   test(
     "sends the hub's version once and fails an agent that returns on its old one",
     testEffect(() =>

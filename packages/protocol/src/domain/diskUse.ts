@@ -28,7 +28,7 @@ export const DiskUseGroup = Schema.Struct({
 });
 export type DiskUseGroup = typeof DiskUseGroup.Type;
 
-export const CleanupTarget = Schema.Struct({
+const MeasuredTarget = Schema.Struct({
   buildStamp: Schema.optionalKey(ReportedText),
   repositoryKey: RepositoryKey,
   folderId: ReportedText,
@@ -36,6 +36,10 @@ export const CleanupTarget = Schema.Struct({
   commit: ReportedText,
 });
 
+export const CleanupTarget = Schema.Struct({
+  ...MeasuredTarget.fields,
+  reviewedIgnoredStamp: Schema.optionalKey(ReportedText),
+});
 export type CleanupTarget = typeof CleanupTarget.Type;
 
 export const BuildFolder = Schema.Struct({
@@ -45,7 +49,7 @@ export const BuildFolder = Schema.Struct({
 
 export const CheckoutDiskUse = Schema.Struct({
   rebuildableFolders: Schema.optionalKey(ReportedList(BuildFolder, maximumReportedItems + 1)),
-  cleanup: Schema.optionalKey(CleanupTarget),
+  cleanup: Schema.optionalKey(MeasuredTarget),
   path: ReportedText,
   bytes: Amount,
   rebuildableBytes: Amount,

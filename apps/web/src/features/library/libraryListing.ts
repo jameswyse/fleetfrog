@@ -2,7 +2,7 @@ import { Equal } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import { chosenDays } from "../sessions/sessionDates.ts";
-import { inProject, noText } from "../sessions/sessionList.ts";
+import { inProject } from "../sessions/sessionList.ts";
 import { typedText } from "./libraryQueries.ts";
 import { chosenKinds, libraryFilter, onlyProject } from "./libraryView.ts";
 
@@ -33,11 +33,6 @@ interface Loaded {
 
 export const typedArgs = ({ text }: Pick<LibraryListingProps, "text">) =>
   typedText(text) === "" ? undefined : { text };
-
-export const settled = (
-  listing: LibraryListingProps,
-  typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
-) => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
 
 interface LoadedItems {
   readonly items: ReadonlyArray<LibraryListing>;

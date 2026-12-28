@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Struct } from "effect";
+import { Effect, Equal, Layer, Schema, Struct } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
@@ -97,6 +97,14 @@ const announcement = Change.match({
   Separate: () => "Problem separated.",
   Delete: () => "Problem deleted.",
 });
+
+const deletionDetails = (problem: ProjectProblem) =>
+  Object.fromEntries(
+    [problem, ...(problem.merged ?? [])].map(({ problemId, title, workaround }) => [
+      problemId,
+      { title, workaround },
+    ]),
+  );
 
 const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
   next._tag !== "Close" && next._tag !== "Reopen"
@@ -545,8 +553,18 @@ export const ProjectProblems = Html.component({
       ChoseList: ($, { list }) => $.run(showList($.props.route, list)),
       ChangedList: ($) => $.evolve({ placed: [], menu: null }),
       Refreshed: ($) => {
-        const menu = $.model.menu;
+        const { menu, deleting } = $.model;
         const problems = loadedValue($.queries.problems);
+
+        if (deleting) {
+          const current = problems?.find(({ problemId }) => problemId === deleting.problemId);
+
+          if (!current || !Equal.equals(deletionDetails(current), deletionDetails(deleting))) {
+            return $.evolve({ deleting: null }).run(
+              HtmlCommand.focus(heading, () => Component.noop),
+            );
+          }
+        }
 
         return menu && !problems?.some((problem) => problemMenuTarget(problem) === menu.target)
           ? $.evolve({ menu: null })

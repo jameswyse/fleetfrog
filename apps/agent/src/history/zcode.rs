@@ -44,12 +44,26 @@ fn usage(row: &Value) -> Option<Value> {
     let counts = &row["tokens"];
     let input = tokens(counts, "input");
     let output = tokens(counts, "output");
-    if input.unwrap_or(0) == 0 && output.unwrap_or(0) == 0 {
-        return None;
-    }
     let cached = tokens(&counts["cache"], "read");
     let write = tokens(&counts["cache"], "write");
-    let uncached = input.and_then(|n| n.checked_sub(cached? + write?));
+    let stored = tokens(row, "storedTotal");
+    let cache = cached.zip(write).map(|(read, write)| read + write);
+    if input.unwrap_or(0) == 0
+        && output.unwrap_or(0) == 0
+        && !(stored.is_some() && cache.unwrap_or(0) > 0)
+    {
+        return None;
+    }
+    let uncached = input.and_then(|n| {
+        let cache = cache?;
+        if let Some(total) = stored {
+            let sum = n + output?;
+            if n == 0 || total.abs_diff(sum + cache) < total.abs_diff(sum) {
+                return Some(n);
+            }
+        }
+        n.checked_sub(cache)
+    });
     let background = row["role"] == "background" || compaction(row);
     let identity = if row["role"] == "background" {
         row["id"].clone()

@@ -96,3 +96,96 @@ async fn only_an_install_can_start_without_a_pairing() {
     world.write("config/policy.json", "broken policy", 0);
     assert!(!pair.status().await.unwrap().success());
 }
+
+fn staged(world: &World, started: bool) -> (std::path::PathBuf, std::path::PathBuf) {
+    use aws_lc_rs::digest::{SHA256, digest};
+    use std::os::unix::fs::MetadataExt;
+    let executable = world.path("bin/fleetfrog");
+    let download = world.path("bin/.fleetfrog.download.1234567890abcdef");
+    world.program(
+        ".fleetfrog.download.1234567890abcdef",
+        "#!/bin/sh\nkill -KILL $$\n",
+    );
+    fs::copy(env!("CARGO_BIN_EXE_fleetfrog"), &executable).unwrap();
+    let checksum: String = digest(&SHA256, &fs::read(&download).unwrap())
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    world.write(
+        "config/agent-update.json",
+        serde_json::json!({
+            "executable": executable,
+            "inode": executable.metadata().unwrap().ino(),
+            "previous": env!("FLEETFROG_AGENT_VERSION"),
+            "version": "99.0.0",
+            "suffix": "1234567890abcdef",
+            "checksum": checksum,
+            "started": started,
+        })
+        .to_string(),
+        0,
+    );
+    world.state().target_version = Some("99.0.0");
+    (executable, download)
+}
+
+#[tokio::test]
+async fn a_crashing_replacement_runs_once_and_the_service_reports_the_rollback() {
+    use std::os::unix::process::ExitStatusExt;
+    let world = World::new().await;
+    let (executable, download) = staged(&world, false);
+    let mut service = world.command_at(&executable, &["agent", "run"]);
+    let status = tokio::time::timeout(std::time::Duration::from_secs(10), service.status())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGKILL));
+
+    let mut restarted = service.spawn().unwrap();
+    world
+        .until("the previous agent reports why it came back", |state| {
+            !state.update_failures.is_empty() && !state.usage_reports.is_empty()
+        })
+        .await;
+    assert!(!download.exists());
+    let failure = world.state().update_failures[0].clone();
+    assert_eq!(failure["version"], "99.0.0");
+    assert_eq!(failure["rolledBack"], true);
+    assert!(failure["message"].as_str().unwrap().contains("two minutes"));
+    restarted.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_power_cut_after_recording_the_attempt_never_starts_the_replacement_again() {
+    let world = World::new().await;
+    let (executable, download) = staged(&world, true);
+    let mut service = world.command_at(&executable, &["agent", "run"]);
+    let mut restarted = service.spawn().unwrap();
+    world
+        .until("the working agent reconnects", |state| {
+            !state.usage_reports.is_empty()
+        })
+        .await;
+    assert!(!download.exists());
+    restarted.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_reboot_before_the_first_attempt_keeps_the_working_agent() {
+    let world = World::new().await;
+    let (executable, download) = staged(&world, false);
+    fs::File::open(world.path("config/agent-update.json"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let mut service = world.command_at(&executable, &["agent", "run"]);
+    let mut restarted = service.spawn().unwrap();
+    world
+        .until("the working agent reports the interrupted swap", |state| {
+            !state.update_failures.is_empty() && !state.usage_reports.is_empty()
+        })
+        .await;
+    assert!(!download.exists());
+    restarted.kill().await.unwrap();
+}
