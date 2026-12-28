@@ -5,6 +5,7 @@ import { assert, isMatch, test } from "ubqtest";
 
 import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
+import { githubClone } from "@fleetfrog/protocol/domain/github";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import {
   defaultRepositoryLayout,
@@ -12,7 +13,8 @@ import {
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { checkout, fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { renamedRepositories } from "./renamedRepositories.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { ViewControls } from "./ViewControls.ts";
 
@@ -487,3 +489,61 @@ test(
     }).pipe(Effect.provide(testLayer([]))),
   ),
 );
+
+for (const combined of [true, false]) {
+  test(
+    `the group picker keeps its original names when GitHub ${combined ? "disappears" : "recovers"}`,
+    testEffect(() => {
+      const changes: RepositoryLayout[] = [];
+
+      return Effect.gen(function* () {
+        const old = githubClone("acme/store").repository;
+
+        const reading = {
+          onlyOwn: false,
+          pullRequests: [],
+          readAt: machine.pairedAt,
+          repositoryId: "shop",
+        };
+
+        const repos = [
+          { ...repository, github: { ...reading, key: repository.key } },
+          {
+            ...old,
+            github: { ...reading, key: old.key, renamedTo: "acme/shop" },
+            checkouts: [
+              { machineId: machine.id, checkout: { ...checkout, identity: old.identity } },
+            ],
+          },
+        ];
+
+        const grid = renamedRepositories({ ...fleet, repositories: repos }, layout);
+
+        const play = yield* HtmlPlay.make(ViewControls, {
+          ...props,
+          repositories: combined ? grid.repositories : repos,
+        });
+
+        yield* play.click(trigger);
+        yield* play.click(groups);
+        yield* play.click(newGroup);
+        yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), "Work");
+        play.root.setProps({ ...props, repositories: combined ? repos : grid.repositories });
+        const previous = HtmlLocator.role("checkbox", { name: /store/ });
+
+        if (combined) {
+          yield* play.expect(previous).toBeAbsent();
+        } else {
+          yield* play.expect(previous).toExist();
+        }
+
+        yield* play.click(HtmlLocator.role("checkbox", { name: /shop/ }));
+        yield* play.click(apply);
+        assert.deepEqual(
+          changes[0]?.groups[0]?.repositories,
+          combined ? [repository.key, old.key] : [repository.key],
+        );
+      }).pipe(Effect.provide(testLayer(changes)));
+    }),
+  );
+}

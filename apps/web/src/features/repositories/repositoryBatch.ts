@@ -6,6 +6,7 @@ import { cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
 import { cloneBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { GroupCloneDialog } from "./GroupCloneDialog.ts";
+import { rowKeys, originalFleet } from "./renamedRepositories.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -26,6 +27,13 @@ export function repositoriesScope(title: string, keys: ReadonlyArray<RepositoryK
         groupName: title.slice(0, maximumGroupNameLength),
         repositoryKeys: [first, ...others] as const,
       };
+}
+
+export function rowScope(repository: Repository) {
+  const keys = rowKeys(repository);
+  const scope = keys.length > 1 && repositoriesScope(repository.label, keys);
+
+  return scope || { _tag: "Repository" as const, repositoryKey: repository.key };
 }
 
 export function canCloneAny(fleet: RepositoryFleet, repositories: ReadonlyArray<Repository>) {
@@ -59,7 +67,7 @@ export function batchDialog<M>(
   }
 
   return dialog === "Pull"
-    ? PullDialog(h, { key: "pull", props: { fleet, scope }, onEmit })
+    ? PullDialog(h, { key: "pull", props: { fleet: originalFleet(fleet), scope }, onEmit })
     : GroupCloneDialog(h, {
         key: "clone",
         props: {

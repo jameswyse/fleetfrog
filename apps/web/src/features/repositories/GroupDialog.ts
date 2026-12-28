@@ -6,6 +6,7 @@ import { Html } from "effect/ui/html";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 
+import { rowLayout } from "./renamedRepositories.ts";
 import { GroupOpening } from "./repositoryGroups.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { ViewControls } from "./ViewControls.ts";
@@ -31,7 +32,7 @@ export const GroupDialog = Html.component({
           props: {
             opening,
             repositories,
-            layout: h.queries.layout.value,
+            layout: rowLayout(h.queries.layout.value, repositories),
             columns: defaultGridColumns,
             machines: [],
             archived: 0,

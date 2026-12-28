@@ -20,7 +20,8 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { canFetch, canPull, cloneBlocker, machineBlocker } from "../actions/actionAvailability.ts";
-import { canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
+import { rowKeys, originalFleet } from "./renamedRepositories.ts";
+import { canCloneAny, repositoriesScope, rowScope } from "./repositoryBatch.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -95,7 +96,7 @@ export function repositoryActions<M>(
       label: "Pull on every machine",
       icon: Icon(h, ArrowDownToLine),
       opensDialog: true,
-      disabled: !canPull(fleet, { _tag: "Repository", repositoryKey: key }),
+      disabled: !canPull(originalFleet(fleet), rowScope(repository)),
       onPick: on.onPull,
     },
     clone: {
@@ -144,7 +145,7 @@ export function sectionActions<M>(h: Html.H<M>, options: SectionTarget, on: Sect
   const { fleet, layout, live, title, group, repositories } = options;
   const count = plural(repositories.length, "repository", "repositories");
   const keys = repositories.map(({ key }) => key);
-  const scope = repositoriesScope(title, keys);
+  const scope = repositoriesScope(title, repositories.flatMap(rowKeys));
 
   const place = (groupId: RepositoryGroupId, side: "Before" | "After") => {
     const index = layout.groups.findIndex(({ id }) => id === groupId);
@@ -175,8 +176,8 @@ export function sectionActions<M>(h: Html.H<M>, options: SectionTarget, on: Sect
               label: `Pull ${count}…`,
               icon: Icon(h, ArrowDownToLine),
               opensDialog: true,
-              disabled: !live || !canPull(fleet, scope),
-              onPick: on.onBatch("Pull", keys),
+              disabled: !live || !canPull(originalFleet(fleet), scope),
+              onPick: on.onBatch("Pull", scope.repositoryKeys),
             },
             clone: {
               kind: "action",
@@ -261,7 +262,8 @@ export function fleetActions<M>(h: Html.H<M>, options: FleetTarget, on: FleetHan
       label: "Pull every checkout",
       icon: Icon(h, ArrowDownToLine),
       opensDialog: true,
-      disabled: !canPull(fleet, fleetScope(machine)) || (machine === null ? !live : blocked),
+      disabled:
+        !canPull(originalFleet(fleet), fleetScope(machine)) || (machine === null ? !live : blocked),
       onPick: on.onPull,
     } satisfies MenuAction<M>,
     rescan: {

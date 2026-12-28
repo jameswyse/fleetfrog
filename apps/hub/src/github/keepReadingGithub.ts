@@ -234,6 +234,17 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
       queue.delete(key);
       queue.set(key, connections[next]?.owner);
 
+      const previous = repositories.get(key);
+
+      if (
+        (result.failure || result.missed.has(key)) &&
+        previous?.details?.repositoryId &&
+        sameSecret(previous.token, token)
+      ) {
+        const { repositoryId, ...details } = previous.details;
+        repositories.set(key, { ...previous, details });
+      }
+
       if (result.missed.has(key)) {
         misses.set(key, (earlier.misses?.get(key) ?? 0) + 1);
       } else {

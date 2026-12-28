@@ -19,6 +19,8 @@ import { ready, submission } from "../actions/ActionForm.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { repositoryActions } from "./gridActions.ts";
 import { EditGrid, LayoutError, layoutFailure, layoutProblem, Placement } from "./gridLayout.ts";
+import { gridAliases, rowLayout } from "./renamedRepositories.ts";
+import { rowScope } from "./repositoryBatch.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 import { groupOf } from "./repositoryLayout.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
@@ -26,7 +28,12 @@ import { CurrentLayout } from "./RepositoryLayoutService.ts";
 const trigger = Html.ref("Repository actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
 const placement = notice("repository-placement");
-export const RepositoryTarget = Schema.Struct({ fleet: RepositoryFleet, repository: Repository });
+
+export const RepositoryTarget = Schema.Struct({
+  fleet: RepositoryFleet,
+  repository: Repository,
+  cloneFrom: Schema.optionalKey(RepositoryKey),
+});
 
 function placementVerb(edit: typeof Placement.Type) {
   if (edit._tag === "Move") {
@@ -102,7 +109,7 @@ export const RepositoryActionMenu = Html.component({
               .run(
                 startBatch({
                   _tag: "Fetch",
-                  scope: { _tag: "Repository", repositoryKey: $.props.repository.key },
+                  scope: rowScope($.props.repository),
                 }),
               ),
       Started: ($) => $.evolve({ ...ready, open: false }),
@@ -117,7 +124,7 @@ export const RepositoryActionMenu = Html.component({
         $.evolve({ error: null, placementError: null })
           .send(ToastProvider, placement.cleared)
           .run(
-            EditGrid.make({ edit }).pipe(
+            EditGrid.make({ edit, ...gridAliases([$.props.repository]) }).pipe(
               Command.match({
                 onFailure: (error) => Message.FailedPlacement({ edit, error }),
                 onSuccess: () => Message.ChangedOpen({ open: false }),
@@ -137,7 +144,11 @@ export const RepositoryActionMenu = Html.component({
     },
     view: (h, { open, pending, error, placementError }) => {
       const { fleet, repository } = h.props;
-      const layout = AsyncResult.isSuccess(h.queries.layout) ? h.queries.layout.value : null;
+
+      const layout = AsyncResult.isSuccess(h.queries.layout)
+        ? rowLayout(h.queries.layout.value, fleet.repositories)
+        : null;
+
       const busy = pending || h.isRunning(EditGrid);
       const current = layout && groupOf(layout, repository);
       const { key } = repository;
@@ -148,7 +159,9 @@ export const RepositoryActionMenu = Html.component({
         {
           onFetch: Message.RequestedFetch(),
           onPull: Message.Opened({ dialog: { action: "Pull", repository: key } }),
-          onClone: Message.Opened({ dialog: { action: "Clone", repository: key } }),
+          onClone: Message.Opened({
+            dialog: { action: "Clone", repository: h.props.cloneFrom ?? key },
+          }),
           onCreateGroup: Message.RequestedGroup(),
           onPlace: (edit) => Message.ChosePlacement({ edit }),
         },

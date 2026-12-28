@@ -3,6 +3,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { moveToGroup } from "../groups/moveToGroup.ts";
 import { fleetActions, fleetScope, repositoryActions, sectionActions } from "./gridActions.ts";
 import { GridMessage as Message } from "./gridMessages.ts";
+import { rowScope } from "./repositoryBatch.ts";
 import { groupOf, sectionTitle } from "./repositoryLayout.ts";
 
 import type { Html } from "effect/ui/html";
@@ -47,7 +48,7 @@ function repositoryMenu(
     { fleet, repository, layout },
     {
       onFetch: Message.RequestedBatch({
-        request: { _tag: "Fetch", scope: { _tag: "Repository", repositoryKey: key } },
+        request: { _tag: "Fetch", scope: rowScope(repository) },
       }),
       onPull: Message.OpenedDialog({ dialog: { action: "Pull", repository: key } }),
       onClone: Message.OpenedDialog({ dialog: { action: "Clone", repository: key } }),
