@@ -113,22 +113,29 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
       ),
   );
 
+  const persist = <A, E extends ClientError | { readonly error: ClientError }>(
+    operation: Effect.Effect<A, E>,
+    options?: WriteOptions,
+  ) =>
+    runWrite(
+      scope,
+      operation,
+      (error) => describeProblem("error" in error ? error.error : error),
+      options,
+    );
+
   const write = Effect.fn("OwnerClient.write")(function* <
     A,
     E extends ClientError | { readonly error: ClientError },
   >(owner: string, call: (client: OwnerConnection) => Effect.Effect<A, E>, options?: WriteOptions) {
     const client = yield* ScopedCache.get(clients, owner);
 
-    return yield* runWrite(
-      scope,
-      call(client),
-      (error) => describeProblem("error" in error ? error.error : error),
-      options,
-    );
+    return yield* persist(call(client), options);
   });
 
   return {
     request,
+    persist,
     write,
     idle: SubscriptionRef.changes(inFlight).pipe(
       Stream.debounce("50 millis"),

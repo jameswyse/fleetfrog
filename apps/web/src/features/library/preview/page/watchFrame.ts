@@ -10,7 +10,11 @@ const decode = Schema.decodeUnknownResult(PageMessage, { onExcessProperty: "erro
 
 const queues = new Map<string, ReturnType<typeof makeQueue>>();
 
-function makeQueue(key: string, { owner, item }: typeof PageTarget.Type) {
+export function makeQueue(
+  key: string,
+  { owner, item }: typeof PageTarget.Type,
+  events: EventTarget,
+) {
   const ordered = Semaphore.makeUnsafe(1);
   const pending = Semaphore.makeUnsafe(64);
   let users = 0;
@@ -64,16 +68,16 @@ function makeQueue(key: string, { owner, item }: typeof PageTarget.Type) {
       return "Failed" as const;
     }
 
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const warn = (event: Event) => event.preventDefault();
     const job = { change };
 
     const saved = yield* api.value
-      .write(owner, ({ request }) =>
+      .persist(
         Effect.acquireUseRelease(
           Effect.sync(() => {
             retain();
             lastSet = change._tag === "Set" ? job : undefined;
-            window.addEventListener("beforeunload", warn);
+            events.addEventListener("beforeunload", warn);
           }),
           () =>
             ordered.withPermit(
@@ -82,7 +86,7 @@ function makeQueue(key: string, { owner, item }: typeof PageTarget.Type) {
                   lastSet = undefined;
                 }
 
-                const accepted = yield* request((client) =>
+                const accepted = yield* api.value.request(owner, (client) =>
                   client("SavePageStorage", { item, change: job.change }),
                 );
 
@@ -97,7 +101,7 @@ function makeQueue(key: string, { owner, item }: typeof PageTarget.Type) {
             ),
           () =>
             Effect.sync(() => {
-              window.removeEventListener("beforeunload", warn);
+              events.removeEventListener("beforeunload", warn);
               release();
             }),
         ),
@@ -112,7 +116,7 @@ function makeQueue(key: string, { owner, item }: typeof PageTarget.Type) {
 
 function changes(frame: HTMLIFrameElement, target: typeof PageTarget.Type) {
   const key = target.owner + "/" + target.item;
-  const queue = queues.get(key) ?? makeQueue(key, target);
+  const queue = queues.get(key) ?? makeQueue(key, target, window);
   queues.set(key, queue);
   queue.retain();
 
