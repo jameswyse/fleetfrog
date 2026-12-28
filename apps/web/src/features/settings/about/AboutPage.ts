@@ -8,13 +8,14 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { dateOnly } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
-import { externalLink, guideLink, guideUrl, releaseNotes, repositoryUrl } from "#/ui/guideLink.ts";
+import { guideUrl, releaseNotes, repositoryUrl } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { integrationIcons } from "#/ui/integrationIcons.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { buildName } from "@fleetfrog/protocol/domain/buildName";
 import { Role } from "@fleetfrog/protocol/domain/user";
 
+import { UpdateCheck } from "../../updateCheck/UpdateCheck.ts";
 import { PondBanner } from "./PondBanner.ts";
 import { ReadInstallation } from "./readInstallation.ts";
 
@@ -31,16 +32,6 @@ const links = (version: string) => [
   { text: "GitHub", href: repositoryUrl, icon: integrationIcons.github },
   { text: "fleetfrog.dev", href: "https://fleetfrog.dev", icon: Globe },
 ];
-
-function newerRelease<M>(h: Html.H<M>, version: string) {
-  return h.div
-    .class("flex flex-wrap items-center gap-x-4 gap-y-1 text-sm")
-    .children(
-      h.p.class("font-medium").children(`FleetFrog ${version} is available`),
-      externalLink(h, "What's new", releaseNotes(version)),
-      guideLink(h, "How to update", "install.md#update"),
-    );
-}
 
 export const AboutPage = Html.component({
   name: "AboutPage",
@@ -101,7 +92,10 @@ export const AboutPage = Html.component({
           version: `Version ${buildName(hubVersion, hubCommit)}`,
           hops,
           onPressFrog: Message.PressedFrog(),
-          update: access === "user" || newerVersion === null ? null : newerRelease(h, newerVersion),
+          update:
+            access === "user"
+              ? null
+              : UpdateCheck(h, { key: "updates", props: { newerVersion, place: "Page" } }),
         }),
         h.div.class("@container max-w-6xl").children(
           h.div

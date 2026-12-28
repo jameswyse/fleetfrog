@@ -17,7 +17,7 @@ The screenshot below the hero is `src/images/screenshot.webp`, with `screenshot@
 
 ## Deploying
 
-Cloudflare Workers serves the site as static assets, and Workers Builds builds it from GitHub. The `website` branch deploys fleetfrog.dev and www.fleetfrog.dev, and the [release workflow](../../.github/workflows/release.yml) points that branch at each release's commit, so the site always matches the latest release. A push to any other branch that changes the site, including `main`, builds a preview at a subdomain, such as `main.fleetfrog.dev`, and Cloudflare's GitHub app comments its address on the pull request. A ruleset lets only the release app and repository admins update `website`. To fix the live site before the next release, commit the fix to `main` and cherry-pick it onto `website`. The next release replaces it. [`wrangler.jsonc`](wrangler.jsonc) configures the Worker, including its custom domains and its logs. [`worker.ts`](worker.ts) redirects www.fleetfrog.dev to fleetfrog.dev with a 301 and serves everything else from the build. The redirect has to happen in the Worker: preview URLs claim every other subdomain of fleetfrog.dev, so a Cloudflare redirect rule never sees www requests. The Worker's build settings are:
+Cloudflare Workers serves the site as static assets, and Workers Builds builds it from GitHub. The `website` branch deploys fleetfrog.dev and www.fleetfrog.dev, and the [release workflow](../../.github/workflows/release.yml) points that branch at each release's commit, so the site always matches the latest release. A push to any other branch that changes the site, including `main`, builds a preview at a subdomain, such as `main.fleetfrog.dev`, and Cloudflare's GitHub app comments its address on the pull request. A ruleset lets only the release app and repository admins update `website`. To fix the live site before the next release, commit the fix to `main` and cherry-pick it onto `website`. The next release replaces it. [`wrangler.jsonc`](wrangler.jsonc) configures the Worker, including its custom domains and its logs. [`worker.ts`](worker.ts) redirects www.fleetfrog.dev to fleetfrog.dev with a 301, answers hubs that check for updates and serves everything else from the build. The redirect has to happen in the Worker: preview URLs claim every other subdomain of fleetfrog.dev, so a Cloudflare redirect rule never sees www requests. The Worker's build settings are:
 
 | Setting           | Value                                             |
 | ----------------- | ------------------------------------------------- |
@@ -36,3 +36,26 @@ Cloudflare keeps a second copy of these settings for previews, under **Settings 
 Cloudflare's own install step would fail, because pnpm needs Cargo while the Rust agent is in the workspace and Cloudflare's build image doesn't have it. `SKIP_DEPENDENCY_INSTALL` turns that step off, and [`scripts/cloudflareBuild.sh`](scripts/cloudflareBuild.sh) moves the agent out of the checkout, installs only the site's dependencies and builds it. pnpm switches itself to the version in the root `package.json` and downloads the Node.js version pinned there. The deploy and preview commands then run the Wrangler version in this package's `package.json`.
 
 `public/_headers` sets the page's security headers and lets browsers cache the built assets for good. Its content security policy allows nothing from other origins, so anything added from another origin, such as Cloudflare Web Analytics, needs adding there too.
+
+## Counting hubs
+
+Hubs ask `/api/releases/latest` for the latest version, which is the `version` in this package's `package.json`. A hub's daily check also sends its version, a rough age and whether it's the hub's first check of the week or month. [`hubChecks.ts`](hubChecks.ts) adds those to daily totals in one Durable Object, named `all`. It keeps no record of single checks, and the Worker never logs what a hub sent. A failure to count doesn't stop the answer. Deploying creates the Durable Object. Previews don't have one, so they never count.
+
+To read the totals, open the `HubChecks` Durable Object in the Cloudflare dashboard, choose **Data Studio**, enter the name `all` and run one of these queries. Weeks start on Monday, and days, weeks and months are in UTC.
+
+Hubs for each day, week and month:
+
+```sql
+SELECT 'day' AS per, day AS starting, sum(hubs) AS hubs FROM hub_checks GROUP BY 2
+UNION ALL
+SELECT 'week', date(day, '-6 days', 'weekday 1'), sum(first_this_week) FROM hub_checks GROUP BY 2
+UNION ALL
+SELECT 'month', date(day, 'start of month'), sum(first_this_month) FROM hub_checks GROUP BY 2
+ORDER BY per, starting DESC;
+```
+
+Yesterday's hubs by version and age:
+
+```sql
+SELECT version, age, hubs FROM hub_checks WHERE day = date('now', '-1 day') ORDER BY hubs DESC;
+```

@@ -17,7 +17,7 @@ test(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const dataDirectory = yield* fs.makeTempDirectoryScoped();
-      const github = Promise.withResolvers<Response>();
+      const website = Promise.withResolvers<Response>();
 
       yield* fs.writeFileString(
         path.join(dataDirectory, "release-check.json"),
@@ -27,7 +27,7 @@ test(
       const services = HubServices.pipe(
         Layer.provide([
           testHubConfig({ dataDirectory, demo: true, checkForReleases: true }),
-          Layer.succeed(FetchHttpClient.Fetch, () => github.promise),
+          Layer.succeed(FetchHttpClient.Fetch, () => website.promise),
         ]),
       );
 
@@ -38,7 +38,7 @@ test(
           Stream.map(({ newerVersion }) => newerVersion),
           Stream.debounce("300 millis"),
           Stream.tap(() =>
-            Effect.sync(() => github.resolve(Response.json({ tag_name: "v999.0.0" }))),
+            Effect.sync(() => website.resolve(Response.json({ version: "999.0.0" }))),
           ),
           Stream.takeUntil((version) => version !== null),
           Stream.runCollect,

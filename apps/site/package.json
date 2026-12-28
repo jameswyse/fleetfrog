@@ -13,6 +13,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "preview": "wrangler dev",
+    "test:unit": "ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -21,8 +22,10 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
+    "@types/node": "catalog:",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
+    "ubqtest": "catalog:",
     "vite": "catalog:",
     "wrangler": "4.176.2"
   }

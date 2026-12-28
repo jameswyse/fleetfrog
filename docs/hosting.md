@@ -109,7 +109,17 @@ If you lose the files, you can [get them back from a backup](backups.md#restore-
 
 ## Turn off the check for new versions
 
-Once a day, the hub asks GitHub for the latest version of FleetFrog so it can tell admins about it. It sends nothing about your hub. To turn this off, add this to the hub's `environment` in `compose.yaml`, then run `docker compose up -d --wait`:
+Once a day, the hub asks fleetfrog.dev for the latest version of FleetFrog so it can tell admins about it. So that we can count how many hubs are in use, it also sends:
+
+- the hub's version
+- whether the hub is up to a week old, up to a month old or older
+- whether this is its first check this week or this month
+
+It sends no ID, no names and nothing about how you use FleetFrog. The count doesn't include your IP address. The website's request logs on Cloudflare can, for up to 31 days.
+
+**Check for updates**, in the account menu and **Settings › About**, sends none of these details and isn't counted. It works with the daily check off too.
+
+To turn off the daily check, add this to the hub's `environment` in `compose.yaml`, then run `docker compose up -d --wait`:
 
 ```yaml
 FLEETFROG_CHECK_FOR_RELEASES: "false"

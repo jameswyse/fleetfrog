@@ -11,7 +11,6 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -25,7 +24,7 @@ import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
 import { fleetReading, GithubReadings } from "../github/githubReadings.ts";
 import { hubCommit } from "../hubBuild.ts";
-import { ReleaseCheck } from "../installation/releaseCheck.ts";
+import { newerThanHub, ReleaseCheck } from "../installation/releaseCheck.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
@@ -245,7 +244,7 @@ export class FleetFeed extends Context.Service<
           ...settings,
           hubVersion,
           hubCommit,
-          newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
+          newerVersion: newerThanHub(latest),
           failedBackup: backup.failed ?? folderBackup.failed,
           machines: new Map(
             known.map(([id, { machine, checkouts: found }]) => [

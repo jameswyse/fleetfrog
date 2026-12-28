@@ -159,12 +159,18 @@ test(
       });
 
       assert.deepEqual((yield* personal.client("Actions", { area: "about" })).current, shared);
-      assert.equal(
-        (yield* Effect.flip(
-          hub.dashboard.ReadInstallation(undefined, { headers: { cookie: member } }),
-        ))._tag,
-        "Forbidden",
-      );
+
+      const asMember = { headers: { cookie: member } };
+
+      for (const { _tag } of [
+        yield* Effect.flip(hub.dashboard.ReadInstallation(undefined, asMember)),
+        yield* Effect.flip(hub.dashboard.CheckForUpdates(undefined, asMember)),
+      ]) {
+        assert.equal(_tag, "Forbidden");
+      }
+
+      const { areas } = yield* personal.client("Actions", {});
+      assert(!areas.includes("updates") && (yield* read("about")).areas.includes("updates"));
     }),
   ),
 );
