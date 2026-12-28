@@ -21,6 +21,7 @@ import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
 import { describeOutcome } from "../../actions/actionCopy.ts";
 import { ready, submission } from "../../actions/ActionForm.ts";
+import { progressClasses } from "../../actions/RunActivity.ts";
 import { showsResult } from "../../actions/shownResult.ts";
 import { batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { inspectCheckout } from "../../cleanup/InspectCheckout.ts";
@@ -479,7 +480,10 @@ export const ReviewRemoval = Html.component({
                     value: String(done),
                     "aria-label": "Removal progress",
                   })
-                  .class("w-full accent-accent"),
+                  .class(
+                    progressClasses,
+                    "w-full [--sync:var(--accent)] [--sync-soft:var(--accent-soft)]",
+                  ),
             ),
           h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
             h.div
