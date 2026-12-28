@@ -145,7 +145,7 @@ export function reviewRun(item: Choice, result?: InspectionResult): CleanupRun |
   }
 
   if (ignored.total) {
-    return "Git ignores " + (ignored.items[0]?.path ?? "local files");
+    return "Has " + (ignored.items[0]?.path ?? "local files") + ", which Git ignores";
   }
 
   if (result._tag === "WorktreeInspected" && path !== main) {

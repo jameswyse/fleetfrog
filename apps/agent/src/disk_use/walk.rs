@@ -1,13 +1,11 @@
-use aws_lc_rs::digest::{Context, Digest, SHA256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::ops::ControlFlow;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use super::listing::{Entry, FileSize, Folder};
+use super::listing::{Entry, Folder};
 use crate::inspect::cache_folder_name;
 use crate::process::{Cancel, ignored_by_git};
 use crate::protocol::BuildFolder;
@@ -123,168 +121,20 @@ fn count_rebuildable(
     }
 }
 
-struct SharedFile {
-    changed: (i64, i64),
-    digest: Digest,
-}
-
-#[derive(Default)]
-struct SharedFiles(HashMap<(u64, u64), SharedFile>);
-
-impl SharedFiles {
-    fn digest(
-        &mut self,
-        path: &Path,
-        device: u64,
-        size: &FileSize,
-        stop: &Cancel,
-    ) -> Option<&Digest> {
-        let key = (device, size.inode);
-        if !self
-            .0
-            .get(&key)
-            .is_some_and(|file| file.changed == size.changed)
-        {
-            let digest = read_shared_file(path, device, size, stop)?;
-            self.0.insert(
-                key,
-                SharedFile {
-                    changed: size.changed,
-                    digest,
-                },
-            );
-        }
-        self.0.get(&key).map(|file| &file.digest)
-    }
-}
-
-fn read_shared_file(path: &Path, device: u64, size: &FileSize, stop: &Cancel) -> Option<Digest> {
-    let info = path.symlink_metadata().ok()?;
-    if info.dev() != device || info.ino() != size.inode {
-        return None;
-    }
-    if info.is_symlink() {
-        let target = path.read_link().ok()?;
-        return Some(aws_lc_rs::digest::digest(
-            &SHA256,
-            target.as_os_str().as_encoded_bytes(),
-        ));
-    }
-    if !info.is_file() {
-        return None;
-    }
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
-    let info = file.metadata().ok()?;
-    if !info.is_file() || info.dev() != device || info.ino() != size.inode {
-        return None;
-    }
-    let mut digest = Context::new(&SHA256);
-    let mut buffer = [0; 32 * 1024];
-    while !stop.is_cancelled() {
-        let n = file.read(&mut buffer).ok()?;
-        if n == 0 {
-            let current = file.metadata().ok()?;
-            return ((current.ctime(), current.ctime_nsec()) == size.changed)
-                .then(|| digest.finish());
-        }
-        digest.update(&buffer[..n]);
-    }
-    None
-}
-
-#[cfg(target_os = "linux")]
-fn record_mappings(maps: &[u8], mapped: &mut HashSet<(u64, u64)>) {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-
-    fn file(line: &[u8]) -> Option<(u64, u64, &[u8])> {
-        let mut fields = line.splitn(6, |b| *b == b' ');
-        let mode = fields.nth(1)?;
-        if mode.get(1) != Some(&b'w') || mode.get(3) != Some(&b's') {
-            return None;
-        }
-        let (major, minor) = std::str::from_utf8(fields.nth(1)?).ok()?.split_once(':')?;
-        let inode = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
-        if inode == 0 {
-            return None;
-        }
-        let device = libc::makedev(
-            u32::from_str_radix(major, 16).ok()?,
-            u32::from_str_radix(minor, 16).ok()?,
-        );
-        Some((
-            device,
-            inode,
-            fields.next().unwrap_or_default().trim_ascii_start(),
-        ))
-    }
-
-    for (device, inode, name) in maps.split(|b| *b == b'\n').filter_map(file) {
-        mapped.insert((device, inode));
-        let path = Path::new(OsStr::from_bytes(name));
-        if path.is_absolute()
-            && let Ok(info) = path.symlink_metadata()
-            && info.ino() == inode
-        {
-            mapped.insert((info.dev(), inode));
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn writable_mappings() -> HashSet<(u64, u64)> {
-    let mut mapped = HashSet::new();
-    if let Ok(processes) = std::fs::read_dir("/proc") {
-        for entry in processes.flatten() {
-            if entry
-                .file_name()
-                .as_encoded_bytes()
-                .iter()
-                .all(u8::is_ascii_digit)
-                && let Ok(maps) = std::fs::read(entry.path().join("maps"))
-            {
-                record_mappings(&maps, &mut mapped);
-            }
-        }
-    }
-    mapped
-}
-
-#[cfg(not(target_os = "linux"))]
-fn writable_mappings() -> HashSet<(u64, u64)> {
-    HashSet::new()
-}
-
 pub struct Walk {
     stop: Cancel,
     started_seconds: i64,
     claimed: HashSet<PathBuf>,
     counted_by_device: HashMap<u64, HashSet<u64>>,
-    shared_files: SharedFiles,
-    hash_contents: Arc<HashSet<(u64, u64)>>,
 }
 
 impl Walk {
     pub fn new(stop: Cancel, claimed: HashSet<PathBuf>) -> Walk {
-        Self::with_shared_files(stop, claimed, Arc::new(writable_mappings()))
-    }
-
-    fn with_shared_files(
-        stop: Cancel,
-        claimed: HashSet<PathBuf>,
-        hash_contents: Arc<HashSet<(u64, u64)>>,
-    ) -> Walk {
         Walk {
             stop,
             started_seconds: Utc::now().millis() / 1000,
             claimed,
             counted_by_device: HashMap::new(),
-            shared_files: SharedFiles::default(),
-            hash_contents,
         }
     }
 
@@ -313,36 +163,27 @@ impl Walk {
         }
     }
 
-    pub fn has_writable_mapping(&self) -> bool {
-        self.shared_files
-            .0
-            .keys()
-            .any(|key| self.hash_contents.contains(key))
-    }
-
-    pub fn shared_inodes(self) -> HashSet<(u64, u64)> {
-        self.shared_files.0.into_keys().collect()
-    }
-
-    pub fn unchanged(
-        root: &Path,
-        folders: &[BuildFolder],
-        shared: Arc<HashSet<(u64, u64)>>,
-    ) -> bool {
-        let mut walk = Self::with_shared_files(Cancel::new(), HashSet::new(), shared);
-        for batch in folders.chunks(PATHS_PER_CHECK) {
-            let paths: Vec<_> = batch.iter().map(|folder| Path::new(&folder.path)).collect();
-            let Some(ignored) = ignored_by_git(root, &paths) else {
-                return false;
-            };
-            if !paths.iter().all(|path| ignored.contains(*path)) {
-                return false;
+    pub async fn unchanged(mut self, root: &str, folders: &[BuildFolder]) -> Option<Self> {
+        let root = PathBuf::from(root);
+        let folders = folders.to_vec();
+        tokio::task::spawn_blocking(move || {
+            for batch in folders.chunks(PATHS_PER_CHECK) {
+                let paths: Vec<_> = batch.iter().map(|folder| Path::new(&folder.path)).collect();
+                let ignored = ignored_by_git(&root, &paths)?;
+                if !paths.iter().all(|path| ignored.contains(*path)) {
+                    return None;
+                }
             }
-        }
-        folders.iter().all(|folder| {
-            let path = root.join(&folder.path);
-            walk.recheck(root, &path).as_ref() == Some(folder)
+            for folder in &folders {
+                let path = root.join(&folder.path);
+                if self.recheck(&root, &path).as_ref() != Some(folder) {
+                    return None;
+                }
+            }
+            Some(self)
         })
+        .await
+        .ok()?
     }
 
     fn recheck(&mut self, root: &Path, path: &Path) -> Option<BuildFolder> {
@@ -365,6 +206,7 @@ impl Walk {
         candidates: &mut Vec<Candidate>,
     ) -> Result<CheckoutUse, Stopped> {
         let mut found = CheckoutUse::default();
+        let rechecking = matches!(part, Part::Candidate(_));
         let mut pending = vec![(start.to_path_buf(), part)];
         let mut start_device = None;
 
@@ -405,7 +247,11 @@ impl Walk {
                     Entry::File { name, size } => {
                         is_repository |= name == ".git";
 
-                        if size.shared_id.is_none_or(|id| counted.insert(id)) {
+                        if rechecking {
+                            if size.linked {
+                                counted.insert(size.inode);
+                            }
+                        } else if size.shared_id.is_none_or(|id| counted.insert(id)) {
                             bytes += size.bytes;
                         }
                         match size.private_bytes {
@@ -423,18 +269,8 @@ impl Walk {
                                 size.inode,
                             )
                                 .hash(contents);
-                            let key = (folder.device, size.inode);
-                            if size.linked || self.hash_contents.contains(&key) {
-                                match self.shared_files.digest(
-                                    &path.join(&name),
-                                    folder.device,
-                                    &size,
-                                    &self.stop,
-                                ) {
-                                    Some(digest) => digest.as_ref().hash(contents),
-                                    None => found.incomplete = true,
-                                }
-                            } else {
+                            let link_removed = rechecking && counted.contains(&size.inode);
+                            if !size.linked && !link_removed {
                                 size.changed.hash(contents);
                             }
                         }
@@ -494,21 +330,4 @@ impl Walk {
 
         Ok(found)
     }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-#[test]
-fn a_subvolume_can_report_a_different_device_from_the_process_mapping() {
-    let home = crate::test_support::Sandbox::new();
-    let path = home.path("target/report with spaces");
-    std::fs::create_dir_all(home.path("target")).unwrap();
-    std::fs::write(&path, "in use").unwrap();
-    let info = std::fs::metadata(&path).unwrap();
-    let device = libc::makedev(0, 12345);
-    assert_ne!(device, info.dev());
-    let line = format!("1000-2000 rw-s 00000000 00:3039 {}    {path}\n", info.ino());
-    let mut mapped = HashSet::new();
-    record_mappings(line.as_bytes(), &mut mapped);
-    assert!(mapped.contains(&(device, info.ino())));
-    assert!(mapped.contains(&(info.dev(), info.ino())));
 }

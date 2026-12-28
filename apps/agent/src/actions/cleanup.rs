@@ -116,6 +116,9 @@ impl CleanupTarget {
 
 #[cfg(target_os = "linux")]
 async fn in_use(path: &str) -> Option<bool> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
     let root = path.to_owned();
     tokio::task::spawn_blocking(move || {
         let vanished_or_private = |error: &std::io::Error| {
@@ -141,6 +144,19 @@ async fn in_use(path: &str) -> Option<bool> {
             }
             if inside(entry.path().join("cwd"))? || inside(entry.path().join("exe"))? {
                 return Some(true);
+            }
+            match std::fs::read(entry.path().join("maps")) {
+                Ok(maps) => {
+                    for line in maps.split(|byte| *byte == b'\n') {
+                        if let Some(start) = line.iter().position(|byte| *byte == b'/')
+                            && Path::new(OsStr::from_bytes(&line[start..])).starts_with(&root)
+                        {
+                            return Some(true);
+                        }
+                    }
+                }
+                Err(error) if vanished_or_private(&error) => {}
+                Err(_) => return None,
             }
             let files = match std::fs::read_dir(entry.path().join("fd")) {
                 Ok(files) => files,
@@ -306,7 +322,7 @@ async fn check_files(path: &str, build_only: bool) -> Result<Vec<String>, GitErr
         }
         if !build_only {
             return Err(GitError::Failed(format!(
-                "Git ignores {name}. Save it before removing this folder."
+                "This folder has {name}, which Git ignores. Save it before removing this folder."
             )));
         }
     }
@@ -348,20 +364,19 @@ pub(super) async fn clear_rebuildable(
     else {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     };
-    if scan.folders != folders {
+    if scan != folders {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
     let current = target.verify_location(path, common).await?;
-    check_idle(&current, Some(&scan)).await?;
+    check_idle(&current).await?;
+    let mut check = crate::disk_use::recheck_build_folders();
     for folder in folders {
         let dir = Path::new(path).join(&folder.path);
-        if !scan.unchanged(path, std::slice::from_ref(folder)).await
-            || dir.canonicalize().ok().as_ref() != Some(&dir)
-        {
-            return Err(refuse(
-                "A build folder changed. Check which folders remain.",
-            ));
-        }
+        check = check
+            .unchanged(path, std::slice::from_ref(folder))
+            .await
+            .filter(|_| dir.canonicalize().ok().as_ref() == Some(&dir))
+            .ok_or_else(|| refuse("A build folder changed. Check which folders remain."))?;
         crate::store::remove_tree(&dir).await.map_err(|error| {
             GitError::Failed(format!(
                 "Couldn't finish clearing {}. Check which files remain. {error}",
@@ -379,7 +394,7 @@ impl CleanupTarget {
             let Some(scan) = crate::disk_use::build_folders(path, Default::default()).await else {
                 return Err(refuse("Couldn't check the build files."));
             };
-            if crate::disk_use::build_stamp(&scan.folders) != *expected {
+            if crate::disk_use::build_stamp(&scan) != *expected {
                 return Err(refuse(
                     "Build files changed since the disk scan. Measure this folder again.",
                 ));
@@ -389,11 +404,10 @@ impl CleanupTarget {
             None
         };
         let (location, ignored) = self.verify(path, common).await?;
-        check_idle(&location, scan.as_ref()).await?;
+        check_idle(&location).await?;
         if let Some(scan) = scan {
             for folder in ignored {
                 if scan
-                    .folders
                     .binary_search_by(|item| item.path.cmp(&folder))
                     .is_err()
                 {
@@ -402,7 +416,11 @@ impl CleanupTarget {
                     )));
                 }
             }
-            if !scan.unchanged(path, &scan.folders).await {
+            if crate::disk_use::recheck_build_folders()
+                .unchanged(path, &scan)
+                .await
+                .is_none()
+            {
                 return Err(refuse(
                     "Build files changed during the check. Measure this folder again.",
                 ));
@@ -412,15 +430,7 @@ impl CleanupTarget {
     }
 }
 
-async fn check_idle(
-    location: &CheckoutLocation,
-    scan: Option<&crate::disk_use::BuildScan>,
-) -> Result<(), GitError> {
-    if scan.is_some_and(|scan| scan.has_writable_mapping) {
-        return Err(refuse(
-            "A process is using build files. Close it before trying again.",
-        ));
-    }
+async fn check_idle(location: &CheckoutLocation) -> Result<(), GitError> {
     let path = &location.path;
     if super::worktree::operation_in_progress(path, &location.git_directory)
         .await

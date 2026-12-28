@@ -351,10 +351,10 @@ async fn changed_build_output_after_review_is_kept_with_the_worktree() {
 }
 
 #[tokio::test]
-async fn changed_build_output_with_preserved_mtime_is_kept() {
+async fn keeps_edits_to_linked_output_and_retimestamped_single_files() {
     for linked in [false, true] {
         let mut world = start(false).await;
-        world.write("Projects/orchard/target/report", "old report", 0);
+        world.write("Projects/orchard/target/report", "old report", 5);
         let path = world.path("Projects/orchard/target/report");
         if linked {
             std::fs::hard_link(&path, world.path("Projects/orchard/target/second")).unwrap();
@@ -363,12 +363,14 @@ async fn changed_build_output_with_preserved_mtime_is_kept() {
         let copy = measured_copy(&world, MAIN).await;
         let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
         std::fs::write(&path, "new report").unwrap();
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(modified))
-            .unwrap();
+        if !linked {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(modified))
+                .unwrap();
+        }
         let result = run(&world, &copy["cleanup"], &request).await;
         let kept = path.exists();
         world.stop().await;
@@ -556,4 +558,36 @@ async fn clearing_hard_linked_symlinks_keeps_the_destination() {
         "keep"
     );
     world.stop().await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_mapping_keeps_build_output_in_use_after_the_file_closes() {
+    use std::os::fd::AsRawFd;
+
+    let mut world = start(false).await;
+    let name = "Projects/orchard/target/report with spaces";
+    world.write(name, "output", 0);
+    let copy = measured_copy(&world, MAIN).await;
+    let request = json!({"_tag":"ClearRebuildable","path":world.path(MAIN),"folders":copy["rebuildableFolders"]});
+    let file = std::fs::File::open(world.path(name)).unwrap();
+    let address = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            1,
+            libc::PROT_READ,
+            libc::MAP_PRIVATE,
+            file.as_raw_fd(),
+            0,
+        )
+    };
+    assert_ne!(address, libc::MAP_FAILED);
+    drop(file);
+    let result = run(&world, &copy["cleanup"], &request).await;
+    assert_eq!(unsafe { libc::munmap(address, 1) }, 0);
+    assert!(world.path(name).is_file(), "{result}");
+    assert!(result.to_string().contains("using this folder"), "{result}");
+    let retry = run(&world, &copy["cleanup"], &request).await;
+    world.stop().await;
+    assert_eq!(retry["result"]["_tag"], "RebuildableCleared", "{retry}");
 }

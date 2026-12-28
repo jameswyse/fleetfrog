@@ -8,7 +8,6 @@ mod walk;
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::disks::{HomeDisk, read_disks_with};
@@ -272,21 +271,8 @@ async fn measure_folders(
     measured.await.ok()
 }
 
-pub struct BuildScan {
-    pub folders: Vec<crate::protocol::BuildFolder>,
-    pub has_writable_mapping: bool,
-    shared: Arc<HashSet<(u64, u64)>>,
-}
-
-impl BuildScan {
-    pub async fn unchanged(&self, root: &str, folders: &[crate::protocol::BuildFolder]) -> bool {
-        let shared = self.shared.clone();
-        let root = PathBuf::from(root);
-        let folders = folders.to_vec();
-        tokio::task::spawn_blocking(move || Walk::unchanged(&root, &folders, shared))
-            .await
-            .unwrap_or(false)
-    }
+pub fn recheck_build_folders() -> Walk {
+    Walk::new(Cancel::new(), HashSet::new())
 }
 
 pub fn build_stamp(folders: &[crate::protocol::BuildFolder]) -> String {
@@ -295,16 +281,15 @@ pub fn build_stamp(folders: &[crate::protocol::BuildFolder]) -> String {
     )
 }
 
-pub async fn build_folders(path: &str, claimed: HashSet<PathBuf>) -> Option<BuildScan> {
+pub async fn build_folders(
+    path: &str,
+    claimed: HashSet<PathBuf>,
+) -> Option<Vec<crate::protocol::BuildFolder>> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
         let mut walk = Walk::new(Cancel::new(), claimed);
         let found = walk.measure_checkout(Path::new(&path)).ok()?;
-        (!found.incomplete).then(|| BuildScan {
-            folders: found.build_folders,
-            has_writable_mapping: walk.has_writable_mapping(),
-            shared: Arc::new(walk.shared_inodes()),
-        })
+        (!found.incomplete).then_some(found.build_folders)
     })
     .await
     .ok()?

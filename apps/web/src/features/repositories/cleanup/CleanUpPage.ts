@@ -371,7 +371,7 @@ export const CleanUpPage = Html.component({
                 )
                 .children(
                   count
-                    ? String(count) + " selected · ≈ " + fileSize(saving)
+                    ? String(count) + " selected · frees ≈ " + fileSize(saving)
                     : builds
                       ? "Keep folders and code"
                       : "Keep branches",
