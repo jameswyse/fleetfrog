@@ -1,4 +1,4 @@
-import { DateTime, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -154,7 +154,10 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
   }
 
   if (yield* deniedAccess(response)) {
-    return yield* unavailable("GitHub denied access. Check the token's permissions.");
+    return yield* unavailable(
+      "GitHub denied access. Check the token's permissions.",
+      response.status,
+    );
   }
 
   const envelope =
@@ -173,7 +176,9 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
             ),
           }),
         )(response).pipe(
-          Effect.mapError(() => unavailable("GitHub's answer wasn't one the hub understands.")),
+          Effect.mapError(() =>
+            unavailable("GitHub's answer wasn't one the hub understands.", response.status),
+          ),
         )
       : null;
 
@@ -205,6 +210,7 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
     errors.some((error) => error.type === "FORBIDDEN")
       ? "GitHub denied access. Check the token's permissions."
       : `GitHub couldn't answer (status ${response.status}).`,
+    response.status,
   );
 }, giveUpAfter20Seconds("GitHub"));
 
@@ -311,6 +317,9 @@ interface PageRequest<R> {
   readonly after?: string;
 }
 
+const isGatewayFailure = ({ status }: ConnectionFailure) =>
+  status === 502 || status === 503 || status === 504;
+
 const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubRepository>(
   token: string,
   requests: ReadonlyArray<PageRequest<R>>,
@@ -352,6 +361,8 @@ const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubReposit
       ),
     },
     Schema.Record(Schema.String, Schema.Unknown),
+  ).pipe(
+    Effect.retry({ times: 1, schedule: Schedule.spaced("1 second"), while: isGatewayFailure }),
   );
 
   const answers = requests.map(({ repository }, index) => {

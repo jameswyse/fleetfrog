@@ -87,10 +87,7 @@ const setUp = Effect.fnUntraced(function* (
 
     const settled = (requests: number) =>
       SubscriptionRef.changes(readings).pipe(
-        Stream.filter(
-          ({ checkedAt, failure }) =>
-            github.requests.length >= requests && (checkedAt !== null || failure !== null),
-        ),
+        Stream.filter(({ next }) => github.requests.length >= requests && next !== undefined),
         Stream.runHead,
         Effect.andThen(SubscriptionRef.get(readings)),
       );
@@ -111,11 +108,11 @@ const setUp = Effect.fnUntraced(function* (
     const numbers = (path: string) =>
       reading(path).pipe(Effect.map((read) => read?.pullRequests.map(({ number }) => number)));
 
-    const owners = Effect.gen(function* () {
+    const status = Effect.gen(function* () {
       const saved = yield* SubscriptionRef.get(connection);
       assert(saved !== null);
 
-      return githubStatus(saved, yield* SubscriptionRef.get(readings)).owners;
+      return githubStatus(saved, yield* SubscriptionRef.get(readings));
     });
 
     return {
@@ -128,7 +125,8 @@ const setUp = Effect.fnUntraced(function* (
       expiryRead,
       reading,
       numbers,
-      owners,
+      status,
+      owners: Effect.map(status, (current) => current.owners),
       open: Effect.forkScoped(Stream.runDrain(presence.watch)),
     };
   }).pipe(Effect.provideContext(context));
@@ -225,13 +223,13 @@ test(
       assert.equal(requests.length, 1);
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
-      yield* TestClock.adjust("1 second");
-      yield* settled(2);
+      yield* TestClock.adjust("2 seconds");
+      yield* settled(3);
 
       yield* TestClock.adjust("9 minutes");
       yield* open;
       yield* TestClock.adjust("59 seconds");
-      assert.equal(requests.length, 2);
+      assert.equal(requests.length, 3);
     }),
   ),
 );
@@ -283,6 +281,132 @@ test(
 );
 
 test(
+  "the hub retries only the batch GitHub missed after a short pause",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, requests, status } = yield* setUp(
+        ["orchard/pump", "meadow/hive"],
+        [connected("orchard"), connected("meadow")],
+      );
+
+      answerReadsWith(() => (requests.length === 2 ? new Response("", { status: 502 }) : null));
+      yield* open;
+      yield* TestClock.adjust("500 millis");
+      assert.equal(requests.length, 2);
+      yield* TestClock.adjust("500 millis");
+      assert.deepEqual(
+        requests.map(({ asked }) => asked),
+        [["orchard/pump"], ["meadow/hive"], ["meadow/hive"]],
+      );
+      assert.equal((yield* status).failure, null);
+      assert((yield* status).checkedAt !== null);
+    }),
+  ),
+);
+
+test(
+  "three consecutive rounds with a missed batch warn without advancing the last successful read",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, reading, requests, status, settled } = yield* setUp(
+        ["orchard/pump", "meadow/hive"],
+        [connected("orchard"), connected("meadow")],
+      );
+
+      yield* open;
+      const { checkedAt } = yield* settled(2);
+      assert(checkedAt !== null);
+      const previous = yield* reading("orchard/pump");
+
+      for (const code of [502, 503, 504]) {
+        answerReadsWith((asked) =>
+          asked.includes("orchard/pump") ? new Response("", { status: code }) : null,
+        );
+        const before = requests.length;
+        yield* TestClock.adjust("121 seconds");
+        const current = yield* status;
+        assert.deepEqual(current.checkedAt, checkedAt);
+        assert.deepEqual(yield* reading("orchard/pump"), previous);
+        const fresh = yield* reading("meadow/hive");
+        assert(fresh && DateTime.isGreaterThan(fresh.readAt, checkedAt));
+        assert.equal(requests.length - before, 3);
+        assert.equal(
+          current.failure,
+          code === 504 ? "Pull requests may be out of date. The hub will try again." : null,
+        );
+      }
+
+      answerReadsWith(() => null);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* status).failure, null);
+      const recovered = (yield* status).checkedAt;
+      assert(recovered && DateTime.isGreaterThan(recovered, checkedAt));
+      answerReadsWith(() => Promise.reject(new Error("Connection reset")));
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* status).failure, null);
+      assert.deepEqual((yield* status).checkedAt, recovered);
+    }),
+  ),
+);
+
+test(
+  "rounds that skip a failing repo neither count as misses nor clear its warning",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = Array.from({ length: 100 }, (_, index) => `orchard/tree-${index}`);
+      const { answerReadsWith, open, status, requests } = yield* setUp(paths);
+      answerReadsWith((asked) =>
+        asked.includes("orchard/tree-0") ? new Response("", { status: 500 }) : null,
+      );
+      yield* open;
+      yield* TestClock.adjust("4 minutes");
+      assert.equal((yield* status).failure, null);
+      assert((yield* status).checkedAt !== null);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(requests.filter(({ asked }) => asked.includes("orchard/tree-0")).length, 3);
+      assert.equal(
+        (yield* status).failure,
+        "Pull requests may be out of date. The hub will try again.",
+      );
+
+      answerReadsWith(() => null);
+      yield* TestClock.adjust("2 minutes");
+      assert((yield* status).failure !== null);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* status).failure, null);
+    }),
+  ),
+);
+
+test(
+  "a gateway error cannot hide denied access or override a rate limit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, requests, status } = yield* setUp(
+        ["orchard/pump", "meadow/hive"],
+        [connected("orchard"), connected("meadow")],
+      );
+
+      answerReadsWith(
+        (asked) => new Response("", { status: asked.includes("orchard/pump") ? 403 : 502 }),
+      );
+      yield* open;
+      yield* TestClock.adjust("1 second");
+      assert.equal(requests.length, 3);
+      assert.equal((yield* status).failure, "GitHub denied access. Check the token's permissions.");
+
+      answerReadsWith(() => new Response("", { status: 503, headers: { "retry-after": "120" } }));
+      yield* TestClock.adjust("121 seconds");
+      assert.equal(requests.length, 5);
+      assert.equal(
+        (yield* status).failure,
+        "GitHub asked the hub to wait before it reads any more.",
+      );
+    }),
+  ),
+);
+
+test(
   "an outage and then an expired token keep the last answers and when they were read",
   testEffect(() =>
     Effect.gen(function* () {
@@ -296,13 +420,13 @@ test(
       const read = yield* reading("orchard/pump");
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
-      yield* TestClock.adjust("2 minutes");
-      const outage = yield* settled(2);
-      assert.equal(outage.failure?.reason, "Unavailable");
+      yield* TestClock.adjust("121 seconds");
+      const outage = yield* settled(3);
+      assert.equal(outage.failure, null);
 
       answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
       yield* TestClock.adjust("2 minutes");
-      const expired = yield* settled(3);
+      const expired = yield* settled(4);
       assert.equal((yield* owners)[0]?.token?.rejected, true);
       assert.deepEqual(yield* reading("orchard/pump"), read);
       assert.deepEqual(expired.checkedAt, checkedAt);
@@ -370,10 +494,10 @@ test(
         asked.includes("orchard/tree-0") ? new Response("", { status: 502 }) : null,
       );
       yield* TestClock.adjust("15 minutes");
-      yield* settled(4);
+      yield* TestClock.adjust("1 second");
 
       const { checkedAt, failure, repositories } = yield* SubscriptionRef.get(readings);
-      assert.equal(failure?.reason, "Unavailable");
+      assert.equal(failure, null);
       assert.equal(repositories.size, 25);
       assert(checkedAt !== null);
     }),
@@ -513,7 +637,8 @@ test(
         open: [{ number: 9, branch: "share", mine: true }],
       });
       yield* open;
-      yield* settled(2);
+      const { checkedAt } = yield* settled(2);
+      assert(checkedAt !== null);
 
       assert.deepEqual(yield* numbers("orchard/pump"), [2]);
       assert.deepEqual(yield* numbers("strangers/plough"), [9]);
@@ -607,8 +732,10 @@ test(
   "removing one owner's token forgets what it read and keeps the others' answers",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, connection, numbers, open, readings, repositories, settled } =
-        yield* setUp(["meadow/hive", "orchard/pump"], [connected("orchard"), connected("meadow")]);
+      const { answerReadsWith, connection, numbers, open, repositories, settled } = yield* setUp(
+        ["meadow/hive", "orchard/pump"],
+        [connected("orchard"), connected("meadow")],
+      );
 
       repositories.set("meadow/hive", { open: [{ number: 5, branch: "queen" }] });
       repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
@@ -618,11 +745,8 @@ test(
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
       yield* SubscriptionRef.set(connection, { connections: [connected("orchard")], ignored: [] });
-
-      yield* SubscriptionRef.changes(readings).pipe(
-        Stream.filter(({ failure }) => failure !== null),
-        Stream.runHead,
-      );
+      yield* TestClock.adjust("1 second");
+      yield* settled(4);
 
       assert.equal(yield* numbers("meadow/hive"), undefined);
       assert.deepEqual(yield* numbers("orchard/pump"), [2]);
@@ -671,9 +795,8 @@ test(
           : new Response("", { status: 502 }),
       );
       yield* TestClock.adjust("1 hour");
-      yield* settled(6);
       yield* TestClock.adjust("59 minutes");
-      assert.equal(requests.length, 6);
+      assert.equal(requests.length, 7);
     }),
   ),
 );
@@ -982,12 +1105,13 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const paths = Array.from({ length: 80 }, (_, index) => `orchard/tree-${index}`);
-      const { answerReadsWith, open, requests, settled } = yield* setUp(paths);
+      const { answerReadsWith, open, requests } = yield* setUp(paths);
       answerReadsWith((asked) =>
         asked.includes("orchard/tree-60") ? null : new Response("", { status: 502 }),
       );
       yield* open;
-      yield* settled(3);
+      yield* TestClock.adjust("3 seconds");
+      assert.equal(requests.length, 6);
       yield* TestClock.adjust("3 minutes");
       assert(requests.some(({ asked }) => asked.includes("orchard/tree-60")));
     }),

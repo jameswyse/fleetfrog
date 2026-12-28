@@ -8,6 +8,7 @@ export class ConnectionFailure extends Schema.TaggedError<
 >()("ConnectionFailure", {
   reason: Schema.Literals(["TokenRejected", "RateLimited", "Unavailable"]),
   message: Schema.String,
+  status: Schema.optionalKey(Schema.Int),
   wait: Schema.Duration,
 }) {}
 
@@ -27,5 +28,10 @@ export function rateLimitedBy(service: string, headers: Headers.Headers) {
   return rateLimited(service, seconds > 0 ? Duration.seconds(seconds) : Duration.minutes(1));
 }
 
-export const unavailable = (message: string) =>
-  new ConnectionFailure({ reason: "Unavailable", message, wait: Duration.zero });
+export const unavailable = (message: string, status?: number) =>
+  new ConnectionFailure({
+    reason: "Unavailable",
+    message,
+    wait: Duration.zero,
+    ...(status !== undefined && { status }),
+  });
