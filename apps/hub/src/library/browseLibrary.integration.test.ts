@@ -627,6 +627,8 @@ test(
     Effect.gen(function* () {
       const {
         dashboard,
+        request,
+        start,
         save,
         project,
         rpc,
@@ -652,10 +654,22 @@ test(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ id: UserId })]))),
       );
 
+      const { address } = yield* start(dashboard, {
+        save: randomUUID(),
+        to: { _tag: "New", title: "Recording", project: null },
+        files: [{ path: "recording.bin", size: 8 * 1024 * 1024 }],
+      });
+
+      yield* request(`${address}/recording.bin`, { method: "PUT", body: "partial" });
+
       yield* signIn("other");
       yield* users.remove(account.id, sessions.endForUser(account.id));
       yield* libraryUpkeep.sweep;
       assert.deepEqual(yield* sql`select 1 from library_files`, []);
+      assert.deepEqual(
+        yield* Effect.promise(() => fs.readdir(path.join(libraryDirectory, "incoming"))),
+        [],
+      );
       assert.deepEqual(
         yield* Effect.promise(() => fs.readdir(path.join(libraryDirectory, "items"))),
         [],

@@ -15,6 +15,7 @@ import {
   LibrarySave,
   LibrarySaveProgress,
   libraryUploadsPath,
+  resumableFileBytes,
   LibraryUploadClosed,
   LibraryUploadDamaged,
   LibraryVersionOutOfDate,
@@ -243,16 +244,33 @@ const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
 
-  const [reserved] = yield* sql`select coalesce(sum(f.size),0)::float8 as bytes
+  const [reserved] = yield* sql`select coalesce(sum(f.size),0)::float8 as bytes,
+    coalesce(json_agg(json_build_object('folder',v.folder,'path',f.path,'size',f.size))
+      filter (where f.size>=${resumableFileBytes}), '[]') as large
     from library_files f join library_versions v using(save_id)
     where v.number is null and not f.received`.pipe(
     Effect.flatMap(
-      Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ bytes: Schema.Finite })])),
+      Schema.decodeUnknownEffect(
+        Schema.Tuple([
+          Schema.Struct({
+            bytes: Schema.Finite,
+            large: Schema.Array(
+              Schema.Struct({ folder: Schema.String, path: Schema.String, size: Schema.Finite }),
+            ),
+          }),
+        ]),
+      ),
     ),
   );
 
-  const { free, total } = yield* LibraryStorage.use((storage) => storage.space);
-  const needed = files.reduce((sum, { size }) => sum + size, reserved.bytes);
+  const storage = yield* LibraryStorage;
+  let needed = files.reduce((sum, { size }) => sum + size, reserved.bytes);
+
+  for (const { folder, path, size } of reserved.large) {
+    needed -= Math.min(size, yield* storage.offset(folder, path, "reserve"));
+  }
+
+  const { free, total } = yield* storage.space;
 
   if (free - needed < Math.min(total / 10, largestReserve)) {
     return yield* new LibraryFull();
@@ -542,8 +560,34 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
     : started;
 });
 
+export const uploadOffset = Effect.fn("Library.uploadOffset")(function* (
+  token: string,
+  path: string,
+) {
+  const { file, folder } = yield* openUpload(token, path);
+  yield* requireLibrary;
+
+  if (file.received || file.size < resumableFileBytes) {
+    return 0;
+  }
+
+  const size = yield* LibraryStorage.use((storage) => storage.offset(folder, path, "resume"));
+
+  return size < file.size ? size : 0;
+});
+
 export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
-  { token, path }: { readonly token: string; readonly path: string },
+  {
+    token,
+    path,
+    offset,
+    prefix,
+  }: {
+    readonly token: string;
+    readonly path: string;
+    readonly offset: number;
+    readonly prefix?: string;
+  },
   content: Stream.Stream<Uint8Array, E, R>,
 ) {
   const upload = yield* openUpload(token, path);
@@ -555,11 +599,22 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
 
   yield* requireLibrary;
   const storage = yield* LibraryStorage;
+  const large = file.size >= resumableFileBytes;
+
+  if (offset > 0 && (!large || offset >= file.size)) {
+    return yield* new LibraryUploadDamaged({ path });
+  }
+
   const kept: Uint8Array[] = [];
   const keep = keepsBody({ path, size: file.size });
 
   const received = yield* storage.receive(
-    { path, size: file.size, sha256: file.sha256 },
+    {
+      path,
+      size: file.size,
+      sha256: file.sha256,
+      ...(large && { partial: { folder, offset, ...(prefix && { prefix }) } }),
+    },
     content.pipe(
       Stream.timeoutOrElse({
         duration: idleUpload,

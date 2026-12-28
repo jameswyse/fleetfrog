@@ -133,6 +133,7 @@ test(
       );
 
       yield* libraryUpkeep.sweep;
+      yield* save({ "recording.bin": new Uint8Array(8 * 1024 * 1024) });
       yield* save(report);
     }),
   ),

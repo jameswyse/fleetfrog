@@ -18,6 +18,7 @@ export interface StoredFile extends VersionFolder {
 }
 
 export interface ExpectedContent {
+  readonly partial?: { readonly folder: string; readonly offset: number; readonly prefix?: string };
   readonly path: string;
   readonly size: number;
   readonly sha256: string | null;
@@ -48,6 +49,11 @@ export class LibraryStorage extends Context.Service<
     readonly installation: Effect.Effect<string | null, LibraryUnavailable>;
     readonly claim: (installation: string) => Effect.Effect<void, LibraryUnavailable>;
     readonly space: Effect.Effect<StorageSpace, LibraryUnavailable>;
+    readonly offset: (
+      folder: string,
+      path: string,
+      purpose: "resume" | "reserve",
+    ) => Effect.Effect<number, LibraryUnavailable>;
     readonly receive: <E, R>(
       expected: ExpectedContent,
       content: Stream.Stream<Uint8Array, E, R>,
@@ -70,6 +76,8 @@ export class LibraryStorage extends Context.Service<
     >;
     readonly size: (file: StoredFile) => Effect.Effect<number | null, LibraryUnavailable>;
     readonly remove: (version: VersionFolder) => Effect.Effect<void, LibraryUnavailable>;
-    readonly clearAbandoned: Effect.Effect<void, LibraryUnavailable>;
+    readonly clearAbandoned: (
+      removed: ReadonlySet<string>,
+    ) => Effect.Effect<void, LibraryUnavailable>;
   }
 >()("fleetfrog/LibraryStorage") {}

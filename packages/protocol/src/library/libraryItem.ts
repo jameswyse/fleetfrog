@@ -466,6 +466,7 @@ export const LibraryUploadError = Schema.Union([
 export type LibraryUploadError = typeof LibraryUploadError.Type;
 
 export const libraryFilesPath = "/library-files";
+export const resumableFileBytes = 8 * 1024 * 1024;
 export const libraryUploadsPath = "/library-uploads";
 export const libraryDownloadsPath = "/library-downloads";
 export const libraryPreviewsPath = "/library-previews";

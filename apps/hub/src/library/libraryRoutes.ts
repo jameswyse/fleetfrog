@@ -32,7 +32,7 @@ import {
   savedPageRoute,
   type PageHolder,
 } from "./savedPages.ts";
-import { receiveFile } from "./saveToLibrary.ts";
+import { receiveFile, uploadOffset } from "./saveToLibrary.ts";
 import { findFile, openVersion, VersionAddress, type VersionFile } from "./versionFiles.ts";
 import { findVersionFiles, zipFiles } from "./versionZip.ts";
 
@@ -368,7 +368,37 @@ const receiveUpload = Effect.gen(function* () {
     return yield* refuseUpload(new LibraryFileUnexpected());
   }
 
-  return yield* receiveFile({ token, path: path.value }, request.stream).pipe(
+  if (request.method === "GET") {
+    return notFound;
+  }
+
+  if (request.method === "HEAD") {
+    return yield* uploadOffset(token, path.value).pipe(
+      Effect.map((offset) =>
+        HttpServerResponse.empty({ status: 200, headers: { "Upload-Offset": String(offset) } }),
+      ),
+      Effect.catchTags({
+        LibraryFileUnexpected: () => Effect.succeed(notFound),
+        LibraryItemMissing: () => Effect.succeed(notFound),
+        LibraryUploadClosed: () => Effect.succeed(notFound),
+        LibraryUnavailable: () => Effect.succeed(HttpServerResponse.empty({ status: 503 })),
+      }),
+    );
+  }
+
+  const raw = request.headers["upload-offset"] ?? "0";
+  const offset = Number(raw);
+
+  if (!/^\d+$/u.test(raw) || !Number.isSafeInteger(offset)) {
+    return HttpServerResponse.empty({ status: 412 });
+  }
+
+  const prefix = request.headers["upload-prefix-sha256"];
+
+  return yield* receiveFile(
+    { token, path: path.value, offset, ...(prefix && { prefix }) },
+    request.stream,
+  ).pipe(
     Effect.flatMap(encodeProgress),
     Effect.catchTags({
       LibraryFileUnexpected: refuseUpload,
@@ -376,7 +406,10 @@ const receiveUpload = Effect.gen(function* () {
       LibraryItemMissing: refuseUpload,
       LibraryUnavailable: refuseUpload,
       LibraryUploadClosed: refuseUpload,
-      LibraryUploadDamaged: refuseUpload,
+      LibraryUploadDamaged: (error) =>
+        offset > 0
+          ? Effect.succeed(HttpServerResponse.empty({ status: 412 }))
+          : refuseUpload(error),
       LibraryVersionOutOfDate: refuseUpload,
       HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
     }),
@@ -399,13 +432,15 @@ export const LibraryRoutes = Layer.mergeAll(
     { redactedParams: ["signature"] },
   ),
   HttpRouter.add("GET", `${libraryPreviewsPath}/:item/:version`, answerReader(servePreview)),
-  HttpRouter.add(
-    "PUT",
-    `${libraryUploadsPath}/:token/*`,
-    receiveUpload.pipe(
-      httpStorage,
-      Effect.map(HttpServerResponse.setHeader("cache-control", "no-store")),
+  ...(["GET", "PUT"] as const).map((method) =>
+    HttpRouter.add(
+      method,
+      `${libraryUploadsPath}/:token/*`,
+      receiveUpload.pipe(
+        httpStorage,
+        Effect.map(HttpServerResponse.setHeader("cache-control", "no-store")),
+      ),
+      { redactedParams: ["token"] },
     ),
-    { redactedParams: ["token"] },
   ),
 );

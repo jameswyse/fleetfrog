@@ -114,7 +114,7 @@ const removeErased = Effect.gen(function* () {
     yield* sql`delete from library_removals where folder=${removal.folder}`;
   }
 
-  yield* storage.clearAbandoned;
+  yield* storage.clearAbandoned(new Set(removals.map(({ folder }) => folder)));
 });
 
 const sweep = Effect.gen(function* () {
