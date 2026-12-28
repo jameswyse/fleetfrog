@@ -106,7 +106,12 @@ fn staged(world: &World, started: bool) -> (std::path::PathBuf, std::path::PathB
         ".fleetfrog.download.1234567890abcdef",
         "#!/bin/sh\nkill -KILL $$\n",
     );
-    fs::copy(env!("CARGO_BIN_EXE_fleetfrog"), &executable).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg(env!("CARGO_BIN_EXE_fleetfrog"))
+        .arg(&executable)
+        .status()
+        .unwrap();
+    assert!(copied.success());
     let checksum: String = digest(&SHA256, &fs::read(&download).unwrap())
         .as_ref()
         .iter()
