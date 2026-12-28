@@ -164,6 +164,45 @@ test(
 );
 
 test(
+  "deleting a problem needs a fresh confirmation after its text or merged problems change",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const seed = testProblem("Seed fails");
+      const renamed = { ...seed, title: "Seed timed out" };
+      const edited = { ...renamed, workaround: "Wait for the database" };
+      const { hub, play } = yield* open([seed]);
+      const confirm = button("Delete problem");
+      const refresh = TestClock.adjust("30 seconds").pipe(Effect.andThen(TestHost.settle));
+
+      yield* play.click(button("Delete Seed fails"));
+      hub.problems.push(testProblem("Another problem"));
+      hub.problems[0] = { ...seed, reports: 2 };
+      yield* refresh;
+      yield* play.expect(confirm).toExist();
+
+      for (const revised of [
+        renamed,
+        edited,
+        { ...edited, merged: [testProblem("Startup failed")] },
+      ]) {
+        hub.problems[0] = revised;
+        yield* refresh;
+        yield* play.expect(confirm).toBeAbsent();
+        yield* play.expect(heading).toBeFocused();
+        yield* play.click(button("Delete " + revised.title));
+      }
+
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/Startup failed/u);
+      hub.problems.shift();
+      yield* refresh;
+      yield* play.expect(confirm).toBeAbsent();
+      yield* play.expect(heading).toBeFocused();
+      assert.deepEqual(changes(hub.requests), []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a deletion that fails keeps the problem, says why and leaves focus on the heading",
   testEffect(() =>
     Effect.gen(function* () {
