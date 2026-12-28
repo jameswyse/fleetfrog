@@ -1,9 +1,10 @@
+import { Mount, type Renderer, type View } from "effect/ui";
 import { X } from "lucide";
 
 import { DialogFrame } from "./DialogFrame.ts";
+import { editorHistory } from "./editorHistory.ts";
 import { Icon } from "./Icon.ts";
 
-import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export function Dialog<M, R>(
@@ -11,6 +12,8 @@ export function Dialog<M, R>(
   options: {
     key: string;
     title: string;
+    heading?: Renderer.Ref<HTMLHeadingElement>;
+    editor?: boolean;
     subject?: string | undefined;
     open: boolean;
     onClose: M;
@@ -24,13 +27,23 @@ export function Dialog<M, R>(
   const position =
     options.placement === "side"
       ? "ms-auto me-0 h-dvh max-h-dvh w-full max-w-2xl rounded-none border-s"
-      : "m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] max-xs:w-[calc(100vw-1rem)] rounded-xl border";
+      : options.editor
+        ? "m-auto max-h-[calc(100dvh-3rem)] w-[min(36rem,calc(100vw-3rem))] rounded-xl border"
+        : "m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] max-xs:w-[calc(100vw-1rem)] rounded-xl border";
+
+  const dismissible = options.dismissible !== false;
+
+  const heading = options.heading
+    ? h.h2.ref(options.heading).attrs({ tabindex: "-1", autofocus: "" })
+    : h.h2;
+
+  const body = h.div.class("px-5 py-4 max-xs:px-3");
 
   return DialogFrame(h, {
     key: options.key,
     open: options.open,
-    onClose: options.dismissible === false ? undefined : options.onClose,
-    closesOnPressOutside: false,
+    onClose: dismissible ? options.onClose : undefined,
+    closesOnPressOutside: options.editor === true,
     returnFocus: options.returnFocus,
     describedBy: options.describedBy,
     className: "scroll-pt-17 overflow-y-auto overscroll-contain " + position,
@@ -42,7 +55,7 @@ export function Dialog<M, R>(
         .children(
           p
             .title(
-              h.h2.class(
+              heading.class(
                 "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere max-xs:wrap-break-word",
               ),
             )
@@ -54,7 +67,7 @@ export function Dialog<M, R>(
                   .class("mt-0.5 line-clamp-2 text-sm font-normal text-ink-muted")
                   .children(options.subject),
             ),
-          options.dismissible !== false &&
+          dismissible &&
             p
               .close(
                 h.button
@@ -65,7 +78,12 @@ export function Dialog<M, R>(
               )
               .children(Icon(h, X)),
         ),
-      h.div.class("px-5 py-4 max-xs:px-3").children(options.content),
+      (options.editor
+        ? body
+            .attr("data-block-dismiss", dismissible ? undefined : "")
+            .onMount(editorHistory({}).pipe(Mount.map(() => options.onClose)))
+        : body
+      ).children(options.content),
     ],
   });
 }

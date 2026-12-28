@@ -2,21 +2,12 @@ import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
-import { holdsPage } from "#/ui/isEditing.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 
 import { groupIcon } from "../groups/groupIcon.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
-import {
-  Message,
-  action,
-  locked,
-  isEditorPage,
-  type EditorPage,
-  type Model,
-  type Snapshot,
-} from "./directoryModel.ts";
+import { Message, action, locked, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectTabBar } from "./ProjectTabBar.ts";
 import { projectTabContent } from "./projectTabContent.ts";
 import { projectTabNames } from "./projectTabs.ts";
@@ -26,18 +17,13 @@ import type { Project } from "@fleetfrog/protocol/projects";
 import type { ProjectRoute } from "./projectSelection.ts";
 
 const projectHeading = Html.ref("Selected project", "h2");
-const editorHeading = Html.ref("Project editor", "h3");
+
 const tabContent = Html.ref("Project tab", "div");
 
 export const focusProject = HtmlCommand.focus(projectHeading, () => Component.noop);
-export const focusEditor = HtmlCommand.focus(editorHeading, () => Component.noop);
 
 export const focusTab = HtmlCommand.focus(tabContent, () => Component.noop, {
   preventScroll: true,
-});
-
-export const showProject = HtmlCommand.scrollIntoView(projectHeading, () => Component.noop, {
-  block: "nearest",
 });
 
 const headingFocus = "scroll-mt-20";
@@ -50,26 +36,6 @@ export function missingProject(h: Html.H<Message>) {
     .children("This project isn't in your list");
 }
 
-function editorTitle(page: EditorPage) {
-  switch (page._tag) {
-    case "Repository":
-      return "Edit repo";
-    case "LinkMany":
-      return "Link repos";
-    case "Reference":
-      return (
-        (page.value.editing ? "Edit " : "Add ") +
-        (page.value.kind === "Folder" ? "folder" : "service")
-      );
-
-    default: {
-      const _exhaustive: never = page;
-
-      return _exhaustive;
-    }
-  }
-}
-
 function projectHeader(
   h: Html.H<Message>,
   {
@@ -78,14 +44,12 @@ function projectHeader(
     project,
     snapshot,
     blocked,
-    editing,
   }: {
     readonly owner: string;
     readonly route: ProjectRoute;
     readonly project: Project;
     readonly snapshot: Snapshot;
     readonly blocked: boolean;
-    readonly editing: boolean;
   },
 ) {
   const { projectId, name, links } = project;
@@ -149,14 +113,12 @@ function projectHeader(
           projectId,
           current: route.search.tab ?? null,
           repositories: links.length,
-          inEditor: editing && !blocked,
         },
-        onEmit: { LeftEditor: () => Message.Cancelled() },
       }),
     );
 }
 
-export function projectPanel<EditorServices>(
+export function projectPanel(
   h: Html.H<Message>,
   options: {
     readonly owner: string;
@@ -166,40 +128,24 @@ export function projectPanel<EditorServices>(
     readonly snapshot: Snapshot;
     readonly feedback: View.Input<Message>;
     readonly resources: View.Content<Message> | null;
-    readonly editor: View.Content<Message, EditorServices> | null;
   },
 ) {
-  const { owner, route, model, project, snapshot, feedback, resources, editor } = options;
-  const { page } = model;
+  const { owner, route, model, project, snapshot, feedback, resources } = options;
   const { tab } = route.search;
   const blocked = locked(model);
-  const editing = isEditorPage(page);
 
   return h.div.class(clearsAppHeader).children(
-    projectHeader(h, { owner, route, project, snapshot, blocked, editing }),
+    projectHeader(h, { owner, route, project, snapshot, blocked }),
     feedback,
-    !editing
-      ? h.div
-          .key(tab ?? "overview")
-          .ref(tabContent)
-          .attrs({
-            tabindex: "-1",
-            role: "region",
-            "aria-label": tab === undefined ? "Overview" : projectTabNames[tab],
-          })
-          .class("mx-auto max-w-repositories pt-4 focus-visible:outline-none sm:pt-5")
-          .children(projectTabContent(h, { owner, route, project, snapshot, blocked, resources }))
-      : h.div
-          .key("editor")
-          .attr(holdsPage, "")
-          .class("mx-auto w-full max-w-xl space-y-5 pt-6")
-          .children(
-            h.h3
-              .class(headingFocus + " text-xl font-semibold tracking-tight")
-              .attr("tabindex", "-1")
-              .ref(editorHeading)
-              .children(editorTitle(page)),
-            editor,
-          ),
+    h.div
+      .key(tab ?? "overview")
+      .ref(tabContent)
+      .attrs({
+        tabindex: "-1",
+        role: "region",
+        "aria-label": tab === undefined ? "Overview" : projectTabNames[tab],
+      })
+      .class("mx-auto max-w-repositories pt-4 focus-visible:outline-none sm:pt-5")
+      .children(projectTabContent(h, { owner, route, project, snapshot, blocked, resources })),
   );
 }

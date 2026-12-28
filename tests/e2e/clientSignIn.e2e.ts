@@ -157,9 +157,22 @@ testOwner(
       await expect(connected).toContainText("Can change settings");
       await expect(connected).toContainText("Can act on repos and machines");
       await expect(connected).toContainText("Signed in through 127.0.0.1");
+      const edit = connected.getByRole("button", { name: /Edit access/ });
+      const editor = screen.getByRole("dialog", { name: "Edit access" });
+      await edit.click();
+      await editor.getByRole("textbox", { name: "Client name" }).press("Escape");
+      await expect(edit).toBeFocused();
+      await edit.click();
+      const name = editor.getByRole("textbox", { name: "Client name" });
+      await name.fill("Notebook");
+      await name.press("Escape");
+      await expect(name).toHaveValue("Notebook");
+      await button(screen, "Cancel").click();
+      await expect(edit).toBeFocused();
       await connected.getByRole("button", { name: /Revoke access/ }).click();
       await button(screen, "Revoke access").click();
       await expect(connected).toHaveCount(0);
+      await expect(screen.getByRole("heading", { name: "Clients", exact: true })).toBeFocused();
       await client.requestSignIn();
     } finally {
       await client.close();

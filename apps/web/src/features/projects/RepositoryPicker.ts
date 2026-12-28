@@ -29,12 +29,13 @@ export const RepositoryPicker = Html.component({
   update: {
     Cancelled: ($) => $.emit(EditorEvents.Cancelled()),
     SearchedRepos: ($, { text }) => $.evolve({ repoFilter: text }),
-    Checked: ($, { key, checked }) =>
-      $.evolve({
-        selected: checked
-          ? [...$.model.selected, key]
-          : $.model.selected.filter((item) => item !== key),
-      }),
+    Checked: ($, { key, checked }) => {
+      const selected = checked
+        ? [...$.model.selected, key]
+        : $.model.selected.filter((item) => item !== key);
+
+      return $.evolve({ selected }).emit(EditorEvents.ChangedDraft({ dirty: selected.length > 0 }));
+    },
     SubmittedLinks: ($) =>
       $.emit(EditorEvents.Submitted({ submission: Submission.Links({ keys: $.model.selected }) })),
   },

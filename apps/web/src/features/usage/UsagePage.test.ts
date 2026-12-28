@@ -180,6 +180,21 @@ const openFilter = Effect.fnUntraced(function* (
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
 test(
+  "waiting for project usage only shows a loader inside the tab",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Project({ params: { projectId }, search: { tab: "usage" } }),
+        ReadUsage.toLayer(() => Effect.never),
+      );
+
+      yield* play.expect(Locator.attr("data-loading", "pane")).toExist();
+      assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing a project shows its models, and Back returns to every project",
   testEffect(() =>
     Effect.gen(function* () {

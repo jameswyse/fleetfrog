@@ -19,7 +19,7 @@ export const AuditLogTabs = Html.component({
     const { route } = h.props;
     const { batch: _, ...search } = route.search;
     const { runs } = h.queries;
-    const running = AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : 0;
+    const running = AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : null;
 
     return PageTabs(h, {
       label: "Audit log",
@@ -33,7 +33,7 @@ export const AuditLogTabs = Html.component({
           label: "Running",
           href: AppRoute.Running.href({ search }),
           current: route._tag === "Running",
-          ...(running > 0 && { total: running }),
+          total: running,
         },
       ],
     });
