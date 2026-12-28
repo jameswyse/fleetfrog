@@ -116,6 +116,25 @@ The hub can never send its own commands. It can only ask for the actions above, 
 - Linux: `~/.local/state/fleetfrog/actions.log`
 - macOS: `~/Library/Logs/FleetFrog/actions.log`
 
+### Limit where the agent can clone
+
+Create `clone.json` beside `policy.json` on the machine, usually in `~/.config/fleetfrog`. For example, this allows only repos from GitHub under `~/Projects/team`.
+
+```json
+{
+  "hosts": ["github.com"],
+  "destinations": ["~/Projects/team"]
+}
+```
+
+You can omit either list to leave that choice unrestricted. An empty list blocks all clones. The Git tier must still be allowed and the destination must be inside a [repository folder](#choose-where-it-looks-for-repos). The agent checks the path again after resolving symbolic links.
+
+Use exact host names, without a scheme, port or repo path. With a host list, both the requested host and the host after Git rewrites the URL must be allowed. Use the final HTTPS URL because the agent disables HTTP redirects. For SSH, list the host name or alias you use in the Git URL. Use an SSH address without brackets or percent escapes.
+
+With a host list, the agent skips Git templates and refuses to clone if Git uses `includeIf`. Both can change the remote when Git creates the destination folder.
+
+Only new clones use these rules. Fetch and pull for existing repos stay the same. The dashboard can't change the lists.
+
 ## Update an agent
 
 Each agent should run the same version as the hub. When some are behind, update them all from the status menu in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.

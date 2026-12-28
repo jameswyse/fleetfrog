@@ -192,7 +192,7 @@ fn without_trailing_slashes(path: &str) -> &str {
 }
 
 /// True when `path` is strictly below `folder`. Both must be absolute.
-fn is_below(path: &str, folder: &str) -> bool {
+pub fn is_below(path: &str, folder: &str) -> bool {
     let prefix = if folder == "/" {
         "/".to_string()
     } else {
