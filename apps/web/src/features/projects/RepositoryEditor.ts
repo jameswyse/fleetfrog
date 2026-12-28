@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { UiSchema, Component } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 
 import { Select } from "#/ui/Select.ts";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
@@ -13,13 +13,9 @@ import { visibleSpaces } from "./projectLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
   ...linkMessages,
-  Picked: { key: Schema.String },
-  Titled: { title: Schema.String },
-  Described: { purpose: Schema.String },
+  Edited: { field: Schema.Literals(["key", "title", "purpose"]), value: Schema.String },
 });
 
-const repository = Html.ref("Repository", "select");
-const focusRepository = HtmlCommand.focus(repository, () => Component.noop);
 const validKey = Schema.is(ProjectCommand.cases.Link.fields.key);
 
 export const RepositoryEditor = Html.component({
@@ -37,16 +33,20 @@ export const RepositoryEditor = Html.component({
   init: ($) => {
     const { key, title, purpose } = $.props.page;
 
-    return $.set({ key, title, purpose, confirm: false }).run(focusRepository);
+    return { key, title, purpose, confirm: false };
   },
   update: {
     ChangedConfirmation: ($, { confirm }) => $.evolve({ confirm }),
     Cancelled: ($) => $.emit(EditorEvents.Cancelled()),
     Submitted: ($, { command }) =>
       $.emit(EditorEvents.Submitted({ submission: Submission.Project({ command }) })),
-    Picked: ($, { key }) => $.evolve({ key, confirm: false }),
-    Titled: ($, { title }) => $.evolve({ title, confirm: false }),
-    Described: ($, { purpose }) => $.evolve({ purpose, confirm: false }),
+    Edited: ($, { field, value }) => {
+      const draft = { ...$.model, [field]: value, confirm: false };
+      const { key, title, purpose } = $.props.page;
+      const dirty = draft.key !== key || draft.title !== title || draft.purpose !== purpose;
+
+      return $.set(draft).emit(EditorEvents.ChangedDraft({ dirty }));
+    },
   },
   view: (h, model) => {
     const { snapshot, blocked, projectId } = h.props;
@@ -102,11 +102,11 @@ export const RepositoryEditor = Html.component({
           Select(h, {
             className: "mt-1",
             element: h.select
-              .ref(repository)
+              .attr("autofocus", "")
               .attrs({ name: "repository", required: "" })
               .disabled(blocked)
               .value(key)
-              .on("change", ({ value }) => Message.Picked({ key: value })),
+              .on("change", ({ value }) => Message.Edited({ field: "key", value })),
             children: [
               h.option.attr("value", "").children("Choose a repo"),
               unavailable && h.option.key(key).attr("value", key).children("Unavailable · ", key),
@@ -126,7 +126,7 @@ export const RepositoryEditor = Html.component({
             .attrs({ name: "title", maxlength: "100", placeholder: "Use repo name" })
             .disabled(blocked)
             .value(title)
-            .on("input", ({ value }) => Message.Titled({ title: value })),
+            .on("input", ({ value }) => Message.Edited({ field: "title", value })),
         ),
         h.label.class("min-w-0 grow basis-40").children(
           "Purpose (optional)",
@@ -135,7 +135,7 @@ export const RepositoryEditor = Html.component({
             .attrs({ name: "purpose", maxlength: "100" })
             .disabled(blocked)
             .value(purpose)
-            .on("input", ({ value }) => Message.Described({ purpose: value })),
+            .on("input", ({ value }) => Message.Edited({ field: "purpose", value })),
         ),
         h.div.class("flex flex-wrap items-center gap-2").children(
           h.button
@@ -162,7 +162,7 @@ export const RepositoryEditor = Html.component({
           h.p
             .class("basis-full text-ink-muted")
             .children(
-              h.code.children(key),
+              h.code.class("wrap-anywhere").children(key),
               " is no longer available. Choose another repository or cancel.",
             ),
       );

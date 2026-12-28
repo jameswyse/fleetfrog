@@ -28,7 +28,7 @@ import {
   saved,
 } from "./projectEdits.ts";
 import { projectGroupCommands } from "./projectGroupCommands.ts";
-import { focusEditor, focusProject, focusTab, showProject } from "./projectPanel.ts";
+import { focusProject, focusTab } from "./projectPanel.ts";
 import {
   hasProject,
   leaveProject,
@@ -58,10 +58,6 @@ function needsProject(page: Page) {
   return page._tag === "Details" || page._tag === "Delete" || isEditorPage(page);
 }
 
-function focusesItself(page: Page) {
-  return opensDialog(page) || page._tag === "Repository";
-}
-
 function changedElsewhere(
   { page, openedFrom }: Model,
   { projectId }: ProjectCommand,
@@ -74,12 +70,9 @@ function showsElsewhere({ page, target, openedFrom }: Model, named: string | nul
   return target !== null && (opensDialog(page) ? openedFrom : target) !== named;
 }
 
-function focusPage(route: ProjectsRoute, page: Page = Page.Browse()) {
-  return route._tag === "Projects" ? focusHeading : isEditorPage(page) ? focusEditor : focusProject;
+function focusPage(route: ProjectsRoute) {
+  return route._tag === "Projects" ? focusHeading : focusProject;
 }
-
-const focusLeft = (page: Page) =>
-  isEditorPage(page) ? [focusTab, showProject] : [page._tag === "Browse" ? focusTab : focusProject];
 
 function isRemoved(
   { page }: Model,
@@ -158,8 +151,8 @@ export const Projects = Html.component({
         };
 
         const focus =
-          moved && (!focusesItself(next.page) || showsElsewhere(next, named))
-            ? [focusPage(route, next.page)]
+          moved && (!opensDialog(next.page) || showsElsewhere(next, named))
+            ? [focusPage(route)]
             : switched && !namesItem(route) && next.page._tag === "Browse"
               ? [focusTab]
               : [];
@@ -184,17 +177,11 @@ export const Projects = Html.component({
 
         return chosen !== null && chosen !== current
           ? next.run(openProject(chosen))
-          : focusesItself(page)
-            ? next
-            : next.run(focusPage($.props.route, page));
+          : next.run(focusPage($.props.route));
       },
-      Cancelled: ($) => {
-        const next = $.evolve(closed);
-
-        return $.props.route._tag === "Project" && !opensDialog($.model.page)
-          ? next.run(...focusLeft($.model.page))
-          : next;
-      },
+      Cancelled: ($) => $.evolve(closed).run(...(isEditorPage($.model.page) ? [focusTab] : [])),
+      ChangedDraft: ($, { dirty }) =>
+        locked($.model) ? $.model : $.evolve({ dirty, edit: Edit.Idle() }),
       CreatingSeveral: ($) => $.evolve({ edit: Edit.Saving() }),
       RefusedSeveral: ($) => $.evolve({ edit: Edit.Idle() }),
       CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }).run(focusHeading),
@@ -400,17 +387,19 @@ export const Projects = Html.component({
           return $.evolve({ edit }).run(focusStatus);
         }
 
-        return $.evolve({
+        const next = $.evolve({
           ...closed,
           target: creating ? receipt.projectId : null,
           edit,
-        }).run(
-          ...(creating
-            ? [openProject(receipt.projectId)]
-            : startedInList($.model)
-              ? []
-              : focusLeft(page)),
-        );
+        });
+
+        if (creating) {
+          return next.run(openProject(receipt.projectId));
+        }
+
+        return startedInList($.model)
+          ? next
+          : next.run(page._tag === "Browse" || isEditorPage(page) ? focusTab : focusProject);
       },
       Failed: ($, { _tag, error, ...write }) => {
         const { route } = $.props;

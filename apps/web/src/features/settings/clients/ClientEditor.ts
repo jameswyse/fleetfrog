@@ -1,14 +1,13 @@
-import { Array as Arr, Effect, Redacted, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Array as Arr, Effect, Equal, Redacted, Schema } from "effect";
+import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
-import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { guideLink } from "#/ui/guideLink.ts";
-import { holdsPage } from "#/ui/isEditing.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -360,7 +359,7 @@ export const ClientEditor = Html.component({
   events: ClientEvents,
 })
   .make({
-    init: ($) => $.set(start($.props.task)).run(focusEditor),
+    init: ($) => start($.props.task),
     update: {
       Named: ($, { label }) => $.evolve({ label }),
       ChoseScope: ($, { scope }) =>
@@ -492,17 +491,31 @@ export const ClientEditor = Html.component({
       const { task, data, origin } = h.props;
       const { stage } = model;
 
-      const title = h.h2
-        .ref(heading)
-        .attr("tabindex", "-1")
-        .class("scroll-mt-20 text-lg font-semibold");
+      const initial = start(task);
 
-      const box = h.section
-        .attr(holdsPage, "")
-        .class(
-          "mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5 " +
-            clearsAppHeader,
+      const dirty =
+        stage._tag !== "Editing" ||
+        !Equal.equals(
+          {
+            ...model,
+            selected: model.scope === "all" ? [] : model.selected.toSorted(),
+            stage: initial.stage,
+          },
+          { ...initial, selected: initial.selected.toSorted() },
         );
+
+      const dialog = <R>(title: string, ...children: View.Children<typeof ClientMessage.Type, R>) =>
+        Dialog(h, {
+          key: "client",
+          title,
+          heading,
+          open: true,
+          onClose: cancelled,
+          editor: true,
+          dismissible: !dirty,
+          returnFocus: task._tag !== "Revoke" || stage._tag !== "Saving",
+          content: [h.div.class("space-y-4 text-sm wrap-anywhere").children(children)],
+        });
 
       const readOnly = h.input.class(field + " font-mono").attrs({
         type: "text",
@@ -515,8 +528,8 @@ export const ClientEditor = Html.component({
       if (stage._tag === "Issued") {
         const { token, visible } = stage;
 
-        return box.children(
-          title.children("Save your token"),
+        return dialog(
+          "Save your token",
           h.p.children(
             "You won’t see it again. Anyone who has it gets this access until you revoke it.",
           ),
@@ -554,8 +567,8 @@ export const ClientEditor = Html.component({
       if (task._tag === "Revoke") {
         const { id, label, signedIn } = task.grant;
 
-        return box.children(
-          title.children(`Revoke access for ${label ?? "Unnamed client"}?`),
+        return dialog(
+          `Revoke access for ${label ?? "Unnamed client"}?`,
           h.p.children(
             signedIn
               ? "Every agent using this client loses access at once, until you sign in from it again. Nothing on the hub is deleted."
@@ -572,10 +585,7 @@ export const ClientEditor = Html.component({
 
       const client = task._tag === "Edit" ? task.grant : null;
 
-      return box.children(
-        title.children(client ? "Edit access" : "Create a token"),
-        form(h, model, data, client),
-      );
+      return dialog(client ? "Edit access" : "Create a token", form(h, model, data, client));
     },
   })
   .pipe(Component.provide(SaveAccess.layer));
