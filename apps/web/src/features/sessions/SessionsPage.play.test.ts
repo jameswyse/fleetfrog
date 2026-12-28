@@ -2113,3 +2113,18 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a word search offers machines with matches even after collection stops, without counts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "orchard pump");
+      yield* pass("300 millis");
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Machine"));
+      assert(play.root.query(button("Server")));
+      assert(play.root.query(button("Studio")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
