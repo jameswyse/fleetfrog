@@ -63,7 +63,7 @@ Saving a folder skips hidden entries and symbolic links inside it. Downloading l
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 
-Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. Use `machines` with the machine ID to reconnect it or change session collection.
+Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. To pair a new machine, give both choices explicitly, such as `fleetfrog settings set pairing purpose=null 'features={"repositories":true,"sessions":false}'`. Use `machines` with the machine ID to reconnect it or change session collection.
 
 A project editor can ask you to confirm a result with `fleetfrog settings set confirm-result --target <record-id>`.
 

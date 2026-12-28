@@ -18,12 +18,6 @@ export const MachinePurpose = Schema.Literals([
 ]);
 export type MachinePurpose = typeof MachinePurpose.Type;
 
-export function suggestedFeatures(purpose: MachinePurpose | null): MachineFeatures {
-  const enabled = purpose === null || purpose === "development";
-
-  return { repositories: enabled, sessions: enabled };
-}
-
 export function machinesWith<
   Feature extends MachineFeature,
   Machine extends { readonly features: MachineFeatures },
