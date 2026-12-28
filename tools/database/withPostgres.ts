@@ -1,8 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-import { ConfigProvider, Effect } from "effect";
-
 import { startPostgres } from "./startPostgres.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -33,11 +31,7 @@ const environment = {
 try {
   if (mode === "tests") {
     const { migrateTemplate } = await import("../../apps/hub/src/persistence/testDatabase.ts");
-    await Effect.runPromise(
-      migrateTemplate.pipe(
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(environment))),
-      ),
-    );
+    await migrateTemplate(database.url);
   }
 
   if (!process.exitCode) {
