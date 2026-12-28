@@ -123,6 +123,10 @@ const FlyPage = Component.lazy("FlyPage", () =>
   import("#/features/settings/sandboxes/FlyPage.ts").then((module) => module.FlyPage),
 );
 
+const AboutPage = Component.lazy("AboutPage", () =>
+  import("#/features/settings/about/AboutPage.ts").then((module) => module.AboutPage),
+);
+
 const ScanningSettings = Component.lazy("ScanningSettings", () =>
   import("#/features/settings/scanning/ScanningSettings.ts").then(
     (module) => module.ScanningSettings,
@@ -203,6 +207,7 @@ export function page<M>(
     Running: (route) => RunningPage(h, { fallback, key, props: { route } }),
     Archive: (route) => ArchivePage(h, { fallback, key, props: { route } }),
     Trash: () => TrashPage(h, { fallback, key, props: { owner, admin: user?.role !== "user" } }),
+    About: () => AboutPage(h, { fallback, key, props: { access: user?.role ?? "Open" } }),
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
     AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),

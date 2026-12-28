@@ -1790,6 +1790,14 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
             json!({"area":area}),
         )
     };
+    let about = list(
+        "about",
+        json!({"hubVersion":"1.4.0","hubCommit":null,"machines":3,"databaseBytes":16_000_000}),
+    );
+    assert!(
+        about.contains("1.4.0") && about.contains("16 MB") && !about.contains("settings set"),
+        "{about}"
+    );
     let github = list(
         "github",
         json!({"connections":[{"owner":"orchard","login":"kit"}],"ignored":[],"owners":[]}),

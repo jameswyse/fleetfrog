@@ -32,6 +32,10 @@
   --neutral-18: #111311;
   --teal-73: #93b0ab;
   --teal-45: #2f5f59;
+  --pond-93: #d9ecf0;
+  --pond-69: #5aa7c9;
+  --pond-66: #4f9cc4;
+  --pond-27: #0f2b33;
   --blue-95: #e7f1fe;
   --blue-75: #7eb1f3;
   --blue-70: #6ea0e1;
@@ -53,10 +57,12 @@
   --red-50: #b3261e;
   --red-26: #3a1a17;
   --green-81: #78df3e;
+  --green-79: #8fce9a;
   --green-78: #6fcf8a;
   --green-61: #2d9c40;
   --green-52: #2f7a45;
   --green-49: #2a703f;
+  --green-41: #23562e;
   /* Atlassian's blues, so Bitbucket's logo reads as Bitbucket's. */
   --atlassian-69: #4c9aff;
   --atlassian-48: #0052cc;
@@ -97,6 +103,9 @@
   --danger-soft: light-dark(var(--red-94), var(--red-26));
   --clean: light-dark(var(--green-52), var(--green-78));
   --logo-frog: light-dark(var(--green-61), var(--green-81));
+  --water: light-dark(var(--pond-93), var(--pond-27));
+  --ripple: light-dark(var(--pond-69), var(--pond-66));
+  --lily-pad: light-dark(var(--green-79), var(--green-41));
   --logo-tile: light-dark(var(--neutral-97), var(--neutral-91));
   --bitbucket: light-dark(var(--atlassian-48), var(--atlassian-69));
 
@@ -212,6 +221,9 @@
   --color-inserted: var(--code-inserted);
   --color-deleted: var(--code-deleted);
   --color-logo-frog: var(--logo-frog);
+  --color-water: var(--water);
+  --color-ripple: var(--ripple);
+  --color-lily-pad: var(--lily-pad);
   --color-logo-tile: var(--logo-tile);
   --color-anthropic-1: var(--anthropic-1);
   --color-anthropic-2: var(--anthropic-2);
@@ -1106,6 +1118,67 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
     td [data-cell] {
       min-height: 2.375rem;
+    }
+  }
+}
+
+@keyframes hop {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  16% {
+    transform: scale(1.06, 0.9);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  48% {
+    transform: translateY(-44px) scale(0.97, 1.04);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  76% {
+    transform: scale(1.08, 0.88);
+    animation-timing-function: ease-out;
+  }
+  90% {
+    transform: scale(0.99, 1.02);
+  }
+}
+
+@keyframes ripple-out {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  20% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+}
+
+@keyframes hop-in-place {
+  from {
+    opacity: 0.6;
+  }
+}
+
+@layer components {
+  .hop {
+    transform-origin: 79px 117px;
+    animation: hop-in-place 300ms ease-out;
+  }
+
+  .ripple-out {
+    transform-origin: 79px 124px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hop {
+      animation: hop 1.1s;
+    }
+
+    .ripple-out {
+      animation: ripple-out 1.5s calc(800ms + var(--ring) * 110ms) ease-out;
     }
   }
 }

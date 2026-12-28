@@ -34,6 +34,20 @@ test("people who aren't admins don't find admin settings", () => {
   assert.equal(scene.get(link(/^Theme/)).attrs?.href, AppRoute.Account.href());
 });
 
+for (const access of ["admin", "user", "Open"] as const) {
+  test(`settings start with About, and searching for the version finds it (${access})`, () => {
+    const scene = sidebar(access);
+    assert.equal(scene.all(link(/./))[0]?.attrs?.href, AppRoute.About.href());
+    scene.type(search, "version");
+    assert.equal(scene.get(link(/^About/)).attrs?.href, AppRoute.About.href());
+  });
+}
+
+test("the first result for GitHub is its settings page", () => {
+  const scene = sidebar("admin").type(search, "github");
+  assert.equal(scene.all(link(/./))[0]?.attrs?.href, AppRoute.GithubSettings.href());
+});
+
 test("searching for running finds the view inside the audit log", () => {
   const scene = sidebar("user").type(search, "running");
   assert.equal(scene.get(link(/^Running/)).attrs?.href, AppRoute.Running.href());

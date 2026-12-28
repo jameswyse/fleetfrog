@@ -164,10 +164,15 @@ testOwner(
 
     await browser.goto(`${fleet.url}/repos`);
     await openPage(screen, "Settings");
-    await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "FleetFrog", exact: true })).toBeVisible();
+    await expect(screen.getByText("Machines", { exact: true })).toBeVisible();
+    await expect(screen.getByText("PostgreSQL", { exact: true })).toHaveCount(0);
     const settings = await settingsNavigation(screen);
-    await expect(settings.getByRole("link")).toHaveCount(4);
-    await settings.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(settings.getByRole("link")).toHaveCount(5);
+    await settings.getByRole("link", { name: "Clients", exact: true }).click();
+    await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
+    const clientSettings = await settingsNavigation(screen);
+    await clientSettings.getByRole("link", { name: "Library", exact: true }).click();
     await expect(screen.getByRole("heading", { name: "Your Library", exact: true })).toBeVisible();
     await expect(screen.getByText("Storage used", { exact: true })).toBeVisible();
     await expect(screen.getByRole("heading", { name: "Hub storage", exact: true })).toHaveCount(0);

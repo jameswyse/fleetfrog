@@ -19,6 +19,7 @@ import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
+import { readInstallation } from "../installation/readInstallation.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -54,6 +55,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const updates = yield* AgentUpdates;
     const liveUsage = yield* LiveUsage;
     const remove = yield* removeMachine;
+    const installation = yield* readInstallation;
 
     const viewerId = CurrentViewer.useSync((viewer) =>
       viewer._tag === "Anyone" ? null : viewer.userId,
@@ -209,6 +211,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
+      ReadInstallation: () =>
+        Effect.gen(function* () {
+          const read = yield* installation;
+
+          return (yield* viewerId) === null ? { ...read, people: null } : read;
+        }).pipe(rpcStorage),
       MeasureCopies: ({ machineId }) => diskUse.measureCopies(machineId),
       WatchDiskUse: ({ machineId }) => diskUse.watch(machineId).pipe(streamStorage),
       MeasureDiskUse: ({ machineId }) => diskUse.measure(machineId),

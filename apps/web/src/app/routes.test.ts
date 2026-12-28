@@ -108,8 +108,10 @@ test("a signed-in owner can open projects, sessions, usage, limits and insights 
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
 
-  assert.equal(redirectFor(parse("/settings"), "user"), "/settings/clients");
-  assert.equal(redirectFor(parse("/settings"), "admin"), "/settings/scanning");
+  assert.equal(redirectFor(parse("/settings"), "user"), "/settings/about");
+  assert.equal(redirectFor(parse("/settings"), "admin"), "/settings/about");
+  assert.equal(redirectFor(parse("/settings"), "Open"), "/settings/about");
+  assert.equal(redirectFor(parse("/settings/about"), "user"), null);
 
   for (const path of [
     "/settings/backups",

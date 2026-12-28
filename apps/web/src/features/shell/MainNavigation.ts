@@ -3,7 +3,6 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
-import { settingsPage } from "#/app/redirectFor.ts";
 import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
@@ -49,7 +48,7 @@ export const MainNavigation = Html.component({
         signedIn && { href: AppRoute.Limits.href(), label: "Limits" },
         signedIn && { href: AppRoute.Insights.href(), label: "Insights" },
       ],
-      [{ href: settingsPage(account), current: besideSettingsMenu(route), label: "Settings" }],
+      [{ href: AppRoute.About.href(), current: besideSettingsMenu(route), label: "Settings" }],
     ];
 
     const groups = everyGroup.flatMap((group) => {
