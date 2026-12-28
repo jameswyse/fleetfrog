@@ -167,7 +167,40 @@ test(
       });
       const next = waiting(yield* page.approve(requestId, first.revision));
       assert.match(next.findings, { kind: "problem", reports: 2 });
-      yield* page.approve(requestId, next.revision);
+
+      const duplicate = yield* editor.client("ReportProblem", {
+        commandId: randomUUID(),
+        projectId,
+        title: "Low\u200B pressure",
+      });
+
+      yield* editor.client("MergeProblems", {
+        projectId,
+        problem: duplicate.recordId,
+        into: recordId,
+      });
+      const merged = waiting(yield* page.approve(requestId, next.revision));
+      assert.match(merged.findings, {
+        kind: "problem",
+        reports: 3,
+        mergedTitles: ["Low\uFFFD pressure"],
+      });
+      assert.equal(merged.name, "Pressure low (merged with Low\uFFFD pressure)");
+
+      const long = yield* editor.client("ReportProblem", {
+        commandId: randomUUID(),
+        projectId,
+        title: "x".repeat(240),
+      });
+
+      yield* editor.client("MergeProblems", { projectId, problem: long.recordId, into: recordId });
+      const expanded = waiting(yield* page.approve(requestId, merged.revision));
+      assert.equal(
+        expanded.name,
+        "Pressure low (merged with Low\uFFFD pressure and 1 more merged problem)",
+      );
+      assert.match(expanded.findings, { reports: 4 });
+      yield* page.approve(requestId, expanded.revision);
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
     }),
   ),
