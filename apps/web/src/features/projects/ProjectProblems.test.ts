@@ -7,7 +7,13 @@ import { assert, test } from "ubqtest";
 import { besideToasts } from "#/ui/testToasts.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { orchard, snapshot, testSessionHub } from "../sessions/testSessions.ts";
+import {
+  orchard,
+  pumpSession,
+  lidSession,
+  snapshot,
+  testSessionHub,
+} from "../sessions/testSessions.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
 import { testProblem } from "./testProjects.ts";
 import { openProjectTab } from "./testProjectTab.ts";
@@ -153,6 +159,45 @@ test(
       assert.equal(play.root.all(rows).length, 0);
       yield* play.expect(heading).toBeFocused();
       yield* play.expect(HtmlLocator.role("status")).toHaveText("Problem deleted.");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting a problem needs a fresh confirmation after its text or merged problems change",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const seed = testProblem("Seed fails");
+      const renamed = { ...seed, title: "Seed timed out" };
+      const edited = { ...renamed, workaround: "Wait for the database" };
+      const { hub, play } = yield* open([seed]);
+      const confirm = button("Delete problem");
+      const refresh = TestClock.adjust("30 seconds").pipe(Effect.andThen(TestHost.settle));
+
+      yield* play.click(button("Delete Seed fails"));
+      hub.problems.push(testProblem("Another problem"));
+      hub.problems[0] = { ...seed, reports: 2 };
+      yield* refresh;
+      yield* play.expect(confirm).toExist();
+
+      for (const revised of [
+        renamed,
+        edited,
+        { ...edited, merged: [testProblem("Startup failed")] },
+      ]) {
+        hub.problems[0] = revised;
+        yield* refresh;
+        yield* play.expect(confirm).toBeAbsent();
+        yield* play.expect(heading).toBeFocused();
+        yield* play.click(button("Delete " + revised.title));
+      }
+
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/Startup failed/u);
+      hub.problems.shift();
+      yield* refresh;
+      yield* play.expect(confirm).toBeAbsent();
+      yield* play.expect(heading).toBeFocused();
+      assert.deepEqual(changes(hub.requests), []);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -411,6 +456,84 @@ test(
       yield* TestHost.settle;
       assert(play.root.query(button("Edit No seeds")));
       yield* play.expect(menu).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "merging names the problem to keep and an old session link selects the combined problem",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const duplicate = testProblem("Seed timed out");
+      const kept = testProblem("Seed needs a database");
+      const { play, hub } = yield* open([duplicate, kept]);
+      yield* play.click(button("Merge Seed timed out"));
+      yield* play.click(HtmlLocator.role("radio", { name: /Seed needs a database/u }));
+      yield* play.click(button("Merge problems"));
+      yield* TestHost.settle;
+      const pair = { projectId: orchard, problem: duplicate.problemId, into: kept.problemId };
+      assert.match(changes(hub.requests), [{ tag: "MergeProblems", payload: pair }]);
+
+      const merged = yield* open([{ ...kept, merged: [duplicate], reports: 2 }], [], {
+        problem: duplicate.problemId,
+      });
+
+      yield* merged.play.expect(chosen).toHaveText(/Seed needs a database/u);
+      yield* merged.play.click(button("Separate Seed timed out"));
+      yield* TestHost.settle;
+      yield* merged.play.expect(button("Mark fixed: Seed needs a database")).toBeFocused();
+      assert.match(changes(merged.hub.requests), [{ tag: "SeparateProblem", payload: pair }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Last seen uses the newest merged report and each title keeps its session link",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const original = {
+        session: pumpSession,
+        title: "Run the seed",
+        tool: "codex" as const,
+        machine: "bench",
+        from: 42,
+        numbering: 1,
+      };
+
+      const latest = { ...original, session: lidSession, title: "Retry the seed", from: 57 };
+
+      const kept = testProblem("Seed timed out", {
+        source: original,
+        reportedAt: "2026-01-01T00:00:00.000Z",
+      });
+
+      const duplicate = testProblem("Database still starting", {
+        source: latest,
+        reportedAt: "2026-02-01T00:00:00.000Z",
+      });
+
+      const { play } = yield* open([
+        {
+          ...kept,
+          kept,
+          merged: [duplicate],
+          reports: 2,
+          reportedAt: duplicate.reportedAt,
+          source: latest,
+        },
+      ]);
+
+      yield* play
+        .expect(
+          Locator.inside(Locator.text("Last seen"), Locator.attr("datetime", duplicate.reportedAt)),
+        )
+        .toExist();
+
+      for (const { title, session, from } of [original, latest]) {
+        const link = play.root.get(HtmlLocator.role("link", { name: title }));
+        assert.contains(String(link.attrs?.href), session);
+        assert.contains(String(link.attrs?.href), `at=${from}`);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

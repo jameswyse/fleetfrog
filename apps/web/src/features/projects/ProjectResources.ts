@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
@@ -16,22 +17,25 @@ import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { copyText } from "#/ui/copyText.ts";
 import { notice } from "#/ui/notice.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
+import { SortableRows } from "#/ui/SortableRows.ts";
 
 import { serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
-import { Page, Snapshot, action, subtle } from "./directoryModel.ts";
+import { Page, Snapshot, Submission, action, subtle } from "./directoryModel.ts";
 import { referenceContext } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
 
 import type { Project, ProjectReference, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 const Events = UiSchema.TaggedEnum({
+  Submitted: { submission: Submission },
   Opened: { page: Page },
 });
 
 const copiedPath = notice("project-copy-path");
 
 const Message = UiSchema.TaggedEnum({
+  Ordered: { linkIds: Schema.Array(Schema.String), revision: Schema.Int },
   ChangedMenu: { change: ContextMenuChange },
   Copied: { copied: Schema.Boolean },
   RequestedCopy: { path: Schema.String },
@@ -133,8 +137,6 @@ function referenceRow(
       blocked,
     );
 
-  const li = area(item.linkId).class(row);
-
   if (target._tag === "Folder") {
     const machine = snapshot.machines.find((m) => m.machineId === target.machineId);
 
@@ -145,56 +147,64 @@ function referenceRow(
       ? machine.label
       : (machine?.label ?? "Unknown machine") + " · " + target.machineId;
 
-    return li.children(
-      h.div
-        .class(
-          "flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-xs:basis-full @lg:gap-x-5",
-        )
-        .children(
-          h.span
-            .class(provider + " @max-lg:w-full")
-            .attr("title", target.machineId)
-            .children(icon(h, "machine"), name),
-          h.div
-            .class("min-w-0 flex-1")
-            .children(
-              h.strong.class("font-semibold").children(label),
-              scope && h.span.class("ml-2 text-xs text-ink-muted").children(scope),
-              h.code
-                .class("mt-0.5 block whitespace-pre-wrap text-[0.8125rem] text-ink-muted")
-                .attr("dir", "ltr")
-                .children(target.path),
-            ),
-        ),
-      CopyIconButton(h, {
-        key: `copy-${item.linkId}`,
-        props: { label: "Copy path " + target.path, text: target.path },
-      }),
-      edit(name + " · " + target.path),
-    );
+    return area(item.linkId)
+      .class(row)
+      .children(
+        h.div
+          .class(
+            "flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-xs:basis-full @lg:gap-x-5",
+          )
+          .children(
+            h.span
+              .class(provider + " @max-lg:w-full")
+              .attr("title", target.machineId)
+              .children(icon(h, "machine"), name),
+            h.div
+              .class("min-w-0 flex-1")
+              .children(
+                h.strong.class("font-semibold").children(label),
+                scope && h.span.class("ml-2 text-xs text-ink-muted").children(scope),
+                h.code
+                  .class("mt-0.5 block whitespace-pre-wrap text-[0.8125rem] text-ink-muted")
+                  .attr("dir", "ltr")
+                  .children(target.path),
+              ),
+          ),
+        CopyIconButton(h, {
+          key: `copy-${item.linkId}`,
+          props: { label: "Copy path " + target.path, text: target.path },
+        }),
+        edit(name + " · " + target.path),
+      );
   }
 
   const brand = serviceMarks[serviceKind(target)];
   const { id, href } = serviceTarget(target);
 
-  return li.children(
-    h.span
-      .class("inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas")
-      .attr("title", brand.name)
-      .children(mark(h, brand.path, brand.tone), h.span.class("sr-only").children(brand.name)),
-    h.div
-      .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 max-xs:basis-full")
-      .children(
-        resource(h, label, id, href, brand.name),
-        scope &&
-          h.span
-            .class(
-              "max-w-full rounded-md bg-canvas px-2 py-1 text-xs text-ink-muted max-xs:wrap-break-word",
-            )
-            .children(scope),
-      ),
-    edit(brand.name + " · " + id),
-  );
+  return area(item.linkId)
+    .class(
+      "flex min-w-0 flex-1 items-center gap-3 py-3.5 pe-4 max-xs:flex-wrap max-xs:justify-between max-xs:gap-1 max-xs:pt-0 max-xs:pe-1 @lg:gap-5 @lg:pe-5",
+    )
+    .children(
+      h.span
+        .class("inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas")
+        .attr("title", brand.name)
+        .children(mark(h, brand.path, brand.tone), h.span.class("sr-only").children(brand.name)),
+      h.div
+        .class(
+          "flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 wrap-anywhere max-xs:order-last max-xs:basis-full",
+        )
+        .children(
+          resource(h, label, id, href, brand.name),
+          scope &&
+            h.span
+              .class(
+                "max-w-full rounded-md bg-canvas px-2 py-1 text-xs text-ink-muted max-xs:wrap-break-word",
+              )
+              .children(scope),
+        ),
+      edit(brand.name + " · " + id),
+    );
 }
 
 function directory(
@@ -208,27 +218,49 @@ function directory(
   const folders = project.references.filter((item) => item.target._tag === "Folder");
 
   const section = (name: string, rows: ReadonlyArray<ProjectReference>, add: string, page: Page) =>
-    h.section
-      .class("@container")
-      .children(
-        h.div
-          .class(`${titleHeading} flex-wrap justify-between pe-1.5`)
-          .children(
-            h.h3
-              .class("flex items-baseline gap-2 text-base font-semibold")
-              .children(
-                name,
-                h.span
-                  .class("text-sm font-normal text-ink-muted tabular-nums")
-                  .children(String(rows.length)),
-              ),
-            h.button
-              .class(action)
-              .disabled(blocked)
-              .on("click", Message.Opened({ page }))
-              .children(icon(h, "plus"), add),
-          ),
-        rows.length
+    h.section.class("@container").children(
+      h.div
+        .class(`${titleHeading} flex-wrap justify-between pe-1.5`)
+        .children(
+          h.h3
+            .class("flex items-baseline gap-2 text-base font-semibold")
+            .children(
+              name,
+              h.span
+                .class("text-sm font-normal text-ink-muted tabular-nums")
+                .children(String(rows.length)),
+            ),
+          h.button
+            .class(action)
+            .disabled(blocked)
+            .on("click", Message.Opened({ page }))
+            .children(icon(h, "plus"), add),
+        ),
+      rows === services && services.length > 0
+        ? SortableRows(h, {
+            className: unclippedBody,
+            listClass: "grid auto-rows-fr grid-cols-1 divide-y divide-line",
+            rowClass: "h-full max-xs:items-start max-xs:pt-2",
+            dragFrom: "handle",
+            scrollPage: true,
+            revision: project.revision,
+            disabled: blocked,
+            heading: (moving) => [
+              moving !== null &&
+                h.p
+                  .class("px-4 py-2 text-sm text-ink-muted")
+                  .children(
+                    "Select the handle where the service should go, or use the arrow keys and Enter.",
+                  ),
+            ],
+            rows: services.map((item) => ({
+              id: item.linkId,
+              name: [item.label, referenceContext(item)].filter(Boolean).join(" · "),
+              content: [referenceRow(h, item, snapshot, blocked, area)],
+            })),
+            onOrder: (linkIds) => Message.Ordered({ linkIds, revision: project.revision }),
+          })
+        : rows.length
           ? h.ul
               .class(`${unclippedBody} divide-y divide-line`)
               .children(
@@ -239,7 +271,7 @@ function directory(
           : h.p
               .class(`${unclippedBody} px-4 py-4 text-ink-muted`)
               .children("No " + name.toLowerCase() + " added yet."),
-      );
+    );
 
   return h.div.class("space-y-6 text-sm").children(
     section(
@@ -276,6 +308,20 @@ export const ProjectResources = Html.component({
 }).make({
   init: () => ({ menu: null }),
   update: {
+    Ordered: ($, { linkIds, revision }) =>
+      $.emit(
+        Events.Submitted({
+          submission: Submission.Project({
+            command: {
+              _tag: "OrderServices",
+              projectId: $.props.projectId,
+              commandId: SecureRandom.uuidV4Unsafe(),
+              revision,
+              linkIds,
+            },
+          }),
+        }),
+      ),
     Opened: ($, { page }) => $.evolve({ menu: null }).emit(Events.Opened({ page })),
     ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
     RequestedCopy: ($, { path }) => $.run(copyPath.make({ path })),

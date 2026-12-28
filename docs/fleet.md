@@ -20,7 +20,7 @@ Open a machine to see the others beside it, where the same menus and dragging wo
 
 ## Add a machine
 
-The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH, and Linux needs systemd. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
+The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install the agent, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
 
 1. Choose **Add machine**, pick what the computer is for, then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
@@ -37,7 +37,7 @@ If pairing fails on a Mac or the agent log says `No route to host`, macOS may ha
 
 - **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. On a Linux PC with no device tree, the model comes from the computer's firmware. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
 - **Repos** lists the repos on the machine.
-- **Disk** shows what fills the machine's main disk, and its largest working copies. The agent measures once a day at low priority when the machine is plugged in and other work uses less than 20% of the CPU for two readings a minute apart. If the machine gets busy or switches to battery power, the agent stops and waits to try again. Choose **Measure disk** to start a measurement at any time. If the machine disconnects during a measurement, the hub retries on reconnect up to twice. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
+- **Disk** shows what fills the machine's main disk, and its largest working copies. The agent measures once a day at low priority when the machine is plugged in and other work uses less than 20% of the CPU for two readings a minute apart. If the machine gets busy or switches to battery power, the agent stops and waits to try again. You can start a measurement while the machine is online. If the machine disconnects during a measurement, the hub retries on reconnect up to twice. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
 - **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page. Set **SSH name** when you connect using a different hostname, an SSH alias, an IP address or `user@host`.
 
 ### Compare coding agent and developer tool versions
@@ -68,11 +68,13 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
 
+You can find Boat sandboxes by searching for the person who created them. Hover over the creator to see the API key name when Boat supplies one.
+
 Fleet puts awake CI runners and inactive sandboxes in separate rows and keeps ended Boat sandboxes for 24 hours.
 
 exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fleet shows no VMs, compare `ssh exe.dev ls` with the VMs the token can see. A token made with `--tag` can only see VMs with that tag.
 
-A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. FleetFrog doesn't collect live usage, cost or uptime for Sprites.
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. When Fly.io reports a Sprite's estimated cost for the current UTC month, Fleet shows it in US dollars. The total covers only the Sprites in the last list Fly.io returned and appears when each has an estimate. Estimates use list prices before credits and exclude cold storage and outbound traffic.
 
 Reorder this group with your own in **View › Groups**.
 
@@ -113,7 +115,7 @@ fleetfrog status
 
 The hub can never send its own commands. It can only ask for the actions above, and the agent checks each one before it runs. The agent keeps a log of them that the hub can't change:
 
-- Linux: `~/.local/state/fleetfrog/actions.log`
+- Linux: `$XDG_STATE_HOME/fleetfrog/actions.log`, usually `~/.local/state/fleetfrog/actions.log`
 - macOS: `~/Library/Logs/FleetFrog/actions.log`
 
 ## Update an agent
@@ -122,7 +124,9 @@ Each agent should run the same version as the hub. When some are behind, update 
 
 To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
-Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
+Before the new agent starts, it reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
+
+Agents newer than 1.4.0 keep the previous version until the new one has stayed connected for two minutes. If the new agent crashes, the computer restarts or the agent keeps disconnecting for ten minutes, the previous version comes back. FleetFrog waits for you to retry that version.
 
 ## Reconnect or remove a machine
 

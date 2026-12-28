@@ -195,7 +195,7 @@ const stream = [
       request,
       target:
         request._tag === "RemoveWorktree"
-          ? { ...cleanup, branch: null, buildStamp: "builds" }
+          ? { ...cleanup, branch: null, buildStamp: "builds", reviewedIgnoredStamp: "reviewed" }
           : cleanup,
     }),
   ),
@@ -592,6 +592,7 @@ const diskUse = {
 };
 
 const worktreeInspection = {
+  ignoredStamp: "reviewed",
   ...basics,
   path: worktree,
   sha,
@@ -933,5 +934,8 @@ export const wireMessages = {
   ),
   Heartbeat: rpc([null]),
   TargetVersion: rpc([null], [{ version }]),
-  ReportUpdateFailure: rpc([{ version, message }]),
+  ReportUpdateFailure: rpc([
+    { version, message },
+    { version, message, rolledBack: true },
+  ]),
 };

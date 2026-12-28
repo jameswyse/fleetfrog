@@ -9,12 +9,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.run_attempt == '1' && github.event_name != 'workflow_dispatch' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
   build:
     name: Build
-    concurrency:
-      group: ci-build-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: &supersede ${{ github.event_name == 'pull_request' }}
     runs-on: &linux >-
       ${{
         vars.USE_BOAT == 'true' &&
@@ -53,12 +54,9 @@ jobs:
       - run: pnpm build --continue=always
 
   static:
-    name: Static checks
-    concurrency:
-      group: ci-static-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
+    name: Static checks, Linux agent tests and project invariants
     runs-on: *linux
-    timeout-minutes: 15
+    timeout-minutes: 65
     steps:
       - *checkout
       - *install
@@ -69,25 +67,16 @@ jobs:
           key: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
           restore-keys: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
       - run: pnpm check --concurrency=2
-
-  linux-agent:
-    name: Linux agent tests
-    concurrency:
-      group: ci-linux-agent-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
-    runs-on: *linux
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *install
-      - *task-cache
-      - run: pnpm test:unit --filter=@fleetfrog/agent
+        timeout-minutes: 15
+      - if: ${{ !cancelled() }}
+        run: pnpm test:unit --filter=@fleetfrog/agent
+        timeout-minutes: 15
+      - if: ${{ !cancelled() }}
+        run: pnpm test:invariants
+        timeout-minutes: 30
 
   hub-tests:
     name: Hub tests
-    concurrency:
-      group: ci-hub-tests-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
     runs-on: *linux
     timeout-minutes: 15
     steps:
@@ -98,9 +87,6 @@ jobs:
 
   other-unit-tests:
     name: Other unit tests
-    concurrency:
-      group: ci-other-unit-tests-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
     needs: build
     if: &after-build ${{ !cancelled() && needs.build.result != 'cancelled' }}
     runs-on: *linux
@@ -116,37 +102,19 @@ jobs:
 
   verify:
     name: Verify
-    needs: [build, static, linux-agent, hub-tests, other-unit-tests, invariants]
+    needs: [build, static, hub-tests, other-unit-tests]
     if: always()
-    runs-on: *linux
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
       - run: |
           test "${{ needs.build.result }}" = success
           test "${{ needs.static.result }}" = success
-          test "${{ needs.linux-agent.result }}" = success
           test "${{ needs.hub-tests.result }}" = success
           test "${{ needs.other-unit-tests.result }}" = success
-          test "${{ needs.invariants.result }}" = success
-
-  invariants:
-    name: Project invariants
-    concurrency:
-      group: ci-invariants-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
-    runs-on: *linux
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - *install
-      - *task-cache
-      - run: pnpm test:invariants
 
   macos-cache:
     name: Check the macOS agent cache
-    concurrency:
-      group: ci-macos-cache-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
     if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -178,9 +146,6 @@ jobs:
 
   agents-macos:
     name: Agents on macOS
-    concurrency:
-      group: ci-agents-macos-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
     needs: macos-cache
     if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.result != 'cancelled' && needs.macos-cache.outputs.status != 'HIT' }}
     runs-on: macos-15
@@ -193,9 +158,6 @@ jobs:
 
   e2e:
     name: Deterministic e2e (${{ matrix.width }}, ${{ matrix.shard }}/3)
-    concurrency:
-      group: ci-e2e-${{ matrix.width }}-${{ matrix.shard }}-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
     needs: build
     if: *after-build
     timeout-minutes: 20
@@ -215,13 +177,19 @@ jobs:
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: |
-          if [[ ${{ matrix.shard }} == 3 ]]; then
-            pnpm test:e2e:deterministic tests/e2e/sessions.e2e.ts
-          else
-            mapfile -d '' -t files < <(git ls-files -z 'tests/e2e/*.e2e.ts' ':!tests/e2e/sessions.e2e.ts')
-            pnpm test:e2e:deterministic --shard ${{ matrix.shard }}/2 "${files[@]}"
-          fi
+          accounts=(tests/e2e/{approvals,authentication,library,updateScreen}.e2e.ts)
+          projects=(tests/e2e/{clientSignIn,commandPalette,projects,sessions}.e2e.ts)
+          case ${{ matrix.shard }} in
+            1)
+              isolated=("${accounts[@]}" "${projects[@]}")
+              mapfile -d '' -t files < <(git ls-files -z 'tests/e2e/*.e2e.ts' "${isolated[@]/#/:!}")
+              pnpm test:e2e:deterministic "${files[@]}"
+              ;;
+            2) pnpm test:e2e:deterministic --workers 2 --fully-parallel "${accounts[@]}" ;;
+            3) pnpm test:e2e:deterministic --workers 2 --fully-parallel "${projects[@]}" ;;
+          esac
         env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
           FLEETFROG_E2E_NARROW: ${{ matrix.width == 'phone' && '1' || '0' }}
       - name: Save browser failure diagnostics
         if: failure()
@@ -233,13 +201,11 @@ jobs:
           path: |
             .e2e/runs/*/summary.md
             .e2e/runs/*/results/**
+            .e2e/runs/*/fleet.log
             .e2e/last-failure.log
 
   hub-image:
     name: Hub image
-    concurrency:
-      group: ci-hub-image-${{ github.run_attempt == '1' && github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: *supersede
     needs: build
     if: *after-build
     runs-on: *linux

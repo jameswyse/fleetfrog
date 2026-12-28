@@ -1,6 +1,7 @@
 import type { Html } from "effect/ui/html";
 
 const strokes = {
+  merge: "M6 20v-3c0-6 6-4 6-10m6 13v-3c0-6-6-4-6-10V3m-5 5 5-5 5 5",
   up: "m6 15 6-6 6 6",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   close: "M6 6l12 12M18 6 6 18",

@@ -97,7 +97,7 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
             archiveAfter: state === "running" ? stopsAt : null,
             stoppedAt,
             desktopUrl: "https://desktop.example/stream.html?token=desktop-secret",
-            createdBy: "gardener@example.com",
+            createdBy: "morgan@example.com",
             ...(include.includes("awakeSince") && {
               awakeSince: state === "running" ? awakeSince : null,
             }),

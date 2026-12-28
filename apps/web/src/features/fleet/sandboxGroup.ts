@@ -105,12 +105,15 @@ export interface Listed<Sandbox> {
 export function listSandboxes({ connected, jobs = [] }: CloudSandboxesStatus, search = "") {
   const words = search.trim().toLowerCase();
 
-  const listed = <Sandbox extends { readonly name: string }>(
+  const listed = <Sandbox extends { readonly name: string; readonly createdBy?: string }>(
     pick: (reading: SandboxReading) => ReadonlyArray<Sandbox>,
   ): ReadonlyArray<Listed<Sandbox>> =>
     connected.flatMap((from) =>
       (from.reading === null ? [] : pick(from.reading)).flatMap((sandbox) =>
-        sandbox.name.toLowerCase().includes(words) ? [{ from, sandbox }] : [],
+        sandbox.name.toLowerCase().includes(words) ||
+        sandbox.createdBy?.toLowerCase().includes(words)
+          ? [{ from, sandbox }]
+          : [],
       ),
     );
 

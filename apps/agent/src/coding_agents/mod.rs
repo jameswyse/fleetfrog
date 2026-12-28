@@ -78,10 +78,11 @@ async fn check(answered: &AnsweredVersions, stop: &Cancel) -> Option<Vec<CodingA
     let found = ask(PLACES, || {
         let folders = program_folders();
         let home = PathBuf::from(crate::paths::home());
+        let grok_home = crate::paths::grok_home();
 
         HistoryTool::ALL
             .iter()
-            .map(|tool| (*tool, programs::find(*tool, &folders, &home)))
+            .map(|tool| (*tool, programs::find(*tool, &folders, &home, &grok_home)))
             .collect::<Vec<_>>()
     })
     .await

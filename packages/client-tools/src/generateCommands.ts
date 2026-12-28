@@ -28,9 +28,14 @@ const usage = {
   "projects-record": ["Record a decision or result", ["project", "title"]],
   "projects-add-reference": ["Add a folder or an external reference", ["project"]],
   "projects-edit-reference": ["Change a reference", ["project", "linkId"]],
+  "projects-order-services": [
+    "Put services first in the order given by comma-separated link IDs",
+    ["project", "linkIds"],
+  ],
   "projects-remove-reference": ["Remove a reference", ["project", "linkId"]],
   "problems-list": ["List open problems in every project, or all of one project's", ["project"]],
   "problems-report": ["Report a problem and how you worked around it", ["title"]],
+  "problems-merge": ["Merge an open problem into another by ID", ["problem", "into"]],
   "problems-fix": ["Mark a problem as fixed", ["problem"]],
   "repos-list": ["List repos across your machines", []],
   "repos-pulls": ["List open pull requests", []],
@@ -67,6 +72,10 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   const { minimum, maximum } = Schema.toJsonSchemaDocument(field).schema;
 
   const kind = () => {
+    if (key === "linkIds") {
+      return "ids";
+    }
+
     if (SchemaAST.isBoolean(type)) {
       return "boolean";
     }

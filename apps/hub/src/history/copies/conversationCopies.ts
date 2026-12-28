@@ -3,12 +3,13 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { containsText, hasPhrase, inSessions } from "../searchText.ts";
+import { containsText, hasText, inSessions } from "../searchText.ts";
 import { readableBy } from "../visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { Said } from "../saidBy.ts";
+import type { SearchTerms } from "../searchText.ts";
 import type { HistoryReader } from "../visibleHistory.ts";
 
 type Sql = SqlClient.SqlClient;
@@ -95,8 +96,8 @@ export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
   )`;
 }
 
-export function copyMatches(sql: Sql, copy: string, text: string, said: Said) {
-  const titled = said.titles ? sql`or ${hasPhrase(sql, sql`${sql(copy)}.title`, text)}` : sql``;
+export function copyMatches(sql: Sql, copy: string, text: SearchTerms, said: Said) {
+  const titled = said.titles ? sql`or ${hasText(sql, sql`${sql(copy)}.title`, text)}` : sql``;
 
   return sql`(exists(select 1 from history_events f
     where f.owner=${sql(copy)}.owner and f.session=${sql(copy)}.session
@@ -107,7 +108,7 @@ export function copyMatches(sql: Sql, copy: string, text: string, said: Said) {
 export function noLaterCopyMatches(
   sql: Sql,
   reader: HistoryReader,
-  { text, said, latestListed }: { text: string; said: Said; latestListed: Statement.Fragment },
+  { text, said, latestListed }: { text: SearchTerms; said: Said; latestListed: Statement.Fragment },
 ) {
   const matches = sql`${containsText(sql, text, "f")} and ${said.events("f")}`;
 
@@ -125,7 +126,7 @@ export function noLaterCopyMatches(
         ? sql`and not exists(
             select 1 from retained_history_sessions latest
             where latest.session=s.copy_of and ${latestListed}
-              and ${hasPhrase(sql, sql`latest.title`, text)}
+              and ${hasText(sql, sql`latest.title`, text)}
           )`
         : sql``
     }`;

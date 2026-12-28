@@ -4,7 +4,7 @@
 
 ## Install and sign in
 
-If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer from the release that matches your hub. The account menu shows the version. Leave out the pairing string to install just the program.
+If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer. If your hub is on an older release, export `FLEETFROG_VERSION` with the version in the account menu before running `sh install.sh`. Leave out the pairing string to install just the program.
 
 ```sh
 curl -fsSLO https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh
@@ -13,6 +13,8 @@ fleetfrog login https://hub.example.com
 ```
 
 Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this machine, add `--insecure` only if a service such as Tailscale encrypts the connection. On a machine without a browser, add `--no-browser`, open the link on another device and paste the one-use code back into the terminal where you started. Only do this for a sign-in you started yourself.
+
+The CLI renews your access automatically. If you go 90 days without using it, run `fleetfrog logout` and sign in again. Update the CLI before starting a new sign-in.
 
 When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
 
@@ -32,7 +34,9 @@ fleetfrog sessions search 'calibration error'
 fleetfrog library search 'bed drawing'
 ```
 
-`fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
+`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full workarounds for open ones. Use `--limit` to see more.
+
+To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
@@ -59,6 +63,8 @@ Saving a folder skips hidden entries and symbolic links inside it. Downloading l
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 
+Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. Use `machines` with the machine ID to reconnect it or change session collection.
+
 A project editor can ask you to confirm a result with `fleetfrog settings set confirm-result --target <record-id>`.
 
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.
@@ -66,6 +72,8 @@ Admins can use `settings list` and `settings set` with `github`, `tailscale`, `s
 To [restore a backup](backups.md#restore), use the hub host. Change [machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine.
 
 When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
+
+To put services first on a project, run `fleetfrog projects order-services <project> <link-id>,<link-id>`. Use the service link IDs from `fleetfrog projects show <project> --json`. Other services keep their relative order.
 
 If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. This lets the hub resume large files from the last byte it received. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
 
@@ -80,9 +88,9 @@ fleetfrog actions run fetch --target "$key"
 fleetfrog actions list batch --target "$batch"
 ```
 
-Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
+Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. If the batch skipped a copy because it changed, list the targets again before retrying. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
-For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls every copy that's ready, only fast-forwards and leaves copies with unfinished work alone.
+For `pull`, use a repo name or key, a machine name or ID, or `all`. It only fast-forwards and skips copies with changes to tracked files or commits to push.
 
 For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 
@@ -120,7 +128,7 @@ fleetfrog actions run remove-machine --target studio
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
 - `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `disk-use-copies` lists working copies by size. **Private** estimates how much belongs to the copy alone, excluding shared files. Snapshots can keep that space in use after deletion.
-- `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
+- `update-agent` takes a machine name or ID, or `all` for older agents. Name a machine to retry a failed update. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. If a scan changes which copies only one folder covers, list the folders again before changing them. The result lists the copies FleetFrog stops tracking until you add the folder again.
 - `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. When one copy is ready, give its repo or machine as `--target`. To pick from several, pass the choices from the list, such as `'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'`. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
 - `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes. When one item is ready, give its repo or machine as `--target`. To pick from several, pass `items` from the list.

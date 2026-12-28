@@ -16,7 +16,7 @@ import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
 import { CopyScan, DiskUseState } from "../domain/diskUse.ts";
-import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
+import { CollectionChange, DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
   GithubOwner,
@@ -24,10 +24,9 @@ import {
   GithubStatus,
   GithubToken,
 } from "../domain/github.ts";
-import { HistoryTool } from "../domain/history.ts";
 import { LiveReadings } from "../domain/liveReadings.ts";
 import { MachineId } from "../domain/machine.ts";
-import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
+import { MachineFeature, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
@@ -61,6 +60,7 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
@@ -199,6 +199,11 @@ export class TailscaleServeUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("TailscaleServeUnavailable", { message: Schema.String }) {}
 
+export class SessionCollectionUnavailable extends Schema.TaggedError<
+  SessionCollectionUnavailable,
+  { readonly brand: unique symbol }
+>()("SessionCollectionUnavailable", {}) {}
+
 export class MachineNotFound extends Schema.TaggedError<
   MachineNotFound,
   { readonly brand: unique symbol }
@@ -253,24 +258,13 @@ export const RefreshTarget = Schema.TaggedUnion({
 });
 export type RefreshTarget = typeof RefreshTarget.Type;
 
-export const AgentEndpoint = Schema.TaggedUnion({
-  Url: { url: Schema.String },
-  DashboardHost: { scheme: Schema.Literals(["wss", "ws"]), port: Schema.Int },
-  Tailnet: { url: Schema.String },
-});
-export type AgentEndpoint = typeof AgentEndpoint.Type;
-
-export const NewMachineSettings = Schema.Struct({
-  purpose: Schema.NullOr(MachinePurpose),
-  features: MachineFeatures,
-});
-export type NewMachineSettings = typeof NewMachineSettings.Type;
+export { AgentEndpoint, NewMachineSettings } from "./adminSettings.ts";
 
 export const PairingOffer = Schema.Struct({
   code: Schema.String,
-  certificateFingerprint: Schema.NullOr(Schema.String),
-  endpoint: AgentEndpoint,
-  expiresAt: Schema.DateTimeUtc,
+  endpoint: PairingDetails.fields.endpoint,
+  certificateFingerprint: PairingDetails.fields.certificateFingerprint,
+  expiresAt: PairingDetails.fields.expiresAt,
 });
 export type PairingOffer = typeof PairingOffer.Type;
 
@@ -389,8 +383,8 @@ export const FleetRpcs = RpcGroup.make(
     error: MachineNotFound,
   }),
   Rpc.make("SetSessionCollection", {
-    payload: { machineId: MachineId, tool: HistoryTool, enabled: Schema.Boolean },
-    error: MachineNotFound,
+    payload: { machineId: MachineId, ...CollectionChange.fields },
+    error: Schema.Union([MachineNotFound, SessionCollectionUnavailable]),
   }),
   Rpc.make("CreateRepositoryFolder", {
     payload: { machineId: MachineId, path: Schema.NonEmptyString },

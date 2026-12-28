@@ -346,6 +346,10 @@ pub fn created(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     Some(())
 }
 
+pub fn ordered(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    receipt(page, answer, "Saved the service order.".to_string())
+}
+
 pub fn renamed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     receipt(
         page,

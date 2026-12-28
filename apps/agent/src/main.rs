@@ -219,6 +219,10 @@ fn run() -> ExitCode {
     #[cfg(target_env = "gnu")]
     share_memory_between_threads();
 
+    let recovery = update::Recovery::start().unwrap_or_else(|error| {
+        log::warning("Could not read the pending agent update", error);
+        update::Recovery::default()
+    });
     let runtime = runtime();
     let stopped = runtime.block_on(async {
         let stopping = process::Cancel::new();
@@ -243,7 +247,7 @@ fn run() -> ExitCode {
                 stopping.cancel();
             })
         };
-        let stopped = agent::run_agent(stopping).await;
+        let stopped = agent::run_agent(stopping, recovery).await;
 
         signals.abort();
         stopped
@@ -273,19 +277,16 @@ fn run() -> ExitCode {
     }
 }
 
-/// Becomes the updated agent at `executable`, keeping this process's id and environment, so the
-/// service manager sees its service carry on and a named instance stays that instance. When that
-/// fails, exiting with failure has the service manager start the new binary instead.
 fn restart(executable: &Path) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
-    log::info("Restarting on the updated agent");
+    log::info("Restarting the agent");
 
     let error = std::process::Command::new(executable)
         .args(["agent", "run"])
         .exec();
 
-    log::error("Could not restart on the updated agent", error);
+    log::error("Could not restart the agent", error);
     ExitCode::FAILURE
 }
 
@@ -562,8 +563,6 @@ fn print_changes(runtime: &tokio::runtime::Runtime, installed: &str, target: &st
     println!("Full changelog: {page}\n");
 }
 
-/// Updates the agent to the version its hub runs, after showing what changed and asking. A
-/// service moves to the new binary and restarts on it, as the install script does.
 fn update_command(arguments: &[String], json: bool) -> ExitCode {
     let mut yes = false;
 
@@ -653,44 +652,56 @@ fn update_command(arguments: &[String], json: bool) -> ExitCode {
             }
         }
     }
-    let executable = match runtime.block_on(update::install(&target)) {
+    let source = if config.is_some() {
+        update::Source::Agent(None)
+    } else {
+        update::Source::Client
+    };
+    let executable = match runtime.block_on(update::install(&target, source)) {
         Ok(executable) => executable,
         Err(message) => return report_failure(&message),
     };
 
-    if !json {
-        println!("Updated the agent to {target} at {}.", executable.display());
-    }
-
-    if config.is_none() || !service::is_installed() {
+    if config.is_none() {
         if json {
             return client::output_line(json!({"version":target,"updated":true,"restarted":false}));
         }
-        println!("Restart any agent started with `fleetfrog agent run` to use the new version.");
+        println!("Updated to {target} at {}.", executable.display());
         return ExitCode::SUCCESS;
     }
 
-    // Installing the service from the new binary moves it here and restarts it on the new version.
-    match std::process::Command::new(&executable)
-        .args(["agent", "install"])
-        .stdout(std::process::Stdio::null())
-        .status()
-    {
-        Ok(status) if status.success() => {
-            if json {
-                return client::output_line(
-                    json!({"version":target,"updated":true,"restarted":true}),
+    let restarted = service::is_installed();
+    if restarted {
+        match std::process::Command::new(&executable)
+            .args(["agent", "install"])
+            .stdout(std::process::Stdio::null())
+            .status()
+        {
+            Ok(status) if status.success() => {}
+            Ok(_) => {
+                return report_failure(
+                    "The agent's service didn't restart. Run `fleetfrog agent install` to try again.",
                 );
             }
-            ExitCode::SUCCESS
+            Err(error) => {
+                return report_failure(&format!(
+                    "The agent's service didn't restart: {error}. Run `fleetfrog agent install` to try again."
+                ));
+            }
         }
-        Ok(_) => report_failure(
-            "The agent's service didn't restart. Run `fleetfrog agent install` to try again.",
-        ),
-        Err(error) => report_failure(&format!(
-            "The agent's service didn't restart: {error}. Run `fleetfrog agent install` to try again."
-        )),
     }
+    if json {
+        return client::output_line(
+            json!({"version":current, "pendingVersion":target,"updated":false,"restarted":restarted}),
+        );
+    }
+    if restarted {
+        println!("Restarted the agent to try {target}.");
+    } else {
+        println!("Start or restart `fleetfrog agent run` to try {target}.");
+    }
+    println!("The new version replaces {current} after two minutes connected to the hub.");
+    ExitCode::SUCCESS
 }
 
 fn checked_version(mode: update::Check) -> ExitCode {

@@ -4,7 +4,7 @@ import { Command } from "effect/ui";
 import { patchFleet } from "#/rpc/fleetQuery.ts";
 import { Hub, HubRequestError } from "#/rpc/Hub.ts";
 import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
-import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import { CollectionChange, collectionTargets } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
@@ -19,7 +19,7 @@ export const MachineChange = Schema.TaggedUnion({
   Group: { groupId: Schema.NullOr(MachineGroupId) },
   Purpose: { purpose: Schema.NullOr(MachinePurpose) },
   Disk: { figure: DiskFigure },
-  Collection: { tool: HistoryTool, enabled: Schema.Boolean },
+  Collection: CollectionChange.fields,
 });
 export type MachineChange = typeof MachineChange.Type;
 
@@ -38,12 +38,20 @@ const apply = (change: MachineChange) => (machine: Machine) =>
     Group: ({ groupId }) => ({ ...machine, groupId }),
     Purpose: ({ purpose }) => ({ ...machine, purpose }),
     Disk: ({ figure }) => ({ ...machine, diskFigure: figure }),
-    Collection: ({ tool, enabled }) => ({
-      ...machine,
-      sessionCollection: machine.sessionCollection.map((collection) =>
-        collection.tool === tool ? { ...collection, enabled } : collection,
-      ),
-    }),
+    Collection: (update) => {
+      const targets = collectionTargets(
+        machine,
+        update,
+        machine.connection._tag === "Online" ? machine.connection.capabilities : undefined,
+      );
+
+      return {
+        ...machine,
+        sessionCollection: machine.sessionCollection.map((collection) =>
+          targets.includes(collection) ? { ...collection, enabled: update.enabled } : collection,
+        ),
+      };
+    },
   });
 
 const send = (client: DashboardClient, machineId: MachineId, change: MachineChange) =>

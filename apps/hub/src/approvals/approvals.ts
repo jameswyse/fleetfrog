@@ -5,11 +5,14 @@ import {
   Effect,
   Equal,
   Function,
+  Option,
+  Predicate,
   Schedule,
   Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
+import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { Approval } from "@fleetfrog/protocol/dashboard/approvals";
@@ -21,6 +24,7 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog } from "../activity/auditLog.ts";
+import { tailnetIdentity } from "../auth/tailnetIdentity.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { changed, gitInputs, planGit } from "../client/gitActions.ts";
@@ -49,13 +53,14 @@ import { decodeRequestedSetting, rejectSetting, reviewSettings } from "./reviewS
 import { findTrash, TrashDeletion } from "./reviewTrash.ts";
 import { showUnseen, shownClient } from "./untrustedText.ts";
 
+import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings";
 import type { WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
 import type { ApprovalInput } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/action";
 import type { ActionRun, BatchId, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
-import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { RequestRow } from "./approvalRequests.ts";
 
@@ -110,12 +115,6 @@ export const approvals = Effect.gen(function* () {
     Effect.repeat(Schedule.spaced(cleanupInterval)),
     Effect.forkScoped,
   );
-
-  const lockedFleet = Effect.fnUntraced(function* (role: Role) {
-    yield* sql`select id from machines order by id for share`;
-
-    return yield* feed.git(role, true);
-  });
 
   const findRuns = Effect.fnUntraced(function* (
     fleet: Fleet,
@@ -199,7 +198,28 @@ export const approvals = Effect.gen(function* () {
         };
       }
 
-      return yield* settingReview.inspect(owner, request.client, change, lock);
+      const found = yield* settingReview.inspect(owner, request.client, change, lock);
+
+      if (change._tag !== "EnableTailscale") {
+        return found;
+      }
+
+      const http = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+
+      const login = Option.isSome(http)
+        ? yield* tailnetIdentity.pipe(
+            Effect.provideService(HttpServerRequest.HttpServerRequest, http.value),
+            Effect.map((identity) => identity.login),
+            Effect.catchTag("TailscaleRejected", () => Effect.succeed(null)),
+          )
+        : null;
+
+      return {
+        ...found,
+        facts: [found.facts, login],
+        describe: (seen: ReadonlySet<string>) => ({ ...found.describe(seen), login }),
+        problem: found.problem ?? (login ? null : "Open this link through Tailscale Serve."),
+      };
     }
 
     if (Object.hasOwn(PersonalDeletion.cases, request.action)) {
@@ -233,7 +253,11 @@ export const approvals = Effect.gen(function* () {
           return {
             ...found,
             apply: found.facts
-              ? manageRecord("delete", { projectId: found.facts.projectId, recordId })
+              ? manageRecord("delete", {
+                  projectId: found.facts.projectId,
+                  recordId,
+                  merged: found.facts.merged.map(({ id }) => id),
+                })
               : null,
           };
         }
@@ -280,7 +304,7 @@ export const approvals = Effect.gen(function* () {
       }
     }
 
-    const fleet = yield* lock ? lockedFleet(request.role) : feed.git(request.role);
+    const fleet = yield* feed.git(request.role, lock ? "plan" : undefined);
 
     if (request.action !== "Discard") {
       const found = yield* findChange(fleet, request, lock);
@@ -357,16 +381,24 @@ export const approvals = Effect.gen(function* () {
     const approved = { ...asked, decidedAt, revision: request.approved_revision };
 
     if (batchId === null) {
-      if (request.project_deletion === "Running") {
+      if (request.deletion === "Running") {
         return Approval.cases.Running.make({ ...approved, batchId });
       }
 
-      const failed = request.project_deletion === "Failed";
+      const failed = request.deletion === "Failed";
 
       return Approval.cases.Finished.make({
         ...approved,
         batchId,
-        outcome: failed ? { _tag: "Failed", message: "The project is still there." } : null,
+        outcome: failed
+          ? {
+              _tag: "Failed",
+              message:
+                request.action === "DeleteProject"
+                  ? "The project is still there."
+                  : "This request didn’t delete the account. Some projects may have been deleted.",
+            }
+          : null,
         done: failed ? 0 : 1,
         kept: 0,
       });
@@ -393,7 +425,7 @@ export const approvals = Effect.gen(function* () {
   const startDiscard = Effect.fnUntraced(function* (owner: UserId, request: RequestRow) {
     const input = yield* decodeDiscard(request.input_json);
     const by = yield* audit.person(owner);
-    const fleet = yield* lockedFleet(request.role);
+    const fleet = yield* feed.git(request.role, "plan");
 
     const plan = yield* planGit(fleet, { _tag: "Discard", input }, ({ identities }) =>
       Effect.succeed(identities),
@@ -404,7 +436,7 @@ export const approvals = Effect.gen(function* () {
       label: request.label,
       checkRuns: Effect.gen(function* () {
         return (yield* stillGranted(owner, request))
-          ? plan.check(yield* lockedFleet(request.role))
+          ? plan.check(yield* feed.git(request.role, "dispatch"))
           : () => changed;
       }),
     });
@@ -420,7 +452,7 @@ export const approvals = Effect.gen(function* () {
     }
 
     const by = yield* audit.person(owner);
-    const fleet = yield* lockedFleet(request.role);
+    const fleet = yield* feed.git(request.role, "plan");
 
     return yield* dispatcher.start({ _tag: "Targeted", runs }, by && { ...by, viaClient: true }, {
       fleet,
@@ -430,7 +462,7 @@ export const approvals = Effect.gen(function* () {
           return () => changed;
         }
 
-        const latest = yield* findRuns(yield* lockedFleet(request.role), request);
+        const latest = yield* findRuns(yield* feed.git(request.role, "dispatch"), request);
 
         return (
           machineId: MachineId,
@@ -452,6 +484,38 @@ export const approvals = Effect.gen(function* () {
     (event) =>
       audit.person(owner).pipe(Effect.flatMap((by) => audit.record(event, by, client)));
 
+  const completeProviderApproval = (owner: UserId, client: string, id: string, revision: string) =>
+    Effect.gen(function* () {
+      const request = yield* findRequest(owner, id, "forDecision");
+
+      if (!request || request.client !== client || request.decided_at !== null || request.expired) {
+        return false;
+      }
+
+      const found = yield* review(owner, request, "forDecision");
+      const current = yield* describe(owner, request, found);
+
+      if (current._tag !== "Waiting" || current.problem !== null || current.revision !== revision) {
+        return false;
+      }
+
+      yield* saveDecision(
+        owner,
+        { ...request, name: current.name, machine: current.machine },
+        "Approved",
+        { batchId: null, revision },
+      );
+
+      return true;
+    }).pipe(
+      Effect.catchTags({
+        Denied: () => Effect.succeed(false),
+        StorageUnavailable: () => Effect.succeed(false),
+      }),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(AuditLog, audit),
+    );
+
   const decide = <E, R>(
     id: string,
     revision: string | null,
@@ -459,72 +523,82 @@ export const approvals = Effect.gen(function* () {
       owner: UserId,
       request: RequestRow,
       reviewed: Effect.Success<ReturnType<typeof review>>,
-    ) => Effect.Effect<BatchId | null, E, R>,
+    ) => Effect.Effect<BatchId | null | { readonly setup: string }, E, R>,
     writes?: "settings",
+    pairing?: PairingDetails,
   ) =>
     Effect.gen(function* () {
       const { owner, write } = yield* requireOwner;
 
-      const answer = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* lockRequests(owner);
+      const answer = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* lockRequests(owner);
 
-          if (writes === "settings") {
-            yield* sql`lock table settings in share row exclusive mode`;
-          }
-
-          yield* write;
-          const request = yield* findRequest(owner, id, "forDecision");
-
-          if (!request || request.decided_at !== null || request.expired) {
-            return yield* describe(owner, request);
-          }
-
-          const found = yield* review(owner, request, "forDecision");
-          const current = yield* describe(owner, request, found);
-
-          if (current._tag !== "Waiting") {
-            return current;
-          }
-
-          const { name, machine, problem } = current;
-          const reviewed = request.permitted ? { ...request, name, machine } : request;
-
-          if (revision === null) {
-            yield* saveDecision(owner, reviewed, "Declined", null);
-          } else if (problem === null && current.revision === revision) {
-            const batchId = yield* act(owner, request, found);
-            yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
-
-            if (current.findings?._tag === "ChangeSettings") {
-              const { change } = current.findings;
-
-              if (
-                change._tag === "CreateToken" ||
-                (change._tag === "RevokeClient" && change.input.clientId === request.client)
-              ) {
-                return Approval.cases.Finished.make({
-                  name,
-                  machine,
-                  client: current.client,
-                  action: current.action,
-                  revision,
-                  decidedAt: yield* DateTime.now,
-                  batchId: null,
-                  outcome: null,
-                  done: 1,
-                  kept: 0,
-                  ...(change._tag === "CreateToken" && { tokenCreated: true as const }),
-                });
-              }
+            if (writes === "settings") {
+              yield* sql`lock table settings in share row exclusive mode`;
             }
-          } else {
-            return current;
-          }
 
-          return null;
-        }),
-      );
+            yield* write;
+            const request = yield* findRequest(owner, id, "forDecision");
+
+            if (!request || request.decided_at !== null || request.expired) {
+              return yield* describe(owner, request);
+            }
+
+            const found = yield* review(owner, request, "forDecision");
+            const current = yield* describe(owner, request, found);
+
+            if (current._tag !== "Waiting") {
+              return current;
+            }
+
+            const { name, machine, problem } = current;
+            const reviewed = request.permitted ? { ...request, name, machine } : request;
+
+            if (revision === null) {
+              yield* saveDecision(owner, reviewed, "Declined", null);
+            } else if (problem === null && current.revision === revision) {
+              const batchId = yield* act(owner, request, found);
+
+              if (Predicate.isObject(batchId)) {
+                return { ...current, providerSetup: batchId.setup };
+              }
+
+              yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
+
+              if (current.findings?._tag === "ChangeSettings") {
+                const { change } = current.findings;
+
+                if (
+                  pairing ||
+                  change._tag === "CreateToken" ||
+                  (change._tag === "RevokeClient" && change.input.clientId === request.client)
+                ) {
+                  return Approval.cases.Finished.make({
+                    name,
+                    machine,
+                    client: current.client,
+                    action: current.action,
+                    revision,
+                    decidedAt: yield* DateTime.now,
+                    batchId: null,
+                    outcome: null,
+                    done: 1,
+                    kept: 0,
+                    ...(pairing && { pairing }),
+                    ...(change._tag === "CreateToken" && { tokenCreated: true as const }),
+                  });
+                }
+              }
+            } else {
+              return current;
+            }
+
+            return null;
+          }),
+        )
+        .pipe(Effect.scoped);
 
       if (answer) {
         return answer;
@@ -557,7 +631,10 @@ export const approvals = Effect.gen(function* () {
             return null;
           }
 
-          return yield* prepare(caller, current.findings, input, recordFor(caller.owner, pending));
+          return yield* prepare(caller, current.findings, input, recordFor(caller.owner, pending), {
+            client: pending.client,
+            complete: completeProviderApproval(caller.owner, pending.client, id, revision),
+          });
         });
 
         const prepared = yield* prepareChange;
@@ -567,14 +644,18 @@ export const approvals = Effect.gen(function* () {
           revision,
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
-              case "ChangeSettings":
+              case "ChangeSettings": {
                 if (!prepared) {
                   return yield* rejectSetting("Review the current settings and try again.");
                 }
 
-                yield* prepared.save;
+                const result = yield* prepared.save;
 
-                return null;
+                return Predicate.isObject(result) && "setup" in result && result.setup
+                  ? { setup: result.setup }
+                  : null;
+              }
+
               case "DeleteLibraryItem":
               case "DeleteLibraryVersion":
               case "DeleteProject":
@@ -616,10 +697,19 @@ export const approvals = Effect.gen(function* () {
             }
           }),
           prepared ? "settings" : undefined,
+          prepared && "pairing" in prepared ? prepared.pairing : undefined,
         );
       },
       Effect.catchTags({
-        UserNotFound: () => Effect.fail(rejectSetting("Sign in again.")),
+        UserNotFound: () => Effect.fail(rejectSetting("This account is no longer available.")),
+        LastAdmin: () => Effect.fail(rejectSetting("Keep at least one admin.")),
+        CannotChangeOwnRole: () => Effect.fail(rejectSetting("You can't change your own role.")),
+        RoleManagedByGroup: () => Effect.fail(rejectSetting("The provider manages this role.")),
+        EmailTaken: () => Effect.fail(rejectSetting("A user already has this email address.")),
+        OnlyWayToSignIn: ({ message }) => Effect.fail(rejectSetting(message)),
+        ProviderRejected: () =>
+          Effect.fail(rejectSetting("Check the OpenID Connect settings and try again.")),
+        TailscaleServeUnavailable: ({ message }) => Effect.fail(rejectSetting(message)),
         WrongPassword: () => Effect.fail(rejectSetting("Check your current password.")),
         TooManyAttempts: ({ retryAfterSeconds }) =>
           Effect.fail(rejectSetting(`Try again in ${retryAfterSeconds} seconds.`)),
