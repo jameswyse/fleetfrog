@@ -12,6 +12,7 @@ import { Button } from "#/ui/Button.ts";
 import { changedMenu, ContextMenu, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { notice } from "#/ui/notice.ts";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { GridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -22,6 +23,7 @@ import { afterDrag, dropGroup, GroupDrag, holdsLiftedRow } from "../groups/group
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { TrackGridDrag } from "./gridDrag.ts";
+import { keepGridFocusVisible } from "./gridFocus.ts";
 import { EditGrid, layoutFailure, gridLayout, GridOptions, type GridEdit } from "./gridLayout.ts";
 import { gridMenu, menuTarget } from "./gridMenu.ts";
 import {
@@ -34,7 +36,8 @@ import {
 } from "./gridMessages.ts";
 import { GridSessions, sessionByFolder } from "./GridSessions.ts";
 import { GroupDialog } from "./GroupDialog.ts";
-import { shownMachines } from "./machineColumns.ts";
+import { compactHeadings, shownMachines } from "./machineColumns.ts";
+import { originalFleet, gridAliases } from "./renamedRepositories.ts";
 import { newGroupWith, RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
 import { batchDialog } from "./repositoryBatch.ts";
@@ -48,7 +51,7 @@ import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export const GridEvents = {
   Selected: { selection: RepositorySelection },
-  ShowedAll: {},
+  ResetFilters: { hidden: Schema.Boolean },
 };
 
 const Events = UiSchema.TaggedEnum(GridEvents);
@@ -60,13 +63,23 @@ const focusGrid = HtmlCommand.focus(grid, () => Component.noop);
 
 const layoutChange = notice("repository-layout");
 
-const saveLayout = (edit: typeof GridEdit.Type) =>
-  EditGrid.make({ edit }).pipe(
+const saveLayout = (edit: typeof GridEdit.Type, fleet: (typeof GridOptions.Type)["fleet"]) =>
+  EditGrid.make({ edit, ...gridAliases(fleet.repositories) }).pipe(
     Command.match({
       onSuccess: () => Message.Saved(),
       onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
     }),
   );
+
+function emptyMessage(query: string, allHidden: boolean) {
+  if (allHidden) {
+    return "All repositories are hidden.";
+  }
+
+  return query.trim() === ""
+    ? "No repositories match."
+    : `No repositories match "${query.trim()}".`;
+}
 
 function managedSection(dialog: typeof GridDialog.Type) {
   switch (dialog.action) {
@@ -101,6 +114,7 @@ export const RepositoryGrid = Html.component({
     sessionOwner: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Struct({
+    compact: Schema.Boolean,
     drag: Schema.NullOr(GroupDrag),
     actions: Schema.NullOr(OpenContextMenu),
     dialog: Schema.NullOr(GridDialog),
@@ -136,12 +150,20 @@ export const RepositoryGrid = Html.component({
   },
 })
   .make({
-    init: () => ({ drag: null, actions: null, dialog: null, focusedPin: null, moving: null }),
+    init: () => ({
+      compact: false,
+      drag: null,
+      actions: null,
+      dialog: null,
+      focusedPin: null,
+      moving: null,
+    }),
     onPropsChange: (next, prev) =>
       next.layout === prev.layout ? undefined : Message.ChangedSections({ previous: prev.layout }),
     update: {
       Selected: ($, { selection }) => $.emit(Events.Selected({ selection })),
-      ShowedAll: ($) => $.emit(Events.ShowedAll()),
+      ChangedDensity: ($, { compact }) => $.evolve({ compact }),
+      ResetFilters: ($, { hidden }) => $.emit(Events.ResetFilters({ hidden })),
       Navigated: ($, { selection }) => {
         if (selection === null) {
           return $.model;
@@ -164,7 +186,7 @@ export const RepositoryGrid = Html.component({
           : next
               .evolve({ moving: edit._tag === "Drop" ? edit.repository.key : null })
               .send(ToastProvider, layoutChange.cleared)
-              .run(saveLayout(edit));
+              .run(saveLayout(edit, $.props.fleet));
       },
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       RequestedBatch: ($, { request }) =>
@@ -216,11 +238,11 @@ export const RepositoryGrid = Html.component({
       ChangedLayout: ($, { edit }) =>
         $.evolve({ actions: null, moving: null })
           .send(ToastProvider, layoutChange.cleared)
-          .run(saveLayout(edit)),
+          .run(saveLayout(edit, $.props.fleet)),
       Placed: ($, { edit }) =>
         $.evolve({ actions: null, moving: edit.key })
           .send(ToastProvider, layoutChange.cleared)
-          .run(saveLayout(edit)),
+          .run(saveLayout(edit, $.props.fleet)),
       Saved: ($) => $.evolve({ moving: null }),
       Failed: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
       OpenedDialog: ($, { dialog }) => $.evolve({ actions: null, dialog }),
@@ -232,9 +254,9 @@ export const RepositoryGrid = Html.component({
           return next;
         }
 
-        const { arrangement } = gridLayout($.props, null);
+        const { arrangement, allHidden } = gridLayout($.props, null);
 
-        if (arrangement.sections.length === 0) {
+        if (allHidden || arrangement.sections.length === 0) {
           return next.run(
             $.props.fleet.repositories.length === 0
               ? HtmlCommand.focus(noRepositories, () => Component.noop)
@@ -268,12 +290,12 @@ export const RepositoryGrid = Html.component({
         return next.run(HtmlCommand.focus(target.at(closed.group.id), () => Component.noop));
       },
     },
-    view: (h, { drag, actions, dialog }) => {
+    view: (h, { drag, actions, dialog, compact }) => {
       const { fleet, live, layout, selection, admin, query } = h.props;
 
       const machines = shownMachines(fleet.machines, h.props.columns);
 
-      const { arrangement, pinnable, landing } = gridLayout(h.props, drag);
+      const { arrangement, pinnable, landing, allHidden } = gridLayout(h.props, drag);
       const landingOn = landing(drag?.over ?? null) === null ? null : drag;
       const managed = dialog === null || dialog.action === "Choose" ? null : managedSection(dialog);
       const rows = visibleRows(arrangement);
@@ -282,6 +304,11 @@ export const RepositoryGrid = Html.component({
       const sessions = h.props.sessionOwner
         ? sessionByFolder(AsyncResult.getOrElse(h.queries.sessions, () => null))
         : null;
+
+      const headings =
+        compact && machines.length > 1 && !sessions
+          ? compactHeadings(machines.map(machineLabel))
+          : null;
 
       const runs = AsyncResult.isSuccess(h.queries.runs)
         ? h.queries.runs.value
@@ -326,27 +353,46 @@ export const RepositoryGrid = Html.component({
                 ),
               ),
           ),
+        (allHidden || arrangement.sections.length === 0) &&
+          fleet.repositories.length > 0 &&
+          h.div
+            .class("flex flex-col items-center gap-3 py-16 text-sm text-ink-muted")
+            .children(
+              h.p
+                .ref(noMatches)
+                .attrs({ tabindex: "-1", dir: "auto" })
+                .class("max-w-full px-4 text-center wrap-anywhere")
+                .children(emptyMessage(query, allHidden)),
+              Button(h, { onPress: Message.ResetFilters({ hidden: allHidden }) }).children(
+                allHidden ? "Show hidden repositories" : "Show all repositories",
+              ),
+            ),
         arrangement.sections.length === 0
-          ? fleet.repositories.length > 0 &&
-              h.div.class("flex flex-col items-center gap-3 py-16 text-sm text-ink-muted").children(
-                h.p
-                  .ref(noMatches)
-                  .attrs({ tabindex: "-1", dir: "auto" })
-                  .class("max-w-full px-4 text-center wrap-anywhere")
-                  .children(
-                    query.trim() === ""
-                      ? "No repositories match."
-                      : `No repositories match "${query.trim()}".`,
-                  ),
-                Button(h, { onPress: Message.ShowedAll() }).children("Show all repositories"),
-              )
+          ? null
           : h.div
+              .key("repository-grid")
               .attr(keepsPlace, "")
               .attr("data-preview-grid", "")
+              .attrs({ "data-compact": headings ? "" : undefined })
               .class(
                 `relative min-h-[min(12rem,100dvh)] w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
+                h.div
+                  .class("pointer-events-none invisible absolute inset-x-0 h-0 overflow-hidden")
+                  .onMount(
+                    watchOverflow().pipe(
+                      Mount.map((value) => Message.ChangedDensity({ compact: value })),
+                    ),
+                  )
+                  .children(
+                    h.div
+                      .attr("data-measure", "")
+                      .style({ "--machines": String(machines.length) })
+                      .class(
+                        "w-[calc(15rem+13rem*var(--machines))] max-sm:w-[calc(7.75rem+10rem*var(--machines))]",
+                      ),
+                  ),
                 h.div
                   .class(holdsLiftedRow(drag))
                   .onMount(TrackGridDrag().pipe(Mount.map((event) => Message.Dragged({ event }))))
@@ -360,7 +406,9 @@ export const RepositoryGrid = Html.component({
                       view: (area) =>
                         h.table
                           .ref(grid)
+                          .onMount(keepGridFocusVisible())
                           .attr("tabindex", "-1")
+                          .style({ "--machines": String(machines.length) })
                           .class("w-full border-separate border-spacing-0 text-sm")
                           .children(
                             h.caption
@@ -388,7 +436,7 @@ export const RepositoryGrid = Html.component({
                                           .children(Icon(h, Pin, "text-accent"), "Pin to top")
                                       : "Repository",
                                   ),
-                                machines.map((machine) =>
+                                machines.map((machine, index) =>
                                   h.th
                                     .key(machine.id)
                                     .attr("scope", "col")
@@ -402,7 +450,14 @@ export const RepositoryGrid = Html.component({
                                       area(menuTarget.machine(machine.id)).children(
                                         FleetActions(h, {
                                           key: machine.id,
-                                          props: { fleet, machine, live },
+                                          props: {
+                                            fleet,
+                                            machine,
+                                            live,
+                                            ...(headings && {
+                                              heading: headings[index] ?? machineLabel(machine),
+                                            }),
+                                          },
                                         }),
                                       ),
                                     ),
@@ -438,6 +493,7 @@ export const RepositoryGrid = Html.component({
                                         selection,
                                         runs,
                                         sessions,
+                                        compact: headings !== null,
                                         pinned: layout.pinned.includes(repository.key),
                                         area,
                                         drag,
@@ -452,7 +508,7 @@ export const RepositoryGrid = Html.component({
         dialog?.action === "Delete" &&
           DeleteGroupDialog(h, {
             key: dialog.group.id,
-            props: { group: dialog.group, layout },
+            props: { group: dialog.group, layout, ...gridAliases(fleet.repositories) },
             onEmit: { Closed: () => Message.ClosedDialog() },
           }),
         (dialog?.action === "Edit" || dialog?.action === "Choose") &&
@@ -477,7 +533,10 @@ export const RepositoryGrid = Html.component({
         dialog?.action === "MachinePull" &&
           PullDialog(h, {
             key: "pull",
-            props: { fleet, scope: { _tag: "Machine", machineId: dialog.machineId } },
+            props: {
+              fleet: originalFleet(fleet),
+              scope: { _tag: "Machine", machineId: dialog.machineId },
+            },
             onEmit: {
               Closed: () => Message.ClosedDialog(),
               Started: () => Message.ClosedDialog(),

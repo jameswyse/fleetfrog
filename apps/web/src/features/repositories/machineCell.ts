@@ -2,6 +2,7 @@ import { RunActivity } from "../actions/RunActivity.ts";
 import { activeRunOn, unfinishedCloneFor } from "../actions/runLookup.ts";
 import { CellContent } from "./CellContent.ts";
 import { cellFor } from "./cellSummary.ts";
+import { rowKeys } from "./renamedRepositories.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -16,6 +17,7 @@ export function machineCell<M>(
     readonly machine: Machine;
     readonly runs: RunsSnapshot;
     readonly align: "Start" | "Center";
+    readonly compact?: boolean;
     readonly absent: View.Input<M>;
   },
 ): View.Input<M> {
@@ -32,7 +34,9 @@ export function machineCell<M>(
             .class("mt-0.5 block text-xs")
             .children(RunActivity(h, { run, layout: "Inline", align }));
 
-    return h.span.class("block w-full min-w-0").children(CellContent(h, { cell, align, activity }));
+    return h.span
+      .class("block w-full min-w-0")
+      .children(CellContent(h, { cell, align, activity, compact: options.compact ?? false }));
   }
 
   if (machine.lastDiscoveryAt === null) {
@@ -41,7 +45,7 @@ export function machineCell<M>(
 
   const clone = unfinishedCloneFor(runs, {
     machineId: machine.id,
-    repositoryKey: repository.key,
+    repositoryKeys: rowKeys(repository),
   });
 
   if (clone === undefined) {

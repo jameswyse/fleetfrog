@@ -38,7 +38,8 @@ export const GridDialog = Schema.Union([GroupAction, RepositoryDialog, SectionBa
 
 export const GridMessage = UiSchema.TaggedEnum({
   Selected: { selection: RepositorySelection },
-  ShowedAll: {},
+  ResetFilters: { hidden: Schema.Boolean },
+  ChangedDensity: { compact: Schema.Boolean },
   Navigated: { selection: Schema.NullOr(RepositorySelection) },
   Dragged: { event: DragEvent },
   ChangedActions: { change: ContextMenuChange },
@@ -59,8 +60,10 @@ export const GridMessage = UiSchema.TaggedEnum({
 });
 
 export function findGridCell(selection: RepositorySelection) {
+  const key = CSS.escape(selectionKey(selection));
+
   return document.querySelector<HTMLButtonElement>(
-    `button[data-selection="${CSS.escape(selectionKey(selection))}"]`,
+    `button[data-selection="${key}"],button[data-aliases~="${key}"]`,
   );
 }
 

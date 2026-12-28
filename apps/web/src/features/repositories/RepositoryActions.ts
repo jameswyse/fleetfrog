@@ -5,11 +5,13 @@ import { Html } from "effect/ui/html";
 import { CloneDialog } from "../actions/CloneDialog.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { GroupDialog } from "./GroupDialog.ts";
+import { rowFor, originalFleet, cloneRepository } from "./renamedRepositories.ts";
 import {
   RepositoryActionMenu,
   RepositoryDialog,
   RepositoryTarget,
 } from "./RepositoryActionMenu.ts";
+import { rowScope } from "./repositoryBatch.ts";
 
 import type { RepositoryFleet } from "./repositoryFleet.ts";
 
@@ -21,6 +23,7 @@ export function RepositoryActionDialog<M>(
 ) {
   const onEmit = { Closed: close, Started: close };
   const key = dialog.repository;
+  const row = rowFor(fleet, key);
 
   switch (dialog.action) {
     case "Create":
@@ -37,7 +40,10 @@ export function RepositoryActionDialog<M>(
     case "Pull":
       return PullDialog(h, {
         key,
-        props: { fleet, scope: { _tag: "Repository", repositoryKey: key } },
+        props: {
+          fleet: originalFleet(fleet),
+          scope: row ? rowScope(row) : { _tag: "Repository", repositoryKey: key },
+        },
         onEmit,
       });
     case "Clone":
@@ -45,7 +51,7 @@ export function RepositoryActionDialog<M>(
         key,
         props: {
           fleet,
-          repository: fleet.repositories.find((repository) => repository.key === key) ?? null,
+          repository: cloneRepository(fleet, key),
         },
         onEmit,
       });

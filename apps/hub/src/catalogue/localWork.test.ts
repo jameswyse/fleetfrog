@@ -57,6 +57,23 @@ function copy(git: Partial<GitStatus>): Checkout {
   };
 }
 
+test("hidden repos are excluded before counting and paging, and still appear in searches", () => {
+  const fleet = buildFleet(testFleet([machine, [copy({ changed: { items: [], total: 3 } })]]));
+  const hidden = fleet.repositories.map(({ key }) => key);
+  const options = { ...input, hidden };
+  const normal = localWork(fleet, options, at, "user");
+  assert.deepEqual(normal.rows, []);
+  assert.match(normal.counts, { all: 0, changes: 0, hidden: 1 });
+  assert.deepEqual(localWork(fleet, { ...options, filter: "changes" }, at, "user").rows, []);
+  const original = localWork(fleet, input, at, "user");
+  assert.equal(original.rows.length, 1);
+  assert.deepEqual(
+    localWork(fleet, { ...options, filter: "hidden" }, at, "user").rows,
+    original.rows,
+  );
+  assert.deepEqual(localWork(fleet, { ...options, query: "shop" }, at, "user").rows, original.rows);
+});
+
 test("a linked branch combines edits with commits, parked branches stay visible and stashes count once per clone", () => {
   const shared = {
     branches: {
@@ -91,6 +108,7 @@ test("a linked branch combines edits with commits, parked branches stay visible 
     untracked: 1,
     stashes: 1,
     cleanup: 0,
+    hidden: 0,
   });
   assert.deepEqual(page.warnings, []);
   assert.match(
@@ -183,6 +201,11 @@ test("Clean up lists merged linked worktrees for admins and keeps subsequent edi
   assert.match(localWork(clean, cleanup, at, "admin").rows, [
     { kind: "cleanup", branch: "header", path: "/header" },
   ]);
+  const hidden = clean.repositories.map(({ key }) => key);
+  assert.deepEqual(
+    localWork(clean, { ...cleanup, hidden }, at, "admin"),
+    localWork(clean, cleanup, at, "admin"),
+  );
   assert.equal(localWork(clean, cleanup, at, "user").counts.cleanup, 0);
   assert.match(localWork(worktree(1), input, at, "admin").rows, [
     { kind: "checkout", changes: 1, branch: "header" },

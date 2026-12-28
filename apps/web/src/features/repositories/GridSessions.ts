@@ -42,13 +42,11 @@ export function sessionByFolder(result: typeof Result.Type | null) {
   };
 }
 
-export function sessionCell<M>(
-  h: Html.H<M>,
+export function latestSession(
   sessions: ReturnType<typeof sessionByFolder>,
   entries: ReadonlyArray<MachineCheckout>,
 ) {
   let latest: GridSession | undefined;
-  const unavailable = entries.find(({ checkout }) => checkout.unavailable)?.checkout;
 
   for (const { machineId, checkout } of entries) {
     const session = sessions.folders?.get(JSON.stringify([machineId, checkout.path]));
@@ -60,6 +58,17 @@ export function sessionCell<M>(
       latest = session;
     }
   }
+
+  return latest;
+}
+
+export function sessionCell<M>(
+  h: Html.H<M>,
+  sessions: ReturnType<typeof sessionByFolder>,
+  entries: ReadonlyArray<MachineCheckout>,
+  latest = latestSession(sessions, entries),
+) {
+  const unavailable = entries.find(({ checkout }) => checkout.unavailable)?.checkout;
 
   const warning =
     unavailable &&

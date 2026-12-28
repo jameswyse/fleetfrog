@@ -6,6 +6,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 export const RepositorySelection = Schema.Struct({
   repository: RepositoryKey,
   machine: Schema.NullOr(MachineId),
+  path: Schema.optionalKey(Schema.String),
 });
 export type RepositorySelection = typeof RepositorySelection.Type;
 

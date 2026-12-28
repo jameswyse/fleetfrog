@@ -8,7 +8,7 @@ A parked branch isn't checked out in a folder. Stashes belong to the whole clone
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
-Choose **Grid** to find a clean copy or compare machines. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. When space is tight, focus or tap a machine heading for its full name. Choose a status mark for the branch and checkout details. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -21,7 +21,13 @@ Choose **Grid** to find a clean copy or compare machines. In **View**, hide mach
 
 Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
 
+When GitHub confirms that two names belong to the same repo under the same owner, the grid shows one row. You can search for either name. Each copy keeps its own remote. If you pinned either name, the row stays pinned. If the names were in different groups, the current name decides the group.
+
+Pinning, grouping or hiding the row applies to both names. A name you hid earlier stays separate until you unhide it.
+
 Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups. On a touchscreen, hold the heading and choose **Move up** or **Move down**.
+
+Choose **Hide** to leave a repo out of your **Local work** and **Grid** lists and their counts. Its files, pins and groups stay where they are. Search and **Clean up** still find it, and other people and agents still see it. To bring it back, filter the grid by **Hidden** and choose **Unhide**.
 
 Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one.
 

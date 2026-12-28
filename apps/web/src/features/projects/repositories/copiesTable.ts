@@ -38,7 +38,7 @@ export const involves =
   ({ repository, cells }: RepositoryCopies) =>
     cells.has(id) ||
     (repository !== null &&
-      unfinishedCloneFor(runs, { machineId: id, repositoryKey: repository.key }) !== undefined);
+      unfinishedCloneFor(runs, { machineId: id, repositoryKeys: [repository.key] }) !== undefined);
 
 function machineHeading<M>(h: Html.H<M>, machine: Machine) {
   return h.th

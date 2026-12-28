@@ -25,6 +25,7 @@ import { savedColumns, saveColumns } from "./machineColumns.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
+import { gridSelection, renamedRepositories, rowFor, rowLayout } from "./renamedRepositories.ts";
 import { repositoryFleet } from "./repositoryFleet.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
@@ -49,7 +50,7 @@ function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, ne
 const Message = UiSchema.TaggedEnum({
   ...ToolbarEvents,
   Saved: { state: SaveState },
-  ShowedAll: {},
+  ResetFilters: { hidden: Schema.Boolean },
   Opened: {
     selection: RepositorySelection,
     summarySection: Schema.NullOr(Schema.String),
@@ -193,11 +194,12 @@ export const RepositoriesPage = Html.component({
         );
       },
       Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("grid", state)),
-      ShowedAll: ($) =>
+      ResetFilters: ($, { hidden }) =>
         $.run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined, filter: undefined }).pipe(
-            Command.asNoop,
-          ),
+          Router.patchSearch(AppRoute, $.props.route, {
+            q: undefined,
+            filter: hidden ? "hidden" : undefined,
+          }).pipe(Command.asNoop),
           HtmlCommand.focus(pageHeading, () => Component.noop),
         ),
       Opened: ($, { selection, summarySection }) =>
@@ -209,7 +211,7 @@ export const RepositoriesPage = Html.component({
               {
                 repo: selection.repository,
                 machine: selection.machine ?? undefined,
-                path: undefined,
+                path: selection.path,
               },
               { history: $.props.route.search.repo === undefined ? "push" : "replace" },
             ).pipe(Command.asNoop),
@@ -261,12 +263,12 @@ export const RepositoriesPage = Html.component({
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
       const { search } = h.props.route;
-      const selection = selectedCell(h.props.route);
-      const summary = narrow && selection === null && search.summary === true;
+      const selected = selectedCell(h.props.route);
+      const summary = narrow && selected === null && search.summary === true;
 
       const heading = h.h1
         .ref(pageHeading)
-        .attrs({ tabindex: "-1", autofocus: selection === null && !summary ? "" : undefined })
+        .attrs({ tabindex: "-1", autofocus: selected === null && !summary ? "" : undefined })
         .class("sr-only")
         .children("Repos");
 
@@ -275,7 +277,7 @@ export const RepositoriesPage = Html.component({
       }
 
       const { receivedAt } = state.snapshot;
-      const fleet = repositoryFleet(state.snapshot.fleet);
+      const raw = repositoryFleet(state.snapshot.fleet);
 
       if (state.snapshot.fleet.machines.length === 0) {
         return h.div(
@@ -304,7 +306,7 @@ export const RepositoriesPage = Html.component({
         );
       }
 
-      if (fleet.machines.length === 0) {
+      if (raw.machines.length === 0) {
         return h.div(
           h.div(
             heading,
@@ -338,9 +340,14 @@ export const RepositoriesPage = Html.component({
 
       const columns = savedColumns(h.queries.preferences);
 
+      const fleet = renamedRepositories(raw, layout.value);
+      const displayed = rowLayout(layout.value, fleet.repositories);
+      const row = selected && rowFor(fleet, selected.repository);
+      const selection = selected && row ? { ...selected, repository: row.key } : selected;
+
       const props = {
         fleet,
-        layout: layout.value,
+        layout: displayed,
         live: state.status === "Live",
         filter: search.filter ?? ("all" as const),
         query: search.q ?? "",
@@ -404,20 +411,23 @@ export const RepositoriesPage = Html.component({
                     columns: preview?.columns ?? columns,
                     layout: preview
                       ? {
-                          ...layout.value,
+                          ...displayed,
                           sort: preview.sort,
                           groupByOwner: preview.groupByOwner,
-                          groups: preview.groups ?? layout.value.groups,
+                          groups: preview.groups ?? displayed.groups,
                         }
-                      : layout.value,
+                      : displayed,
                     selection,
                     admin: isAdmin(session),
                     ...(owner && (preview?.sessions ?? search.sessions) && { sessionOwner: owner }),
                   },
                   onEmit: {
                     Selected: (event) =>
-                      Message.Opened({ selection: event.selection, summarySection: null }),
-                    ShowedAll: () => Message.ShowedAll(),
+                      Message.Opened({
+                        selection: gridSelection(fleet, event.selection),
+                        summarySection: null,
+                      }),
+                    ResetFilters: Message.ResetFilters,
                   },
                 }),
               ),
@@ -425,15 +435,19 @@ export const RepositoriesPage = Html.component({
             key: "panel",
             props: {
               fleet,
+              hidden: layout.value.hidden ?? [],
               receivedAt,
-              selection,
+              selection: selected,
               path: search.path ?? null,
               tab: search.tab ?? "working-trees",
               summary,
             },
             onEmit: {
               Selected: ({ repository, machine, summarySection = null }) =>
-                Message.Opened({ selection: { repository, machine }, summarySection }),
+                Message.Opened({
+                  selection: { repository, machine },
+                  summarySection,
+                }),
               ChoseTab: Message.ChoseTab,
               ChosePath: Message.ChosePath,
               Closed: () => Message.Closed(),

@@ -13,7 +13,7 @@ import { singleFilter } from "../overview/filters/pageFilters.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { FleetActions } from "./FleetActions.ts";
-import { Filter, GridOptions } from "./gridLayout.ts";
+import { GridFilter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { repositoryViews } from "./repositoryViews.ts";
 import { GridViewEvents, ViewControls } from "./ViewControls.ts";
@@ -23,7 +23,7 @@ export const summaryButtonId = "repository-summary";
 
 export const ToolbarEvents = {
   Searched: { query: Schema.String },
-  Filtered: { filter: Filter },
+  Filtered: { filter: GridFilter },
   OpenedSummary: {},
   ...GridViewEvents,
 };
@@ -36,7 +36,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedSearch: {},
 });
 
-const states = [
+export const repositoryStates = [
   {
     value: "changes",
     label: "Has changes",
@@ -49,23 +49,36 @@ const states = [
   },
 ] as const;
 
-export function repositoryBar<M, R>(
+const gridStates = [...repositoryStates, { value: "hidden", label: "Hidden" }] as const;
+
+export function repositoryBar<M, R, State extends string>(
   h: Html.H<M>,
   options: {
     readonly query: string;
-    readonly filter: typeof Filter.Type;
-    readonly count: (value: typeof Filter.Type) => number;
+    readonly states: ReadonlyArray<{ readonly value: State; readonly label: string }>;
+    readonly filter: State | "all";
+    readonly count: (value: State | "all") => number;
     readonly shown: boolean;
     readonly shortcut: boolean;
-    readonly onFilter: (filter: typeof Filter.Type) => M;
+    readonly onFilter: (filter: State | "all") => M;
     readonly onSearch: (query: string) => M;
     readonly onClearSearch: M;
     readonly actions: View.Children<M, R>;
     readonly navigation?: View.Content<M, R>;
   },
 ) {
-  const { filter, query, count, shown, shortcut, onFilter, onSearch, onClearSearch, actions } =
-    options;
+  const {
+    states,
+    filter,
+    query,
+    count,
+    shown,
+    shortcut,
+    onFilter,
+    onSearch,
+    onClearSearch,
+    actions,
+  } = options;
 
   return FilterBar(h, {
     key: "filters",
@@ -138,12 +151,16 @@ export const RepositoryToolbar = Html.component({
     const { fleet, filter, query, layout, live, archived, covered } = h.props;
     const { repositories } = fleet;
 
-    const count = (value: typeof Filter.Type) =>
-      repositories.filter((repository) => repositoryMatches({ repository, filter: value, query }))
-        .length;
+    const hidden = new Set(layout.hidden);
+
+    const count = (value: typeof GridFilter.Type) =>
+      repositories.filter((repository) =>
+        repositoryMatches({ repository, filter: value, query, hidden }),
+      ).length;
 
     return h.div.class("@container max-w-repositories").children(
       repositoryBar(h, {
+        states: gridStates,
         filter,
         query,
         count,

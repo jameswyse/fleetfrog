@@ -3,6 +3,8 @@ import {
   ArrowDownToLine,
   ArrowUp,
   CloudDownload,
+  Eye,
+  EyeOff,
   FolderDown,
   FolderPlus,
   FolderSearch,
@@ -18,7 +20,8 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { canFetch, canPull, cloneBlocker, machineBlocker } from "../actions/actionAvailability.ts";
-import { canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
+import { rowKeys, originalFleet } from "./renamedRepositories.ts";
+import { canCloneAny, repositoriesScope, rowScope } from "./repositoryBatch.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -32,7 +35,7 @@ import type {
   RepositoryLayout,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import type { GridEdit } from "./gridLayout.ts";
+import type { GridEdit, Placement } from "./gridLayout.ts";
 import type { GroupAction } from "./gridMessages.ts";
 import type { BatchDialog } from "./repositoryBatch.ts";
 import type { RepositoryFleet } from "./repositoryFleet.ts";
@@ -42,7 +45,24 @@ interface RepositoryHandlers<M> {
   readonly onPull: M;
   readonly onClone: M;
   readonly onCreateGroup: M;
-  readonly onPin: (edit: typeof GridEdit.cases.Pin.Type) => M;
+  readonly onPlace: (edit: typeof Placement.Type) => M;
+}
+
+export function visibilityAction<M>(
+  h: Html.H<M>,
+  key: RepositoryKey,
+  layout: RepositoryLayout | null,
+  onChange: (edit: typeof GridEdit.cases.Hide.Type) => M,
+): MenuAction<M> {
+  const hidden = layout?.hidden?.includes(key) ?? false;
+
+  return {
+    kind: "action",
+    label: hidden ? "Unhide" : "Hide",
+    icon: Icon(h, hidden ? Eye : EyeOff),
+    disabled: layout === null,
+    onPick: onChange({ _tag: "Hide", key, hidden: !hidden }),
+  };
 }
 
 export function repositoryActions<M>(
@@ -76,7 +96,7 @@ export function repositoryActions<M>(
       label: "Pull on every machine",
       icon: Icon(h, ArrowDownToLine),
       opensDialog: true,
-      disabled: !canPull(fleet, { _tag: "Repository", repositoryKey: key }),
+      disabled: !canPull(originalFleet(fleet), rowScope(repository)),
       onPick: on.onPull,
     },
     clone: {
@@ -92,8 +112,9 @@ export function repositoryActions<M>(
       label: pinned ? "Unpin" : "Pin to top",
       icon: Icon(h, pinned ? PinOff : Pin),
       disabled: layout === null,
-      onPick: on.onPin({ _tag: "Pin", key, pinned: !pinned }),
+      onPick: on.onPlace({ _tag: "Pin", key, pinned: !pinned }),
     },
+    visibility: visibilityAction(h, key, layout, on.onPlace),
     createGroup: {
       kind: "action",
       label: "New group…",
@@ -124,7 +145,7 @@ export function sectionActions<M>(h: Html.H<M>, options: SectionTarget, on: Sect
   const { fleet, layout, live, title, group, repositories } = options;
   const count = plural(repositories.length, "repository", "repositories");
   const keys = repositories.map(({ key }) => key);
-  const scope = repositoriesScope(title, keys);
+  const scope = repositoriesScope(title, repositories.flatMap(rowKeys));
 
   const place = (groupId: RepositoryGroupId, side: "Before" | "After") => {
     const index = layout.groups.findIndex(({ id }) => id === groupId);
@@ -155,8 +176,8 @@ export function sectionActions<M>(h: Html.H<M>, options: SectionTarget, on: Sect
               label: `Pull ${count}…`,
               icon: Icon(h, ArrowDownToLine),
               opensDialog: true,
-              disabled: !live || !canPull(fleet, scope),
-              onPick: on.onBatch("Pull", keys),
+              disabled: !live || !canPull(originalFleet(fleet), scope),
+              onPick: on.onBatch("Pull", scope.repositoryKeys),
             },
             clone: {
               kind: "action",
@@ -241,7 +262,8 @@ export function fleetActions<M>(h: Html.H<M>, options: FleetTarget, on: FleetHan
       label: "Pull every checkout",
       icon: Icon(h, ArrowDownToLine),
       opensDialog: true,
-      disabled: !canPull(fleet, fleetScope(machine)) || (machine === null ? !live : blocked),
+      disabled:
+        !canPull(originalFleet(fleet), fleetScope(machine)) || (machine === null ? !live : blocked),
       onPick: on.onPull,
     } satisfies MenuAction<M>,
     rescan: {

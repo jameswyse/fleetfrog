@@ -23,7 +23,7 @@ import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTo
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
-import { GithubReadings } from "../github/githubReadings.ts";
+import { fleetReading, GithubReadings } from "../github/githubReadings.ts";
 import { hubCommit } from "../hubBuild.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
@@ -245,11 +245,12 @@ export class FleetFeed extends Context.Service<
             ]),
           ),
           pullRequests: new Map(
-            [...fromGithub.repositories].flatMap(([key, { pullRequests }]) =>
-              pullRequests !== null && shown.has(key) && !agentTransfers.has(key)
-                ? [[key, pullRequests] as const]
-                : [],
-            ),
+            [...fromGithub.repositories.keys()].flatMap((key) => {
+              const reading =
+                !shown.has(key) || agentTransfers.has(key) ? null : fleetReading(fromGithub, key);
+
+              return reading ? [[key, reading] as const] : [];
+            }),
           ),
           rejectedGithubOwners: fromGithub.rejected.map(({ owner }) => owner),
           githubTokenExpiries: fromGithub.tokenExpiries.flatMap(({ owner, expiresAt }) =>

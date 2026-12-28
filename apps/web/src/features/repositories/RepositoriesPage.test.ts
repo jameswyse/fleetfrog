@@ -98,7 +98,9 @@ test("clearing search or filters replaces just that search parameter, closing dr
     history: "replace",
     scroll: false,
   });
-  const showedAll = start().send({ _tag: "ShowedAll" });
+  const hidden = start().send({ _tag: "ResetFilters", hidden: true });
+  assert.match(hidden.pending[0]?.command.args, { patch: { q: undefined, filter: "hidden" } });
+  const showedAll = start().send({ _tag: "ResetFilters", hidden: false });
   assert.deepEqual(showedAll.pending[0]?.command.args, {
     route,
     patch: { q: undefined, filter: undefined },

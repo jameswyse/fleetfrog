@@ -13,6 +13,7 @@ import { isAdmin } from "#/rpc/viewerRole.ts";
 import { changedMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -37,6 +38,8 @@ import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
+import { EditGrid, GridEdit, layoutFailure } from "../gridLayout.ts";
+import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { columns, localWorkRows } from "./localWorkRows.ts";
 
@@ -66,6 +69,7 @@ export class LiveLocalWork extends Query.StreamService<LiveLocalWork>()("web/Liv
   );
 }
 
+const layoutChange = notice("repository-layout");
 const searchRef = Html.ref("Local work search", "input");
 
 const Message = UiSchema.TaggedEnum({
@@ -79,6 +83,8 @@ const Message = UiSchema.TaggedEnum({
   ChangedView: { view: LocalWorkView },
   Saved: { state: SaveState },
   ToggledView: { draft: viewDraft(LocalWorkView) },
+  ChangedVisibility: { edit: GridEdit.cases.Hide },
+  Failed: { error: Schema.String },
   ChangedMenu: { change: ContextMenuChange },
 });
 
@@ -88,6 +94,7 @@ const states = {
   untracked: "Without upstream",
   stashes: "Stashes",
   cleanup: "Merged worktrees",
+  hidden: "Hidden",
 };
 
 const reasons = {
@@ -145,6 +152,7 @@ export const LocalWorkPage = Html.component({
     hub: fleetQuery,
     session: { query: CurrentSession, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
+    layout: { query: CurrentLayout, args: () => ({}) },
     projects: {
       query: LiveProjects,
       args: ({ props }) => (props.owner === null ? undefined : { owner: props.owner }),
@@ -156,13 +164,14 @@ export const LocalWorkPage = Html.component({
         const projects = AsyncResult.getOrElse(queries.projects, () => null)?.projects;
         const project = projects?.find(({ projectId }) => projectId === search.project);
 
-        if (search.project !== undefined && !project) {
+        if (!AsyncResult.isSuccess(queries.layout) || (search.project !== undefined && !project)) {
           return undefined;
         }
 
         return {
           owner: props.owner,
           input: {
+            hidden: queries.layout.value.hidden ?? [],
             query: search.q ?? "",
             filter: search.filter ?? null,
             machine: search.machine ?? null,
@@ -240,6 +249,19 @@ export const LocalWorkPage = Html.component({
         ),
       Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("local-work", state)),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
+      ChangedVisibility: ($, { edit }) =>
+        $.evolve({ menu: null })
+          .send(ToastProvider, layoutChange.cleared)
+          .run(
+            HtmlCommand.focus(searchRef, () => Component.noop),
+            EditGrid.make({ edit }).pipe(
+              Command.match({
+                onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
+                onSuccess: () => Component.noop,
+              }),
+            ),
+          ),
+      Failed: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change)($.model.menu) }),
     },
     view: (h, { viewing, menu }) => {
@@ -376,6 +398,8 @@ export const LocalWorkPage = Html.component({
                 names,
                 view,
                 menu,
+                layout: AsyncResult.getOrElse(h.queries.layout, () => null),
+                onVisibility: (edit) => Message.ChangedVisibility({ edit }),
                 onChange: (change) => Message.ChangedMenu({ change }),
               })
             : h.p
@@ -402,4 +426,11 @@ export const LocalWorkPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide([LiveLocalWork.layer, LiveProjects.layer, SavePreference.layer]));
+  .pipe(
+    Component.provide([
+      LiveLocalWork.layer,
+      LiveProjects.layer,
+      SavePreference.layer,
+      EditGrid.layer,
+    ]),
+  );

@@ -19,6 +19,7 @@ interface TestPullRequest {
 
 interface TestRepository {
   readonly canonical?: string;
+  readonly id?: string;
   readonly listError?: boolean;
   readonly fieldError?: boolean;
   readonly commitError?: "node" | "nodes";
@@ -34,11 +35,13 @@ const answerFor = (
     private: isPrivate = true,
     open,
     canonical,
+    id,
     fieldError,
     commitError,
   }: TestRepository,
   after: number,
 ) => ({
+  id,
   nameWithOwner: canonical ?? path,
   isPrivate,
   viewerPermission: permission,

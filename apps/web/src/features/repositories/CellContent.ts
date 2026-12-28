@@ -1,3 +1,6 @@
+import { DateTime } from "effect";
+
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
@@ -25,54 +28,35 @@ export const problemTones = {
 export function Glyph<M>(
   h: Html.H<M>,
   { className, symbol, meaning }: { className: string; symbol: string; meaning: string },
+  detail?: string,
 ) {
   return h.span
     .class(className)
-    .attr("title", meaning)
+    .attr("title", detail ? `${meaning}\n${detail}` : meaning)
     .children(
       h.span.attr("aria-hidden", "true").children(symbol),
       h.span.class("sr-only").children(meaning),
     );
 }
 
-export function CellState<M>(h: Html.H<M>, cell: CellSummary) {
+export function CellState<M>(h: Html.H<M>, cell: CellSummary, detail?: string) {
+  const mark = (className: string, symbol: string, meaning: string) =>
+    Glyph(h, { className, symbol, meaning }, detail);
+
   const glyphs = [
-    cell.problem !== null &&
-      Glyph(h, {
-        className: problemTones[cell.problem],
-        symbol: "!",
-        meaning: problemWords[cell.problem],
-      }),
+    cell.problem !== null && mark(problemTones[cell.problem], "!", problemWords[cell.problem]),
     cell.changes > 0 &&
-      Glyph(h, {
-        className: "text-changes",
-        symbol: `●${cell.changes}`,
-        meaning: plural(cell.changes, "changed file"),
-      }),
+      mark("text-changes", `●${cell.changes}`, plural(cell.changes, "changed file")),
     cell.ahead > 0 &&
-      Glyph(h, {
-        className: "text-sync",
-        symbol: `↑${cell.ahead}`,
-        meaning: `${plural(cell.ahead, "commit")} to push`,
-      }),
+      mark("text-sync", `↑${cell.ahead}`, `${plural(cell.ahead, "commit")} to push`),
     cell.behind > 0 &&
-      Glyph(h, {
-        className: "text-sync",
-        symbol: `↓${cell.behind}`,
-        meaning: `${plural(cell.behind, "commit")} to pull`,
-      }),
+      mark("text-sync", `↓${cell.behind}`, `${plural(cell.behind, "commit")} to pull`),
     cell.remoteMoved &&
       cell.behind === 0 &&
-      Glyph(h, {
-        className: "text-sync",
-        symbol: "↓",
-        meaning: "New commits on GitHub, not fetched yet",
-      }),
+      mark("text-sync", "↓", "New commits on GitHub, not fetched yet"),
   ];
 
-  return glyphs.some(Boolean)
-    ? glyphs
-    : Glyph(h, { className: "text-clean", symbol: "✓", meaning: "Clean and up to date" });
+  return glyphs.some(Boolean) ? glyphs : mark("text-clean", "✓", "Clean and up to date");
 }
 
 function describeHoldings(cell: CellSummary) {
@@ -92,9 +76,11 @@ export function CellContent<M>(
   {
     cell,
     activity,
+    compact,
     align,
   }: {
     cell: CellSummary;
+    compact?: boolean;
     activity: View.Content<M> | null;
     align: "Start" | "Center";
   },
@@ -102,6 +88,27 @@ export function CellContent<M>(
   const unavailable = cell.entries.find(({ checkout }) => checkout.unavailable)?.checkout;
   const holdings = describeHoldings(cell);
   const branch = cell.branch ?? "Unreadable";
+  const branchTitle = cell.offDefault ? `${branch}, not the default branch` : branch;
+
+  if (compact) {
+    const title = [
+      branchTitle,
+      holdings,
+      unavailable && `Last read ${dateAndTime.format(DateTime.toDate(unavailable.scannedAt))}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return [
+      h.span
+        .attr("title", title)
+        .class(
+          "flex flex-wrap items-center justify-center gap-x-1 text-[0.8125rem] font-medium tabular-nums wrap-anywhere",
+        )
+        .children(h.span.class("sr-only").children(title, ", "), CellState(h, cell, title)),
+      activity,
+    ];
+  }
 
   return [
     h.span
@@ -113,7 +120,7 @@ export function CellContent<M>(
           .class(
             `min-w-0 truncate font-mono text-[0.8125rem] ${cell.offDefault ? "font-medium text-ink" : "text-ink-muted"}`,
           )
-          .attr("title", cell.offDefault ? `${branch}, not the default branch` : branch)
+          .attr("title", branchTitle)
           .children(branch),
         cell.offDefault && h.span.class("sr-only").children(", not the default branch,"),
         h.span

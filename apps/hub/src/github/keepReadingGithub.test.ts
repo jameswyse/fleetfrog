@@ -16,7 +16,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { GithubReadings } from "./githubReadings.ts";
+import { fleetReading, GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
 import { changeIgnoredOwners, GithubStore } from "./githubStore.ts";
 import { keepReadingGithub } from "./keepReadingGithub.ts";
@@ -321,11 +321,11 @@ test(
   "three consecutive rounds with a missed batch warn without advancing the last successful read",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, open, reading, requests, status, settled } = yield* setUp(
-        ["orchard/pump", "meadow/hive"],
-        [connected("orchard"), connected("meadow")],
-      );
+      const { answerReadsWith, open, reading, repositories, requests, status, settled } =
+        yield* setUp(["orchard/pump", "meadow/hive"], [connected("orchard"), connected("meadow")]);
 
+      repositories.set("meadow/hive", { id: "hive", open: [] });
+      repositories.set("orchard/pump", { id: "pump", open: [] });
       yield* open;
       const { checkedAt } = yield* settled(2);
       assert(checkedAt !== null);
@@ -340,6 +340,9 @@ test(
         const current = yield* status;
         assert.deepEqual(current.checkedAt, checkedAt);
         assert.deepEqual(yield* reading("orchard/pump"), previous);
+        const latest = yield* settled(requests.length);
+        assert.equal(fleetReading(latest, keyOf("orchard/pump"))?.repositoryId, undefined);
+        assert.equal(fleetReading(latest, keyOf("meadow/hive"))?.repositoryId, "hive");
         const fresh = yield* reading("meadow/hive");
         assert(fresh && DateTime.isGreaterThan(fresh.readAt, checkedAt));
         assert.equal(requests.length - before, 3);
@@ -1085,6 +1088,30 @@ test(
 );
 
 test(
+  "a failed continuation only invalidates the unfinished repository's rename",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, settled, repositories } = yield* setUp([
+        "orchard/pump",
+        "orchard/fence",
+      ]);
+
+      repositories.set("orchard/pump", {
+        id: "pump",
+        open: Array.from({ length: 101 }, (_, index) => ({ number: index + 1, branch: "change" })),
+      });
+      repositories.set("orchard/fence", { id: "fence", open: [] });
+      answerReadsWith((asked) => (asked.length === 1 ? new Response("", { status: 503 }) : null));
+      yield* open;
+      yield* TestClock.adjust("2 seconds");
+      const latest = yield* settled(3);
+      assert.equal(fleetReading(latest, keyOf("orchard/fence"))?.repositoryId, "fence");
+      assert.equal(fleetReading(latest, keyOf("orchard/pump"))?.repositoryId, undefined);
+    }),
+  ),
+);
+
+test(
   "a rate-limited continuation preserves the repos that read all their pulls",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1167,12 +1194,20 @@ test(
 
       repositories.set("orchard/tree", {
         canonical: "Orchard/Grove",
+        id: "grove-id",
         open: [{ number: 1, branch: "change" }],
       });
-      repositories.set("orchard/grove", { open: [{ number: 1, branch: "change" }] });
+      repositories.set("orchard/grove", {
+        id: "grove-id",
+        open: [{ number: 1, branch: "change" }],
+      });
       yield* open;
       const latest = yield* settled(1);
 
+      const oldKey = keyOf("orchard/tree");
+      const grove = keyOf("orchard/grove");
+      assert.equal(fleetReading(latest, oldKey)?.repositoryId, "grove-id");
+      assert.equal(fleetReading(latest, grove)?.repositoryId, "grove-id");
       const saved = yield* SubscriptionRef.get(connection);
       assert(saved);
       const now = yield* DateTime.now;

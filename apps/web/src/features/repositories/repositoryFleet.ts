@@ -11,6 +11,7 @@ export type RepositoryMachine = typeof RepositoryMachine.Type;
 
 export const RepositoryFleet = Schema.Struct({
   ...Fleet.fields,
+  originals: Schema.optionalKey(Fleet.fields.repositories),
   machines: Schema.Array(RepositoryMachine),
 });
 export type RepositoryFleet = typeof RepositoryFleet.Type;

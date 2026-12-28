@@ -7,11 +7,12 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { plural } from "#/ui/plural.ts";
 import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { EditGrid, layoutFailure } from "./gridLayout.ts";
+import { EditGrid, layoutFailure, Aliases } from "./gridLayout.ts";
 
 const Props = Schema.Struct({
   group: RepositoryGroup,
   layout: RepositoryLayout,
+  aliases: Schema.optionalKey(Aliases),
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -41,7 +42,10 @@ export const DeleteGroupDialog = Html.component({
         $.model.deleting
           ? $.model
           : $.evolve({ deleting: true, error: null }).run(
-              EditGrid.make({ edit: { _tag: "Delete", id: $.props.group.id } }).pipe(
+              EditGrid.make({
+                edit: { _tag: "Delete", id: $.props.group.id },
+                aliases: $.props.aliases ?? [],
+              }).pipe(
                 Command.match({
                   onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
                   onSuccess: () => Message.Deleted(),

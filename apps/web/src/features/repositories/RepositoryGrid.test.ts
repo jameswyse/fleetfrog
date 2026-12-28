@@ -7,7 +7,9 @@ import { assert, test } from "ubqtest";
 import { Hub, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { keepTextMenu } from "#/ui/keepTextMenu.ts";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -21,6 +23,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import {
   checkout,
   checkoutWith,
+  featureCheckout,
   mainGit,
   fleet,
   machine,
@@ -28,8 +31,10 @@ import {
 } from "../actions/testActionTargets.ts";
 import { draggedHeading } from "../groups/groupDrag.ts";
 import { TrackGridDrag } from "./gridDrag.ts";
+import { keepGridFocusVisible } from "./gridFocus.ts";
 import { EditGrid } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
+import { compactHeadings } from "./machineColumns.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { testLayoutDashboard } from "./testLayoutDashboard.ts";
@@ -72,7 +77,26 @@ const startGrid = (initial: Component.Props<typeof RepositoryGrid>) =>
   HtmlScene.start(RepositoryGrid, initial)
     .keepPending("runs")
     .expectMount(TrackGridDrag())
+    .expectMount(watchOverflow())
+    .expectMount(keepGridFocusVisible())
     .expectMount(keepTextMenu());
+
+test("compact headings distinguish machines even when short names and initials collide", () => {
+  const labels = [
+    "Ash",
+    "Build runner staging",
+    "Build runner south",
+    "BRS",
+    "#2",
+    "Workstation",
+    "workshop",
+  ];
+
+  const headings = compactHeadings(labels);
+
+  assert.equal(headings[0], "Ash");
+  assert.equal(new Set(headings).size, labels.length);
+});
 
 test("machine columns follow the saved order, skip hidden machines and include new ones", () => {
   const second = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000002") };
@@ -85,6 +109,16 @@ test("machine columns follow the saved order, skip hidden machines and include n
     columns: { hiddenColumns: [hidden.id], columnOrder: [second.id, machine.id, hidden.id] },
   });
 
+  scene.mounted(watchOverflow, true);
+  assert(
+    scene.query(
+      Locator.attr(
+        "title",
+        "Clean and up to date\ncurrent, not the default branch · 6 branches · 1 worktree",
+      ),
+    ),
+  );
+
   for (const [index, target] of [second, machine, added].entries()) {
     scene.click(Locator.attr("data-cell", `0:${index + 1}`)).emitted({
       _tag: "Selected",
@@ -93,6 +127,31 @@ test("machine columns follow the saved order, skip hidden machines and include n
   }
 
   assert.equal(scene.query(Locator.attr("data-cell", "0:4")), undefined);
+});
+
+test("a Sessions cell opens the folder shown for its latest session", () => {
+  const latest = {
+    session: SessionId.make("45c6a138-eee9-4322-a4bd-b2ca28531175"),
+    machine: machine.id,
+    folder: featureCheckout.path,
+    activeAt: featureCheckout.scannedAt,
+    tool: "codex",
+    title: "Repair the valve",
+  } as const;
+
+  const scene = startGrid({ ...props, sessionOwner: "owner" }).loaded("sessions", {
+    _tag: "Ready",
+    value: [latest],
+  });
+
+  assert(scene.query(Locator.text(latest.title)));
+  const target = { ...selection, path: latest.folder };
+  scene.click(cell).emitted({ _tag: "Selected", selection: target });
+  scene.props({ ...props, sessionOwner: "owner", selection });
+  scene
+    .keydown(Locator.attr("data-cell", "0:0"), "ArrowRight")
+    .expectDefaultPrevented()
+    .emitted({ _tag: "Selected", selection: target });
 });
 
 test("clicking selects a checkout and arrow keys change the current selection", () => {
@@ -148,6 +207,20 @@ test("arrows skip collapsed sections and move focus without opening details", ()
   assert.match(scene.pending[0]?.command.args, { ref: { key: /aaaaaaaa/ } });
 });
 
+test("hiding a pinned repo leaves its pin intact for Hidden and search", () => {
+  const saved = { ...layout, pinned: [repository.key], hidden: [repository.key] };
+  const scene = startGrid({ ...props, layout: saved });
+  assert.equal(scene.query(shop), undefined);
+  scene.props({ ...props, layout: saved, filter: "hidden" });
+  assert(scene.query(shop));
+  scene.expect(button(/^Pinned/)).toBeDisabled();
+  scene.props({ ...props, layout: saved, query: "shop" });
+  assert(scene.query(shop));
+  scene.props(props);
+  scene.props({ ...props, filter: "hidden" });
+  assert.equal(scene.query(shop), undefined);
+});
+
 test("search reveals a collapsed group, disables collapse and distinguishes no matches", () => {
   const grouped = {
     ...layout,
@@ -167,7 +240,7 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
   assert(scene.query(shop));
   scene.props({ ...props, layout: grouped, query: "nothing" });
   assert(scene.query(Locator.text('No repositories match "nothing".')));
-  scene.click(button("Show all repositories")).emitted({ _tag: "ShowedAll" });
+  scene.click(button("Show all repositories")).emitted({ _tag: "ResetFilters", hidden: false });
 });
 
 const headingId = (id: string) => Object.values(draggedHeading(id))[0] ?? "";
@@ -463,6 +536,15 @@ test("a missing checkout distinguishes first scan, absence, offline results and 
   });
   assert(scene.query(Locator.text("Fetching")));
   assert.equal(scene.query(Locator.text("Clone failed")), undefined);
+});
+
+test("an empty grid offers to show hidden repositories after hiding the last row", () => {
+  for (const base of [defaultRepositoryLayout, layout]) {
+    const scene = startGrid({ ...props, layout: base });
+    scene.props({ ...props, layout: { ...base, hidden: [repository.key] } });
+    assert(scene.query(Locator.text("All repositories are hidden.")));
+    scene.click(button("Show hidden repositories")).emitted({ _tag: "ResetFilters", hidden: true });
+  }
 });
 
 test("a fleet without repositories is only waiting until its machines have been searched", () => {

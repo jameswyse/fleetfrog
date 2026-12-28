@@ -97,7 +97,7 @@ test("[deterministic] the top menu fits on one line and stays in place while act
     }
 
     const idle = await bar();
-    await screen.getByRole("button", { name: "MacBook Pro, online" }).click();
+    await screen.getByRole("button", { name: "MacBook Pro, online, MP" }).click();
     await screen.getByRole("button", { name: "Fetch every repository" }).click();
     await expect.poll(bar, { intervals: [50] }).toEqual({ ...idle, running: true });
   } finally {

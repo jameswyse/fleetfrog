@@ -1,7 +1,7 @@
 import { Data, Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
-import { HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
+import { WriteRejected, HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { RepositoryKey, RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   RepositoryGroup,
@@ -18,6 +18,7 @@ import {
   placeGroup,
   setCollapsed,
   setPinned,
+  setHidden,
 } from "./layoutChanges.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
@@ -32,11 +33,13 @@ import type { ArrangedSection } from "./repositoryLayout.ts";
 
 export const Filter = Schema.Literals(["all", "changes", "out-of-sync"]);
 
+export const GridFilter = Schema.Literals([...Filter.literals, "hidden"]);
+
 export const GridOptions = Schema.Struct({
   fleet: RepositoryFleet,
   layout: RepositoryLayout,
   live: Schema.Boolean,
-  filter: Filter,
+  filter: GridFilter,
   query: Schema.String,
 });
 
@@ -66,6 +69,7 @@ export const GridEdit = Schema.TaggedUnion({
     sort: Schema.optionalKey(RepositorySort),
     groupByOwner: Schema.optionalKey(Schema.Boolean),
   },
+  Hide: { key: RepositoryKey, hidden: Schema.Boolean },
   Pin: { key: RepositoryKey, pinned: Schema.Boolean },
   Move: { key: RepositoryKey, groupId: Schema.NullOr(RepositoryGroupId) },
   Collapse: { id: Schema.String, collapsed: Schema.Boolean },
@@ -86,7 +90,11 @@ export const GridEdit = Schema.TaggedUnion({
   },
 });
 
-export const Placement = Schema.Union([GridEdit.cases.Pin, GridEdit.cases.Move]);
+export const Placement = Schema.Union([
+  GridEdit.cases.Pin,
+  GridEdit.cases.Move,
+  GridEdit.cases.Hide,
+]);
 
 type DropTarget = Pick<ArrangedSection, "id" | "section">;
 
@@ -118,14 +126,15 @@ function dropEdit(
 export function gridLayout(options: typeof GridOptions.Type, drag: GroupDrag | null) {
   const { fleet, layout, filter, query } = options;
   const searching = query.trim() !== "";
+  const hidden = new Set(layout.hidden);
   const dragged = findDragged(options, drag);
 
   const arrangement = arrangeRepositories({
     repositories: fleet.repositories,
     layout,
-    matches: (repository) => repositoryMatches({ repository, filter, query }),
+    matches: (repository) => repositoryMatches({ repository, filter, query, hidden }),
     filtering: searching || filter !== "all",
-    searching,
+    searching: searching || filter === "hidden",
     dragging: dragged?._tag === "Repository" ? dragged.repository : null,
   });
 
@@ -141,7 +150,13 @@ export function gridLayout(options: typeof GridOptions.Type, drag: GroupDrag | n
     return dragged && target ? dropEdit(layout, dragged, target) : null;
   };
 
-  return { arrangement, pinnable, landing };
+  const allHidden =
+    hidden.size > 0 &&
+    !searching &&
+    filter !== "hidden" &&
+    fleet.repositories.every(({ key }) => hidden.has(key));
+
+  return { arrangement, pinnable, landing, allHidden };
 }
 
 export const LayoutError = Schema.Union([
@@ -188,8 +203,71 @@ export const layoutProblem = (error: typeof LayoutError.Type): WriteProblem =>
     ? { _tag: "Unconfirmed" }
     : { _tag: "Refused", reason: layoutFailure(error) };
 
+export const Aliases = Schema.Array(Schema.NonEmptyArray(RepositoryKey));
+
+export function applyGridEdit(
+  layout: RepositoryLayout,
+  edit: typeof GridEdit.Type,
+  aliases: typeof Aliases.Type = [],
+) {
+  const keysFor = (key: RepositoryKey) => aliases.find(([current]) => current === key) ?? [key];
+
+  function changeGroups(changes: typeof GroupChanges.Type) {
+    const updated = applyGroups(layout, changes);
+
+    if (updated instanceof WriteRejected) {
+      return updated;
+    }
+
+    const membership = (groups: ReadonlyArray<RepositoryGroup>, key: RepositoryKey) =>
+      groups.find((group) => group.repositories.includes(key))?.id ?? null;
+
+    return aliases.reduce((next, keys) => {
+      const target = membership(changes.next, keys[0]);
+
+      return membership(changes.expected, keys[0]) === target
+        ? next
+        : keys.reduce((result, key) => moveToGroup(result, key, target), next);
+    }, updated);
+  }
+
+  return GridEdit.match(edit, {
+    Delete: ({ id }) => {
+      const updated = deleteGroup(layout, id);
+
+      return aliases.reduce((next, keys) => {
+        const current = keys
+          .map((key) => layout.groups.find((group) => group.repositories.includes(key)))
+          .find((group) => group !== undefined);
+
+        return current?.id === id
+          ? keys.reduce((result, key) => moveToGroup(result, key, null), next)
+          : next;
+      }, updated);
+    },
+    Display: ({ groups, sort = layout.sort, groupByOwner = layout.groupByOwner }) => {
+      const updated = groups ? changeGroups(groups) : layout;
+
+      return updated instanceof WriteRejected ? updated : { ...updated, sort, groupByOwner };
+    },
+    Hide: ({ key, hidden }) =>
+      keysFor(key).reduce((next, name) => setHidden(next, name, hidden), layout),
+    Pin: ({ key, pinned }) =>
+      keysFor(key).reduce((next, name) => setPinned(next, name, pinned), layout),
+    Move: ({ key, groupId }) =>
+      keysFor(key).reduce((next, name) => moveToGroup(next, name, groupId), layout),
+    Collapse: ({ id, collapsed }) => setCollapsed(layout, id, collapsed),
+    Drop: (target) =>
+      keysFor(target.repository.key).reduce(
+        (next, key) => dropRepository(next, { ...target.repository, key }, target) ?? next,
+        layout,
+      ),
+    Place: (placement) => placeGroup(layout, placement.groupId, placement),
+  });
+}
+
 export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
-  args: { edit: GridEdit },
+  args: { edit: GridEdit, aliases: Schema.optionalKey(Aliases) },
   success: Schema.Void,
   error: LayoutError,
 }) {
@@ -197,22 +275,8 @@ export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
     Effect.map(
       RepositoryLayoutService,
       (service) =>
-        ({ edit }) =>
-          service.change((layout) =>
-            GridEdit.match(edit, {
-              Delete: ({ id }) => deleteGroup(layout, id),
-              Display: ({ groups, sort = layout.sort, groupByOwner = layout.groupByOwner }) => {
-                const updated = { ...layout, sort, groupByOwner };
-
-                return groups ? applyGroups(updated, groups) : updated;
-              },
-              Pin: ({ key, pinned }) => setPinned(layout, key, pinned),
-              Move: ({ key, groupId }) => moveToGroup(layout, key, groupId),
-              Collapse: ({ id, collapsed }) => setCollapsed(layout, id, collapsed),
-              Drop: (target) => dropRepository(layout, target.repository, target) ?? layout,
-              Place: (placement) => placeGroup(layout, placement.groupId, placement),
-            }),
-          ),
+        ({ edit, aliases }) =>
+          service.change((layout) => applyGridEdit(layout, edit, aliases)),
     ),
   );
 }

@@ -8,9 +8,11 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { outlineCell } from "@fleetfrog/protocol/domain/workingTrees";
 
 import { cellFor } from "../cellSummary.ts";
+import { originalRepositories } from "../renamedRepositories.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection } from "../RepositorySelection.ts";
@@ -41,6 +43,7 @@ export const CellPanel = Html.component({
     fleet: RepositoryFleet,
     receivedAt: Schema.DateTimeUtc,
     repository: Repository,
+    selectedKey: Schema.optionalKey(RepositoryKey),
     machine: Machine,
     path: Schema.NullOr(Schema.String),
     tab: CellTab,
@@ -53,7 +56,24 @@ export const CellPanel = Html.component({
   init: () => null,
   update: ($, event) => $.emit(event),
   view: (h) => {
-    const { fleet, repository, machine, path, tab } = h.props;
+    const { fleet, repository: row, selectedKey, machine, path, tab } = h.props;
+    const originals = originalRepositories(fleet, row);
+
+    const copies = originals.filter((repo) =>
+      repo.checkouts.some(({ machineId }) => machineId === machine.id),
+    );
+
+    const repository =
+      copies.find((repo) =>
+        repo.checkouts.some(
+          ({ machineId, checkout }) => machineId === machine.id && checkout.path === path,
+        ),
+      ) ??
+      (copies.length ? copies : originals).find(({ key }) => key === selectedKey) ??
+      copies[0] ??
+      originals[0] ??
+      row;
+
     const cell = cellFor(repository, machine.id);
     const entry = cell?.entries.find(({ checkout }) => checkout.path === path) ?? cell?.primary;
     const ignoredBranches = fleet.cleanup.ignoredBranches;
@@ -91,6 +111,16 @@ export const CellPanel = Html.component({
         ],
         subtitle: h.span.class("flex min-w-0 flex-wrap items-center gap-x-3").children(
           RepositoryLink(h, { identity: repository.identity }),
+          copies
+            .filter(({ key }) => key !== repository.key)
+            .map(({ key, label }) =>
+              h.button
+                .key(key)
+                .attr("type", "button")
+                .class("min-h-9 text-accent-text hover:underline")
+                .on("click", PanelEvents.Selected({ repository: key, machine: machine.id }))
+                .children(`Open ${label}`),
+            ),
           h.props.admin &&
             entry &&
             h.a
@@ -107,7 +137,10 @@ export const CellPanel = Html.component({
               .class("shrink-0")
               .children("Fetched ", RelativeTime(h, { key: "fetched", props: { at: fetchedAt } })),
         ),
-        actions: RepositoryActions(h, { key: repository.key, props: { fleet, repository } }),
+        actions: RepositoryActions(h, {
+          key: repository.key,
+          props: { fleet, repository: row, cloneFrom: repository.key },
+        }),
         tabs: list,
         onClose: PanelEvents.Closed(),
       });

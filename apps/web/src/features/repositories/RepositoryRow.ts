@@ -7,8 +7,9 @@ import { draggedClass, draggedItem, type GroupDrag } from "../groups/groupDrag.t
 import { cellFor } from "./cellSummary.ts";
 import { menuTarget } from "./gridMenu.ts";
 import { cellRef, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
-import { sessionCell, type sessionByFolder } from "./GridSessions.ts";
+import { latestSession, sessionCell, type sessionByFolder } from "./GridSessions.ts";
 import { machineCell } from "./machineCell.ts";
+import { formerNames, rowKeys } from "./renamedRepositories.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
 import type { View } from "effect/ui";
@@ -24,15 +25,16 @@ import type { RepositorySelection } from "./RepositorySelection.ts";
 type GridView = Html.H<typeof Message.Type>;
 
 function absentMark(h: GridView, machine: Machine) {
+  const label =
+    machine.connection._tag === "Offline"
+      ? "Not on this machine at the last scan"
+      : "Not on this machine";
+
   return [
-    h.span.class("size-3.5 rounded-full border-[1.5px] border-dashed border-ink-muted/40"),
     h.span
-      .class("sr-only")
-      .children(
-        machine.connection._tag === "Offline"
-          ? "Not on this machine at the last scan"
-          : "Not on this machine",
-      ),
+      .attr("title", label)
+      .class("size-3.5 rounded-full border-[1.5px] border-dashed border-ink-muted/40"),
+    h.span.class("sr-only").children(label),
   ];
 }
 
@@ -51,6 +53,7 @@ export function RepositoryRow<R>(
     selection: RepositorySelection | null;
     runs: RunsSnapshot;
     sessions: ReturnType<typeof sessionByFolder> | null;
+    compact: boolean;
     pinned: boolean;
     area: MenuArea<typeof Message.Type>;
     drag: GroupDrag | null;
@@ -59,6 +62,8 @@ export function RepositoryRow<R>(
   const { machines, rows, row, repository, selection, runs, pinned, area, drag } = options;
   const dragged = drag?.id === repository.key;
   const host = gitHost(repository.identity);
+  const aliases = rowKeys(repository).slice(1);
+  const previous = formerNames(repository).join(", ");
 
   const identity =
     repository.identity._tag === "Remote"
@@ -92,18 +97,23 @@ export function RepositoryRow<R>(
 
       const next = rows[y];
 
+      if (!next || x < 0 || x > machines.length) {
+        return Message.Navigated({ selection: null });
+      }
+
+      const machine = machines[x - 1]?.id ?? null;
+
+      const session =
+        machine && options.sessions
+          ? latestSession(options.sessions, cellFor(next, machine)?.entries ?? [])
+          : undefined;
+
       return Message.Navigated({
-        selection:
-          next === undefined || x < 0 || x > machines.length
-            ? null
-            : {
-                repository: next.key,
-                machine: machines[x - 1]?.id ?? null,
-              },
+        selection: { repository: next.key, machine, ...(session && { path: session.folder }) },
       });
     };
 
-  function cellButton(column: number) {
+  function cellButton(column: number, path?: string) {
     const target = { repository: repository.key, machine: machines[column - 1]?.id ?? null };
 
     const selected =
@@ -115,9 +125,12 @@ export function RepositoryRow<R>(
         type: "button",
         "data-cell": `${row}:${column}`,
         "data-selection": selectionKey(target),
+        "data-aliases": aliases.length
+          ? aliases.map((key) => selectionKey({ ...target, repository: key })).join(" ")
+          : undefined,
         "aria-current": selected ? "true" : undefined,
       })
-      .on("click", Message.Selected({ selection: target }));
+      .on("click", Message.Selected({ selection: path ? { ...target, path } : target }));
   }
 
   return h.tr
@@ -153,6 +166,11 @@ export function RepositoryRow<R>(
                           "pointer-fine:select-text group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
                         )
                         .children(repository.label),
+                      previous &&
+                        h.span
+                          .class("line-clamp-2 text-xs font-normal wrap-anywhere text-ink-muted")
+                          .attr("title", previous)
+                          .children(`Formerly ${previous}`),
                     ),
                 ),
               h.button
@@ -183,6 +201,10 @@ export function RepositoryRow<R>(
         ),
       machines.map((machine, index) => {
         const cell = cellFor(repository, machine.id);
+
+        const session =
+          cell && options.sessions ? latestSession(options.sessions, cell.entries) : undefined;
+
         const offline = machine.connection._tag === "Offline";
         const background = rowSelected ? "bg-accent-soft" : columnBackground(machine);
 
@@ -192,19 +214,20 @@ export function RepositoryRow<R>(
             `h-px border-b border-line p-0 align-middle ${cell === null || cell.problem === null ? background : "bg-danger-soft"}`,
           )
           .children(
-            cellButton(index + 1)
+            cellButton(index + 1, session?.folder)
               .on("keydown", moveFrom(index + 1), { preventDefault: true })
               .class(
                 `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset aria-[current=true]:focus-visible:ring-4 ${offline ? "opacity-75" : ""}`,
               )
               .children(
                 cell && options.sessions
-                  ? sessionCell(h, options.sessions, cell.entries)
+                  ? sessionCell(h, options.sessions, cell.entries, session)
                   : machineCell(h, {
                       repository,
                       machine,
                       runs,
                       align: "Center",
+                      compact: options.compact,
                       absent: absentMark(h, machine),
                     }),
                 offline && h.span.class("sr-only").children(", last known state, machine offline"),
