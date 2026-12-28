@@ -494,7 +494,7 @@ fn cpu_model() -> String {
         .unwrap_or_else(|| "Unknown".into())
 }
 
-fn uptime_seconds() -> f64 {
+pub fn uptime_seconds() -> f64 {
     if is_mac() {
         let boot = sysctl_number::<libc::timeval>("kern.boottime");
 

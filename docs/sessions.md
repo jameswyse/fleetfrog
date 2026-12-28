@@ -8,7 +8,7 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 ## Find a session
 
-Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by group, project, machine, provider and date.
+Search finds words in titles, messages and tool calls. It looks for the exact phrase first, ignoring case. If nothing matches, it looks for all your words in any order in a single title, message or tool call. Try up to eight words, including one of at least three letters or digits. You can also filter by group, project, machine, provider and date.
 
 To find a command that worked, search a project's sessions for a phrase from the prompt. Open **Last successful command** to see the command and its output in the timeline. FleetFrog skips background commands and calls with no recorded outcome.
 

@@ -5,6 +5,8 @@ import path from "node:path";
 import { expect } from "e2e";
 import { Schema } from "effect";
 
+import { owner } from "../../tools/e2e/environment.ts";
+import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
 import { button, createOwnerTest, testOwner } from "./testOwner.ts";
@@ -223,7 +225,7 @@ testDeletions(
       await button(screen, "Show what changed").click({ timeout: 30_000 });
       await expect(saved.getByText("notes.txt")).toBeVisible();
       expect(existsSync(removableWorktree)).toBe(true);
-      await button(screen, "Approve and remove").click();
+      await button(screen, "Remove worktree").click();
       await expect(screen.getByText("Removed, and its changes are in a new stash")).toBeVisible();
       expect(existsSync(removableWorktree)).toBe(false);
 
@@ -239,7 +241,7 @@ testDeletions(
       await expect(lost.getByText("ignored.txt")).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByText(/It has no remote/)).toBeVisible();
       expect(existsSync(clean)).toBe(true);
-      await button(screen, "Approve and delete").click();
+      await button(screen, "Delete copy").click();
       await expect(screen.getByText("Permanently deleted")).toBeVisible();
       expect(existsSync(clean)).toBe(false);
 
@@ -278,7 +280,7 @@ testDeletions(
         screen.getByRole("region", { name: "Items to delete" }).getByText(/clone-project/),
       ).toBeVisible();
 
-      await button(screen, "Approve and delete").click();
+      await button(screen, "Delete permanently").click();
       await expect(screen.getByText("Permanently deleted")).toBeVisible();
 
       expect(
@@ -324,7 +326,7 @@ testOwner(
       await browser.goto(await ask("UpdateAutomation", revision, { emptyTrashDays: 7 }));
       await expect(screen.getByText("Nothing is old enough to delete yet")).toBeVisible();
       expect((await automation()).current.emptyTrashDays).toBe(null);
-      await button(screen, "Approve and save").click();
+      await button(screen, "Set 7-day retention").click();
       await expect(screen.getByText("The setting is saved")).toBeVisible();
       expect((await automation()).current.emptyTrashDays).toBe(7);
 
@@ -348,7 +350,7 @@ testOwner(
       ).toBeVisible();
 
       expect(await machines()).toEqual(before);
-      await button(screen, "Approve and remove").click();
+      await button(screen, "Remove machine").click();
       await expect(screen.getByText("Removed from FleetFrog", { exact: true })).toBeVisible();
       expect((await machines()).map((entry) => entry.machineId)).not.toContain(machineId);
     } finally {
@@ -412,7 +414,7 @@ testOwner(
         screen.getByRole("heading", { name: /delete the decision .*Use brass/ }),
       ).toBeVisible();
       await expect(screen.getByText(/Use copper/)).toBeVisible();
-      await button(screen, "Approve and delete").click();
+      await button(screen, "Delete record").click();
       await expect(screen.getByText("Permanently deleted", { exact: true })).toBeVisible();
 
       const { records } = Schema.decodeUnknownSync(
@@ -553,6 +555,90 @@ testOwner(
       await expect(frame.getByRole("heading")).toHaveText("Off");
       await expect(button(screen, "Enable scripts")).toBeVisible();
     } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] only the approving browser gets the pairing command once",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "pairing" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "PairMachine",
+          revision,
+          input: {
+            purpose: null,
+            features: { sessions: false, repositories: true },
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await expect(screen.getByText("Pair a machine?")).toBeVisible();
+      await button(screen, "Approve").click();
+      await expect(button(screen, "Copy command")).toBeVisible();
+      await browser.goto(result.link);
+      await expect(screen.getByText("You can check the result in Settings.")).toBeVisible();
+      await expect(button(screen, "Copy command")).not.toBeVisible();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an admin approves OpenID Connect by signing in through the proposed provider",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+    const provider = await startIdentityProvider(owner.email);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "sign-in" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "SetOidcSettings",
+          revision,
+          input: {
+            providerName: "Garden",
+            issuerUrl: provider.issuer,
+            clientId: "fleetfrog-e2e",
+            requiredGroup: null,
+            replaceSecret: true,
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await screen.getByLabel("Client secret", { exact: true }).fill(provider.clientSecret);
+      await button(screen, "Approve and sign in").click();
+      await expect(
+        screen.getByRole("switch", { name: "OpenID Connect", exact: true }),
+      ).toBeChecked();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await provider.close();
       await client.close();
     }
   },

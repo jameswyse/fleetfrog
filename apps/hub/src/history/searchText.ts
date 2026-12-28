@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SearchTimeout } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -19,18 +19,63 @@ export function hasPhrase(sql: SqlClient.SqlClient, body: Statement.Fragment, te
   return sql`${body} collate pg_c_utf8 ilike ${phrasePattern(text)}`;
 }
 
-export function containsText(sql: SqlClient.SqlClient, text: string, event = "e") {
+export type SearchTerms = string | { readonly words: readonly string[]; readonly anchor: string };
+
+export function separateWords(text: string) {
+  const words = [...new Set(text.trim().split(/\s+/u))];
+  const anchor = words.find((word) => hasTrigram.test(word));
+
+  return anchor && words.length >= 2 && words.length <= 8 ? { words, anchor } : undefined;
+}
+
+export const firstTerm = (text: SearchTerms) => (Predicate.isString(text) ? text : text.anchor);
+
+export const searchPage = Effect.fnUntraced(function* <
+  A extends { readonly found: readonly unknown[]; readonly stoppedAfter: unknown },
+  E,
+  R,
+>(
+  text: string,
+  before: string | undefined,
+  find: (terms: SearchTerms, cursor: string | undefined) => Effect.Effect<A, E, R>,
+) {
+  if (before?.endsWith("/words")) {
+    return { ...(yield* find(separateWords(text) ?? text, before)), suffix: "/words" };
+  }
+
+  const exact = yield* find(text, before);
+
+  if (exact.found.length > 0 || (before && !before.endsWith("/pending"))) {
+    return { ...exact, suffix: "" };
+  }
+
+  const terms = separateWords(text);
+
+  if (!terms || exact.stoppedAfter) {
+    return { ...exact, suffix: terms ? "/pending" : "" };
+  }
+
+  return { ...(yield* find(terms, undefined)), suffix: "/words" };
+});
+
+export function hasText(sql: SqlClient.SqlClient, body: Statement.Fragment, text: SearchTerms) {
+  return Predicate.isString(text)
+    ? hasPhrase(sql, body, text)
+    : sql.and(text.words.map((word) => hasPhrase(sql, body, word)));
+}
+
+export function containsText(sql: SqlClient.SqlClient, text: SearchTerms, event = "e") {
   return sql`(${sql(event)}.kind not in ('session','context')
-    and ${hasPhrase(sql, sql`${sql(event)}.body`, text)})`;
+    and ${hasText(sql, sql`${sql(event)}.body`, text)})`;
 }
 
 export function inSessions(
   sql: SqlClient.SqlClient,
   sessions: readonly string[] | Statement.Fragment,
-  text: string,
+  text: SearchTerms,
   event = "e",
 ) {
-  return hasTrigram.test(text)
+  return hasTrigram.test(firstTerm(text))
     ? sql`array[${sql(event)}.session] && ${sessions}::uuid[]`
     : sql`${sql(event)}.session=any(${sessions}::uuid[])`;
 }
