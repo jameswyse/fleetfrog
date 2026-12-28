@@ -379,6 +379,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         disk: "Changed which disk Fleet shows",
         groups: "Changed machine groups",
         repos: "Changed the Repos layout",
+        preferences: "Changed personal preferences",
         tailscale: "Changed which Tailscale devices to ignore",
       })[setting],
     ActionRequested: ({ action }) => `Asked for approval to ${asked(action)}`,

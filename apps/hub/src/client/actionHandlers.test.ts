@@ -59,6 +59,7 @@ test(
       const { tools } = yield* connect(reader.env);
       assert(!tools.some(({ name }) => name === "actions-run"));
       assert.deepEqual((yield* editor.client("Actions", { area: "requests" })).areas, [
+        "confirm-result",
         "library-item",
         "delete-project",
         "delete-record",
@@ -623,6 +624,11 @@ test(
         archiveFolder: "/work/archive",
         repos: false,
       });
+
+      assert.deepEqual(
+        yield* hub.sql`select client_label from hub_events where event_json::json->>'_tag'='MachineFeatureChanged'`,
+        [{ client_label: "Workshop" }],
+      );
 
       const configured = yield* commands.pipe(
         Stream.filter((command) => command._tag === "Configure"),

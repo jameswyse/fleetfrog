@@ -65,7 +65,7 @@ export function statusRow<M>(
   action: View.Children<M, never>[number] = null,
 ) {
   return h.div
-    .class(`-mb-2 ${row}`)
+    .class(text || action ? `-mb-2 ${row}` : "sr-only")
     .children(
       h.p.attrs({ role: "status", id: statusId }).class(`min-w-0 flex-1 ${tone}`).children(text),
       action,

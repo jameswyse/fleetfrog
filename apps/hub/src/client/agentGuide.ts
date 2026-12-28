@@ -49,6 +49,8 @@ Anyone who can open the project can read what you record or report, so leave out
 
 Use \`actions-list\` and \`actions-run\` only for changes the person asked for. For permanent deletion, use \`delete-project\`, \`delete-record\`, \`delete-session\`, \`library-item\` or \`library-version\` with the ID as \`target\`. Give a version number to delete just that version. A problem includes every report of it. A session includes copies and subagents, and the hub stops collecting them. Never copy session text into a request.
 
+For your person's own settings, list \`account\`, \`clients\` or \`preferences\`. Give them the approval link for password changes, client permissions and enabling Library scripts. Only they can approve client access or copy a token. To ask them to confirm a result, list \`confirm-result\` with its record ID as target.
+
 For connections or backups, list \`github\`, \`tailscale\`, \`sandboxes\` or \`backups\`. You can ignore or show an owner or device and move Cloud sandboxes directly. Pass on the approval link for other changes. Before running a backup or reducing retention, tell the person the retention limits. Never ask for credentials or keys. Only the person can enter or see them on the signed-in page. Restore backups on the hub host and change machine permissions on the machine.
 
 1. Call \`actions-list\` to see the areas you can use, then again with an area, such as \`pull\`, \`scanning\` or \`backups\`. Set \`target\` when it asks for one. It returns the current state, the actions with their inputs, and a \`revision\`.

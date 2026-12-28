@@ -475,3 +475,85 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] a new token is available only on the page that issued it",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "clients" }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "CreateToken",
+          revision,
+          input: {
+            label: "Garden planner",
+            projects: "all",
+            settingsWrite: false,
+            fleetActions: false,
+          },
+        }),
+      );
+
+      await browser.goto(result.link);
+      await expect(screen.getByText("Garden planner")).toBeVisible();
+      await expect(screen.getByText("All, including future projects")).toBeVisible();
+      await expect(screen.getByText("Read only")).toBeVisible();
+      await button(screen, "Approve").click();
+      await expect(button(screen, "Copy token")).toBeVisible();
+      await browser.goto(result.link);
+      await expect(screen.getByText("You can check the result in Settings.")).toBeVisible();
+      await expect(button(screen, "Copy token")).not.toBeVisible();
+
+      const state = Schema.decodeUnknownSync(State)(
+        await client.call("actions-list", { area: "requests", target: result.requestId }),
+      );
+
+      expect(state.current[0]?.state).toBe("Done");
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] a client turning off Library scripts stops them on a page that just enabled them",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const file = path.join(fleet.directory, "index.html");
+      writeFileSync(
+        file,
+        '<h1>Off</h1><script>document.querySelector("h1").textContent = "On";</script>',
+      );
+      await browser.goto(fleet.url + "/library");
+      await button(screen, "Save item").first().click();
+      const dialog = screen.getByRole("dialog", { name: "Save item" });
+      await dialog.getByLabel("Choose files").setInputFiles([file]);
+      await dialog.getByRole("textbox", { name: "Title" }).fill("Script check");
+      await dialog.getByRole("button", { name: "Save item", exact: true }).click();
+      await button(screen, "Enable scripts").click();
+      const frame = browser.frameLocator("iframe[title='Script check: index.html']");
+      await expect(frame.getByRole("heading")).toHaveText("On");
+
+      const { revision } = Schema.decodeUnknownSync(Page)(
+        await client.call("actions-list", { area: "preferences" }),
+      );
+
+      await client.call("actions-run", {
+        action: "SetDisplay",
+        revision,
+        input: { libraryScripts: false },
+      });
+      await expect(frame.getByRole("heading")).toHaveText("Off");
+      await expect(button(screen, "Enable scripts")).toBeVisible();
+    } finally {
+      await client.close();
+    }
+  },
+);
