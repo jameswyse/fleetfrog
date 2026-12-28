@@ -9,6 +9,10 @@ testOwner(
     await createProject(screen, "Orchard");
 
     await browser.goto(`${fleet.url}/sessions`);
+    await expect(button(screen, "Search everything")).toHaveAttribute(
+      "aria-keyshortcuts",
+      process.platform === "darwin" ? "Meta+K" : "Control+K",
+    );
     const sessions = screen.getByRole("searchbox", { name: /^Search/ });
     await sessions.fill("zinc");
     await sessions.press("ControlOrMeta+k");
@@ -16,6 +20,8 @@ testOwner(
     const palette = screen.getByRole("dialog", { name: "Search everything" });
     const input = palette.getByRole("combobox", { name: "Search everything" });
     await expect(input).toBeFocused();
+    await input.press("/");
+    await expect(input).toHaveValue("/");
     await input.press("Escape");
     await expect(palette).toBeHidden();
     await expect(sessions).toBeFocused();
