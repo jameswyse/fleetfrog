@@ -41,7 +41,13 @@ const pendingLifetime = Duration.minutes(10);
 const longestPendingCookie = 3200;
 const clockTolerance = Duration.minutes(1);
 
+export interface ProviderApproval {
+  readonly client: string;
+  readonly complete: Effect.Effect<boolean, StorageError>;
+}
+
 interface ProviderSetup {
+  readonly approval?: ProviderApproval | undefined;
   readonly settings: OidcSettings;
   readonly previous: OidcSettings | null;
   readonly enabled: boolean;
@@ -457,6 +463,13 @@ export class OidcSignIn extends Context.Service<
                   own = session.userId;
                 }
 
+                if (setup?.approval && !(yield* setup.approval.complete)) {
+                  return yield* failure(
+                    "Expired",
+                    "The approval request changed or expired. Review it again.",
+                  );
+                }
+
                 const identity = {
                   issuer: config.serverMetadata().issuer,
                   subject: sub,
@@ -552,6 +565,7 @@ export class OidcSignIn extends Context.Service<
                   yield* audit.record(
                     { _tag: "OidcSettingsChanged", fields: setup.fields },
                     yield* audit.person(user.id),
+                    setup.approval?.client,
                   );
                 }
 
@@ -561,6 +575,7 @@ export class OidcSignIn extends Context.Service<
                   yield* audit.record(
                     { _tag: "SignInMethodChanged", method: "provider", enabled: true },
                     yield* audit.person(user.id),
+                    setup?.approval?.client,
                   );
                 }
 

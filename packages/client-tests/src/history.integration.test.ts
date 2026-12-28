@@ -275,6 +275,15 @@ test(
     Effect.gen(function* () {
       const { query, key, text, project } = yield* mcpHistory;
 
+      const words = { text: "blue use" };
+      const link = /at=2&offset=8200&length=4$/u;
+      assert.match((yield* query("sessions-list", words)).structuredContent, {
+        sessions: [{ link, match: { word: "blue" } }],
+      });
+      assert.match((yield* query("sessions-search", words)).structuredContent, {
+        hits: [{ link, word: "blue", offset: 8200 }],
+      });
+
       for (const scope of [{ project }, { session: key.session }]) {
         const search = query("sessions-search", { text, ...scope });
         assert.match((yield* search).structuredContent, {
