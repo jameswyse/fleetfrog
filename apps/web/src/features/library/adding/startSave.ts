@@ -12,7 +12,7 @@ import type {
   LibraryUploadError,
 } from "@fleetfrog/protocol/library/libraryItem";
 
-import type { FileUnreadable, UploadInterrupted } from "./FileUpload.ts";
+import type { FileUnreadable, UploadInterrupted, UploadRefused } from "./FileUpload.ts";
 
 export type SaveRefusal =
   | ClientError
@@ -20,7 +20,8 @@ export type SaveRefusal =
   | LibraryChecksumNeeded
   | LibraryFileTooLarge
   | LibraryUploadError
-  | UploadInterrupted;
+  | UploadInterrupted
+  | UploadRefused;
 
 export const reconnecting = Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 6 }));
 
@@ -62,6 +63,12 @@ export const cancelSave = (api: OwnerClient["Service"], owner: string, save: str
 export function describeRefusal(refusal: SaveRefusal) {
   if (refusal._tag === "LibraryFileTooLarge") {
     return `${refusal.path} is ${formatBytes(refusal.size)}. The maximum upload size is ${formatBytes(refusal.limit)}.`;
+  }
+
+  if (refusal._tag === "UploadRefused") {
+    return refusal.status === 413
+      ? `${refusal.path} is too large for this connection to the hub.`
+      : `The server refused ${refusal.path} (HTTP ${refusal.status}).`;
   }
 
   if (refusal._tag === "LibraryFull") {

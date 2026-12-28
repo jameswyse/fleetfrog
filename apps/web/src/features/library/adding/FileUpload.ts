@@ -9,6 +9,11 @@ export class UploadInterrupted extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("UploadInterrupted", { cause: Schema.Defect() }) {}
 
+export class UploadRefused extends Schema.TaggedError<
+  UploadRefused,
+  { readonly brand: unique symbol }
+>()("UploadRefused", { path: Schema.String, status: Schema.Int, cause: Schema.Defect() }) {}
+
 export class FileUnreadable extends Schema.TaggedError<
   FileUnreadable,
   { readonly brand: unique symbol }
@@ -24,9 +29,16 @@ const whyFailed = ({ path, file }: FileToSend) =>
 
 const decodeRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(LibraryUploadError));
 
-const refusal = (request: XMLHttpRequest) =>
-  decodeRefusal(request.responseText).pipe(
-    Effect.mapError((cause) => new UploadInterrupted({ cause })),
+export const uploadRefusal = (
+  { status, responseText }: Pick<XMLHttpRequest, "status" | "responseText">,
+  path: string,
+) =>
+  decodeRefusal(responseText).pipe(
+    Effect.mapError((cause) =>
+      status >= 400 && status < 500 && status !== 408 && status !== 429
+        ? new UploadRefused({ path, status, cause })
+        : new UploadInterrupted({ cause }),
+    ),
     Effect.flatMap(Effect.fail),
   );
 
@@ -98,7 +110,7 @@ const put = Effect.fnUntraced(function* (toSend: FileToSend, offset: number) {
 
   return yield* Effect.callback<
     "sent" | "restart",
-    FileUnreadable | LibraryUploadError | UploadInterrupted
+    FileUnreadable | LibraryUploadError | UploadInterrupted | UploadRefused
   >((resume) => {
     const { address, onProgress } = toSend;
     const request = new XMLHttpRequest();
@@ -111,7 +123,9 @@ const put = Effect.fnUntraced(function* (toSend: FileToSend, offset: number) {
       if (offset > 0 && request.status === 412) {
         resume(Effect.succeed("restart"));
       } else {
-        resume(request.status === 200 ? Effect.succeed("sent") : refusal(request));
+        resume(
+          request.status === 200 ? Effect.succeed("sent") : uploadRefusal(request, toSend.path),
+        );
       }
     });
     request.addEventListener("error", () => resume(whyFailed(toSend)));

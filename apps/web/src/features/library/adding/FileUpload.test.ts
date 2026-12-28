@@ -4,7 +4,8 @@ import { registerHooks } from "node:module";
 import { Effect } from "effect";
 import { assert, test } from "ubqtest";
 
-import { uploadPart } from "./FileUpload.ts";
+import { uploadPart, uploadRefusal } from "./FileUpload.ts";
+import { describeRefusal, mayPass } from "./startSave.ts";
 
 const path = "recording.bin";
 const prefix = new Uint8Array(3 * 1024 * 1024 + 7).fill(42);
@@ -55,4 +56,24 @@ test("the dashboard recomputes the proof for a changed file and drops it for a f
   assert.equal(whole.headers.has("Upload-Prefix-SHA256"), false);
   assert.equal(whole.headers.has("Upload-Offset"), false);
   assert.equal(whole.body, changed);
+});
+
+test("a proxy refusing a file stops the upload, but temporary errors still retry", async () => {
+  const refused = (status: number, responseText = "<html>Request rejected</html>") =>
+    Effect.runPromise(Effect.flip(uploadRefusal({ status, responseText }, path)));
+
+  const tooLarge = await refused(413);
+  assert.equal(mayPass(tooLarge), false);
+  assert.equal(
+    describeRefusal(tooLarge),
+    "recording.bin is too large for this connection to the hub.",
+  );
+  assert.equal(mayPass(await refused(403)), false);
+
+  for (const status of [408, 429, 500, 502, 503, 504, 599]) {
+    assert.equal(mayPass(await refused(status)), true);
+  }
+
+  assert.equal((await refused(410, '{"_tag":"LibraryUploadClosed"}'))._tag, "LibraryUploadClosed");
+  assert.equal((await refused(507, '{"_tag":"LibraryFull"}'))._tag, "LibraryFull");
 });
