@@ -1,6 +1,6 @@
 # fleetfrog.dev
 
-The FleetFrog website: one static page, and a page for addresses that don't exist. Vite builds it with Tailwind, and a little TypeScript draws the pond behind the hero and runs the copy buttons.
+The FleetFrog website: one static page, and a page for addresses that don't exist. Vite builds it with Tailwind, and a little TypeScript draws the pond behind the hero.
 
 ```sh
 pnpm --filter @fleetfrog/site dev

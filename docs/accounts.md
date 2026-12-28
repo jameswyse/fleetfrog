@@ -28,8 +28,8 @@ People get an account the first time they sign in. If they already have one with
 
 You can also set two groups, which FleetFrog reads from the `groups` claim:
 
-- **Admin group**: its members are admins, and everyone else is a user.
-- **Sign-in group**: only its members can sign in.
+- **Admin group**: when people sign in through the provider, members become admins and everyone else becomes a user.
+- **Sign-in group**: only its members can sign in through the provider.
 
 You can change the name and groups without entering the client secret again. If you change the issuer URL or client ID, enter the secret for that client.
 
@@ -54,9 +54,9 @@ FLEETFROG_AUTH_MODE: none
 FLEETFROG_ALLOWED_HOSTS: fleetfrog.example.com
 ```
 
-List the names you open the dashboard with, separated by commas. The hub then refuses any other name, so other websites can't use it through your browser. Its IP address always works.
+List the names you open the dashboard with, separated by commas. The hub then refuses other names so other websites can't use it through your browser. `localhost` and IP addresses always work.
 
-Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them. You also can't set up [automatic bucket backups](backups.md#back-up-to-a-bucket-automatically), so [back up with a command](backups.md#back-up).
+Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it holds plan limits, has collected sessions or someone has written to Projects or the Library through the dashboard. You also can't set up [automatic bucket backups](backups.md#back-up-to-a-bucket-automatically), so [back up with a command](backups.md#back-up).
 
 ## Profile pictures
 

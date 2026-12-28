@@ -14,7 +14,7 @@ Compare failures within one provider. A search with no matches can count as a fa
 
 Model times include tools. Compare similar work, since a longer task can make a model look slower. Cost per prompt uses [estimated API prices](usage.md) and only includes prompts with complete usage for one model.
 
-To find skills worth shortening, sort by total text. Filter by provider or machine if different skills share a name. Size changes compare the first and latest measured loads. Open a repeat to see why the agent read the skill again. The original load can predate the selected period.
+To find skills worth shortening, sort by total text. Filter by provider or machine if different skills share a name. Size changes compare the first and latest full loads when all full loads come from one provider. Open a repeat to see why the agent read the skill again. The original load can predate the selected period.
 
 Logs can omit skill loads or include extra text around the instructions. A change in size alone can't tell you whether the file changed. A missing skill may still be installed and in use.
 
