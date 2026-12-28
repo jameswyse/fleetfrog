@@ -16,7 +16,6 @@ import {
   BatchId,
   type RunState,
 } from "@fleetfrog/protocol/domain/activity";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
 import { describeOutcome } from "../../actions/actionCopy.ts";
@@ -28,7 +27,7 @@ import { inspectCheckout } from "../../cleanup/InspectCheckout.ts";
 import { BatchCancellation, RunCancellation } from "../../settings/auditLog/CancelButton.ts";
 import { LiveBatch } from "../../settings/auditLog/liveActivity.ts";
 import { fileSize } from "../folderSize.ts";
-import { Choice, reviewRun } from "./selection.ts";
+import { Choice, Completed, reviewRun } from "./selection.ts";
 
 const choices = Schema.Array(Choice);
 const inspections = Schema.Array(Schema.NullOr(InspectionResult));
@@ -108,31 +107,25 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
 });
 
-export const Completed = Schema.Struct({
-  machineId: MachineId,
-  path: Schema.String,
-  builds: Schema.Boolean,
-});
-export type Completed = typeof Completed.Type;
-
 export const reviewClosed = {
   submitted: Schema.Boolean,
   completed: Schema.Array(Completed),
   watch: Schema.NullOr(BatchId),
 };
 
-function successes(detail: BatchDetail) {
-  return detail.runs.flatMap(({ run }) =>
-    run.state._tag === "Finished" && run.state.outcome._tag === "Succeeded"
-      ? [
-          {
-            machineId: run.machineId,
-            path: run.path,
-            builds: run.request._tag === "ClearRebuildable",
-          },
-        ]
-      : [],
+const folderKey = ({ machineId, path }: Pick<Choice, "machineId" | "path">) =>
+  JSON.stringify([machineId, path]);
+
+function successes(detail: BatchDetail, items: readonly Completed[]) {
+  const paths = new Set(
+    detail.runs.flatMap(({ run }) =>
+      run.state._tag === "Finished" && run.state.outcome._tag === "Succeeded"
+        ? [folderKey(run)]
+        : [],
+    ),
   );
+
+  return items.filter((item) => paths.has(folderKey(item)));
 }
 
 export function settled(batch: Pick<ActionBatch, "finishedAt" | "counts">) {
@@ -150,7 +143,7 @@ export function awaitSubmission<A, E, R>(detail: Stream.Stream<A, E, R>) {
 }
 
 export class FollowCleanup extends Command.Service<FollowCleanup>()("web/FollowCleanup", {
-  args: { batchId: BatchId },
+  args: { batchId: BatchId, items: Schema.Array(Completed) },
   group: ["batchId"],
   success: Schema.Array(Completed),
   stream: true,
@@ -158,14 +151,15 @@ export class FollowCleanup extends Command.Service<FollowCleanup>()("web/FollowC
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) => (input) =>
-        hub
-          .watch((client) => awaitSubmission(client.WatchBatch(input)))
-          .pipe(
-            Stream.filter((result) => result._tag === "Ready"),
-            Stream.takeUntil(({ value }) => settled(value.batch)),
-            Stream.map(({ value }) => successes(value)),
-          ),
+      (hub) =>
+        ({ batchId, items }) =>
+          hub
+            .watch((client) => awaitSubmission(client.WatchBatch({ batchId })))
+            .pipe(
+              Stream.filter((result) => result._tag === "Ready"),
+              Stream.takeUntil(({ value }) => settled(value.batch)),
+              Stream.map(({ value }) => successes(value, items)),
+            ),
     ),
   );
 }
@@ -184,9 +178,6 @@ function reviewed(items: readonly Choice[], results: (typeof Model.Type)["result
     run: reviewRun(item, results?.[index] ?? undefined),
   }));
 }
-
-const folderKey = ({ machineId, path }: Pick<Choice, "machineId" | "path">) =>
-  JSON.stringify([machineId, path]);
 
 export function completedRow(state: RunState | undefined) {
   if (!state) {
@@ -268,7 +259,7 @@ export const ReviewRemoval = Html.component({
         return $.emit(
           Events.Closed({
             submitted,
-            completed: batch ? successes(batch) : [],
+            completed: batch ? successes(batch, $.props.items) : [],
             watch: submitted && (!batch || !settled(batch.batch)) ? $.model.batchId : null,
           }),
         );

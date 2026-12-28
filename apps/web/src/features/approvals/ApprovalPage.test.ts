@@ -1311,4 +1311,19 @@ test("one approval names each build folder, the estimated space and the permanen
 
   assert(partly.query(title("Cleared build files in 1 of 2 copies")));
   assert(!seen(partly, "Trash"));
+  assert(!seen(partly, "Some build files may already be gone."));
+
+  for (const [outcome, reason] of [
+    [ActionOutcome.cases.Interrupted.make({}), "The agent disconnected"],
+    [ActionOutcome.cases.Failed.make({ message: "Permission denied" }), "Permission denied"],
+    [ActionOutcome.cases.Cancelled.make({}), "Cancelled"],
+  ] as const) {
+    const uncertain = open(
+      Approval.cases.Finished.make({ ...finished(outcome), ...about, done: 1 }),
+    );
+
+    assert(uncertain.query(title("Cleared build files in 1 of 2 copies")));
+    assert(seen(uncertain, "Some build files may already be gone."));
+    assert(seen(uncertain, reason));
+  }
 });

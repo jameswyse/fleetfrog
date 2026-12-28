@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
 import { Hub } from "#/rpc/Hub.ts";
@@ -11,12 +11,11 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { fileSize } from "../folderSize.ts";
+import { Completed } from "./selection.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
-
-import type { Completed } from "./ReviewRemoval.ts";
 
 export class MeasureCopies extends Command.Service<MeasureCopies>()("web/MeasureCopies", {
   args: { machineId: MachineId },
@@ -43,18 +42,67 @@ export const Scan = Schema.Struct({
   elapsed: Schema.Int,
   result: Schema.NullOr(CopyScan),
   skipped: Schema.Array(Schema.String),
+  cleared: Schema.optionalKey(Schema.Array(Completed)),
 });
 export type Scan = typeof Scan.Type;
 
+function applyCleanup(
+  result: Extract<CopyScan, { _tag: "Measured" }>,
+  completed: readonly Completed[],
+) {
+  const paths = new Map(completed.map((item) => [item.path, item]));
+
+  const checkouts = result.checkouts.flatMap((use) => {
+    const done = paths.get(use.path);
+
+    if (!done || done.target.folderId !== use.cleanup?.folderId) {
+      return [use];
+    }
+
+    if (done.folders.length === 0) {
+      return [];
+    }
+
+    const stamps = new Map(done.folders.map((folder) => [folder.path, folder.stamp]));
+
+    if (
+      !use.rebuildableFolders?.length ||
+      use.rebuildableFolders.some((folder) => stamps.get(folder.path) !== folder.stamp)
+    ) {
+      return [use];
+    }
+
+    const cleared = {
+      ...use,
+      bytes: Math.max(0, use.bytes - use.rebuildableBytes),
+      privateBytes: Math.max(
+        0,
+        (use.privateBytes ?? use.bytes) - (use.privateRebuildableBytes ?? use.rebuildableBytes),
+      ),
+      rebuildableBytes: 0,
+      privateRebuildableBytes: 0,
+      rebuildableFolders: [],
+    };
+
+    if (use.cleanup.buildStamp) {
+      delete cleared.cleanup;
+    }
+
+    return [cleared];
+  });
+
+  return { ...result, checkouts };
+}
+
 export function finishedScan(scan: Scan, result: CopyScan, fleet: Fleet | null): Scan {
-  if (result._tag === "Failed" || !fleet) {
+  if (result._tag === "Failed") {
     return { ...scan, result };
   }
 
   const paths = new Set(result.checkouts.map((use) => use.path));
   const skipped: string[] = [];
 
-  for (const { checkouts } of fleet.repositories) {
+  for (const { checkouts } of fleet?.repositories ?? []) {
     for (const { machineId, checkout } of checkouts) {
       if (
         machineId === result.machineId &&
@@ -68,61 +116,31 @@ export function finishedScan(scan: Scan, result: CopyScan, fleet: Fleet | null):
     }
   }
 
-  return { ...scan, result, skipped };
+  return {
+    machineId: scan.machineId,
+    elapsed: scan.elapsed,
+    result: scan.cleared ? applyCleanup(result, scan.cleared) : result,
+    skipped,
+  };
 }
 
-export function afterCleanup(
-  scans: readonly Scan[],
-  completed: readonly Completed[],
-  measured?: Readonly<Record<string, number>>,
-) {
+export function afterCleanup(scans: readonly Scan[], completed: readonly Completed[]) {
   const byMachine = Map.groupBy(completed, (item) => item.machineId);
 
   return scans.map((scan) => {
-    const { result } = scan;
     const removed = byMachine.get(scan.machineId);
 
-    if (
-      result?._tag !== "Measured" ||
-      !removed ||
-      (measured && measured[scan.machineId] !== DateTime.toEpochMillis(result.measuredAt))
-    ) {
+    if (!removed || scan.result?._tag === "Failed") {
       return scan;
     }
 
-    const paths = new Map(removed.map((item) => [item.path, item]));
+    if (!scan.result) {
+      const paths = new Map([...(scan.cleared ?? []), ...removed].map((item) => [item.path, item]));
 
-    const checkouts = result.checkouts.flatMap((use) => {
-      const done = paths.get(use.path);
+      return { ...scan, cleared: Array.from(paths.values()) };
+    }
 
-      if (!done) {
-        return [use];
-      }
-
-      if (!done.builds) {
-        return [];
-      }
-
-      const cleared = {
-        ...use,
-        bytes: Math.max(0, use.bytes - use.rebuildableBytes),
-        privateBytes: Math.max(
-          0,
-          (use.privateBytes ?? use.bytes) - (use.privateRebuildableBytes ?? use.rebuildableBytes),
-        ),
-        rebuildableBytes: 0,
-        privateRebuildableBytes: 0,
-        rebuildableFolders: [],
-      };
-
-      if (use.cleanup?.buildStamp) {
-        delete cleared.cleanup;
-      }
-
-      return [cleared];
-    });
-
-    return { ...scan, result: { ...result, checkouts } };
+    return { ...scan, result: applyCleanup(scan.result, removed) };
   });
 }
 
