@@ -6,7 +6,7 @@ import { expect } from "e2e";
 
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot } from "./testFleet.ts";
+import { actionResult, fleetSnapshot } from "./testFleet.ts";
 
 test("[deterministic] clean up worktrees created after the daily disk measurement", async ({
   app,
@@ -99,6 +99,12 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
 
   await screen.getByRole("button", { name: "Clear build files" }).click();
   await screen.getByText(main, { exact: true }).click();
+  const result = actionResult(screen, "Clean up folders on E2E machine");
+
+  if (await result.isVisible()) {
+    await result.getByRole("button", { name: "Dismiss", exact: true }).click();
+  }
+
   await screen.getByRole("button", { name: "Review 1 folder", exact: true }).click();
   await screen.getByRole("button", { name: "Delete 1 build folder", exact: true }).click();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();
