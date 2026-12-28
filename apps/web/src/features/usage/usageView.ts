@@ -27,13 +27,6 @@ export const filterNames = [
 ] as const satisfies ReadonlyArray<keyof UsageFilters>;
 export type FilterName = (typeof filterNames)[number];
 
-const rangeDays = {
-  today: 1,
-  week: 7,
-  month: 30,
-  quarter: 90,
-} satisfies Record<UsageRange, number>;
-
 export const isUsageDay = Schema.is(UsageDay);
 
 export interface UsageDays {
@@ -45,9 +38,7 @@ export function chosenDays({ from, to }: Partial<UsageDays>) {
   return isUsageDay(from) && isUsageDay(to) && from <= to ? { from, to } : null;
 }
 
-export function daysIn(range: UsageRange, today: string): UsageDays {
-  return { from: addDays(today, 1 - rangeDays[range]), to: today };
-}
+export { daysIn } from "@fleetfrog/protocol/domain/preferences";
 
 export const defaultMeasure = "cost";
 

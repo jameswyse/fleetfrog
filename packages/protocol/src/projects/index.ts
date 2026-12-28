@@ -21,6 +21,7 @@ export {
   ClosedAs,
   OpenProblems,
   ProblemClosing,
+  ProblemMerge,
   problemLimits,
   ProblemReport,
   ProjectProblem,

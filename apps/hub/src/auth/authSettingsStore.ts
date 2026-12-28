@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, Schema, Stream, Struct, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { AuthSettings, defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
@@ -6,6 +6,7 @@ import { AuthSettings, defaultAuthSettings } from "@fleetfrog/protocol/domain/us
 import { HubConfig } from "../hubConfig.ts";
 import { InvalidHubSetup } from "../invalidHubSetup.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { reloadSettings } from "../settings/storedSettings.ts";
 
 import type { AuthSettingsView, SignInSwitches } from "@fleetfrog/protocol/domain/user";
 
@@ -90,21 +91,21 @@ export class AuthSettingsStore extends Context.Service<
         <A, R, E>(
           change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
         ) =>
-          SubscriptionRef.modifySomeEffect(settings, () =>
-            Effect.gen(function* () {
-              yield* sql`lock table settings, users in share row exclusive mode`;
-              const latest = yield* current;
-              const [result, next] = yield* change(latest);
+          Effect.gen(function* () {
+            yield* sql`lock table settings, users in share row exclusive mode`;
+            const latest = yield* current;
+            const [result, next] = yield* change(latest);
 
-              if (next === latest) {
-                return [result, Option.none()] as const;
-              }
+            if (next === latest) {
+              return result;
+            }
 
-              yield* save(next);
+            yield* save(next);
 
-              return [result, Option.some(next)] as const;
-            }).pipe(sql.withTransaction),
-          ).pipe(Effect.uninterruptible),
+            yield* sql.afterCommit(reloadSettings(settings, current));
+
+            return result;
+          }).pipe(sql.withTransaction, Effect.uninterruptible),
       );
 
       const modify = <A>(change: (current: AuthSettings) => readonly [A, AuthSettings]) =>

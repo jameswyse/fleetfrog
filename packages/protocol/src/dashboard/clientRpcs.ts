@@ -28,7 +28,8 @@ import {
 import {
   InsightOverview,
   InsightSection,
-  InsightsRead,
+  InsightRequest,
+  StoredInsights,
   InsightsReport,
   SkillInsights,
 } from "../domain/insights.ts";
@@ -77,6 +78,7 @@ import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import {
   OpenProblems,
   ProblemClosing,
+  ProblemMerge,
   ProblemReport,
   ProjectProblem,
   RankedProblems,
@@ -216,7 +218,10 @@ export const ProjectRpcs = RpcGroup.make(
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("DeleteRecord", {
-    payload: RecordTarget.fields,
+    payload: {
+      ...RecordTarget.fields,
+      merged: Schema.optionalKey(Schema.Array(RecordTarget.fields.recordId)),
+    },
     success: RecordTarget,
     error: changeError,
   }).annotate(Changes, ["saves"]),
@@ -228,6 +233,16 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("CloseProblem", {
     payload: ProblemClosing,
     success: RecordReceipt,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("MergeProblems", {
+    payload: ProblemMerge,
+    success: ProblemMerge,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("SeparateProblem", {
+    payload: ProblemMerge,
+    success: ProblemMerge,
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("ReadProblems", {
@@ -414,12 +429,16 @@ export const HistoryRpcs = RpcGroup.make(
     payload: UsageRead.fields,
     success: UsageReport,
   }),
-  Rpc.make("InsightOverview", { payload: InsightsRead.fields, success: InsightOverview }),
+  Rpc.make("StoredInsights", {
+    payload: { ...InsightRequest, tab: Schema.optionalKey(InsightSection) },
+    success: StoredInsights,
+  }),
+  Rpc.make("InsightOverview", { payload: InsightRequest, success: InsightOverview }),
   Rpc.make("Insights", {
-    payload: { ...InsightsRead.fields, section: Schema.optionalKey(InsightSection) },
+    payload: { ...InsightRequest, section: Schema.optionalKey(InsightSection) },
     success: InsightsReport,
   }),
-  Rpc.make("SkillInsights", { payload: InsightsRead.fields, success: SkillInsights }),
+  Rpc.make("SkillInsights", { payload: InsightRequest, success: SkillInsights }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
   Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),

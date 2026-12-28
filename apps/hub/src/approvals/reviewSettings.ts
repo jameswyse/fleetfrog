@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { Effect, Schema, Struct, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { AdminSetting } from "@fleetfrog/protocol/dashboard/adminSettings";
 import { SettingRejected, type ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 import { RequestedSetting, PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { sandboxProviderNames, SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
@@ -15,7 +16,9 @@ import { GithubStore } from "../github/githubStore.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 import { TailscaleStore } from "../tailscale/tailscaleStore.ts";
+import { adminSettings } from "./adminSettings.ts";
 import { clientHint, personalSettings } from "./personalSettings.ts";
+import { showUnseen } from "./untrustedText.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -47,6 +50,7 @@ export const reviewSettings = Effect.gen(function* () {
       .update(JSON.stringify([area, value]))
       .digest("hex");
 
+  const admin = (yield* adminSettings)(privateRevision);
   const personal = (yield* personalSettings)(privateRevision);
   const github = yield* GithubStore;
   const tailscale = yield* TailscaleStore;
@@ -113,6 +117,25 @@ export const reviewSettings = Effect.gen(function* () {
         changedSinceAsked: !seen.has(facts),
       }),
     });
+
+    if (Schema.is(AdminSetting)(change)) {
+      const found = yield* admin.inspect(ownerId, change, lock);
+      const { user } = found.values;
+      const requesterHint = clientHint(yield* listGrants(ownerId), requester);
+
+      return result(
+        found.name,
+        found.target,
+        privateRevision("admin", [found.facts, requesterHint]),
+        {
+          ...found.values,
+          ...(user && { user: { ...user, displayName: showUnseen(user.displayName) } }),
+          ...(requesterHint && { requesterHint }),
+        },
+        found.problem,
+        found.revision,
+      );
+    }
 
     if (Schema.is(PersonalSetting)(change)) {
       const found = yield* personal.inspect(ownerId, change, lock);
@@ -256,5 +279,5 @@ export const reviewSettings = Effect.gen(function* () {
     }
   });
 
-  return { personal, inspect, sandboxState, backupState, privateRevision };
+  return { admin, personal, inspect, sandboxState, backupState, privateRevision };
 });

@@ -61,6 +61,35 @@ test(
         fahrenheit: true,
       });
 
+      const admin = yield* grant(owner, "read");
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: admin.id,
+        revision: 1,
+        projects: "all",
+        historyRead: false,
+        settingsWrite: true,
+        label: "Workshop admin",
+      });
+
+      yield* spawner.string(
+        cliProcess(["settings", "set", "sign-in", "disable-gravatar=true", "--yes"], {
+          env: admin.env,
+        }),
+      );
+
+      for (const [area, ...fields] of [
+        ["users", "email=ivy@example.test", "display-name=Ivy", "set-password=true"],
+        ["sign-in", "enable-gravatar=true"],
+        ["pairing", "purpose=null", 'features={"sessions":true,"repositories":true}'],
+      ] as const) {
+        const result = yield* spawner.string(
+          cliProcess(["settings", "set", area, ...fields, "--yes"], { env: admin.env }),
+        );
+
+        assert(result.includes("/approve/"), area);
+      }
+
       const editor = yield* grant(owner, "edit");
       const projectId = randomUUID();
       yield* editor.client("Create", { projectId, name: "Orchard", commandId: randomUUID() });

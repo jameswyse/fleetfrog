@@ -20,12 +20,13 @@ import { readFailedCalls } from "./activity/readFailedCalls.ts";
 import { readEditedFiles } from "./edits/readEditedFiles.ts";
 import { readInsightOverview } from "./insights/readInsightOverview.ts";
 import {
-  readInsightFilters,
+  readInsightSection,
   readToolInsights,
   readTurnInsights,
   insightsReport,
 } from "./insights/readInsights.ts";
 import { readSkillInsights } from "./insights/readSkillInsights.ts";
+import { makeInsightRefresh, readStoredInsights } from "./insights/storedInsights.ts";
 import {
   readLastSuccessfulCommand,
   readRecentSessions,
@@ -129,6 +130,10 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
         )
         .pipe(rpcStorage);
 
+    const overview = yield* makeInsightRefresh(readInsightOverview);
+    const skills = yield* makeInsightRefresh(readSkillInsights);
+    const sectionReport = yield* makeInsightRefresh(readInsightSection);
+
     return HistoryRpcs.of({
       Sessions: (input) => read((reader) => readSessions(reader, input)),
       LastSuccessfulCommand: (input) => read((reader) => readLastSuccessfulCommand(reader, input)),
@@ -152,39 +157,52 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
 
         return withPullRequests(report, yield* readableRepositories);
       }),
-      InsightOverview: (input) =>
-        knownTimeZone(input.timeZone).pipe(
-          Effect.flatMap((timeZone) =>
-            readSnapshot((reader) => readInsightOverview(reader, { ...input, timeZone })),
-          ),
-        ),
-      Insights: Effect.fnUntraced(function* ({ section, ...input }) {
+      StoredInsights: Effect.fnUntraced(function* ({ tab, ...input }) {
         const timeZone = yield* knownTimeZone(input.timeZone);
-        const scope = { ...input, timeZone };
 
-        return insightsReport(
-          yield* Effect.all(
-            {
-              tools:
-                section === undefined || section === "tools"
-                  ? read((reader) => readToolInsights(reader, scope))
-                  : Effect.succeed({ tools: [], modelChoices: [] }),
-              turns: read((reader) =>
-                section === undefined || section === "turns"
-                  ? readTurnInsights(reader, scope)
-                  : readInsightFilters(reader, scope, section === "skills"),
-              ),
-            },
-            { concurrency: 2 },
-          ),
+        return yield* sql
+          .withTransaction(readStoredInsights({ ...input, timeZone }, tab))
+          .pipe(rpcStorage);
+      }),
+      InsightOverview: Effect.fnUntraced(function* (input) {
+        const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
+
+        return yield* overview(
+          scope,
+          "overview",
+          readSnapshot((reader) => readInsightOverview(reader, scope)),
         );
       }),
-      SkillInsights: (input) =>
-        knownTimeZone(input.timeZone).pipe(
-          Effect.flatMap((timeZone) =>
-            read((reader) => readSkillInsights(reader, { ...input, timeZone })),
-          ),
-        ),
+      Insights: Effect.fnUntraced(function* ({ section, ...input }) {
+        const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
+
+        if (section === undefined) {
+          return yield* Effect.all(
+            {
+              tools: read((reader) => readToolInsights(reader, scope)),
+              turns: read((reader) => readTurnInsights(reader, scope)),
+            },
+            { concurrency: 2 },
+          ).pipe(Effect.map(insightsReport));
+        }
+
+        const part = section === "skills" ? "filters" : section;
+
+        return yield* sectionReport(
+          scope,
+          part,
+          read((reader) => readInsightSection(reader, scope, part)),
+        );
+      }),
+      SkillInsights: Effect.fnUntraced(function* (input) {
+        const scope = { ...input, timeZone: yield* knownTimeZone(input.timeZone) };
+
+        return yield* skills(
+          scope,
+          "skills",
+          read((reader) => readSkillInsights(reader, scope)),
+        );
+      }),
       Activity: (input) =>
         knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) =>

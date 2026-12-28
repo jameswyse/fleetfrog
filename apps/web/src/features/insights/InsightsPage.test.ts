@@ -59,15 +59,19 @@ const report = {
   previous: { time: [], models: [], tools: [{ ...common, failed: 0 }] },
 } as const;
 
-test("a new filter keeps results in place while loading, but a refusal clears them", () => {
+test("a live refresh keeps matching results in place, but a refusal clears them", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
     route: AppRoute.Insights({ search: { tab: "tools", model: "orchard" } }),
   });
 
-  page.loaded("insights", report, { waiting: true });
+  page.loaded(
+    "insights",
+    { ...report, scope: { ...report.scope, model: "orchard" } },
+    { waiting: true },
+  );
   assert(page.query(Locator.text("Read")));
-  assert(page.query(Locator.attr("aria-busy", "true")));
+  assert(page.query(Locator.text("Refreshing insights")));
   page.loadFailed("insights", new Denied());
   assert.equal(page.query(Locator.text("Read")), undefined);
   page
@@ -199,11 +203,38 @@ const addedCopy = {
   sources: [{ agent: "claude-code", machine: null, loads: 0 }],
 } as const;
 
+test("empty Skills waits for the session count and offers a retry if it fails", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: { tab: "skills" } }),
+  }).loaded("skills", { from: report.from, to: report.to, scope: report.scope, skills: [] });
+
+  const empty = Locator.text("No skill loads in this period. Try a longer date range.");
+  assert.equal(page.query(empty), undefined);
+  assert(page.query(Locator.attr("data-loading", "pane")));
+
+  page.loadFailed("insights", new StorageUnavailable());
+  assert.equal(page.query(empty), undefined);
+  page
+    .keepPending("fleet")
+    .keepPending("projects")
+    .keepPending("day")
+    .keepPending("stored")
+    .expectMount(keepTabInView({ current: "Skills" }))
+    .childEmit(LoadFailed, "failure", { _tag: "Retried" })
+    .keepPending(refreshInsights);
+
+  page.loaded("insights", report);
+  assert(page.query(Locator.text("Insights will appear as sessions are read.")));
+  page.loaded("insights", { ...report, uncounted: 0 });
+  assert(page.query(empty));
+});
+
 test("Skills only shows matching results and a partial total never stands in for the average", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
     route: AppRoute.Insights({ search: { tab: "skills" } }),
-  }).loaded("insights", report);
+  });
 
   const skill = {
     skill: "prune",
@@ -226,6 +257,9 @@ test("Skills only shows matching results and a partial total never stands in for
 
   assert.equal(page.query(Locator.text("Read")), undefined);
   const result = { from: report.from, to: report.to, scope: report.scope, skills: [skill] };
+  page.loaded("stored", result);
+  assert(page.query(Locator.text("prune")));
+  page.loaded("insights", report);
   page.loaded("skills", result);
   assert(page.query(Locator.text("prune")));
   assert(page.query(Locator.text("5 of 7 measured")));
@@ -278,7 +312,7 @@ test("Skills only shows matching results and a partial total never stands in for
   page.loaded("skills", { ...result, scope: { ...report.scope, model: "other" } });
   assert.equal(page.query(Locator.text("prune")), undefined);
   page.loadFailed("insights", new StorageUnavailable());
-  assert.equal(page.query(Locator.text("Loading skills…")), undefined);
+  assert.equal(page.query(Locator.attr("data-loading", "pane")), undefined);
   page.loaded("insights", report);
   page.loaded("skills", result);
   page.loadFailed("skills", new Denied());
@@ -486,7 +520,24 @@ test("empty results preserve the report links and have no API cost estimate", ()
   const current = { sessions: 0, tokens: 0, worked: 0, cost: null, unpriced: 0 };
   const empty = { ...report, uncounted: 0, current: { time: [], tools: [], models: [] } };
 
-  const page = HtmlScene.start(InsightsView, { owner: "tester", route: AppRoute.Insights() })
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights(),
+  }).loaded("stored", {
+    from: report.from,
+    to: report.to,
+    scope: report.scope,
+    overview: { ...overview, current },
+    turns: empty,
+    tools: empty,
+    skills: [],
+  });
+
+  assert.equal(
+    page.query(Locator.text("No activity in this period. Try a longer date range.")),
+    undefined,
+  );
+  page
     .loaded("overview", { ...overview, current })
     .loaded("insights", empty)
     .loaded("skills", { ...report, skills: [] })
@@ -523,7 +574,7 @@ test("the Skills preview shows an empty message for the current successful perio
   assert(page.query(HtmlLocator.role("button", { name: "Try again" })));
   page.loaded("skills", result);
   page.props({ owner: "tester", route: AppRoute.Insights() });
-  assert(page.query(card("Loading…")));
+  assert(page.query(Locator.attr("data-loading", "pane")));
   page.loadFailed("skills", new StorageUnavailable());
   assert(page.query(card("Preview unavailable")));
 });
@@ -573,4 +624,59 @@ test("the Turns preview has its comparison period before other Overview reports 
   });
 
   assert.equal(tip(page.view, "2s · ↑ 100% · Codex")?.hint, "1s in the previous 30 days");
+});
+
+test("stored tools survive a failed refresh, give way to live results and clear on refusal", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: { tab: "tools" } }),
+  });
+
+  assert(page.query(Locator.attr("data-loading", "pane")));
+  page.loaded("stored", { from: report.from, to: report.to, scope: report.scope, tools: report });
+  assert(page.query(Locator.text("Read")));
+  assert(page.query(Locator.text("Refreshing insights")));
+  page.loadFailed("insights", new StorageUnavailable());
+  assert(page.query(Locator.text("Read")));
+  assert(page.query(Locator.text("Couldn’t refresh insights.")));
+  page.loaded("insights", {
+    ...report,
+    current: { ...report.current, tools: [{ ...common, tool: "Write" }] },
+  });
+  page.loadFailed("stored", new StorageUnavailable());
+  assert.equal(page.query(Locator.text("Couldn’t refresh insights.")), undefined);
+  assert(page.query(Locator.text("Write")));
+  assert.equal(page.query(Locator.text("Read")), undefined);
+  assert.equal(page.query(Locator.text("Refreshing insights")), undefined);
+  page.loadFailed("insights", new Denied());
+  assert.equal(page.query(Locator.text("Write")), undefined);
+  assert.equal(page.query(Locator.text("Read")), undefined);
+});
+
+test("the first overview has a loading state and its stored parts share one refresh indicator", () => {
+  const page = HtmlScene.start(InsightsView, { owner: "tester", route: AppRoute.Insights() });
+  assert(page.query(Locator.attr("data-loading", "pane")));
+  page.loaded("stored", {
+    from: report.from,
+    to: report.to,
+    scope: report.scope,
+    overview,
+    tools: report,
+    turns: report,
+    skills: [],
+  });
+  assert.equal(page.all(Locator.text("Refreshing insights")).length, 1);
+  assert(page.query(Locator.text("Tool calls")));
+  assert.equal(page.query(Locator.attr("data-loading", "pane")), undefined);
+});
+
+test("switching periods hides the previous dates, links and figures until matching results arrive", () => {
+  const page = HtmlScene.start(InsightsView, { owner: "tester", route: AppRoute.Insights() })
+    .loaded("overview", overview)
+    .loaded("tools", report);
+
+  page.props({ owner: "tester", route: AppRoute.Insights({ search: { range: "today" } }) });
+  assert(page.query(Locator.attr("data-loading", "pane")));
+  assert.equal(page.query(Locator.text("Tool calls")), undefined);
+  assert.equal(page.query(HtmlLocator.role("link", { name: "Usage" })), undefined);
 });
