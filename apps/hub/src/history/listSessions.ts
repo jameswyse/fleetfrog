@@ -1,4 +1,4 @@
-import { Effect, Order, Schema, Struct } from "effect";
+import { Effect, Order, Predicate, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -35,7 +35,17 @@ import {
 } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
-import { hasPhrase, matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
+import {
+  firstTerm,
+  separateWords,
+  searchPage,
+  type SearchTerms,
+  hasText,
+  matchedText,
+  planForValues,
+  runSearch,
+  withoutWorkers,
+} from "./searchText.ts";
 import { isoTime, sessionHeader, sessionsListedUnder } from "./sessionHeader.ts";
 import { canSeePlace, isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
@@ -149,7 +159,7 @@ function searchedCopies(
   sql: SqlClient.SqlClient,
   reader: HistoryReader,
   input: Counts,
-  { text, said, latestListed }: { text: string; said: Said; latestListed: Statement.Fragment },
+  { text, said, latestListed }: { text: SearchTerms; said: Said; latestListed: Statement.Fragment },
 ) {
   return {
     titles: said.titles,
@@ -284,7 +294,7 @@ const listSessions = Effect.fnUntraced(function* (
   most: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { text, saidBy: speaker, before, order, edits } = input;
+  const { text: phrase, saidBy: speaker, before, order, edits } = input;
 
   if (order === "edited") {
     const page = yield* lastEdited(visible, edits, before, most);
@@ -298,12 +308,18 @@ const listSessions = Effect.fnUntraced(function* (
       counted,
     });
 
-    return { found, stoppedAfter: null };
+    return { found, stoppedAfter: null, suffix: "" };
   }
 
-  const remaining = before ? listedAfter(sql, { before, order }, sql`false`) : sql`true`;
+  const after = (cursor?: string) =>
+    cursor ? listedAfter(sql, { before: cursor, order }, sql`false`) : sql`true`;
 
-  const list = (columns: Statement.Fragment, matching: Statement.Fragment, match = sql``) =>
+  const list = (
+    remaining: Statement.Fragment,
+    columns: Statement.Fragment,
+    matching: Statement.Fragment,
+    match = sql``,
+  ) =>
     selectSessions(reader, {
       columns,
       from: sql`${matching} where ${visible} and ${remaining}`,
@@ -313,36 +329,43 @@ const listSessions = Effect.fnUntraced(function* (
       match,
     });
 
-  if (!text) {
-    return { found: yield* list(sql`s.*`, sql``), stoppedAfter: null };
+  if (!phrase) {
+    return { found: yield* list(after(before), sql`s.*`, sql``), stoppedAfter: null, suffix: "" };
   }
 
-  const { offset, snippet } = matchedText(sql, text);
-  const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
+  const find = Effect.fnUntraced(function* (text: SearchTerms, cursor: string | undefined) {
+    const remaining = after(cursor);
+    const { offset, snippet } = matchedText(sql, firstTerm(text));
+    const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
 
-  const match = sql`,(select json_build_object(
-      'ordinal',e.ordinal,'kind',e.kind,'offset',e.skipped+${offset},'snippet',${snippet})
+    const match = sql`,(select json_build_object(
+      'ordinal',e.ordinal,'kind',e.kind,'offset',e.skipped+${offset},'snippet',${snippet}
+      ${Predicate.isString(text) ? sql`` : sql`,'word',${text.anchor}::text`})
     from ${said.recorded} e where e.owner=s.owner and e.session=s.session
       and e.ordinal=s.first_match) as match`;
 
-  const { matches, stoppedAfter } = yield* findNewestMatches({
-    owner: reader.owner,
-    visible: sql`${visible} and ${said.sessions}`,
-    text,
-    ...searchedCopies(sql, reader, input, { text, said, latestListed }),
-    order,
-    remaining: { sessions: remaining, events: said.events("e") },
-    matchesPerSession: 1,
-    limit: most,
+    const { matches, stoppedAfter } = yield* findNewestMatches({
+      owner: reader.owner,
+      visible: sql`${visible} and ${said.sessions}`,
+      text,
+      ...searchedCopies(sql, reader, input, { text, said, latestListed }),
+      order,
+      remaining: { sessions: remaining, events: said.events("e") },
+      matchesPerSession: 1,
+      limit: most,
+    });
+
+    const found = yield* list(
+      remaining,
+      sql`s.*,m.first_match`,
+      sql`join ${said.among(matchRows(sql, reader.owner, matches))} m(session,first_match) using(session)`,
+      match,
+    ).pipe(withoutWorkers);
+
+    return { found, stoppedAfter };
   });
 
-  const found = yield* list(
-    sql`s.*,m.first_match`,
-    sql`join ${said.among(matchRows(sql, reader.owner, matches))} m(session,first_match) using(session)`,
-    match,
-  ).pipe(withoutWorkers);
-
-  return { found, stoppedAfter };
+  return yield* searchPage(phrase, before, find);
 });
 
 const withEdits = Effect.fnUntraced(function* (
@@ -386,7 +409,7 @@ const decodeCommands = Schema.decodeUnknownEffect(Schema.Array(LastCommand));
 
 export const readLastSuccessfulCommand = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  asked: HistoryRead["Sessions"],
+  asked: HistoryRead["Sessions"] & { readonly words?: boolean },
 ) {
   const { text, projects } = asked;
 
@@ -405,12 +428,14 @@ export const readLastSuccessfulCommand = Effect.fnUntraced(function* (
   const input = yield* narrowed(reader, asked);
   const visible = yield* listedSessions(reader, input, "s");
 
+  const terms = asked.words ? (separateWords(text) ?? text) : text;
+
   const [command] = yield* sql`with latest as (
       select s.owner,s.session,s.title,s.numbering,p.ordinal as prompt,c.ordinal
       from retained_history_sessions s
       join history_events p using(owner,session)
       join history_tool_calls c using(owner,session)
-      where ${visible} and s.calls_prepared and p.prompt and ${hasPhrase(sql, sql`p.body`, text)}
+      where ${visible} and s.calls_prepared and p.prompt and ${hasText(sql, sql`p.body`, terms)}
         and c.tool=any(${shellTools.filter((tool) => tool !== scriptTool)}::text[]) and c.outcome='ok'
         and c.ordinal>p.ordinal and c.ordinal<coalesce((
           select later.ordinal from history_events later where later.owner=p.owner and later.session=p.session
@@ -459,7 +484,7 @@ export const readSessions = Effect.fnUntraced(function* (
 
   const latestListed = yield* listedSessions(reader, input, "latest");
   const list = listSessions(reader, { visible, counted, latestListed }, input, limit + 1);
-  const { found, stoppedAfter } = yield* text ? runSearch(list) : list;
+  const { found, stoppedAfter, suffix } = yield* text ? runSearch(list) : list;
 
   const page = found.slice(0, limit);
   const sessions = edits ? yield* withEdits(reader, page, edits) : page;
@@ -472,7 +497,8 @@ export const readSessions = Effect.fnUntraced(function* (
 
   return {
     sessions,
-    before: last ? `${last.at ?? ""}/${last.session}` : null,
+    ...(suffix === "/words" && { words: true }),
+    before: last ? `${last.at ?? ""}/${last.session}${suffix}` : null,
     ...(stoppedAfter && { searchedTo: stoppedAfter.at }),
   };
 });
@@ -513,7 +539,7 @@ const countMatches = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { visible, latestListed }: Record<"visible" | "latestListed", Statement.Fragment>,
   input: Counts,
-  text: string,
+  text: SearchTerms,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const said = saidByAnyone(sql);
@@ -542,7 +568,15 @@ export const readSessionCounts = Effect.fnUntraced(function* (
   const visible = yield* chosenSessions(reader, input, "s");
   const latestListed = yield* chosenSessions(reader, input, "latest");
 
-  return yield* input.text
-    ? countMatches(reader, { visible, latestListed }, input, input.text)
-    : countSessions(visible, sql`and not ${hasNewerCopy(sql, reader, input, "s")}`);
+  if (!input.text) {
+    return yield* countSessions(visible, sql`and not ${hasNewerCopy(sql, reader, input, "s")}`);
+  }
+
+  const count = (terms: SearchTerms) =>
+    countMatches(reader, { visible, latestListed }, input, terms);
+
+  const exact = yield* count(input.text);
+  const terms = exact?.length === 0 && separateWords(input.text);
+
+  return terms ? yield* count(terms) : exact;
 });

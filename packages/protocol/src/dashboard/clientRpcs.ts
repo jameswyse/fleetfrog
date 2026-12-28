@@ -356,7 +356,7 @@ export const HistoryRpcs = RpcGroup.make(
     error: SearchTimeout,
   }),
   Rpc.make("LastSuccessfulCommand", {
-    payload: HistoryRead.Sessions,
+    payload: Schema.Struct({ ...HistoryRead.Sessions.fields, words: SessionList.fields.words }),
     success: Schema.NullOr(LastCommand),
     error: SearchTimeout,
   }),
