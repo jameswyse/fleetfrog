@@ -9,8 +9,8 @@ import { AuthSettings, Email, isHttpUrl, UserId } from "@fleetfrog/protocol/doma
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
-import { DashboardSessions } from "./dashboardSessions.ts";
-import { sealedText } from "./sealedText.ts";
+import { DashboardSessions, hashSessionToken } from "./dashboardSessions.ts";
+import { oidcCallbacks } from "./oidcCallbacks.ts";
 import { UserStore } from "./userStore.ts";
 
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -164,12 +164,13 @@ export class OidcSignIn extends Context.Service<
     readonly finish: (callback: {
       readonly url: string;
       readonly state: string;
-      readonly pending: string;
+      readonly pending: string | undefined;
       readonly viewer: Effect.Effect<Option.Option<Viewer>, StorageError>;
     }) => Effect.Effect<
       {
         readonly token: string | null;
         readonly refreshIcon?: string;
+        readonly resumed?: boolean;
         readonly redirect: string;
       },
       OidcFailure | StorageError,
@@ -182,7 +183,7 @@ export class OidcSignIn extends Context.Service<
       const auth = yield* AuthSettingsStore;
       const users = yield* UserStore;
       const audit = yield* AuditLog;
-      const { seal, open } = sealedText();
+      const { seal, open, resume, claim, remember } = yield* oidcCallbacks;
 
       let discovered: { readonly key: string; readonly config: oidc.Configuration } | null = null;
 
@@ -284,7 +285,11 @@ export class OidcSignIn extends Context.Service<
                 }),
               );
 
-            const pending = sealReturningTo(request.redirect);
+            let pending = sealReturningTo(request.redirect);
+
+            if (pending.length > longestPendingCookie) {
+              pending = sealReturningTo(new URL(request.redirect, origin).pathname);
+            }
 
             return {
               url: oidc.buildAuthorizationUrl(config, {
@@ -298,34 +303,49 @@ export class OidcSignIn extends Context.Service<
                   max_age: "0",
                 }),
               }),
-              pending:
-                pending.length <= longestPendingCookie
-                  ? pending
-                  : sealReturningTo(new URL(request.redirect, origin).pathname),
+              pending: pending.length <= longestPendingCookie ? pending : sealReturningTo("/"),
             };
           },
           (effect, request) => effect.pipe(during(request)),
         ),
         finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, pending, viewer }) {
-          const started = open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
+          const started =
+            pending === undefined
+              ? null
+              : open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
+
+          if (started?.state !== state || started.intent === "SignIn") {
+            const session = Option.getOrNull(yield* viewer);
+
+            if (session?._tag === "SignedIn") {
+              const redirect = yield* resume(state, session.sessionHash);
+
+              if (redirect !== null) {
+                return { token: null, redirect, resumed: true };
+              }
+            }
+          }
+
+          if (pending === undefined) {
+            return yield* failure("OtherBrowser", "This browser has no pending sign-in.");
+          }
 
           if (started === null) {
-            return yield* failure("Expired", "That sign-in was started before the hub restarted.");
+            return yield* failure("Expired", "The sign-in cookie is no longer valid.");
           }
 
           if (started.state !== state) {
             return yield* failure("OtherBrowser", "This browser started a different sign-in.");
           }
 
+          const expiresAt = started.startedAt + Duration.toMillis(pendingLifetime);
+
           return yield* Effect.gen(function* () {
             const setup = yield* setupFor(started);
             const settings = setup?.settings ?? (yield* configured);
             const now = yield* Clock.currentTimeMillis;
 
-            if (
-              fingerprintOf(settings) !== started.provider ||
-              now - started.startedAt > Duration.toMillis(pendingLifetime)
-            ) {
+            if (fingerprintOf(settings) !== started.provider || now >= expiresAt) {
               return yield* failure("Expired", "Sign-in expired or settings changed. Try again.");
             }
 
@@ -463,13 +483,6 @@ export class OidcSignIn extends Context.Service<
                   own = session.userId;
                 }
 
-                if (setup?.approval && !(yield* setup.approval.complete)) {
-                  return yield* failure(
-                    "Expired",
-                    "The approval request changed or expired. Review it again.",
-                  );
-                }
-
                 const identity = {
                   issuer: config.serverMetadata().issuer,
                   subject: sub,
@@ -478,6 +491,26 @@ export class OidcSignIn extends Context.Service<
                   picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
                   groupRole,
                 };
+
+                const claimed = yield* claim(state, expiresAt, identity);
+
+                if (claimed === "Limited") {
+                  return yield* failure(
+                    "Incomplete",
+                    "This provider account completed too many sign-ins in ten minutes.",
+                  );
+                }
+
+                if (claimed === "Expired") {
+                  return yield* failure("Expired", "The sign-in expired or was already used.");
+                }
+
+                if (setup?.approval && !(yield* setup.approval.complete)) {
+                  return yield* failure(
+                    "Expired",
+                    "The approval request changed or expired. Review it again.",
+                  );
+                }
 
                 if (own !== null && started.intent === "LinkTailscale") {
                   const { oidc: linked } = yield* users
@@ -580,6 +613,10 @@ export class OidcSignIn extends Context.Service<
                 }
 
                 const token = newSession ? yield* sessions.start(user.id) : null;
+
+                if (started.intent === "SignIn" && token !== null) {
+                  yield* remember(state, hashSessionToken(token), started.redirect);
+                }
 
                 const since = setup?.fields.some((field) => field !== "providerName")
                   ? []
