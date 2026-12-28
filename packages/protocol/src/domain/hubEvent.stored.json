@@ -539,6 +539,14 @@
       "change": "ProblemEdited"
     },
     {
+      "name": "Garden",
+      "change": "ProblemsMerged"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemSeparated"
+    },
+    {
       "name": "Lid drawing",
       "previousName": "Lid",
       "projectsChanged": true

@@ -30,6 +30,7 @@ Use \`localStorage\` for small changes like ticked boxes. FleetFrog keeps up to 
 - **Tidy** the Library with \`library-edit\`, which renames folders and can rename, move and pin items. Pin only what someone new to the project should open first.
 - **Archive** a saved file with \`library-archive\` when your work replaces it or you find it's wrong, and name its replacement if it has one. Leave one that's only old, because it can still be right. \`library-restore\` undoes it.
 - **Report a problem** with \`problems-report\` once you've hit something wrong in the project that the next agent would hit too, such as a broken script, a misleading guide or a flaky test. Say what goes wrong and, if you found a way, how to get past it. Then carry on. If it's already known, set \`problem\` to its \`problemId\` and leave out the title, so it counts again. \`projects-find\` lists five at most, so check \`problems-list\` when \`moreProblems\` isn't 0. Leave out your own mistakes.
+- **Merge duplicate open problems** with \`problems-merge\`. Set \`problem\` to the duplicate ID and \`into\` to the one to keep.
 - **Mark a problem fixed** with \`problems-fix\` once other agents will get your fix, such as after it merges. To choose what to fix, call \`problems-list\`.
 
 If you record, report, save or archive from a script or a program, such as one Executor runs, print or return the whole answer. For \`library-save\`, its receipt is enough. FleetFrog uses it to link what you did to your session.

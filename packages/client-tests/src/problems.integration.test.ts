@@ -145,6 +145,33 @@ test(
           { problems: [stillOpen, stillOpen, stillOpen, stillOpen, stillOpen], moreProblems: 2 },
         ],
       });
+
+      const duplicate = yield* report("The guide needs rewriting");
+      const pair = { problem: duplicate.recordId, into: guide.recordId };
+      assert.match(
+        (yield* call("problems-merge", { project: projectId, ...pair })).structuredContent,
+        pair,
+      );
+      yield* dashboard("SeparateProblem", { projectId, ...pair });
+      yield* spawner.string(
+        cliProcess(["problems", "merge", pair.problem, pair.into, "--project", projectId], { env }),
+      );
+      yield* call("problems-report", { ...mcpChange(), problem: pair.problem });
+      assert.match(
+        (yield* call("problems-list", { project: projectId, limit: 1 })).structuredContent,
+        {
+          problems: [{ problemId: pair.into, reports: 4, merged: [{ problemId: pair.problem }] }],
+        },
+      );
+      yield* spawner.string(
+        cliProcess(["problems", "fix", pair.problem, "--note", "Updated the guide"], { env }),
+      );
+
+      const fixed = (yield* dashboard("ReadProblems", { projectId })).find(
+        (row) => row.problemId === pair.into,
+      );
+
+      assert.equal(fixed?.status, "fixed");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

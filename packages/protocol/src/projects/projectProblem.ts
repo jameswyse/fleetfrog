@@ -36,7 +36,10 @@ export const ProblemClosing = Schema.Struct({
 });
 export type ProblemClosing = typeof ProblemClosing.Type;
 
-export const ProjectProblem = Schema.Struct({
+export const ProblemMerge = Schema.Struct({ projectId: Id, problem: Id, into: Id });
+export type ProblemMerge = typeof ProblemMerge.Type;
+
+const ProblemDetails = Schema.Struct({
   problemId: Id,
   title,
   workaround: Schema.NullOr(workaround),
@@ -55,6 +58,11 @@ export const ProjectProblem = Schema.Struct({
       closedBy: Schema.NullOr(Id),
     }),
   ),
+});
+
+export const ProjectProblem = Schema.Struct({
+  ...ProblemDetails.fields,
+  merged: Schema.optionalKey(Schema.Array(ProblemDetails)),
 });
 export type ProjectProblem = typeof ProjectProblem.Type;
 

@@ -201,6 +201,8 @@ export const ProjectChange = Schema.Literals([
   "RecordDeleted",
   "ProblemReported",
   "ProblemEdited",
+  "ProblemsMerged",
+  "ProblemSeparated",
   "ProblemFixed",
   "ProblemDismissed",
   "ProblemReopened",

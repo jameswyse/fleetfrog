@@ -270,8 +270,16 @@ test(
         assert.match(yield* read, [{ source: { session } }]);
       }
 
+      const kept = yield* editor.client("ReportProblem", newProblem(project, "Seed failed"));
+      yield* editor.client("MergeProblems", {
+        projectId: project,
+        problem: first.recordId,
+        into: kept.recordId,
+      });
+      const [combined] = yield* read;
+      assert(combined?.merged?.[0]?.source);
       assert.match(yield* editor.client("ReadProblems", { projectId: project }), [
-        { source: null },
+        { source: null, merged: [{ source: null }] },
       ]);
     }),
   ),
@@ -406,6 +414,122 @@ test(
         ]),
       );
       assert.equal((yield* Effect.flip(editor.client("OpenProblems", {})))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "merging keeps the chosen problem, both histories and old report IDs, and can be undone",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, reader, project: projectId, owner, url } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const duplicate = newProblem(projectId);
+      const { recordId: problem } = yield* editor.client("ReportProblem", duplicate);
+      const repeat = yield* editor.client("ReportProblem", again(projectId, problem));
+
+      const kept = {
+        ...newProblem(projectId, "The seed fails offline"),
+        workaround: "Run locally.",
+      };
+
+      const { recordId: into } = yield* editor.client("ReportProblem", kept);
+      const read = reader.client("ReadProblems", { projectId });
+      assert.equal((yield* read).length, 2);
+      const merge = { projectId, problem, into };
+      assert.equal((yield* Effect.flip(reader.client("MergeProblems", merge)))._tag, "Denied");
+      yield* editor.client("MergeProblems", merge);
+      yield* editor.client("MergeProblems", merge);
+      assert.match(yield* read, [
+        {
+          problemId: into,
+          title: kept.title,
+          reports: 3,
+          workaround: kept.workaround,
+          merged: [
+            {
+              problemId: problem,
+              title: duplicate.title,
+              reports: 2,
+              workaround: duplicate.workaround,
+            },
+          ],
+        },
+      ]);
+
+      for (const recordId of [problem, into]) {
+        assert.equal(
+          (yield* Effect.flip(dashboard("DeleteRecord", { projectId, recordId })))._tag,
+          "Conflict",
+        );
+      }
+
+      yield* editor.client("CloseProblem", { ...again(projectId, problem), as: "fixed" });
+      assert.match(yield* read, [{ status: "fixed" }]);
+      yield* editor.client("ReportProblem", again(projectId, repeat.recordId));
+      assert.match(yield* read, [{ reports: 4, status: "open", cameBack: true }]);
+      yield* dashboard("SeparateProblem", merge);
+      assert.match(yield* read, [
+        { problemId: into, reports: 2 },
+        { problemId: problem, reports: 2 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "only owners can merge closed problems and a second merge keeps every earlier ID working",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project: projectId, owner, url, create } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+
+      const report = (title: string, project = projectId) =>
+        editor.client("ReportProblem", newProblem(project, title));
+
+      const { recordId: first } = yield* report("No connection");
+      const { recordId: second } = yield* report("Database offline");
+      const { recordId: third } = yield* report("Connection refused");
+      const other = randomUUID();
+      yield* create(other);
+      const elsewhere = yield* report("Other project", other);
+      const pair = { projectId, problem: first, into: second };
+
+      yield* dashboard("CloseProblem", {
+        ...again(projectId, second),
+        as: "dismissed",
+        note: "Optional database",
+      });
+
+      for (const into of [first, second, elsewhere.recordId]) {
+        assert.equal(
+          (yield* Effect.flip(editor.client("MergeProblems", { ...pair, into })))._tag,
+          "Conflict",
+        );
+      }
+
+      yield* dashboard("MergeProblems", pair);
+      assert.match(yield* dashboard("ReadProblems", { projectId }), [
+        { status: "dismissed", reports: 2 },
+        { status: "open", reports: 1 },
+      ]);
+      assert.equal((yield* Effect.flip(editor.client("SeparateProblem", pair)))._tag, "Denied");
+      yield* dashboard("MergeProblems", { projectId, problem: second, into: third });
+      yield* editor.client("ReportProblem", again(projectId, first));
+      assert.match(yield* dashboard("RankedProblems", { limit: 1 }), {
+        problems: [
+          {
+            problemId: third,
+            reports: 4,
+            merged: [
+              { problemId: second, status: "dismissed", closing: { note: "Optional database" } },
+              { problemId: first },
+            ],
+          },
+        ],
+      });
+      yield* dashboard("DeleteRecord", { projectId, recordId: third, merged: [second, first] });
+      assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
     }),
   ),
 );

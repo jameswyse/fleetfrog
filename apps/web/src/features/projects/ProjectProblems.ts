@@ -57,7 +57,9 @@ const problemChange = notice("problem-change");
 const Change = UiSchema.TaggedEnum({
   Close: { as: ClosedAs },
   Reopen: { closing: RecordTarget.fields.recordId, from: ClosedAs },
-  Delete: {},
+  Merge: { into: ProjectProblem.fields.problemId },
+  Separate: { duplicate: ProjectProblem.fields.problemId },
+  Delete: { merged: Schema.Array(ProjectProblem.fields.problemId) },
 });
 type Change = typeof Change.Type;
 
@@ -75,21 +77,29 @@ const Message = UiSchema.TaggedEnum({
   OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
   ClosedForm: {},
   Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
-  RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
+  RequestedMerge: { problemId: ProjectProblem.fields.problemId },
+  ChoseDestination: { into: ProjectProblem.fields.problemId },
+  RequestedDeletion: { problem: ProjectProblem },
   Cancelled: {},
   Submitted: problemEdit,
-  Finished: { change: Change, error: Schema.NullOr(Schema.String) },
+  Finished: {
+    problemId: ProjectProblem.fields.problemId,
+    change: Change,
+    error: Schema.NullOr(Schema.String),
+  },
 });
 type Message = typeof Message.Type;
 
 const announcement = Change.match({
   Close: ({ as }) => (as === "fixed" ? "Marked as fixed." : "Marked as not worth fixing."),
   Reopen: () => "Problem reopened.",
+  Merge: () => "Problems merged.",
+  Separate: () => "Problem separated.",
   Delete: () => "Problem deleted.",
 });
 
 const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
-  next._tag === "Delete"
+  next._tag !== "Close" && next._tag !== "Reopen"
     ? problem
     : { ...problem, status: next._tag === "Close" ? next.as : "open", closing: null };
 
@@ -115,20 +125,35 @@ class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changePro
 
       return api
         .write(owner, (connection) =>
-          connection.request((client) =>
-            next._tag === "Close"
-              ? client("CloseProblem", { projectId, commandId, problem: problemId, as: next.as })
-              : client("DeleteRecord", {
-                  projectId,
-                  recordId: next._tag === "Reopen" ? next.closing : problemId,
-                }),
-          ),
+          connection.request((client) => {
+            return Change.match(next, {
+              Close: ({ as }) =>
+                client("CloseProblem", { projectId, commandId, problem: problemId, as }).pipe(
+                  Effect.asVoid,
+                ),
+              Merge: ({ into }) =>
+                client("MergeProblems", { projectId, problem: problemId, into }).pipe(
+                  Effect.asVoid,
+                ),
+              Separate: ({ duplicate }) =>
+                client("SeparateProblem", { projectId, problem: duplicate, into: problemId }).pipe(
+                  Effect.asVoid,
+                ),
+              Reopen: ({ closing }) =>
+                client("DeleteRecord", { projectId, recordId: closing }).pipe(Effect.asVoid),
+              Delete: ({ merged }) =>
+                client("DeleteRecord", { projectId, recordId: problemId, merged }).pipe(
+                  Effect.asVoid,
+                ),
+            });
+          }),
         )
         .pipe(
           Effect.match({
-            onSuccess: () => Message.Finished({ change: next, error: null }),
+            onSuccess: () => Message.Finished({ problemId, change: next, error: null }),
             onFailure: (error) =>
               Message.Finished({
+                problemId,
                 change: next,
                 error:
                   error._tag === "Denied"
@@ -167,6 +192,7 @@ interface RowState {
   readonly saving: boolean;
   readonly amongClosed: boolean;
   readonly chosen: boolean;
+  readonly canMerge: boolean;
 }
 
 function problemChanges({ status, closing }: ProjectProblem, amongClosed: boolean) {
@@ -277,6 +303,48 @@ function problemRow(
                 .attr("dir", "auto")
                 .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
                 .children("Workaround: ", withInlineCode(h, workaround)),
+            problem.merged?.map((duplicate) =>
+              h.div
+                .key(duplicate.problemId)
+                .class("my-2 border-s-2 border-line ps-3")
+                .children(
+                  h.div.class("flex flex-wrap items-center justify-between gap-x-2").children(
+                    h.p.class("font-medium").children(withInlineCode(h, duplicate.title)),
+                    Button(h, {
+                      size: "compact",
+                      tone: "quiet",
+                      disabled: saving,
+                      onPress: Message.Submitted({
+                        problemId,
+                        change: Change.Separate({ duplicate: duplicate.problemId }),
+                      }),
+                    })
+                      .attr("aria-label", `Separate ${duplicate.title}`)
+                      .children("Separate"),
+                  ),
+                  duplicate.status !== "open" && closingLine(h, duplicate, clients),
+                  duplicate.workaround &&
+                    h.p
+                      .class("whitespace-pre-line text-ink-muted")
+                      .children("Workaround: ", withInlineCode(h, duplicate.workaround)),
+                  h.div
+                    .class(
+                      "mt-1 flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
+                    )
+                    .children(
+                      `Includes ${plural(duplicate.reports, "report")}`,
+                      duplicate.cost &&
+                        h.span.attr("dir", "auto").children(`Cost: ${duplicate.cost}`),
+                      recordOrigin(h, {
+                        source: duplicate.source,
+                        client: duplicate.reportedBy,
+                        clients,
+                        machines,
+                        project,
+                      }),
+                    ),
+                ),
+            ),
             amongClosed && closingLine(h, problem, clients),
             h.div
               .class(
@@ -309,6 +377,17 @@ function problemRow(
                 .key("manage")
                 .class("flex")
                 .children(
+                  state.canMerge &&
+                    h.button
+                      .key("merge")
+                      .class(subtle)
+                      .attrs({
+                        "aria-label": `Merge ${title}`,
+                        title: "Merge into another problem",
+                      })
+                      .disabled(saving)
+                      .on("click", Message.RequestedMerge({ problemId }))
+                      .children(icon(h, "merge")),
                   h.button
                     .key("edit")
                     .ref(editButton.at(problemId))
@@ -322,12 +401,84 @@ function problemRow(
                     .class(subtle + " hover:text-danger")
                     .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
                     .disabled(saving)
-                    .on("click", Message.RequestedDeletion({ problemId }))
+                    .on("click", Message.RequestedDeletion({ problem }))
                     .children(icon(h, "trash")),
                 ),
             ),
         ),
     );
+}
+
+function mergeDialog(
+  h: Html.H<Message>,
+  duplicate: ProjectProblem,
+  problems: ReadonlyArray<ProjectProblem>,
+  destination: ProjectProblem | undefined,
+  saving: boolean,
+) {
+  return Dialog(h, {
+    key: "merge-problems",
+    title: "Merge duplicate problem",
+    open: true,
+    onClose: Message.Cancelled(),
+    dismissible: !saving,
+    returnFocus: !saving,
+    content: [
+      h.div.class("space-y-4 text-sm wrap-anywhere").children(
+        h.p.class("font-semibold").children(duplicate.title),
+        h.fieldset.class("min-w-0").children(
+          h.legend.class("mb-2").children("Choose the problem to keep"),
+          h.div
+            .class(
+              "max-h-[40dvh] divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line",
+            )
+            .children(
+              problems.map(
+                ({ problemId, title, reports, status }) =>
+                  problemId !== duplicate.problemId &&
+                  h.label
+                    .key(problemId)
+                    .class(
+                      "flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-surface-raised has-checked:bg-accent-soft",
+                    )
+                    .children(
+                      h.input
+                        .attrs({ type: "radio", name: "destination" })
+                        .class("mt-1 size-4 shrink-0 accent-accent")
+                        .checked(problemId === destination?.problemId)
+                        .disabled(saving)
+                        .on("change", () => Message.ChoseDestination({ into: problemId })),
+                      h.span.children(
+                        title,
+                        h.span
+                          .class("block text-ink-muted")
+                          .children(`${lists[status]} · ${plural(reports, "report")}`),
+                      ),
+                    ),
+              ),
+            ),
+        ),
+        h.p
+          .class("text-ink-muted")
+          .children(
+            "The selected problem keeps its title and status. Reports and workarounds stay together until you separate the problems.",
+          ),
+        h.div.class("flex flex-wrap justify-end gap-3").children(
+          Button(h, { disabled: saving, onPress: Message.Cancelled() }).children("Cancel"),
+          Button(h, {
+            tone: "primary",
+            disabled: saving || !destination,
+            ...(destination && {
+              onPress: Message.Submitted({
+                problemId: duplicate.problemId,
+                change: Change.Merge({ into: destination.problemId }),
+              }),
+            }),
+          }).children("Merge problems"),
+        ),
+      ),
+    ],
+  });
 }
 
 export const ProjectProblems = Html.component({
@@ -342,7 +493,9 @@ export const ProjectProblems = Html.component({
     announcement: Schema.String,
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(Schema.Struct({ problemId: ProjectProblem.fields.problemId, list: List })),
-    deleting: Schema.NullOr(ProjectProblem.fields.problemId),
+    deleting: Schema.NullOr(ProjectProblem),
+    merging: Schema.NullOr(ProjectProblem.fields.problemId),
+    into: Schema.NullOr(ProjectProblem.fields.problemId),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -362,6 +515,8 @@ export const ProjectProblems = Html.component({
       form: null,
       placed: [],
       deleting: null,
+      merging: null,
+      into: null,
     }),
     onPropsChange: ({ route }, previous) =>
       route.search.status === previous.route.search.status &&
@@ -398,15 +553,21 @@ export const ProjectProblems = Html.component({
 
         return added ? saved.run(showList($.props.route, "open")) : saved;
       },
-      RequestedDeletion: ($, { problemId }) =>
-        $.evolve({ menu: null, deleting: problemId }).send(ToastProvider, problemChange.cleared),
-      Cancelled: ($) => $.evolve({ deleting: null }),
+      RequestedMerge: ($, { problemId }) =>
+        $.evolve({ menu: null, merging: problemId, into: null }).send(
+          ToastProvider,
+          problemChange.cleared,
+        ),
+      ChoseDestination: ($, { into }) => $.evolve({ into }),
+      RequestedDeletion: ($, { problem }) =>
+        $.evolve({ menu: null, deleting: problem }).send(ToastProvider, problemChange.cleared),
+      Cancelled: ($) => $.evolve({ deleting: null, merging: null }),
       Submitted: ($, { problemId, change: next }) => {
         const { owner, projectId } = $.props;
         const { placed } = $.model;
         const command = ChangeProblem.make({ owner, projectId, problemId, change: next });
 
-        if (next._tag === "Delete") {
+        if (next._tag !== "Close" && next._tag !== "Reopen") {
           return $.evolve({ announcement: "" })
             .send(ToastProvider, problemChange.cleared)
             .run(command);
@@ -422,15 +583,38 @@ export const ProjectProblems = Html.component({
           .run(command)
           .run(HtmlCommand.focus(firstAction.at(problemId), () => Component.noop));
       },
-      Finished: ($, { change: finished, error }) => {
+      Finished: ($, { problemId, change: finished, error }) => {
         const settled =
           error === null
             ? $.evolve({ announcement: announcement(finished) })
             : $.send(ToastProvider, problemChange.failed(error));
 
-        return finished._tag === "Delete"
-          ? settled.evolve({ deleting: null }).run(HtmlCommand.focus(heading, () => Component.noop))
-          : settled;
+        if (finished._tag === "Close" || finished._tag === "Reopen") {
+          return settled;
+        }
+
+        const focusId = finished._tag === "Merge" && error === null ? finished.into : problemId;
+
+        const closed = settled
+          .evolve({ deleting: null, merging: null })
+          .run(
+            finished._tag === "Delete"
+              ? HtmlCommand.focus(heading, () => Component.noop)
+              : HtmlCommand.focus(firstAction.at(focusId), ({ found }) =>
+                  found ? Component.noop : Message.LostFocus(),
+                ),
+          );
+
+        return finished._tag === "Merge" && error === null
+          ? closed.run(
+              Router.patchSearch(
+                AppRoute,
+                $.props.route,
+                { status: undefined, problem: finished.into },
+                { history: "push" },
+              ).pipe(Command.asNoop),
+            )
+          : closed;
       },
     },
     view: (h, model) => {
@@ -444,13 +628,20 @@ export const ProjectProblems = Html.component({
       const listOf = ({ problemId, status }: ProjectProblem) =>
         model.placed.find((row) => row.problemId === problemId)?.list ?? status;
 
-      const selected = problems.find(({ problemId }) => problemId === model.deleting);
+      const selected = model.deleting;
+      const duplicate = problems.find(({ problemId }) => problemId === model.merging);
+      const destination = problems.find(({ problemId }) => problemId === model.into);
 
       const deleting =
-        selected !== undefined && h.isRunning(ChangeProblem, { problemId: selected.problemId });
+        selected !== null && h.isRunning(ChangeProblem, { problemId: selected.problemId });
 
       const { problem: chosenId, status } = h.props.route.search;
-      const chosen = problems.find(({ problemId }) => problemId === chosenId);
+
+      const chosen = problems.find(
+        ({ problemId, merged }) =>
+          problemId === chosenId || merged?.some((item) => item.problemId === chosenId),
+      );
+
       const list = status ?? (chosen === undefined ? "open" : listOf(chosen));
       const shown = problems.filter((problem) => listOf(problem) === list);
 
@@ -479,9 +670,21 @@ export const ProjectProblems = Html.component({
                     },
                   ],
             ),
+            problems.length > 1
+              ? [
+                  {
+                    kind: "action",
+                    label: "Merge into…",
+                    icon: icon(h, "merge"),
+                    disabled: saving(target),
+                    opensDialog: true,
+                    onPick: Message.RequestedMerge({ problemId: target.problemId }),
+                  },
+                ]
+              : [],
             recordActions(h, {
               edit: Message.OpenedForm({ editing: target }),
-              remove: Message.RequestedDeletion({ problemId: target.problemId }),
+              remove: Message.RequestedDeletion({ problem: target }),
               disabled: saving(target),
             }),
           ]
@@ -534,6 +737,7 @@ export const ProjectProblems = Html.component({
                             saving: saving(problem),
                             amongClosed: list !== "open",
                             chosen: problem === chosen,
+                            canMerge: problems.length > 1,
                           },
                           area,
                         ),
@@ -564,6 +768,7 @@ export const ProjectProblems = Html.component({
             },
             onEmit: { Closed: () => Message.ClosedForm(), Saved: Message.Saved },
           }),
+        duplicate && mergeDialog(h, duplicate, problems, destination, saving(duplicate)),
         selected &&
           Dialog(h, {
             key: "delete-problem",
@@ -575,10 +780,23 @@ export const ProjectProblems = Html.component({
             content: [
               h.div.class("space-y-4 text-sm").children(
                 h.p.class("font-semibold wrap-anywhere").children(selected.title),
-                h.p.children(
-                  "This permanently deletes the problem and every report of it. Collected sessions stay intact.",
-                ),
-                h.div.class("flex justify-end gap-3").children(
+                selected.merged?.length
+                  ? [
+                      h.p.children(
+                        "This permanently deletes the problem, the following merged problems and all their reports. Collected sessions stay intact.",
+                      ),
+                      h.ul
+                        .class("list-disc ps-5 wrap-anywhere")
+                        .children(
+                          selected.merged.map(({ problemId, title }) =>
+                            h.li.key(problemId).children(title),
+                          ),
+                        ),
+                    ]
+                  : h.p.children(
+                      "This permanently deletes the problem and all its reports. Collected sessions stay intact.",
+                    ),
+                h.div.class("flex flex-wrap justify-end gap-3").children(
                   Button(h, { disabled: deleting, onPress: Message.Cancelled() }).children(
                     "Cancel",
                   ),
@@ -587,7 +805,9 @@ export const ProjectProblems = Html.component({
                     tone: "danger",
                     onPress: Message.Submitted({
                       problemId: selected.problemId,
-                      change: Change.Delete(),
+                      change: Change.Delete({
+                        merged: selected.merged?.map((item) => item.problemId) ?? [],
+                      }),
                     }),
                   }).children("Delete problem"),
                 ),

@@ -646,6 +646,9 @@ test(
       yield* denied(reading.call("problems-report", report));
       const fix = { ...change, problem: randomUUID(), note: "Rewritten" };
       yield* denied(reading.call("problems-fix", fix));
+      yield* denied(
+        reading.call("problems-merge", { project, problem: randomUUID(), into: randomUUID() }),
+      );
       assert.deepEqual(reply(yield* reading.call("problems-list", { project })), {
         problems: [],
         more: 0,
@@ -653,6 +656,16 @@ test(
 
       const editing = yield* connect(editor.env);
       assert(!(yield* editing.call("projects-create", created)).isError);
+      const unknown = { project, problem: randomUUID() };
+
+      const refusedMerge = yield* editing.call("problems-merge", {
+        ...unknown,
+        into: randomUUID(),
+      });
+
+      assert.contains(JSON.stringify(refusedMerge.content), "two separate open problems");
+      const refusedReport = yield* editing.call("problems-report", { ...change, ...unknown });
+      assert.contains(JSON.stringify(refusedReport.content), "fresh command ID");
       yield* denied(editing.call("sessions-list", {}));
       yield* denied(editing.call("sessions-timeline", { session: key.session }));
 
@@ -701,6 +714,7 @@ test(
         "fleetfrog",
         "confirmed",
         "problem",
+        "into",
         "prompt",
         "person",
         "at",

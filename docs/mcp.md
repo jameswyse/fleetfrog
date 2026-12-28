@@ -119,7 +119,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
-| `problems-report`, `problems-list`, `problems-fix`                               | Report, list and fix problems                                     |
+| `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
 | `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly         |
 | `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls              |

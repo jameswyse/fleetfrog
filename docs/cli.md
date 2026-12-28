@@ -34,6 +34,8 @@ fleetfrog library search 'bed drawing'
 
 `fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
 
+To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
+
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
 Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there. When a machine name could be ambiguous, FleetFrog includes its ID.

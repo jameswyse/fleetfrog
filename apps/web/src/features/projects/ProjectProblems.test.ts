@@ -414,3 +414,30 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "merging names the problem to keep and an old session link selects the combined problem",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const duplicate = testProblem("Seed timed out");
+      const kept = testProblem("Seed needs a database");
+      const { play, hub } = yield* open([duplicate, kept]);
+      yield* play.click(button("Merge Seed timed out"));
+      yield* play.click(HtmlLocator.role("radio", { name: /Seed needs a database/u }));
+      yield* play.click(button("Merge problems"));
+      yield* TestHost.settle;
+      const pair = { projectId: orchard, problem: duplicate.problemId, into: kept.problemId };
+      assert.match(changes(hub.requests), [{ tag: "MergeProblems", payload: pair }]);
+
+      const merged = yield* open([{ ...kept, merged: [duplicate], reports: 2 }], [], {
+        problem: duplicate.problemId,
+      });
+
+      yield* merged.play.expect(chosen).toHaveText(/Seed needs a database/u);
+      yield* merged.play.click(button("Separate Seed timed out"));
+      yield* TestHost.settle;
+      yield* merged.play.expect(button("Mark fixed: Seed needs a database")).toBeFocused();
+      assert.match(changes(merged.hub.requests), [{ tag: "SeparateProblem", payload: pair }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

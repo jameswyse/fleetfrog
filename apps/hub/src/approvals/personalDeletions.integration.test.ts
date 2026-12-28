@@ -167,7 +167,21 @@ test(
       });
       const next = waiting(yield* page.approve(requestId, first.revision));
       assert.match(next.findings, { kind: "problem", reports: 2 });
-      yield* page.approve(requestId, next.revision);
+
+      const duplicate = yield* editor.client("ReportProblem", {
+        commandId: randomUUID(),
+        projectId,
+        title: "Low pressure",
+      });
+
+      yield* editor.client("MergeProblems", {
+        projectId,
+        problem: duplicate.recordId,
+        into: recordId,
+      });
+      const merged = waiting(yield* page.approve(requestId, next.revision));
+      assert.match(merged.findings, { kind: "problem", reports: 3 });
+      yield* page.approve(requestId, merged.revision);
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
     }),
   ),

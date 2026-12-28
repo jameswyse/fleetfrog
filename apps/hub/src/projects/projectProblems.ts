@@ -9,6 +9,7 @@ import {
   RankedProblems,
   RecordReceipt,
   type ProblemClosing,
+  type ProblemMerge,
   type ProblemReport,
 } from "@fleetfrog/protocol/projects";
 
@@ -39,11 +40,11 @@ export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope
       ${projectId === undefined ? sql`` : sql`and project_id=${projectId}`}
       and title is not null and kind in ('problem','fixed','dismissed')
   ),
-  problems as (
-    select p.project_id,p.series,p.problem,p.title,p.reports,p.reported,p.workaround,p.cost,closing.record_id as closing,
+  individual as (
+    select p.project_id,p.series,p.merged_into,p.problem,p.title,p.reports,p.reported,p.workaround,p.cost,closing.record_id as closing,
       coalesce(p.fixed<p.reported,false) as came_back,coalesce(closing.kind,'open') as status
     from (
-      select project_id,series,(array_agg(record_id order by sequence))[1] as problem,
+      select project_id,series,merged_into,(array_agg(record_id order by sequence))[1] as problem,
         count(*) filter(where reported)::integer as reports,
         max(sequence) filter(where reported) as reported,
         max(sequence) filter(where kind<>'problem') as closed,
@@ -52,20 +53,42 @@ export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope
         (array_agg(workaround order by sequence desc)
           filter(where workaround is not null or (kind='problem' and not reported)))[1] as workaround,
         (array_agg(cost order by sequence desc) filter(where cost is not null))[1] as cost
-      from entries group by project_id,series
+      from entries group by project_id,series,merged_into
     ) p left join entries closing on closing.sequence=p.closed
       and (closing.kind='dismissed' or closing.sequence>p.reported)
+  ),
+  problems as (
+    select i.*,totals.combined,totals.latest
+    from individual i join (
+      select project_id,coalesce(merged_into,series) as series,
+        sum(reports)::integer as combined,max(reported) as latest
+      from individual group by project_id,coalesce(merged_into,series)
+    ) totals using(project_id,series) where i.merged_into is null
   )`;
 
-const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment) => sql`
-    p.problem as "problemId",p.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.reports,
-      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
-      (select source from (
-        select ${source} as source,r.sequence from entries r where r.series=p.series and r.project_id=p.project_id and r.kind='problem'
-      ) linked where source is not null order by sequence desc limit 1) as source,
-      (select json_build_object('recordId',c.record_id,'note',c.explanation,
+const problemSource = (sql: SqlClient.SqlClient, source: Statement.Fragment, row: string) => sql`
+  (select source from (
+    select ${source} as source,r.sequence from entries r
+    where r.series=${sql(row)}.series and r.project_id=${sql(row)}.project_id and r.kind='problem'
+  ) linked where source is not null order by sequence desc limit 1)`;
+
+const problemClosing = (
+  sql: SqlClient.SqlClient,
+  row: string,
+) => sql`(select json_build_object('recordId',c.record_id,'note',c.explanation,
         'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
-        from entries c where c.record_id=p.closing) as closing`;
+        from entries c where c.record_id=${sql(row)}.closing)`;
+
+const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment) => sql`
+    p.problem as "problemId",p.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.combined as reports,
+      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",primary_report.recorded_by as "reportedBy",
+      ${problemSource(sql, source, "p")} as source,
+      case when p.combined=p.reports then '{}'::json[] else array(select json_build_object('problemId',d.problem,'title',d.title,'reports',d.reports,
+          'cost',d.cost,'status',d.status,'cameBack',d.came_back,'closing',${problemClosing(sql, "d")},
+          'reportedAt',${isoTime(sql, sql`report.recorded_at`)},'workaround',d.workaround,'reportedBy',report.recorded_by,'source',${problemSource(sql, source, "d")})
+        from individual d join entries report on report.sequence=d.reported
+        where d.project_id=p.project_id and d.merged_into=p.series order by d.reported desc) end as merged,
+      ${problemClosing(sql, "p")} as closing`;
 
 export const readProblems = Effect.fn("Problems.read")(function* ({
   projectId,
@@ -81,8 +104,9 @@ export const readProblems = Effect.fn("Problems.read")(function* ({
 
   return yield* sql`with ${problemsIn(sql, { owner, projectId })}
     select ${problemFields(sql, source)}
-    from problems p join entries latest on latest.sequence=p.reported
-    order by p.reports desc,p.reported desc`.pipe(
+    from problems p join entries latest on latest.sequence=p.latest
+    join entries primary_report on primary_report.sequence=p.reported
+    order by p.combined desc,p.latest desc`.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ProjectProblem))),
   );
 }, transaction);
@@ -116,11 +140,12 @@ export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
       select p.*,project.saved::jsonb->>'name' as "projectName",count(*) over()::int as total
       from problems p join projects project on project.owner=${owner} and project.project_id=p.project_id
       where p.status='open' and project.saved is not null and ${selected}
-      order by p.reports desc,p.reported desc limit ${limit}
+      order by p.combined desc,p.latest desc limit ${limit}
     )
     select ${problemFields(sql, source)},p.project_id as "projectId",p."projectName",p.total
-    from ranked p join entries latest on latest.sequence=p.reported
-    order by p.reports desc,p.reported desc`.pipe(Effect.flatMap(decodeRanked));
+    from ranked p join entries latest on latest.sequence=p.latest
+    join entries primary_report on primary_report.sequence=p.reported
+    order by p.combined desc,p.latest desc`.pipe(Effect.flatMap(decodeRanked));
 
   return {
     problems: rows.map(({ total: _, ...problem }) => problem),
@@ -148,8 +173,9 @@ export const findOpenProblems = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`with ${problemsIn(sql, { owner })}
-    select p.problem,p.title,p.project_id as project from problems p
-    where p.status='open' and ${matches(sql`p.title`)}
+    select p.problem,p.title,p.project_id as project from individual p
+    join problems kept on kept.project_id=p.project_id and kept.series=coalesce(p.merged_into,p.series)
+    where kept.status='open' and ${matches(sql`p.title`)}
     order by ${closestFirst(sql`p.title`)},p.reported desc limit ${mostNamesRead}`.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(NamedProblem))),
   );
@@ -196,8 +222,9 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry) {
   const mustBeOpen = kind === "problem" ? sql`` : sql`and p.status='open'`;
 
   const series = problem
-    ? sql`coalesce(${title}::text,p.title),p.series from entries r join problems p on p.series=r.series
-        where r.record_id=${problem} and r.kind='problem' ${mustBeOpen}`
+    ? sql`coalesce(${title}::text,p.title),p.series from entries r join problems p on p.series=coalesce(r.merged_into,r.series)
+        where r.record_id=${problem} and r.kind='problem' ${mustBeOpen}
+        ${caller._tag === "Owner" ? sql`and r.merged_into is null` : sql``}`
     : sql`${title},gen_random_uuid()`;
 
   const [saved] = existing
@@ -235,3 +262,50 @@ export const closeProblem = Effect.fn("Problems.close")(
   ({ as, ...closing }: ProblemClosing) => addEntry({ ...closing, kind: as }),
   write,
 );
+
+export const changeProblemMerge = Effect.fn("Problems.changeMerge")(function* (
+  input: ProblemMerge,
+  action: "merge" | "separate",
+) {
+  const { projectId, problem, into } = input;
+  const caller = yield* projectAccess(projectId, "write");
+  const { owner } = caller;
+  const sql = yield* SqlClient.SqlClient;
+
+  if (action === "separate" && caller._tag !== "Owner") {
+    return yield* new Denied();
+  }
+
+  const [pair] = yield* sql`with ${problemsIn(sql, { owner, projectId })}
+    select d.series as duplicate,p.series as destination,d.merged_into as parent
+    from individual d cross join problems p
+    where d.problem=${problem} and p.problem=${into} and d.series<>p.series
+    ${caller._tag === "Grant" ? sql`and d.status='open' and p.status='open'` : sql``}`.pipe(
+    Effect.flatMap(
+      Schema.decodeUnknownEffect(
+        Schema.Array(
+          Schema.Struct({
+            duplicate: Schema.String,
+            destination: Schema.String,
+            parent: Schema.NullOr(Schema.String),
+          }),
+        ),
+      ),
+    ),
+  );
+
+  if (!pair || (pair.parent !== null && pair.parent !== pair.destination)) {
+    return yield* new Conflict();
+  }
+
+  const merging = action === "merge";
+
+  if (merging === (pair.parent === null)) {
+    yield* sql`update project_records set merged_into=${merging ? pair.destination : null}
+      where owner=${owner} and project_id=${projectId}
+        and (series=${pair.duplicate} or merged_into=${pair.duplicate})`;
+    yield* recordChange(caller, projectId, merging ? "ProblemsMerged" : "ProblemSeparated");
+  }
+
+  return input;
+}, write);
