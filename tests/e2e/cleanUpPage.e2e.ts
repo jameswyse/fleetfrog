@@ -69,10 +69,15 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
   await screen.getByText(changed, { exact: true }).click();
   await repo.click();
   await expect(repo).toContainText("2 selected");
-  await repo.click();
+  const search = screen.getByRole("searchbox", { name: "Search repos and folders" });
+  await search.fill("later-edits");
+  await expect(screen.getByText("1 hidden by filters")).toBeVisible();
+  await expect(screen.getByText(tree, { exact: true })).toBeHidden();
   writeFileSync(path.join(tree, ".env"), "Reviewed");
   writeFileSync(path.join(changed, ".env"), "Reviewed");
-  await screen.getByRole("button", { name: "Review", exact: true }).click();
+  await screen.getByRole("button", { name: "Review 2 folders", exact: true }).click();
+  await expect(screen.getByText(tree, { exact: true })).toBeVisible();
+  await expect(screen.getByText(changed, { exact: true })).toBeVisible();
   await expect(
     screen.getByText("Also deletes the ignored file .env.", { exact: true }),
   ).toHaveCount(2);
@@ -83,6 +88,9 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
   await expect(screen.getByText("Failed", { exact: true })).toBeVisible();
   await expect(screen.getByText(/Ignored files changed after review/)).toBeVisible();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();
+  await search.fill("");
+  await expect(repo).toHaveAttribute("aria-expanded", "false");
+  await repo.click();
   await expect(screen.getByText(tree, { exact: true })).toBeHidden();
   await expect(screen.getByText(changed, { exact: true })).toBeVisible();
   expect(existsSync(tree)).toBe(false);
@@ -91,8 +99,8 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
 
   await screen.getByRole("button", { name: "Clear build files" }).click();
   await screen.getByText(main, { exact: true }).click();
-  await screen.getByRole("button", { name: "Review", exact: true }).click();
-  await screen.getByRole("button", { name: "Delete build files", exact: true }).click();
+  await screen.getByRole("button", { name: "Review 1 folder", exact: true }).click();
+  await screen.getByRole("button", { name: "Delete 1 build folder", exact: true }).click();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();
   expect(existsSync(builds)).toBe(false);
   expect(readFileSync(fetchHead, "utf8")).toBe("");

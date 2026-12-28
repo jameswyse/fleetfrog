@@ -70,7 +70,7 @@ In **Repos → Clean up**, choose the machines to measure. You can start choosin
 
 **Finished** means no local edits and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
-Review the paths before confirming. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
+Searches and filters keep your selections. Review every path before confirming, including folders the filters hid. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
 
 Removing a worktree also deletes its ignored files, such as `.env`. The review shows the total and up to three names. Move any you need somewhere safe first. If these files change after review, FleetFrog keeps the worktree. For a main copy, move ignored files before removal. Ignored caches such as `.DS_Store`, `*.tsbuildinfo` and `.pnpm/` can go with the folder.
 

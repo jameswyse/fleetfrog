@@ -96,9 +96,12 @@ test("one click selects finished worktrees and leaves main copies for manual sel
   assert(!scene.query(tree));
   assert(scene.query(Locator.text("1 hidden by filters")));
   assert(!scene.query(HtmlLocator.role("button", { name: /shop.*1 selected/ })));
-  assert(scene.query(button("Review")));
-  scene.props({ route: AppRoute.CleanUp({ search: {} }) });
+  assert(scene.query(button("Review 1 folder")));
   scene.click(main);
+  assert(scene.query(button("Review 2 folders")));
+  assert(scene.query(Locator.text("1 hidden by filters")));
+  scene.props({ route: AppRoute.CleanUp({ search: {} }) });
+  assert(HtmlLocator.checked(scene.get(tree)));
   assert(HtmlLocator.checked(scene.get(main)));
 
   scene.click(button("Clear build files")).click(button("Select 2 with files"));
@@ -129,7 +132,7 @@ test("an incomplete or failed scan offers a retry without using yesterday's size
     .expectMount(revealSearch({}));
 
   assert(scene.query(Locator.text("Scan incomplete")));
-  assert(!scene.query(button("Review")));
+  assert(!scene.query(HtmlLocator.role("button", { name: /^Review/ })));
   scene
     .click(button("Try again"))
     .resolve(MeasureCopies, { _tag: "Failed", message: "Lost connection" });
