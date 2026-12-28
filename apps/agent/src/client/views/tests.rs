@@ -761,6 +761,49 @@ fn a_measurement_that_fails_at_once_does_not_say_it_started() {
 }
 
 #[test]
+fn an_offline_machine_explains_why_no_build_folders_are_available() {
+    let shown = at(
+        80,
+        "actions-list",
+        &json!({"current":{"machineId":"abc","blocked":"Barn is offline.","copies":[]}}),
+        json!({"area":"clear-build-files","target":"abc"}),
+    );
+    assert!(shown.contains("Barn is offline."), "{shown}");
+    assert!(!shown.contains("Measure"), "{shown}");
+}
+
+#[test]
+fn clearing_build_files_names_the_folders_before_confirmation() {
+    let answer = json!({"current":{"machineId":"abc","copies":[{"path":"/repos/orchard","bytes":4000,"folders":["node_modules","api/target"],"blocked":null},{"path":"/repos/other","bytes":37,"folders":["dist"],"blocked":null}]}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area":"clear-build-files","target":"abc"}),
+    );
+    assert!(
+        shown.contains("run clear-build-files --target abc"),
+        "{shown}"
+    );
+    let question = settings::review(
+        &plain(100),
+        "clear-build-files",
+        &answer,
+        &json!({"machineId":"abc","paths":["/repos/orchard"]}),
+        &Value::Null,
+    );
+    for text in [
+        "node_modules",
+        "api/target",
+        "The code stays",
+        "Ask to clear",
+    ] {
+        assert!(question.contains(text), "{question}");
+    }
+    assert!(!question.contains("/repos/other"));
+}
+
+#[test]
 fn clone_lists_the_github_target_even_without_repos() {
     for repos in [json!([]), json!([{"label":"orchard"}])] {
         let shown = at(
@@ -1691,6 +1734,8 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
         {"requestId": "r-3", "action": "DeleteSession",
             "name": "8a72b4e2 · 2026-06-10T01:00:00Z",
             "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"},
+        {"requestId": "r-5", "action":"ClearRebuildable", "name":"build files", "machine":"Studio",
+            "state":"Waiting","requestedAt":"2026-06-10T01:00:00Z"},
         {"requestId": "r-4", "action": "DeleteLibraryVersion", "name": "Notes · version 2",
             "state": "Waiting", "requestedAt": "2026-06-10T01:00:00Z"}
     ]});
@@ -1700,6 +1745,7 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
         "Permanently delete the project record Fix pear press",
         "Permanently delete the session 8a72b4e2 · 2026-06-10T01:00:00Z",
         "Permanently delete Notes · version 2",
+        "Clear build files on Studio",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }

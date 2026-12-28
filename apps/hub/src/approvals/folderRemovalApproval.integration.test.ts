@@ -1,10 +1,10 @@
-import { Effect, Fiber, Stream } from "effect";
+import { DateTime, Effect, Fiber, Option, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cleanupClient, foundNames, inspected, none } from "../client/testCleanupClient.ts";
-import { checkoutPath } from "../client/testFleetClient.ts";
+import { checkoutPath, orchard } from "../client/testFleetClient.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
@@ -314,6 +314,329 @@ test(
         checking: false,
         problem: "Only an admin can approve this.",
       });
+    }),
+  ),
+);
+
+const measuredBuilds = Effect.gen(function* () {
+  const client = yield* setup;
+  const { hub, copy, sibling, git, report, act, machineId, review, next } = client;
+  const lastCommit = { sha: "a1", subject: "Graft", committedAt: hub.now };
+  const status = { _tag: "Read" as const, git: { ...git, lastCommit } };
+  yield* report({ ...copy, status }, { ...sibling, status });
+  const paths = [copy.path, sibling.path];
+
+  const measure = Effect.fnUntraced(function* (
+    stamp: string,
+    privateRebuildableBytes: number = 4000,
+  ) {
+    yield* act(
+      "MeasureDiskUse",
+      { machineId, change: "Start" },
+      yield* review("disk-use", machineId),
+    );
+    const { requestId } = yield* next("MeasureDiskUse");
+    yield* hub.agent.ReportDiskUse(
+      {
+        requestId,
+        result: {
+          _tag: "Measured",
+          use: {
+            measuredAt: yield* DateTime.now,
+            disk: {
+              name: "Orchard",
+              holdsHome: true,
+              totalBytes: 20000,
+              freeBytes: 1000,
+              purgeableBytes: 0,
+            },
+            sharesBlocks: false,
+            groups: [],
+            checkouts: paths.map((path, index) => ({
+              path,
+              bytes: 9000,
+              rebuildableBytes: 4000,
+              privateRebuildableBytes,
+              changedAt: null,
+              incomplete: false,
+              cleanup: {
+                repositoryKey: orchard,
+                folderId: "folder-secret" + String(index),
+                branch: "main",
+                commit: "a1",
+              },
+              rebuildableFolders: [{ path: "node_modules", stamp }],
+            })),
+          },
+        },
+      },
+      hub.asMachine,
+    );
+  });
+
+  const askBuilds = Effect.fnUntraced(function* (selected: readonly string[] = paths) {
+    const revision = yield* review("clear-build-files", machineId);
+
+    return yield* receiptOf(
+      yield* act("ClearRebuildable", { machineId, paths: selected }, revision),
+    );
+  });
+
+  return { ...client, paths, measure, askBuilds };
+});
+
+test(
+  "one approval clears only the measured build folders in both copies",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, list, machineId, paths, page, measure, askBuilds, commands } =
+        yield* measuredBuilds;
+
+      assert.match((yield* list("clear-build-files", machineId)).current, { copies: [] });
+      yield* measure("stamp-secret");
+      const available = yield* list("clear-build-files", machineId);
+      assert(!JSON.stringify(available).includes("secret"));
+      const { requestId } = yield* askBuilds();
+      const checking = waiting(yield* page.show(requestId));
+      assert(checking.checking);
+      assert.equal(checking.findings, null);
+      assert.equal((yield* page.approve(requestId, checking.revision))._tag, "Waiting");
+
+      const checked = yield* page.watch(requestId).pipe(
+        Stream.filter((approval) => approval._tag !== "Waiting" || !approval.checking),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+
+      const checks = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "Inspect"),
+        Stream.take(2),
+        Stream.runCollect,
+      );
+
+      for (const check of checks) {
+        assert(check.localOnly);
+        yield* hub.agent.ReportInspection(
+          { requestId: check.requestId, result: inspected },
+          hub.asMachine,
+        );
+      }
+
+      yield* Fiber.join(checked);
+      const shown = waiting(yield* page.show(requestId));
+      assert.equal(shown.problem, null);
+      assert(shown.findings?._tag === "ClearRebuildable");
+      assert.deepEqual(
+        shown.findings.items,
+        paths.map((path) => ({ path, bytes: 4000, folders: ["node_modules"] })),
+      );
+      assert(!JSON.stringify(shown).includes("secret"));
+      assert.equal((yield* page.approve(requestId, shown.revision))._tag, "Running");
+      const seen = [];
+
+      const sent = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "RunCleanup"),
+        Stream.take(2),
+        Stream.runCollect,
+      );
+
+      for (const { runId, request, target } of sent) {
+        seen.push(request.path);
+        assert.deepEqual(request, {
+          _tag: "ClearRebuildable",
+          path: request.path,
+          folders: [{ path: "node_modules", stamp: "stamp-secret" }],
+        });
+        assert.equal(target.folderId, "folder-secret" + String(paths.indexOf(request.path)));
+        yield* hub.agent.ReportAction(
+          {
+            runId,
+            update: {
+              _tag: "Finished",
+              outcome: { _tag: "Succeeded", result: { _tag: "RebuildableCleared" } },
+              output: [],
+            },
+          },
+          hub.asMachine,
+        );
+      }
+
+      assert.deepEqual(seen.toSorted(), paths.toSorted());
+      assert.equal((yield* page.show(requestId))._tag, "Finished");
+      assert.match((yield* list("clear-build-files", machineId)).current, { copies: [] });
+      yield* measure("rebuilt");
+      assert.match((yield* list("clear-build-files", machineId)).current, {
+        copies: paths.map((path) => ({ path })),
+      });
+    }),
+  ),
+);
+
+test(
+  "a new measurement invalidates the list and approval and local edits prevent clearing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { page, measure, askBuilds, open, review, act, machineId } = yield* measuredBuilds;
+      const paths = [checkoutPath];
+      yield* measure("first");
+      const revision = yield* review("clear-build-files", machineId);
+      assert.equal(
+        (yield* Effect.flip(
+          act("ClearRebuildable", { machineId, paths: ["/elsewhere"] }, revision),
+        ))._tag,
+        "InvalidAction",
+      );
+      const { requestId } = yield* askBuilds(paths);
+      const shown = yield* open(requestId, inspected);
+      yield* measure("second");
+      assert.equal(
+        (yield* Effect.flip(act("ClearRebuildable", { machineId, paths }, revision)))._tag,
+        "ActionChanged",
+      );
+      assert.match(yield* page.approve(requestId, shown.revision), {
+        _tag: "Waiting",
+        problem: /changed/,
+      });
+      yield* page.decline(requestId);
+      const dirty = yield* askBuilds(paths);
+      const blocked = yield* open(dirty.requestId, ofCopy({ changedFiles: 1 }));
+      assert.match(blocked, { problem: /Local edits or untracked files\. After fixing/ });
+      assert.contains(blocked.problem ?? "", checkoutPath);
+      assert.equal((yield* page.approve(dirty.requestId, blocked.revision))._tag, "Waiting");
+    }),
+  ),
+);
+
+test(
+  "revoking the client's access during dispatch keeps the build files",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, page, measure, askBuilds, open } = yield* measuredBuilds;
+      yield* measure("first");
+      const { requestId } = yield* askBuilds([checkoutPath]);
+      const shown = yield* open(requestId, inspected);
+      yield* hub.sql`create function drop_access() returns trigger language plpgsql as $$
+      begin update project_grants set fleet_actions=false; return null; end $$`;
+      yield* hub.sql`create trigger drop_access after insert on action_runs
+      for each row execute function drop_access()`;
+      yield* page.approve(requestId, shown.revision);
+      assert.match(yield* page.show(requestId), {
+        _tag: "Finished",
+        outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } },
+      });
+    }),
+  ),
+);
+
+test(
+  "the approval distinguishes an offline machine from a removed one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, machineId, page, measure, askBuilds } = yield* measuredBuilds;
+      yield* measure("first");
+      const { requestId } = yield* askBuilds();
+      yield* hub.agents.disconnect(machineId);
+      assert.match(yield* page.show(requestId), {
+        _tag: "Waiting",
+        checking: false,
+        problem: /offline/,
+      });
+      yield* hub.dashboard.RemoveMachine({ machineId }, { headers: { cookie: owner } });
+      assert.match(yield* page.show(requestId), {
+        _tag: "Waiting",
+        checking: false,
+        problem: /removed/,
+      });
+    }),
+  ),
+);
+
+test(
+  "a changed space estimate needs another look at the same request",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { page, measure, askBuilds, open } = yield* measuredBuilds;
+      yield* measure("first");
+      const { requestId } = yield* askBuilds([checkoutPath]);
+      const shown = yield* open(requestId, inspected);
+      yield* measure("first", 2000);
+      const updated = waiting(yield* page.approve(requestId, shown.revision));
+      assert.equal(updated.problem, null);
+      assert.notEqual(updated.revision, shown.revision);
+      assert.match(updated.findings, {
+        _tag: "ClearRebuildable",
+        items: [{ path: checkoutPath, bytes: 2000 }],
+      });
+      assert.equal((yield* page.approve(requestId, updated.revision))._tag, "Running");
+    }),
+  ),
+);
+
+test(
+  "a changed archive folder excludes only the affected checkout from build approval",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, measure, review, act, sibling, list } = yield* measuredBuilds;
+      yield* measure("same");
+      const revision = yield* review("clear-build-files", machineId);
+      yield* hub.machines.setArchiveFolder({ machineId, folder: sibling.path });
+      yield* hub.feed.invalidate;
+      const onlyMain = yield* review("clear-build-files", machineId);
+      assert.match((yield* list("clear-build-files", machineId)).current, {
+        copies: [{ path: checkoutPath }],
+      });
+      yield* receiptOf(
+        yield* act("ClearRebuildable", { machineId, paths: [checkoutPath] }, revision),
+      );
+      assert.equal(
+        (yield* Effect.flip(
+          act("ClearRebuildable", { machineId, paths: [sibling.path] }, revision),
+        ))._tag,
+        "ActionChanged",
+      );
+      yield* hub.machines.setArchiveFolder({ machineId, folder: null });
+      yield* hub.feed.invalidate;
+      assert.equal(
+        (yield* Effect.flip(
+          act("ClearRebuildable", { machineId, paths: [sibling.path] }, onlyMain),
+        ))._tag,
+        "InvalidAction",
+      );
+    }),
+  ),
+);
+
+test(
+  "an offline machine explains an empty list of build folders",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, list } = yield* measuredBuilds;
+      yield* hub.agents.disconnect(machineId);
+      assert.match((yield* list("clear-build-files", machineId)).current, {
+        blocked: /offline/,
+        copies: [],
+      });
+    }),
+  ),
+);
+
+test(
+  "a failed build inspection tells the owner how to try again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { measure, askBuilds, answer, page } = yield* measuredBuilds;
+      yield* measure("first");
+      const { requestId } = yield* askBuilds([checkoutPath]);
+
+      const blocked = yield* page.watch(requestId).pipe(
+        Stream.filter((a) => a._tag === "Waiting" && !a.checking),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+
+      yield* answer({ _tag: "Failed", message: "Timed out." });
+      const result = yield* Fiber.join(blocked);
+      assert.match(Option.getOrThrow(result), { problem: /Timed out\. Reload/ });
     }),
   ),
 );

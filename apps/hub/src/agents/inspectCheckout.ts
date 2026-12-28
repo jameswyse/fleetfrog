@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, type Semaphore } from "effect";
 
 import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
@@ -41,8 +41,9 @@ export const inspectInBackground = Effect.gen(function* () {
   return (
     checkout: InspectedCheckout,
     finish: (result: InspectionResult) => Effect.Effect<unknown>,
+    limit?: Semaphore.Semaphore,
   ) =>
-    inspect(checkout).pipe(
+    (limit ? limit.withPermits(1)(inspect(checkout)) : inspect(checkout)).pipe(
       Effect.catch((error) =>
         logStorageFailure(error).pipe(
           Effect.as(
