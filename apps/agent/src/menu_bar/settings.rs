@@ -19,6 +19,8 @@ pub struct Settings {
     pub icon: IconStyle,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dashboard: Option<Dashboard>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seen_alerts: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -33,6 +35,7 @@ impl Default for Settings {
             visible: true,
             icon: IconStyle::default(),
             dashboard: None,
+            seen_alerts: Vec::new(),
         }
     }
 }

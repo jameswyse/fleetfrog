@@ -16,11 +16,16 @@ const FACE_WIDTH: f64 = 158.0;
 const FACE_MIDDLE: f64 = 79.5;
 const FACE_FLOOR: f64 = 122.0;
 
+const TRIANGLE: &str = "M8.7 1.6C9.5 0.2 11.5 0.2 12.3 1.6L20.6 15.9C21.4 17.3 20.4 19 18.8 19L2.2 19C0.6 19 -0.4 17.3 0.4 15.9Z";
+const EXCLAMATION: &str = "M10.5 6L10.5 11.6M10.5 15.2L10.5 15.3";
+const ALERT_YELLOW: u32 = 0xffd21f;
+
 pub const ICON_SIZE: NSSize = NSSize::new(22.0, 20.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mood {
     Well,
+    Alert,
     Unreachable,
 }
 
@@ -28,6 +33,7 @@ impl Mood {
     fn paint(self) -> (Retained<NSColor>, Retained<NSColor>) {
         match self {
             Mood::Well => (hex(0x78df3e), hex(0x073e30)),
+            Mood::Alert => (hex(ALERT_YELLOW), hex(0x4a3200)),
             Mood::Unreachable => (hex(0xff5b4f), hex(0x4d0b0b)),
         }
     }
@@ -125,6 +131,18 @@ pub fn image(size: NSSize, draw: impl Fn(NSRect) + 'static) -> Retained<NSImage>
 pub fn colour_icon(mood: Mood) -> Retained<NSImage> {
     image(ICON_SIZE, move |_| {
         draw_colour_frog(rect(0.0, 1.5, 22.0, 17.0), 9.5, mood)
+    })
+}
+
+pub fn alert_mark() -> Retained<NSImage> {
+    image(NSSize::new(21.0, 20.0), |_| {
+        let mark = path(EXCLAMATION);
+
+        hex(ALERT_YELLOW).set();
+        path(TRIANGLE).fill();
+        hex(0x2b2100).set();
+        mark.setLineWidth(2.2);
+        mark.stroke();
     })
 }
 
@@ -243,6 +261,10 @@ impl Text {
             attributes,
             size,
         }
+    }
+
+    pub fn width(&self) -> f64 {
+        self.size.width
     }
 
     pub fn draw_left(&self, x: f64, y: f64, widest: f64) -> f64 {

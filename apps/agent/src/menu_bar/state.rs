@@ -8,12 +8,12 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use url::Url;
 
-use super::messages::{HubState, Machine, Snapshot};
+use super::messages::{Alert, HubState, Machine, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings};
 use super::supervisor;
 use crate::log;
 use crate::process::Cancel;
-use crate::protocol::{ActionRequest, MenuBarAccount};
+use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert};
 use crate::time::Utc;
 
 pub const LONG_WITHOUT_HUB: Duration = Duration::from_secs(3 * 60);
@@ -35,6 +35,7 @@ pub struct State {
     pub menu_open: bool,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
+    pub alerts: Vec<MenuBarAlert>,
     pub hub_address: String,
     last_heard: Option<Utc>,
     unreachable_since: Option<Instant>,
@@ -60,6 +61,21 @@ impl State {
             activity: describe_work(&self.work),
             machine: self.machine.clone(),
             limits: self.limits.clone(),
+            alerts: self
+                .alerts
+                .iter()
+                .map(|alert| Alert {
+                    title: alert.title.clone(),
+                    detail: alert.detail.clone(),
+                    address: dashboard.map(|dashboard| {
+                        format!("{}{}", dashboard.trim_end_matches('/'), alert.path)
+                    }),
+                })
+                .collect(),
+            unseen_alert: self
+                .alerts
+                .iter()
+                .any(|alert| !self.settings.seen_alerts.contains(&alert.id)),
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
         }
@@ -168,6 +184,30 @@ impl MenuBar {
         self.change_settings(|settings| settings.dashboard = Some(Dashboard { hub, address }));
     }
 
+    pub fn open_menu(&self, open: bool) {
+        self.update(|state| state.menu_open = open);
+        self.see_alerts();
+    }
+
+    pub fn show_alerts(&self, alerts: Vec<MenuBarAlert>) {
+        self.update(|state| state.alerts = alerts);
+        self.see_alerts();
+    }
+
+    fn see_alerts(&self) {
+        let seen = {
+            let state = self.0.state.borrow();
+
+            if !state.menu_open || !state.snapshot().unseen_alert {
+                return;
+            }
+
+            state.alerts.iter().map(|alert| alert.id.clone()).collect()
+        };
+
+        self.change_settings(|settings| settings.seen_alerts = seen);
+    }
+
     pub fn reload_settings(&self) {
         self.apply(settings::load());
     }
@@ -207,7 +247,10 @@ impl MenuBar {
     }
 
     pub fn forget_readings(&self) {
-        self.update(|state| state.limits.clear());
+        self.update(|state| {
+            state.limits.clear();
+            state.alerts.clear();
+        });
         self.0.outdated.notify_one();
     }
 
@@ -386,6 +429,34 @@ mod tests {
         state.hub_address = "wss://new.example.test:7421".into();
         assert_eq!(state.snapshot().dashboard, None);
         assert_eq!(state.snapshot().hub_name, "new.example.test:7421");
+    }
+
+    #[test]
+    fn an_alert_opens_the_dashboard_where_the_hub_says() {
+        let mut state = State {
+            hub_address: "wss://hub.example.test:7421".into(),
+            alerts: vec![MenuBarAlert {
+                id: "disk".into(),
+                title: "Orchard's disk is nearly full".into(),
+                detail: "96% full.".into(),
+                path: "/alerts?alert=disk".into(),
+            }],
+            ..State::default()
+        };
+
+        assert_eq!(state.snapshot().alerts[0].address, None);
+        assert!(state.snapshot().unseen_alert);
+
+        state.settings.seen_alerts = vec!["disk".into()];
+        state.settings.dashboard = Some(Dashboard {
+            hub: "hub.example.test:7421".into(),
+            address: "https://frogs.example.test".into(),
+        });
+        assert_eq!(
+            state.snapshot().alerts[0].address.as_deref(),
+            Some("https://frogs.example.test/alerts?alert=disk")
+        );
+        assert!(!state.snapshot().unseen_alert);
     }
 
     #[test]

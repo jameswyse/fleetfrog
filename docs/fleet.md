@@ -54,6 +54,8 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 
 A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos or updates itself, and turns red when it can't reach the hub.
 
+Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
+
 To hide it, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
 
 ```sh
@@ -61,7 +63,7 @@ fleetfrog agent menu-bar hide
 fleetfrog agent menu-bar show
 ```
 
-The menu shows the limits of the person who paired the Mac, from all their machines. If other people use that Mac's account, turn off **Agent sessions** for it to leave the limits out.
+The menu shows the limits of the person who paired the Mac, from all their machines, and the fleet's alerts if they're an admin. If other people use that Mac's account, turn off **Agent sessions** for it to leave both out.
 
 ### Choose which disk Fleet shows
 
