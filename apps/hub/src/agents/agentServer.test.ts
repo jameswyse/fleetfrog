@@ -18,6 +18,7 @@ import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AgentRoutes } from "./agentServer.ts";
+import { TransferRelay } from "./transferRelay.ts";
 
 const startHub = Effect.gen(function* () {
   const context = yield* Layer.build(
@@ -62,11 +63,14 @@ type Answer = { readonly _tag: "Message"; readonly message: unknown } | { readon
 
 const decodeMessage = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-const connect = (address: string, token: string) =>
+const connect = (address: string, token: string, transfer?: string) =>
   Effect.acquireRelease(
     Effect.callback<NodeWS.WebSocket, Error>((resume) => {
-      const socket = new NodeWS.WebSocket(`${address}/agent`, {
-        headers: { authorization: `Bearer ${token}` },
+      const socket = new NodeWS.WebSocket(address + (transfer ? "/transfer" : "/agent"), {
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(transfer && { "x-fleetfrog-transfer": transfer }),
+        },
       });
 
       socket.once("open", () => resume(Effect.succeed(socket)));
@@ -224,6 +228,52 @@ test(
       );
 
       assert.deepEqual([response.status, yield* Effect.promise(() => response.text())], [413, ""]);
+    }),
+  ),
+);
+
+test(
+  "the transfer socket only relays bytes between the two paired agents for this transfer",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address, context } = yield* startHub;
+
+      const [a, b, c] = yield* Effect.all([pairedMachine, pairedMachine, pairedMachine]).pipe(
+        Effect.provideContext(context),
+      );
+
+      const id = randomUUID();
+      const stop = yield* Context.get(context, TransferRelay).open(id, a.machineId, b.machineId);
+
+      const refused = Effect.fnUntraced(function* (token: string, transfer: string) {
+        const failure = yield* Effect.flip(connect(address, token, transfer));
+        assert.match(failure.message, /403/);
+      });
+
+      yield* refused(c.token, id);
+      yield* refused(a.token, randomUUID());
+      const left = yield* connect(address, a.token, id);
+      yield* refused(a.token, id);
+      const right = yield* connect(address, b.token, id);
+
+      const exchange = (sender: NodeWS.WebSocket, receiver: NodeWS.WebSocket) =>
+        Effect.callback<void>((resume) => {
+          const data = Buffer.from([0, 128, 255, 0]);
+          receiver.once("message", (bytes, binary) =>
+            resume(
+              Effect.sync(() => {
+                assert(binary);
+                assert.deepEqual(bytes, data);
+              }),
+            ),
+          );
+          sender.send(data);
+        }).pipe(Effect.timeout("5 seconds"));
+
+      yield* exchange(left, right);
+      yield* exchange(right, left);
+      stop();
+      yield* refused(b.token, id);
     }),
   ),
 );

@@ -137,9 +137,50 @@ Each machine's page then shows its Tailscale address, name and version. The sett
 
 FleetFrog recognises a machine by the device its agent reports, not by name, so update the machine's agent first. If a machine leaves your network, remove its device on Tailscale too.
 
+## Send files between machines
+
+Update the agent on both machines. Choose a dedicated folder that contains only files you're happy to send. In this example, the first machine shares an existing Builds folder and can receive files too.
+
+```sh
+fleetfrog agent files --send ~/Builds --receive
+```
+
+Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+
+```sh
+fleetfrog agent files --join --receive
+```
+
+Receiving creates **FleetFrog Inbox** in your home folder. Give a different existing folder after `--receive` to use it instead. Only allow folders where you trust the other machines to put files. Avoid folders where programs run files automatically.
+
+Open **Fleet**, choose the sending machine and select **Files**. An administrator can send files and folders or approve a client's replacements. Replacing a file is permanent. A review lasts ten minutes. [The CLI](cli.md#send-files) and [MCP](mcp.md#send-files) can also start transfers.
+
+- You can send up to 20,000 files and folders at once, with up to 2 MiB of path names. A folder must contain files. Empty folders are omitted.
+- Folder transfers leave out hidden items, links, FleetFrog settings and recognised keys and sign-in files. Check the review for the count and the first 100 paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
+- Both machines accept `.key` presentations in ZIP format. Keep other private material outside shared folders because the agents can't recognise every secret. Choose a different destination if the disk can't safely save or replace files.
+- Files retain their modification time and whether they're executable. Only the receiving account gets access to new files.
+- If the connection drops, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
+
+To add another allowed folder or withdraw access, run these commands on the machine itself. Omit the path after `deny` to turn off that direction for every folder.
+
+```sh
+fleetfrog agent allow send ~/Exports
+fleetfrog agent allow receive ~/Incoming
+fleetfrog agent deny send ~/Exports
+fleetfrog agent deny receive
+```
+
+### Who can read the files
+
+The agents use mutual TLS 1.3 for end-to-end encryption. When a machine joins, it makes its own key and uses the group code to sign a certificate for its FleetFrog machine ID. It keeps that machine's key and the group's public certificate, then discards the code. Both agents check the other's certificate against the group and the expected machine ID.
+
+The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another member or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a member an attacker controls.
+
+Anyone with the code, including someone controlling a machine while you join it, can impersonate any member. If you lose a machine or the code, run `fleetfrog agent files --new` on a trusted machine and join the others again with the new code. Existing folder permissions stay in place.
+
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory and control are off by default. The other permissions start on.
+You decide what the hub can ask each computer's agent to do. Docker inventory, container control and both file transfer permissions are off by default.
 
 | Permission          | What it allows                                                                   |
 | ------------------- | -------------------------------------------------------------------------------- |
@@ -148,6 +189,8 @@ You decide what the hub can ask each computer's agent to do. Docker inventory an
 | `update`            | Update the agent to the hub's version                                            |
 | `containers`        | Read the local Docker inventory                                                  |
 | `container-control` | Start, stop and restart Docker containers. Requires `containers`.                |
+| `send`              | Send files from locally allowed folders to a machine in the transfer group       |
+| `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
 | `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:

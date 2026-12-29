@@ -20,6 +20,7 @@ import { AgentAuthenticationLive } from "./agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agentHandlers.ts";
 import { agentSerialization } from "./agentSerialization.ts";
 import { answerUnknownAgent } from "./answerUnknownAgent.ts";
+import { transferRoute } from "./transferRelay.ts";
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
 const maximumMessageBytes = 64 * 1024 * 1024;
@@ -52,6 +53,7 @@ const agentProtocol = Layer.effect(RpcServer.Protocol)(
 ).pipe(Layer.provide(Layer.succeed(RpcSerialization.RpcSerialization)(agentSerialization)));
 
 export const AgentRoutes = Layer.mergeAll(
+  transferRoute,
   RpcServer.layerHttp({ group: PairingRpcs, path: "/pair", protocol: "http" }),
   RpcServer.layer(AgentRpcs, { disableFatalDefects: true }).pipe(Layer.provide(agentProtocol)),
   bodyLimit(maximumBodyBytes),

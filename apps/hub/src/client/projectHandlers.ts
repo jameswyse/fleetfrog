@@ -10,6 +10,7 @@ import {
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { FileTransfers } from "../agents/fileTransfers.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -86,6 +87,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const store = yield* ProjectStore;
     const controls = yield* ContainerControls;
     const feed = yield* FleetFeed;
+    const transfers = yield* FileTransfers;
     const alerts = yield* Alerts;
     const actionsUsage = yield* ActionsUsageReader;
     const users = yield* UserStore;
@@ -244,6 +246,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             Effect.andThen(controls.run(input, caller.owner, caller.id)),
           );
         }).pipe(rpcStorage),
+      TransferFiles: ({ request }) => transfers.request(request).pipe(rpcStorage),
       ReadContainers: (query) => listContainers(feed, query).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(

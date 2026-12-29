@@ -15,6 +15,8 @@ export const Tier = Schema.Literals([
   "sessions",
   "containers",
   "container-control",
+  "send",
+  "receive",
 ]);
 export type Tier = typeof Tier.Type;
 

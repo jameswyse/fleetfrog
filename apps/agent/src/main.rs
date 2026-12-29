@@ -62,6 +62,7 @@ mod tailscale;
 #[cfg(test)]
 mod test_support;
 mod time;
+mod transfer;
 mod update;
 
 use std::io::{IsTerminal, Write};
@@ -132,10 +133,10 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers or container-control.",
+            "Missing the tier: git, cleanup, update, sessions, containers, container-control, send or receive.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers or container-control.")
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, send or receive.")
         }),
     }
 }
@@ -250,6 +251,7 @@ fn run() -> ExitCode {
         update::Recovery::default()
     });
     let runtime = runtime();
+    transfer::recover();
     let stopped = runtime.block_on(async {
         let stopping = process::Cancel::new();
         let signals = {
@@ -279,6 +281,7 @@ fn run() -> ExitCode {
         stopped
     });
 
+    transfer::shutdown();
     runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
 
     match stopped {
@@ -479,6 +482,23 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
     };
 
     match (tier, arguments.get(1..).unwrap_or_default()) {
+        (Tier::Send | Tier::Receive, rest) if allow || !rest.is_empty() => {
+            let folder = match rest {
+                [] => None,
+                [path] => match full_path(path) {
+                    Ok(path) => Some(path),
+                    Err(code) => return code,
+                },
+                _ => return usage_error("Choose one folder at a time."),
+            };
+            match transfer::access::change(tier, folder.as_deref(), allow) {
+                Err(e) => return report_failure(&e),
+                Ok(true) if !allow => {
+                    return client::output_line(json!({"folder":folder,"allowed":false}));
+                }
+                _ => {}
+            }
+        }
         (_, []) => {}
         (Tier::Sessions, [folder]) if !folder.starts_with('-') => {
             return match full_path(folder) {
@@ -829,6 +849,23 @@ fn main() -> ExitCode {
             match rest.first().map(String::as_str) {
                 Some("run") if !json && args.is_empty() => run(),
                 Some("pair") => pair(args, structured),
+                Some("files") => match transfer::access::setup(args) {
+                    Err(e) => report_failure(&e),
+                    Ok(answer) if structured => client::output_line(answer),
+                    Ok(answer) => {
+                        if let Some(code) = answer["code"].as_str() {
+                            println!(
+                                "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
+                            );
+                        }
+                        for key in ["send", "receive"] {
+                            for path in answer[key].as_array().into_iter().flatten() {
+                                println!("{key}  {}", path.as_str().unwrap_or_default());
+                            }
+                        }
+                        ExitCode::SUCCESS
+                    }
+                },
                 Some("allow" | "deny") => set_tier(args, rest[0] == "allow", structured),
                 #[cfg(target_os = "macos")]
                 Some("menu-bar") => show_menu_bar(args, structured),

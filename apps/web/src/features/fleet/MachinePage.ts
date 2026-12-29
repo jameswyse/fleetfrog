@@ -29,7 +29,8 @@ import { MachineProjects } from "./MachineProjects.ts";
 import { MachineRepositories } from "./MachineRepositories.ts";
 import { MachineRequest } from "./machineRequests.ts";
 import { ActionsText } from "./MachineStatus.ts";
-import { machineTabs, shownTab } from "./machineTabs.ts";
+import { allows, machineTabs, shownTab } from "./machineTabs.ts";
+import { SendFiles } from "./SendFiles.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -101,10 +102,15 @@ export const MachinePage = Html.component({
       return unpairedMachine(h);
     }
 
-    const { tab: requested, ...charted } = route.search;
+    const { tab: requested, transfer, ...charted } = route.search;
     const { features } = machine;
-    const tabs = machineTabs.filter(({ tab }) => shownTab(machine, tab) === tab);
-    const tab = shownTab(machine, requested);
+    const active = requested === "files" && transfer !== undefined;
+
+    const tabs = machineTabs.filter(
+      ({ tab }) => shownTab(machine, tab) === tab || (active && tab === "files"),
+    );
+
+    const tab = active ? "files" : shownTab(machine, requested);
     const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
 
@@ -165,6 +171,13 @@ export const MachinePage = Html.component({
           ? waitingForHub(h, h.queries.details, "pane", "Repositories")
           : MachineDiskUse(h, { key: "disk-use", props: { fleet: details.fleet, machine } }),
       ],
+      files: () => [
+        owner !== null &&
+          SendFiles(h, {
+            key: transfer ?? "files",
+            props: { fleet, machine, owner, route },
+          }),
+      ],
       settings: () => [
         MachineConfiguration(h, {
           key: "configuration",
@@ -175,6 +188,21 @@ export const MachinePage = Html.component({
           title: "Agent",
           children: [
             AgentUpdate(h, { key: "update", props: { fleet, machine } }),
+            machine.connection._tag === "Online" &&
+              shownTab(machine, "files") === undefined &&
+              SettingsRow(h, {
+                title: "File transfers",
+                description: h.span.children(
+                  h.code
+                    .class("wrap-anywhere")
+                    .children(
+                      fleet.machines.some((m) => allows(m, "send") || allows(m, "receive"))
+                        ? "fleetfrog agent files --join --receive --send <folder>"
+                        : "fleetfrog agent files [--join] --receive --send <folder>",
+                    ),
+                  " With --join, paste your group code when prompted.",
+                ),
+              }),
             actions !== null &&
               SettingsRow(h, { title: "What the hub can do", description: actions }),
             SettingsRow(h, {
@@ -210,22 +238,20 @@ export const MachinePage = Html.component({
           props: { machine, rescanning },
           onEmit: (request) => Message.Requested({ request }),
         }),
-        h.div
-          .class("border-b border-line max-md:[&_nav]:flex-wrap max-xs:[&_a]:whitespace-normal")
-          .children(
-            PageTabs(h, {
-              label: "Machine",
-              tabs: tabs.map(({ tab: name, label }) => ({
-                label,
-                href: AppRoute.Machine.href({
-                  params: { machineId },
-                  search: name === undefined ? charted : { ...charted, tab: name },
-                }),
-                current: tab === name,
-                ...(name === "repos" && { total: described.repositories.total }),
-              })),
-            }),
-          ),
+        h.div.class("border-b border-line").children(
+          PageTabs(h, {
+            label: "Machine",
+            tabs: tabs.map(({ tab: name, label }) => ({
+              label,
+              href: AppRoute.Machine.href({
+                params: { machineId },
+                search: name === undefined ? charted : { ...charted, tab: name },
+              }),
+              current: tab === name,
+              ...(name === "repos" && { total: described.repositories.total }),
+            })),
+          }),
+        ),
         h.div
           .key(tab ?? "overview")
           .class("space-y-6")

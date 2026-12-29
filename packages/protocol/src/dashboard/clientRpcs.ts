@@ -12,6 +12,7 @@ import { ActiveAlert, PastAlerts, PastAlertsQuery } from "../domain/alert.ts";
 import { ContainerControl, ContainerOutcome } from "../domain/containerControl.ts";
 import { ContainerPage, ContainerQuery } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
+import { FileRequest, FileResult } from "../domain/fileTransfer.ts";
 import {
   ConversationPage,
   EditedFiles,
@@ -309,6 +310,7 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
   Rpc.make("ControlDocker", { payload: ContainerControl.fields, success: ContainerOutcome }),
+  Rpc.make("TransferFiles", { payload: { request: FileRequest }, success: FileResult }),
   Rpc.make("ReadContainers", { payload: ContainerQuery.fields, success: ContainerPage }),
   Rpc.make("ReadMachines", {
     payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },

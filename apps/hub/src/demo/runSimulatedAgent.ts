@@ -27,6 +27,7 @@ import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
 import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
+import { demoTransfers } from "./demoTransfers.ts";
 import {
   machineInfo,
   renderCheckouts,
@@ -82,6 +83,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   readonly worldChanged: PubSub.PubSub<void>;
 }) {
   const { client, world, machine } = options;
+  const transfer = demoTransfers();
   const headers = { authorization: `Bearer ${options.token}` };
   const runs = yield* FiberMap.make<RunId>();
   const diskMeasuring = yield* FiberHandle.make();
@@ -99,7 +101,12 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     reportsContainers: true,
     controlsContainers: true,
     ...(machine.spec.key !== "dns-backup" && {
-      allowedTiers: [...capabilities.allowedTiers, "containers", "container-control"],
+      allowedTiers: [
+        ...capabilities.allowedTiers,
+        "containers",
+        "container-control",
+        ...(["macbook", "studio"].includes(machine.spec.key) ? (["send", "receive"] as const) : []),
+      ],
     }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
@@ -260,6 +267,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
             client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
           );
         }),
+      Transfer: ({ requestId, request }) =>
+        send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
       Inspect: ({ requestId, path, worktree, sharedArchive }) =>

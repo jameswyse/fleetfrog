@@ -333,6 +333,19 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       links.length === 0
         ? `Removed every link on ${machineName}`
         : `Set the links on ${machineName} to ${links.map((link) => `${link.name} (${link.address})`).join(", ")}`,
+    FileTransfer: ({ state, from, to, source, destination, names, bytes, files, replacements }) => {
+      const action = {
+        Started: "Started sending",
+        Sent: "Sent",
+        Failed: "Failed to send",
+        Cancelled: "Cancelled sending",
+      }[state];
+
+      const more = files > names.length ? ` and ${files - names.length} more` : "";
+      const replaced = replacements > 0 ? `, ${replacements} marked for replacement` : "";
+
+      return `${action} ${names.join(", ")}${more} (${formatBytes(bytes)}${replaced}) from ${from} ${source} to ${to} ${destination}`;
+    },
     RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
     AgentUpdateStarted: ({ machineName, version: target }) =>
       `Started updating ${machineName} to ${target}`,

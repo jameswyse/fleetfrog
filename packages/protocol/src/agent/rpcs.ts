@@ -9,6 +9,7 @@ import { ContainerChange, ContainerOutcome } from "../domain/containerControl.ts
 import { ContainerReading } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { CleanupTarget, DiskUseResult } from "../domain/diskUse.ts";
+import { TransferCommand, TransferReply } from "../domain/fileTransfer.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
@@ -81,6 +82,7 @@ export const HubCommand = Schema.TaggedUnion({
   },
   CancelAction: { runId: RunId },
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
+  Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {
     sharedArchive: Schema.optionalKey(Schema.Boolean),
@@ -141,6 +143,7 @@ export class AgentRpcs extends RpcGroup.make(
     success: Schema.Boolean,
   }),
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
+  Rpc.make("ReportTransfer", { payload: { requestId: Schema.String, reply: TransferReply } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportUsage", {
     payload: {

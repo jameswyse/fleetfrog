@@ -58,8 +58,9 @@ const tools = everyOperation.map((operation) => {
   });
 });
 
-const usualTools = tools.filter(({ name }) => name !== "usage-actions");
-const readTools = usualTools.filter(({ name }) => name !== "actions-run");
+const readTools = tools.filter(
+  ({ name }) => name !== "actions-run" && name !== "usage-actions" && !name.startsWith("files-"),
+);
 
 const text = (value: unknown) => [
   McpSchema.TextContent.make({ text: Predicate.isString(value) ? value : JSON.stringify(value) }),
@@ -76,7 +77,15 @@ export function clientTools<E extends ClientFailure, R>(
       Effect.timeout("5 seconds"),
       Effect.flatMap(
         Effect.fnUntraced(function* ({ client }) {
-          const { areas } = yield* client("Actions", {}).pipe(Effect.timeout("5 seconds"));
+          const { areas, fileTransfers } = yield* client("Actions", {}).pipe(
+            Effect.timeout("5 seconds"),
+          );
+
+          const available = fileTransfers
+            ? tools
+            : tools.filter(({ name }) => !name.startsWith("files-"));
+
+          const usualTools = available.filter(({ name }) => name !== "usage-actions");
 
           if (!areas.includes("github")) {
             return areas.length > 0 ? usualTools : readTools;
@@ -88,7 +97,9 @@ export function clientTools<E extends ClientFailure, R>(
             Effect.result,
           );
 
-          return Result.isSuccess(access) && access.success === "Available" ? tools : usualTools;
+          return Result.isSuccess(access) && access.success === "Available"
+            ? available
+            : usualTools;
         }),
       ),
       Effect.catchCause(() => Effect.succeed(readTools)),

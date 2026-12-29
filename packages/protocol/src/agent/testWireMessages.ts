@@ -15,7 +15,18 @@ const at = "2026-01-01T00:00:00.000Z";
 const version = "1.2.3";
 const url = "https://git.example.invalid/fixture/repo";
 const secondId = "00000000-0000-4000-8000-000000000003";
-const tiers = ["git", "cleanup", "update", "sessions", "containers", "container-control"];
+
+const tiers = [
+  "git",
+  "cleanup",
+  "update",
+  "sessions",
+  "containers",
+  "container-control",
+  "send",
+  "receive",
+];
+
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
 const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
 const worktreeStates = ["Present", "Missing", "Broken"];
@@ -28,6 +39,13 @@ const rpc = (
   success: readonly unknown[] = [null],
   error: readonly unknown[] = [tag("Unauthorised")],
 ) => ({ payload, success, error: [...error, tag("StorageUnavailable")] });
+
+const transfer = {
+  id,
+  source: path,
+  destination: "/inbox",
+  files: [{ path: "tool", size: 16, modified: "123", executable: true }],
+};
 
 const machine = {
   hostname: "fixture.invalid",
@@ -271,6 +289,14 @@ const stream = [
       },
     }),
   ),
+  ...[
+    tag("List", { receive: false, folder: path }),
+    tag("Offer", { id, peer: secondId, folder: path, names: ["tool"], destination: "/inbox" }),
+    tag("Check", { peer: secondId, manifest: transfer }),
+    tag("Start", { id, replace: false }),
+    tag("Poll", { id }),
+    tag("Cancel", { id }),
+  ].map((request) => tag("Transfer", { requestId, request })),
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
@@ -724,6 +750,29 @@ export const wireMessages = {
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
   RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
+  ReportTransfer: rpc(
+    [
+      tag("Listed", {
+        roots: [path],
+        folder: path,
+        entries: [
+          { name: "tool", size: 16 },
+          { name: "sub", size: null },
+        ],
+      }),
+      tag("Offered", { manifest: transfer }),
+      tag("Offered", {
+        manifest: transfer,
+        omitted: { count: 1, items: [{ path: "bundle/.env", reason: "hidden" }] },
+      }),
+      tag("Checked", { folder: path, previous: [null, 8] }),
+      tag("Running", { bytes: 8 }),
+      tag("Reconnecting", { bytes: 0 }),
+      tag("Complete"),
+      tag("Cancelled"),
+      tag("Failed", { message }),
+    ].map((reply) => ({ requestId, reply })),
+  ),
   ReportFolder: rpc(
     [tag("Created"), tag("AlreadyThere"), tag("Failed", { message })].map((outcome) => ({
       requestId,
