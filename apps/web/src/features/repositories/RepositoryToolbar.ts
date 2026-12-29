@@ -208,7 +208,10 @@ export const RepositoryToolbar = Html.component({
                 h.a
                   .key("archive")
                   .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
-                  .class(toolClass(false) + " px-2.5 @max-[44rem]:hidden")
+                  .class(
+                    toolClass(false) +
+                      " px-2.5 @max-[44rem]:hidden min-[80rem]:@max-[52rem]:hidden",
+                  )
                   .children(
                     Icon(h, Archive),
                     h.span.class("sr-only").children("Archived"),

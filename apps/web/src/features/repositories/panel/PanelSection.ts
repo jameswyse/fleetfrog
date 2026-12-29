@@ -30,13 +30,17 @@ export function PanelSection<M, R = never>(
     .class("overflow-hidden rounded-xl border border-line bg-surface")
     .children(
       h.h3
-        .class(`flex items-center gap-2.5 px-3 py-2 text-sm font-semibold ${tones[tone].header}`)
+        .class(
+          `flex flex-wrap items-center gap-2.5 px-3 py-2 text-sm font-semibold ${tones[tone].header}`,
+        )
         .children(
           h.span
             .attr("aria-hidden", "true")
-            .class(`grid size-6 shrink-0 place-items-center rounded-md ${tones[tone].icon}`)
+            .class(
+              `grid size-6 shrink-0 max-xs:hidden place-items-center rounded-md ${tones[tone].icon}`,
+            )
             .children(icon),
-          h.span.class("min-w-0 flex-1").children(title),
+          h.span.class("flex-auto wrap-anywhere").children(title),
           count !== undefined &&
             h.span
               .class("rounded-full bg-surface/80 px-2 text-xs font-medium tabular-nums")
