@@ -46,6 +46,7 @@ type InsightsRoute = typeof InsightsRoute.Type;
 const Field = Schema.Literals(["agent", "model", "project", "repository", "machine"]);
 
 const Message = UiSchema.TaggedEnum({
+  ToggledTotals: {},
   ChoseRange: { range: UsageRange },
   ChoseDays: { from: UsageDay, to: UsageDay },
   Filtered: { name: Field, id: Schema.UndefinedOr(Schema.String) },
@@ -71,7 +72,7 @@ function patch(route: InsightsRoute, search: Router.SearchPatch<InsightsRoute>) 
 export const InsightsView = Html.component({
   name: "InsightsPage",
   props: Schema.Struct({ owner: Schema.String, route: InsightsRoute }),
-  model: Schema.Null,
+  model: Schema.Struct({ totalsOpen: Schema.Boolean }),
   message: Message,
   queries: {
     fleet: repositoryQuery,
@@ -123,8 +124,9 @@ export const InsightsView = Html.component({
     },
   },
 }).make({
-  init: () => null,
+  init: () => ({ totalsOpen: false }),
   update: {
+    ToggledTotals: ($) => $.evolve({ totalsOpen: !$.model.totalsOpen }),
     ChoseRange: ($, { range }) =>
       $.run(patch($.props.route, { range, from: undefined, to: undefined })),
     ChoseDays: ($, { from, to }) => $.run(patch($.props.route, { range: undefined, from, to })),
@@ -155,7 +157,7 @@ export const InsightsView = Html.component({
       ),
     Retried: ($) => $.run(refreshInsights.make({})),
   },
-  view: (h) => {
+  view: (h, { totalsOpen }) => {
     const { route } = h.props;
     const scope = scopeOf(route);
     const { tab } = route.search;
@@ -324,7 +326,7 @@ export const InsightsView = Html.component({
 
     const page = h.div
       .class(
-        `${clearsAppHeader} @container/page w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`,
+        `${clearsAppHeader} @container/page w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6 @max-[36rem]/page:[&_[aria-label=Period]_button]:min-w-[44px]`,
       )
       .children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children(title),
@@ -349,30 +351,29 @@ export const InsightsView = Html.component({
             onDays: (days) => Message.ChoseDays(days),
           }),
         }),
-        h.div
-          .class(
-            "flex border-b border-line @max-[21rem]/page:[&_nav]:-mx-1 @max-[21rem]/page:[&_nav]:text-[0.8125rem] @max-[21rem]/page:[&_nav]:gap-0 @max-[21rem]/page:[&_nav_a]:px-1 @max-[21rem]/page:[&_nav_a]:after:inset-x-1",
-          )
-          .children(
-            PageTabs(h, {
-              label: "Insights",
-              tabs: [
-                { label: "Overview", href: href(), current: !tab },
-                ...InsightSection.literals.map((section) => ({
-                  label: insightNames[section],
-                  href: href(section),
-                  current: tab === section,
-                })),
-              ],
-            }),
-            h.span
-              .attr("role", "status")
-              .class("ml-auto flex w-6 shrink-0 items-center justify-end text-ink-muted")
-              .children(
-                refreshing && Spinner(h, "", "size-3.5"),
-                refreshing && h.span.class("sr-only").children("Refreshing insights"),
-              ),
+        h.div.class("flex border-b border-line").children(
+          PageTabs(h, {
+            label: "Insights",
+            tabs: [
+              { label: "Overview", href: href(), current: !tab },
+              ...InsightSection.literals.map((section) => ({
+                label: insightNames[section],
+                href: href(section),
+                current: tab === section,
+              })),
+            ],
+          }).class(
+            "max-md:flex-wrap max-md:[&_a]:min-w-[44px] max-md:[&_a]:max-w-full max-md:[&_a]:whitespace-normal",
+            "@max-[22rem]/page:-mx-1 @max-[22rem]/page:gap-0 @max-[22rem]/page:text-[0.8125rem] @max-[22rem]/page:[&_a]:px-1 @max-[22rem]/page:[&_[aria-current]]:after:inset-x-1",
           ),
+          h.span
+            .attr("role", "status")
+            .class("ml-auto flex w-6 shrink-0 items-center justify-end text-ink-muted")
+            .children(
+              refreshing && Spinner(h, "", "size-3.5"),
+              refreshing && h.span.class("sr-only").children("Refreshing insights"),
+            ),
+        ),
         RefreshNotice(h, {
           subject: "insights",
           results: reads,
@@ -406,7 +407,9 @@ export const InsightsView = Html.component({
 
     const skillFailure = Boolean(datesDiffer) || AsyncResult.isFailure(skills);
 
-    const content = h.div.class("space-y-4");
+    const content = h.div.class(
+      "space-y-4 @max-[36rem]/page:[&_:is(button,summary,section_a)]:min-h-[44px] @max-[36rem]/page:[&_:is(button,summary,section_a)]:min-w-[44px]",
+    );
 
     const empty = (message: string) =>
       h.div
@@ -474,6 +477,8 @@ export const InsightsView = Html.component({
                 callsFailed: toolsFailed,
                 usage,
                 sessions,
+                totalsOpen,
+                onToggle: Message.ToggledTotals(),
                 trends: scope.from && scope.to ? scope.from !== scope.to : scope.range !== "today",
               }),
           h.div.class("grid gap-4 @min-[48rem]/page:grid-cols-3").children(

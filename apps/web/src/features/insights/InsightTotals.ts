@@ -1,4 +1,8 @@
+import { ChevronDown } from "lucide";
+
 import { forwardLink } from "#/ui/forwardLink.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 
 import { AmountFigure } from "../usage/AmountFigure.ts";
 import { amountText, compactNumber, money, shortMoney } from "../usage/usageLabels.ts";
@@ -30,6 +34,8 @@ export function InsightTotals<M>(
     callsFailed,
     usage,
     sessions,
+    totalsOpen,
+    onToggle,
     trends,
   }: {
     period: string;
@@ -38,6 +44,8 @@ export function InsightTotals<M>(
     callsFailed: boolean;
     usage: string;
     sessions: string | null;
+    totalsOpen: boolean;
+    onToggle: M;
     trends: boolean;
   },
 ) {
@@ -108,11 +116,11 @@ export function InsightTotals<M>(
 
     return h.div
       .key(measure)
-      .class("@container flex-1 min-w-0 p-4 sm:p-5")
+      .class("@container flex-1 min-w-0 p-4 @max-[16rem]/page:px-2 sm:p-5")
       .children(
         h.div
           .class(
-            "flex flex-wrap items-center gap-x-6 gap-y-2 @max-[17rem]:flex-col @max-[17rem]:items-stretch",
+            "flex flex-wrap items-center gap-x-6 gap-y-2 @max-[36rem]/page:gap-x-3 @max-[15rem]:flex-col @max-[15rem]:items-stretch",
           )
           .children(
             h.div.class("min-w-0 space-y-1").children(
@@ -151,6 +159,8 @@ export function InsightTotals<M>(
     { known: 0, denied: 0 },
   );
 
+  const sessionCount = now && plural(now.sessions, "session");
+
   return h.section
     .attr("aria-label", "Activity totals")
     .attr("aria-busy", report ? undefined : "true")
@@ -161,12 +171,44 @@ export function InsightTotals<M>(
           "flex flex-col divide-y divide-line @min-[48rem]/page:flex-row @min-[48rem]/page:divide-x @min-[48rem]/page:divide-y-0",
         )
         .children(headline("worked"), headline("cost")),
-      h.dl
+      h.div
         .class(
-          "grid grid-cols-2 gap-4 border-t border-line p-4 sm:p-5 @max-[15rem]/page:grid-cols-1 @min-[36rem]/page:grid-cols-4",
+          "flex flex-wrap items-start justify-between gap-x-2 border-t border-line px-4 @max-[16rem]/page:px-2 @min-[36rem]/page:hidden",
         )
         .children(
-          count("Sessions", now?.sessions, prior?.sessions, { href: sessions }),
+          sessionCount &&
+            h.div
+              .class(
+                "flex min-h-[44px] min-w-0 flex-1 flex-wrap items-center gap-x-1 wrap-anywhere",
+              )
+              .children(
+                sessions
+                  ? forwardLink(h, sessions, sessionCount).class("ms-0! max-w-full")
+                  : sessionCount,
+                totalsOpen &&
+                  prior &&
+                  comparison(change("Sessions", now.sessions, prior.sessions, period)),
+              ),
+          h.button
+            .attrs({ type: "button", "aria-expanded": totalsOpen ? "true" : "false" })
+            .class(
+              "ms-auto inline-flex items-center gap-2 text-start font-medium text-ink-muted hover:text-ink @max-[16rem]/page:ms-0 @max-[16rem]/page:w-full @max-[16rem]/page:justify-between",
+            )
+            .on("click", onToggle)
+            .children(
+              "More totals",
+              Icon(h, ChevronDown, totalsOpen ? "size-4 rotate-180" : "size-4"),
+            ),
+        ),
+      h.dl
+        .class(
+          "grid grid-cols-3 gap-3 border-t border-line p-4 @max-[16rem]/page:grid-cols-1 @max-[16rem]/page:px-2 @max-[36rem]/page:[&_dt]:min-h-10 max-xs:[&_dt]:text-[0.8125rem] @max-[36rem]/page:[&_dd]:wrap-anywhere @min-[36rem]/page:grid-cols-4 @min-[36rem]/page:gap-4 sm:p-5",
+          !totalsOpen && "@max-[36rem]/page:hidden",
+        )
+        .children(
+          count("Sessions", now?.sessions, prior?.sessions, { href: sessions }).class(
+            "@max-[36rem]/page:hidden",
+          ),
           count(
             "Tool calls",
             sum(calls?.current) ?? (callsFailed ? null : undefined),
@@ -177,7 +219,9 @@ export function InsightTotals<M>(
             .children(
               h.dt.class("inline-flex min-h-7 items-center").children("Refusal rate"),
               h.dd
-                .class("text-xl font-semibold tracking-tight sm:text-2xl")
+                .class(
+                  "text-xl font-semibold tracking-tight @max-[36rem]/page:flex @max-[36rem]/page:min-h-[44px] @max-[36rem]/page:items-center sm:text-2xl",
+                )
                 .children(
                   !outcomes
                     ? callsFailed

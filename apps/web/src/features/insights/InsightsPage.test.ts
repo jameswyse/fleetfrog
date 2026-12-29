@@ -392,6 +392,10 @@ test("links carry custom dates and provider, and unpriced comparisons stay hidde
 
   assert(page.query(Locator.text("Unpriced")));
   assert.equal(
+    page.get(HtmlLocator.role("link", { name: "19 sessions" })).attrs?.href,
+    page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
+  );
+  assert.equal(
     page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
     AppRoute.Sessions.href({
       search: {
@@ -513,6 +517,8 @@ test("only offer Sessions when it can apply the entire selection", () => {
     }).loaded("overview", { ...overview, scope: { ...overview.scope, ...search } });
 
     assert.equal(page.query(HtmlLocator.role("link", { name: "Sessions" })), undefined);
+    assert.equal(page.query(HtmlLocator.role("link", { name: "19 sessions" })), undefined);
+    assert(page.query(Locator.text("19 sessions")));
   }
 });
 
