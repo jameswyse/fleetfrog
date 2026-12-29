@@ -96,6 +96,9 @@ export const TransferredRepository = Html.component({
               }),
             ),
           ),
+        h.p.children(
+          "After FleetFrog rescans, use Edit repo in each linked project to select the new GitHub path.",
+        ),
       ),
     );
   },
