@@ -17,6 +17,7 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { affected } from "@fleetfrog/protocol/domain/containerControl";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
@@ -91,11 +92,14 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   let statusSeconds = 30;
   const liveUsageSeconds = yield* SubscriptionRef.make<number | null>(null);
 
+  let reading = demoContainers(machine.spec.key, yield* DateTime.now);
+
   const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
     ...capabilities,
     reportsContainers: true,
+    controlsContainers: true,
     ...(machine.spec.key !== "dns-backup" && {
-      allowedTiers: [...capabilities.allowedTiers, "containers"],
+      allowedTiers: [...capabilities.allowedTiers, "containers", "container-control"],
     }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
@@ -230,6 +234,32 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       RunCleanup: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
+      ControlContainers: ({ requestId, change }) =>
+        Effect.gen(function* () {
+          const changed: string[] = [];
+
+          if (reading._tag === "Ready") {
+            const containers = reading.inventory.containers.map((c) => {
+              if (!change.members.some((m) => m.id === c.id) || !affected(change.action, c)) {
+                return c;
+              }
+
+              changed.push(c.name);
+              const { exitCode: _, ...existing } = c;
+
+              return change.action === "stop"
+                ? { ...existing, state: "exited", health: null, exitCode: 0 }
+                : { ...existing, state: "running", health: null };
+            });
+
+            reading = { _tag: "Ready", inventory: { ...reading.inventory, containers } };
+            yield* send(client.ReportContainers({ reading }));
+          }
+
+          yield* send(
+            client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
+          );
+        }),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
       Inspect: ({ requestId, path, worktree, sharedArchive }) =>
@@ -304,10 +334,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   );
 
   if (machine.spec.key !== "dns-backup") {
-    const reading = demoContainers(machine.spec.key, yield* DateTime.now);
     yield* configured
       .whenOpen(
-        send(client.ReportContainers({ reading })).pipe(
+        Effect.suspend(() => send(client.ReportContainers({ reading }))).pipe(
           Effect.repeat(Schedule.spaced("5 minutes")),
         ),
       )

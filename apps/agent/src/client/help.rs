@@ -155,7 +155,8 @@ fn placeholder(command: &Command, field: &Field) -> String {
         ("boolean", _) => String::new(),
         ("integer", _) => " <number>".into(),
         ("json", _) => " <json>".into(),
-        (_, "from" | "to") => " <date>".into(),
+        (_, "from" | "to" | "activeFrom" | "activeTo") => " <date>".into(),
+        ("ids", _) => " <list>".into(),
         (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
         (_, "project") if field.generate => " <id>".into(),
         (_, "target") if command.name.starts_with("settings-") => " <name or ID>".into(),
@@ -206,6 +207,10 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
             "Words to look for"
         }
         (_, "before" | "after") => "Continue from an earlier page",
+        ("problems-list", "problem") => "Show all updates for this problem",
+        ("problems-edit-update" | "problems-delete-update", "version") => {
+            "Current update version from problems --json"
+        }
         ("problems-list", "status") => "Show only problems with this status",
         ("problems-list", "search") => "Search project names, titles, descriptions and workarounds",
         ("problems-list", "sort") => "Order by report count or last report",
@@ -238,6 +243,12 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "past") => "Include alerts that have ended",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
+        ("library-storage", "all") => "Show hub totals (requires admin settings access)",
+        ("library-storage", "missing") => "List missing files in your Library",
+        ("library-cancel", "save") => "ID of the upload to cancel",
+        ("library-restore", "trash") => "Restore an item from the Trash",
+        ("library-restore", "version") => "Restore only this version from the Trash",
+        ("library-trash", "version") => "Move only this version to the Trash",
         (_, "version") => "Which version (default the latest)",
         (_, "revision" | "expectedVersion") => "Stop if it has changed since this version",
         (_, "commandId" | "linkId" | "save") if field.generate => {
@@ -247,10 +258,26 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("sessions-show", "from") => "Entry to start at",
         (_, "from" | "to") => "Day, as YYYY-MM-DD",
         (_, "timeZone") => "Such as Australia/Brisbane (default this machine's)",
-        (_, "startedBy") => "Only sessions this one started",
+        (_, "startedBy") => "Only sessions this one started, or null for top level",
+        ("sessions-list", "projects") => {
+            "Comma-separated project IDs, including null for unassigned"
+        }
+        ("sessions-list", "machines") => "Comma-separated machine IDs",
+        ("sessions-list", "agents") => "Comma-separated agent names",
+        (_, "activeFrom" | "activeTo") => "Day of activity, as YYYY-MM-DD",
+        ("sessions-list", "lastCommand") => {
+            "Find the last successful command in a project text search without --said-by or --started-by"
+        }
+        ("sessions-list", "counts") => {
+            "Count by project, machine and agent before filtering by those fields"
+        }
+        ("sessions-outline", "view") => "Show the outline, edited files or usage totals",
+        ("insights-show", "section") => "Show a dashboard report instead of grouped counts",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
-        ("containers-list", "composeProject") => "Compose project name",
+        ("containers-control", "container") => "Full container ID from containers list",
+        ("containers-control", "action") => "Action to run",
+        ("containers-list" | "containers-control", "composeProject") => "Compose project name",
         ("containers-list", "status") => "Container state, unhealthy, used or unused",
         ("containers-list", "offset") => "Start at this result offset",
         (_, "offset") => "Where to start in a long entry",
@@ -304,13 +331,14 @@ fn detail(page: &mut Page, command: &Command) {
         "projects-show" => "Leave out the project to use the one for this folder.",
         "repos-show" => "Leave out the repo to use the one in this folder.",
         "problems-report" => "Leave out --project to use the one for this folder.",
+        "problems-update" => {
+            "Only post what the next agent can act on. Never post progress logs. Use problems report for a repeat."
+        }
         "problems-fix" => "Give the problem's title or ID.",
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."
         }
-        "library-edit" => {
-            "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
-        }
+        "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
         "library-save" => {
             "Give --title for a new item, or --item for a new version of one. For web pages, run fleetfrog guide to check the script setting and what works in the dashboard."
         }
@@ -416,7 +444,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers\n\nOnly the sessions tier takes a folder with allow or deny.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control\n\nOnly the sessions tier takes a folder with allow or deny.\n");
                     }
                     if name == "pair" {
                         text.push_str(

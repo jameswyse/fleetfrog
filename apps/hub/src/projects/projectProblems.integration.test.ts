@@ -716,3 +716,147 @@ test(
     }),
   ),
 );
+
+test(
+  "only the writer can change an update, and session access applies to its receipt independently of the report",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        editor,
+        reader,
+        project: projectId,
+        grant,
+        owner,
+        url,
+        history,
+        machineId,
+        key,
+        position,
+      } = yield* setup;
+
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const other = yield* grant(owner, "edit");
+      const { recordId: problem } = yield* editor.client("ReportProblem", newProblem(projectId));
+
+      const post = {
+        ...again(projectId, problem),
+        text: "Check #41 before starting a second fix.",
+      };
+
+      const receipt = yield* editor.client("PostProblemUpdate", post);
+      const updateId = receipt.recordId;
+      const target = { projectId, updateId, version: 1 };
+      assert.match(yield* editor.client("PostProblemUpdate", post), {
+        recordId: updateId,
+        status: "Unchanged",
+      });
+      assert.equal((yield* Effect.flip(reader.client("PostProblemUpdate", post)))._tag, "Denied");
+
+      const pieces = [
+        header,
+        line({ ...common, kind: "result", call: "one", body: JSON.stringify(receipt) }),
+      ];
+
+      yield* history.append(machineId, { ...key, position, pieces, target: pieces.length });
+
+      const read = reader.client("ReadProblems", { projectId });
+      assert.match(yield* read, [
+        {
+          reports: 1,
+          source: null,
+          updateCount: 1,
+          updates: [
+            {
+              updateId,
+              version: 1,
+              text: post.text,
+              author: editor.id,
+              source: { session: key.session },
+            },
+          ],
+        },
+      ]);
+      assert.match(yield* other.client("ReadProblems", { projectId }), [
+        { updates: [{ source: null }] },
+      ]);
+      const edit = { ...target, text: "Check #42 instead." };
+
+      for (const client of [other.client, dashboard]) {
+        assert.equal((yield* Effect.flip(client("EditProblemUpdate", edit)))._tag, "Conflict");
+        assert.equal((yield* Effect.flip(client("DeleteProblemUpdate", target)))._tag, "Conflict");
+      }
+
+      assert.equal(
+        (yield* Effect.flip(dashboard("DeleteRecord", { projectId, recordId: updateId })))._tag,
+        "Conflict",
+      );
+      assert.equal(
+        (yield* Effect.flip(dashboard("DeleteRecord", { projectId, recordId: problem })))._tag,
+        "Conflict",
+      );
+      assert.match(yield* editor.client("EditProblemUpdate", edit), { updateId, version: 2 });
+      assert.equal(
+        (yield* Effect.flip(editor.client("DeleteProblemUpdate", target)))._tag,
+        "Conflict",
+      );
+      assert.match(yield* read, [
+        { updates: [{ version: 2, text: edit.text, source: { session: key.session } }] },
+      ]);
+      yield* editor.client("DeleteProblemUpdate", { ...target, version: 2 });
+      assert.match(yield* read, [{ reports: 1, updates: [] }]);
+      assert.equal((yield* Effect.flip(editor.client("PostProblemUpdate", post)))._tag, "Conflict");
+    }),
+  ),
+);
+
+test(
+  "merging interleaves updates and separating restores them, including after fixing and reopening",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project: projectId, owner, url } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const { recordId: into } = yield* editor.client("ReportProblem", newProblem(projectId));
+
+      const { recordId: problem } = yield* editor.client(
+        "ReportProblem",
+        newProblem(projectId, "Seed failed"),
+      );
+
+      const post = (id: string, text: string) =>
+        dashboard("PostProblemUpdate", { ...again(projectId, id), text });
+
+      const repeat = yield* editor.client("ReportProblem", again(projectId, into));
+      yield* post(repeat.recordId, "First");
+      assert.match(yield* editor.client("RankedProblems", { limit: 1, problem: repeat.recordId }), {
+        problems: [{ problemId: into, updates: [{ text: "First" }] }],
+      });
+      yield* post(problem, "Second");
+      yield* post(into, "Third");
+      const pair = { projectId, problem, into };
+      yield* dashboard("MergeProblems", pair);
+      const fixed = yield* dashboard("CloseProblem", { ...again(projectId, into), as: "fixed" });
+      yield* post(problem, "Fourth");
+
+      const updates = ["First", "Second", "Third", "Fourth"].map((text) => ({
+        text,
+        author: null,
+      }));
+
+      const read = dashboard("ReadProblems", { projectId });
+      assert.match(yield* read, [{ status: "fixed", reports: 3, updates }]);
+      yield* dashboard("DeleteRecord", { projectId, recordId: fixed.recordId });
+      assert.match(yield* read, [{ status: "open", reports: 3, updates }]);
+      assert.match(yield* editor.client("RankedProblems", { limit: 1 }), {
+        problems: [{ updateCount: 4, updates: [{ text: "Fourth" }] }],
+      });
+      assert.match(yield* editor.client("RankedProblems", { limit: 1, problem }), {
+        problems: [{ updates }],
+      });
+      yield* dashboard("SeparateProblem", pair);
+      assert.match(yield* read, [
+        { problemId: into, updates: [{ text: "First" }, { text: "Third" }, { text: "Fourth" }] },
+        { problemId: problem, updates: [{ text: "Second" }] },
+      ]);
+    }),
+  ),
+);

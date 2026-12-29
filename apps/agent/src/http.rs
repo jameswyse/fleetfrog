@@ -20,6 +20,9 @@ pub type Stream = Pin<Box<dyn Io>>;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a response may go quiet. A slow download fails only once it stops arriving.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
+tokio::task_local! {
+    pub static RESPONSE_TIMEOUT:Duration;
+}
 const MAXIMUM_HEAD: usize = 64 * 1024;
 /// Well above any release asset, so a runaway response can't use up the machine's memory.
 const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
@@ -95,7 +98,12 @@ impl Head {
 
 /// Fails a read that goes quiet for too long.
 async fn in_time<T>(reading: impl Future<Output = std::io::Result<T>>) -> Result<T, String> {
-    match tokio::time::timeout(READ_TIMEOUT, reading).await {
+    match tokio::time::timeout(
+        RESPONSE_TIMEOUT.try_with(|t| *t).unwrap_or(READ_TIMEOUT),
+        reading,
+    )
+    .await
+    {
         Err(_) => Err("The server stopped responding".into()),
         Ok(result) => result.map_err(|error| error.to_string()),
     }

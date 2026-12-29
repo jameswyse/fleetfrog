@@ -17,6 +17,7 @@ test("view patches leave missing fields alone, including fields with defaults on
     projects: { grouped: false },
     library: { sidebar: true },
     gridColumns: { hiddenColumns: [] },
+    pullRequests: { groupByRepo: true, hiddenColumns: ["updated"] as const },
     localWork: { columnOrder: ["session"] as const },
   };
 
@@ -25,7 +26,7 @@ test("view patches leave missing fields alone, including fields with defaults on
 
 test("older preferences keep Celsius, regular Library tiles and every machine in fleet order", () => {
   const previous = {
-    ...Struct.omit(defaultPreferences, ["gridColumns", "fahrenheit"]),
+    ...Struct.omit(defaultPreferences, ["gridColumns", "fahrenheit", "pullRequests"]),
     library: Struct.omit(defaultPreferences.library, ["smallTiles"]),
   };
 

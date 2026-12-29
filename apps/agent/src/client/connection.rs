@@ -184,13 +184,15 @@ impl Account {
                 headers.push(("Mcp-Name", name));
             }
         }
-        let response = send(
-            &url,
-            "POST",
-            &headers,
-            &serde_json::to_vec(message).unwrap(),
-        )
-        .await?;
+        let body = serde_json::to_vec(message).unwrap();
+        let pending = send(&url, "POST", &headers, &body);
+        let response = if message["params"]["name"] == "containers-control" {
+            http::RESPONSE_TIMEOUT
+                .scope(std::time::Duration::from_secs(110), pending)
+                .await?
+        } else {
+            pending.await?
+        };
         if let Some(handle) = response.session.filter(|s| safe_header(s)) {
             *session = Some(handle);
         }
@@ -234,9 +236,12 @@ impl Account {
             || matches!(
                 tool,
                 "actions-run"
+                    | "containers-control"
                     | "library-save"
                     | "library-archive"
                     | "library-restore"
+                    | "library-trash"
+                    | "library-cancel"
                     | "library-edit"
             );
         let failure = |reason: String| {

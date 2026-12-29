@@ -269,7 +269,19 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       RefreshLimits: () =>
         Effect.gen(function* () {
           const online = yield* agents.online;
-          const machines = yield* manage((owner) => askForLimits(owner, online));
+          const caller = yield* CurrentCaller;
+
+          const machines = yield* caller._tag === "Owner"
+            ? manage((owner) => askForLimits(owner, online))
+            : read(
+                Effect.fnUntraced(function* ({ owner, projects }) {
+                  if (projects !== "all") {
+                    return yield* new Denied();
+                  }
+
+                  return yield* askForLimits(owner, online);
+                }),
+              );
 
           yield* Effect.forEach(
             machines,

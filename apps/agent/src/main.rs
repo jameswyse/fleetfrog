@@ -80,15 +80,32 @@ fn random_suffix() -> String {
     aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut bytes)
         .expect("the system has randomness");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex(&bytes).collect()
+}
+
+fn hex(bytes: &[u8]) -> impl Iterator<Item = char> {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+    bytes.iter().flat_map(|byte| {
+        [
+            DIGITS[usize::from(byte >> 4)].into(),
+            DIGITS[usize::from(byte & 15)].into(),
+        ]
+    })
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes);
+    hex(digest.as_ref()).collect()
+}
+
+#[test]
+fn sha256_keeps_leading_zeroes_and_lowercase_digits() {
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(hex(&[0, 1, 15, 16, 255]).collect::<String>(), "00010f10ff");
 }
 
 /// Explains an expected failure on standard error and marks the process as failed.
@@ -115,10 +132,10 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions or containers.",
+            "Missing the tier: git, cleanup, update, sessions, containers or container-control.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions or containers.")
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers or container-control.")
         }),
     }
 }

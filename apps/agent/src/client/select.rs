@@ -301,11 +301,17 @@ impl Account {
             }
         }
         if let Some(name) = input["problem"].as_str().map(str::to_owned)
-            && (!config::is_uuid(&name) || input.get("project").is_none())
+            && (!config::is_uuid(&name)
+                || (command != "problems-list" && input.get("project").is_none()))
         {
             let mut query = json!({"limit":2147483647});
             if let Some(project) = input.get("project") {
                 query["project"] = project.clone();
+            }
+            if command == "problems-list"
+                && let Some(status) = input.get("status")
+            {
+                query["status"] = status.clone();
             }
             let list = self.call("problems-list", query).await?;
             let list = rows(&list, "problems")?;
@@ -320,7 +326,8 @@ impl Account {
                 }
             }
             let id = choose(&matches, "problem", "title", "problemId")?;
-            if input.get("project").is_none()
+            if command != "problems-list"
+                && input.get("project").is_none()
                 && let Some(row) = list.iter().find(|row| row["problemId"] == id)
             {
                 input["project"] = row["projectId"].clone();
@@ -329,6 +336,23 @@ impl Account {
         }
         for key in ["session", "item", "replacement"] {
             if let Some(name) = input[key].as_str().filter(|s| !config::is_uuid(s)) {
+                if command == "library-restore"
+                    && (input["trash"] == true || input["version"].is_number())
+                {
+                    let trash = self.call("library-trashed", json!({})).await?;
+                    let matching: Vec<_> = rows(&trash, "items")?
+                        .iter()
+                        .filter(|item| item["version"] == input["version"])
+                        .cloned()
+                        .collect();
+                    input[key] = json!(choose(
+                        &named(&matching, name, &["title"]),
+                        "item",
+                        "title",
+                        "item"
+                    )?);
+                    continue;
+                }
                 input[key] = json!(
                     self.search_title(
                         if key == "session" { "session" } else { "item" },

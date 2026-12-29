@@ -21,6 +21,7 @@ import {
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
+import { ContainerControl, ContainerOutcome, ContainerMember } from "../domain/containerControl.ts";
 import { ContainerSnapshot } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -70,7 +71,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
-import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
@@ -301,6 +302,10 @@ export const machineInputs = {
   }),
   SetMachineLinks: Schema.Struct({ machineId: MachineId, links: MachineLinks }),
   SetMachineSshName: Schema.Struct({ machineId: MachineId, sshName: Schema.NullOr(SshName) }),
+  SetMachineFleetStats: Schema.Struct({
+    machineId: MachineId,
+    includeInFleetStats: Schema.Boolean,
+  }),
   SetMachineDiskFigure: Schema.Struct({ machineId: MachineId, figure: DiskFigure }),
   SetMachineGroup: Schema.Struct({ machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) }),
   SaveMachineGroup: Schema.Struct({ group: MachineGroup, machines: Schema.Array(MachineId) }),
@@ -388,6 +393,10 @@ export const FleetRpcs = RpcGroup.make(
     payload: machineInputs.SetMachineSshName,
     error: MachineNotFound,
   }),
+  Rpc.make("SetMachineFleetStats", {
+    payload: machineInputs.SetMachineFleetStats,
+    error: MachineNotFound,
+  }),
   Rpc.make("SetMachineLinks", {
     payload: machineInputs.SetMachineLinks,
     error: MachineNotFound,
@@ -406,6 +415,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("ArrangeMachineGroups", { payload: machineInputs.ArrangeMachineGroups }),
   Rpc.make("DeleteMachineGroup", { payload: machineInputs.DeleteMachineGroup }),
+  Rpc.make("ControlContainers", {
+    payload: { ...ContainerControl.fields, expected: Schema.Array(ContainerMember) },
+    success: ContainerOutcome,
+  }),
   Rpc.make("WatchContainers", { success: Schema.Array(ContainerSnapshot), stream: true }),
   Rpc.make("WatchLiveReadings", { success: LiveReadings, stream: true }).annotate(Access, "user"),
   Rpc.make("ReadMachineReadings", {
@@ -609,10 +622,7 @@ export const AuthenticationRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
-export const LibraryStorageUsage = Schema.Struct({
-  used: Count,
-  storageAllowanceBytes: StorageAllowance,
-});
+export { LibraryStorageUsage };
 
 export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("ReadLibraryStorage", {

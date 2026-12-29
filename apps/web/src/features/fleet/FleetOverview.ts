@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Layers, Plus } from "lucide";
+import { ChartColumn, Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -28,7 +28,7 @@ import { alertsQuery, currentAlerts } from "../alerts/liveAlerts.ts";
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, managingGroups } from "../groups/groupDraft.ts";
+import { GroupDialog } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -39,11 +39,10 @@ import {
 } from "../groups/groupDrag.ts";
 import { memberWords } from "../groups/groupMembers.ts";
 import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
-import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
-import { addButtonClass } from "../overview/overviewMenus.ts";
+import { addButtonClass, toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -58,6 +57,7 @@ import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { fleetFilters, FleetPatch, noFilters } from "./fleetFilters.ts";
+import { FleetStats } from "./FleetStats.ts";
 import { countPassing, describeFleet, fleetSections, type FleetSection } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands, previewFleet } from "./machineGroupCommands.ts";
 import { machineGroupMenu, machineMenu } from "./machineMenu.ts";
@@ -92,6 +92,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedAll: {},
   Previewed: { preview: groupPreview(FleetView) },
   ChangedView: { view: FleetView, details: Schema.optionalKey(Schema.Boolean) },
+  LeftOverview: {},
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
@@ -162,6 +163,7 @@ export const FleetOverview = Html.component({
   model: Schema.Struct({
     ...PhoneView.fields,
     viewing: groupPreview(FleetView),
+    statsEntrance: Schema.Literals(["ready", "playing", "done"]),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -195,6 +197,7 @@ export const FleetOverview = Html.component({
 })
   .make({
     init: () => ({
+      statsEntrance: "ready",
       phone: false,
       details: false,
       viewing: null,
@@ -202,7 +205,13 @@ export const FleetOverview = Html.component({
       actions: null,
       drag: null,
     }),
+    onPropsChange: ({ shown }, previous) =>
+      previous.shown && !shown ? Message.LeftOverview() : undefined,
     update: {
+      LeftOverview: ($) =>
+        $.evolve({
+          statsEntrance: $.model.statsEntrance === "playing" ? "done" : $.model.statsEntrance,
+        }),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
@@ -227,9 +236,16 @@ export const FleetOverview = Html.component({
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view, details = $.model.details }) => {
         const saved = savedView($.queries.preferences);
-        const { grouped } = saved;
+        const { grouped, showStats } = saved;
 
-        const next = $.evolve({ viewing: null, dialog: null, details }).run(
+        const statsEntrance =
+          $.model.statsEntrance === "ready" && view.showStats && !showStats
+            ? "playing"
+            : $.model.statsEntrance === "playing"
+              ? "done"
+              : $.model.statsEntrance;
+
+        const next = $.evolve({ viewing: null, dialog: null, details, statsEntrance }).run(
           ...rememberDetails("fleet", { current: $.model.details, details }),
         );
 
@@ -271,7 +287,7 @@ export const FleetOverview = Html.component({
       watchPhoneView("fleet", Message.Resized),
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { phone, details, viewing, dialog, actions, drag }) => {
+    view: (h, { phone, details, viewing, dialog, actions, drag, statsEntrance }) => {
       const { sandboxes } = h.queries;
       const source = currentSnapshot(h.queries.fleet);
       const snapshot = source && { ...source, fleet: previewFleet(source.fleet, viewing?.groups) };
@@ -532,17 +548,20 @@ export const FleetOverview = Html.component({
               })
             : null,
           actions: [
+            h.button
+              .key("stats")
+              .attrs({ type: "button", "aria-expanded": view.showStats ? "true" : "false" })
+              .class(toolClass(view.showStats) + " max-md:hidden")
+              .on("click", changeView({ ...view, showStats: !view.showStats }))
+              .children(Icon(h, ChartColumn), "Stats"),
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
-            !simple &&
-              manageGroupsButton(h, {
-                hasGroups,
-                onPress: Message.OpenedDialog({ dialog: managingGroups({ hasGroups }) }),
-              }),
             UpdateAllAgents(h, { key: "updates", props: { fleet } }),
             addMachineLink(h, "max-md:sr-only"),
           ],
         }),
+        view.showStats &&
+          FleetStats(h, { machines: fleet.machines, simple, animate: statsEntrance === "playing" }),
         h.div
           .class("@container " + width.container)
           .onMount(

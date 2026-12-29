@@ -65,3 +65,76 @@ test("[deterministic] browse and act on project problems without leaving the lis
     await hub.close();
   }
 });
+
+test("[deterministic] post, correct and delete a problem update without reporting it again", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.goto(hub.url + "/projects");
+    await screen.getByRole("link", { name: /^Problems 5$/ }).click();
+    const problem = screen.getByRole("button", { name: /^pnpm seed fails/ });
+    await problem.click();
+    await screen.getByRole("button", { name: /^Add update: pnpm seed/ }).click();
+    const field = screen.getByRole("textbox", { name: "New update" });
+    await field.fill("Check the fix in #42");
+    await screen.getByRole("button", { name: /^The webhook delivery/ }).click();
+    await problem.click();
+    await expect(field).toHaveValue("Check the fix in #42");
+    await screen.getByRole("button", { name: "Merge into…" }).click();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(field).toHaveValue("Check the fix in #42");
+    await screen.getByRole("button", { name: "Post update" }).click();
+    await screen.getByRole("button", { name: "Edit update: Check the fix in #42" }).click();
+    await screen.getByRole("textbox", { name: "Edit update" }).fill("Check the fix in #43");
+    await screen.getByRole("button", { name: "Save changes" }).click();
+    await screen.getByRole("button", { name: "Delete update: Check the fix in #43" }).click();
+    await screen.getByRole("button", { name: "Delete update", exact: true }).click();
+    const updates = screen.getByRole("list", { name: "Updates" });
+    await expect(updates.getByText("Check the fix in #43", { exact: true })).toBeHidden();
+    const row = screen.getByRole("listitem").filter({ has: problem });
+    await expect(row).toContainText("2 updates");
+    await expect(screen.getByRole("link", { name: /^Problems 5$/ })).toBeVisible();
+
+    await row.getByRole("link", { name: /^Lilypad\b/ }).click();
+    const add = screen.getByRole("button", { name: /^Add update: The webhook/ });
+    await add.click();
+    await expect(field).toBeFocused();
+
+    const nativeMenu = await browser.evaluate(`() => {
+      const field = document.activeElement;
+      return field instanceof HTMLTextAreaElement && field.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
+      );
+    }`);
+
+    expect(nativeMenu).toBe(true);
+    await field.press("Shift+F10");
+    await expect(field).toBeFocused();
+    await expect(screen.getByRole("menuitem", { name: "Mark fixed" })).toBeHidden();
+    await field.fill("Try the new queue in #83.");
+    const more = screen.getByRole("button", { name: /^More actions for The webhook/ });
+
+    if (await more.isVisible()) {
+      await more.click();
+      await screen.getByRole("button", { name: "Merge into…" }).click();
+    } else {
+      await screen.getByRole("button", { name: /^Merge The webhook/ }).click();
+    }
+
+    await screen.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(field).toHaveValue("Try the new queue in #83.");
+    await screen.getByRole("button", { name: "Post update" }).click();
+    const remove = screen.getByRole("button", { name: /^Delete update: Try the new queue/ });
+    await expect(remove).toBeVisible();
+    await expect(add).toBeFocused();
+    await remove.click();
+    await screen.getByRole("button", { name: "Delete update", exact: true }).click();
+    await expect(remove).toBeHidden();
+    await expect(add).toBeFocused();
+  } finally {
+    await hub.close();
+  }
+});

@@ -9,6 +9,7 @@ import {
   defaultGridColumns,
   defaultLibraryView,
   defaultLocalWorkView,
+  defaultPullRequestsView,
   defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
@@ -71,6 +72,7 @@ test(
         fahrenheit: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
+        pullRequests: defaultPullRequestsView,
         gridColumns: defaultGridColumns,
       };
 

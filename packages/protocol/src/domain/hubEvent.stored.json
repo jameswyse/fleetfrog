@@ -21,6 +21,13 @@
       "machineName": "Studio"
     },
     {
+      "_tag": "ContainerControlRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "action": "restart",
+      "target": "web"
+    },
+    {
       "_tag": "MachineRemoved",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
       "machineName": "Studio"
@@ -178,6 +185,12 @@
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
       "machineName": "Workshop",
       "sshName": "builder@workshop.example.test"
+    },
+    {
+      "_tag": "MachineFleetStatsChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Workshop",
+      "includeInFleetStats": false
     },
     {
       "_tag": "MachineSshNameChanged",
@@ -513,6 +526,7 @@
     { "_tag": "ActionDeclined", "action": "DeleteLibraryVersion" }
   ],
   "details": [
+    { "containerControlAccess": true },
     { "containersAccess": true },
     { "fleetAccess": true },
     { "settingsAccess": true },
@@ -593,6 +607,18 @@
     {
       "name": "Garden",
       "change": "ProblemEdited"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdatePosted"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdateEdited"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdateDeleted"
     },
     {
       "name": "Garden",

@@ -168,7 +168,7 @@ export function formLayout<M, R>(
         ),
       h.div
         .key("actions")
-        .class("flex justify-end gap-2")
+        .class("flex flex-wrap justify-end gap-2 max-md:[&_button]:min-h-11")
         .children(
           Button(h, { tone: "quiet", disabled: saving, onPress: options.cancelled }).children(
             "Cancel",

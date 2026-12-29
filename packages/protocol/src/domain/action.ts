@@ -8,7 +8,14 @@ import { RepositoryKey } from "./repositoryIdentity.ts";
 import { SharedRecord } from "./sharedArchive.ts";
 import { TrashId } from "./trash.ts";
 
-export const Tier = Schema.Literals(["git", "cleanup", "update", "sessions", "containers"]);
+export const Tier = Schema.Literals([
+  "git",
+  "cleanup",
+  "update",
+  "sessions",
+  "containers",
+  "container-control",
+]);
 export type Tier = typeof Tier.Type;
 
 const RefName = Schema.String.check(
@@ -158,6 +165,7 @@ export const AgentCapabilities = Schema.Struct({
   updatesItself: Schema.Boolean,
   refreshesLimits: Schema.optionalKey(Schema.Boolean),
   reportsContainers: Schema.optionalKey(Schema.Boolean),
+  controlsContainers: Schema.optionalKey(Schema.Boolean),
   reportsLiveUsage: Schema.optionalKey(Schema.Boolean),
   pacesGitStatus: Schema.optionalKey(Schema.Boolean),
   measuresDiskUse: Schema.optionalKey(Schema.Boolean),

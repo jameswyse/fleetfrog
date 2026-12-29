@@ -3,6 +3,7 @@ import { Schema, Struct } from "effect";
 import { AutomationPatch } from "./automation.ts";
 import { BackupField } from "./backup.ts";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
+import { ContainerAction } from "./containerControl.ts";
 import { GithubOwner, IgnoredGithubOwnerChange } from "./github.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
@@ -77,6 +78,12 @@ export const HubEvent = Schema.TaggedUnion({
   RescanRequested: { machineId: MachineId, machineName: Schema.String },
   CancellationRequested: { batchId: Schema.String, runId: Schema.optionalKey(Schema.String) },
   MachinePaired: { machineId: MachineId, machineName: Schema.String },
+  ContainerControlRequested: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    action: ContainerAction,
+    target: Schema.String,
+  },
   MachineRemoved: { machineId: MachineId, machineName: Schema.String },
   MachineRenamed: { machineId: MachineId, from: Schema.String, to: Schema.String },
   DiscoveryRootsChanged: {
@@ -129,6 +136,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineId: MachineId,
     machineName: Schema.String,
     sshName: Schema.NullOr(SshName),
+  },
+  MachineFleetStatsChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    includeInFleetStats: Schema.Boolean,
   },
   MachineLinksChanged: {
     machineId: MachineId,
@@ -228,6 +240,9 @@ export const ProjectChange = Schema.Literals([
   "RecordDeleted",
   "ProblemReported",
   "ProblemEdited",
+  "ProblemUpdatePosted",
+  "ProblemUpdateEdited",
+  "ProblemUpdateDeleted",
   "ProblemsMerged",
   "ProblemSeparated",
   "ProblemFixed",
@@ -248,6 +263,7 @@ export const OwnerDetail = Schema.Struct({
   sessionAccess: Schema.optionalKey(Schema.Boolean),
   settingsAccess: Schema.optionalKey(Schema.Boolean),
   containersAccess: Schema.optionalKey(Schema.Boolean),
+  containerControlAccess: Schema.optionalKey(Schema.Boolean),
   fleetAccess: Schema.optionalKey(Schema.Boolean),
   viaClient: Schema.optionalKey(Schema.String),
   askedBy: Schema.optionalKey(Schema.String),
@@ -258,6 +274,7 @@ const eventRules = {
   RescanRequested: { kind: "Machines", audience: "Everyone" },
   CancellationRequested: { kind: "Machines", audience: "Owner" },
   MachinePaired: { kind: "Machines", audience: "Everyone" },
+  ContainerControlRequested: { kind: "Machines", audience: "Admins" },
   MachineRemoved: { kind: "Machines", audience: "Everyone" },
   MachineRenamed: { kind: "Machines", audience: "Everyone" },
   DiscoveryRootsChanged: { kind: "Machines", audience: "Everyone" },
@@ -266,6 +283,7 @@ const eventRules = {
   MachinePurposeChanged: { kind: "Machines", audience: "Everyone" },
   MachineLinksChanged: { kind: "Machines", audience: "Everyone" },
   MachineSshNameChanged: { kind: "Machines", audience: "Everyone" },
+  MachineFleetStatsChanged: { kind: "Machines", audience: "Everyone" },
   RepositoryFolderCreated: { kind: "Machines", audience: "Everyone" },
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },

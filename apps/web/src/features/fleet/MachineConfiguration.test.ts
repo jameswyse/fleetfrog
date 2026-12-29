@@ -50,6 +50,26 @@ const settingsOf = Effect.fnUntraced(function* (changes: Partial<Machine>) {
 const refused = Exit.fail(new MachineNotFound({ machineId: machine.id }));
 
 test(
+  "a machine returns to fleet stats if the hub refuses to exclude it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, reply } = yield* settingsOf({});
+      const toggle = HtmlLocator.role("switch", { name: "Include in fleet stats" });
+      yield* play
+        .expect(toggle)
+        .toHaveAttribute("aria-describedby", "include-in-fleet-stats-description");
+      yield* play.click(toggle);
+      yield* play.expect(toggle).toHaveAttribute("aria-checked", "false");
+      assert.deepEqual(yield* reply(refused), {
+        tag: "SetMachineFleetStats",
+        payload: { machineId: machine.id, includeInFleetStats: false },
+      });
+      yield* play.expect(toggle).toHaveAttribute("aria-checked", "true");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an SSH destination is checked before saving",
   testEffect(() =>
     Effect.gen(function* () {

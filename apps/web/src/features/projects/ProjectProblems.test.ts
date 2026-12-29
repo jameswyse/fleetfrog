@@ -566,3 +566,64 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "only your updates have controls and deleting a problem shows every update",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const update = {
+        updateId: crypto.randomUUID(),
+        version: 1,
+        author: null,
+        createdAt: "2026-09-01T00:00:00.000Z",
+        source: null,
+        text: "Check #41",
+      };
+
+      const other = {
+        ...update,
+        updateId: crypto.randomUUID(),
+        author: crypto.randomUUID(),
+        text: "Test on iOS",
+      };
+
+      const problem = testProblem("Seed fails", { updates: [update, other], updateCount: 2 });
+      const { hub, play } = yield* open([problem]);
+      yield* play.click(button("2 updates for Seed fails"));
+      assert(play.root.query(button("Hide updates for Seed fails")));
+      assert(!play.root.query(button("Edit update: Test on iOS")));
+      assert(!play.root.query(button("Delete update: Test on iOS")));
+      yield* play.click(button("Edit update: Check #41"));
+      const field = HtmlLocator.role("textbox", { name: "Edit update" });
+      yield* play.expect(field).toBeFocused();
+      yield* play.type(field, "Check #42");
+      yield* play.click(button("Save changes"));
+      yield* TestHost.settle;
+      assert.match(changes(hub.requests), [
+        {
+          tag: "EditProblemUpdate",
+          payload: { updateId: update.updateId, version: 1, text: "Check #42" },
+        },
+      ]);
+      yield* play.click(button("Delete Seed fails"));
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/Check #41.*Test on iOS/su);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the phone menu opens the problem editor and returns focus on cancel",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* open([testProblem("Seed fails"), testProblem("Another problem")]);
+      const more = button("More actions for Seed fails");
+      yield* play.click(more);
+      assert(play.root.query(button("Merge into…")));
+      yield* play.click(button("Edit"));
+      yield* play.expect(titleField).toHaveValue("Seed fails");
+      yield* play.click(button("Cancel"));
+      yield* TestHost.settle;
+      yield* play.expect(more).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

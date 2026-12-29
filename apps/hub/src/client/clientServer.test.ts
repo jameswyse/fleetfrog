@@ -190,6 +190,7 @@ test(
           historyRead: false,
           settingsWrite: false,
           containersRead: false,
+          containerControl: false,
           fleetActions: false,
           label: "Test client",
           revision: 1,

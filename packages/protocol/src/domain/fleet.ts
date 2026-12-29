@@ -106,6 +106,7 @@ export const Machine = Schema.Struct({
   id: MachineId,
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),
+  includeInFleetStats: Schema.Boolean,
   sshName: Schema.optionalKey(Schema.NullOr(SshName)),
   customIcon: Schema.NullOr(MachineIcon),
   groupId: Schema.NullOr(MachineGroupId),
