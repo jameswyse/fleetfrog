@@ -1,6 +1,6 @@
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Mount, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   ArrowLeft,
@@ -26,12 +26,13 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
 
+import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
 import {
@@ -51,9 +52,6 @@ type H = Html.H<typeof Message.Type>;
 const inputRef = Html.ref("Container search", "input");
 const icons = { containers: Box, images: Layers, volumes: HardDrive, networks: Network };
 const link = "inline-flex min-h-8 items-center gap-1.5 text-accent-text hover:underline";
-
-const button =
-  "inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line bg-surface px-2.5 font-medium hover:bg-fill max-md:min-h-11";
 
 const row = "flex min-h-9 w-full items-center gap-2 px-3 py-1.5 hover:bg-fill";
 const badge = "rounded-full bg-surface px-2 text-xs tabular-nums";
@@ -111,7 +109,7 @@ const focusSelection = Mount.make(
     }),
 );
 
-function allowDocker(h: H, key: string, place?: string) {
+function allowDocker(h: H, key: string, place?: string | View.Content<typeof Message.Type>) {
   const command = "fleetfrog agent allow containers";
 
   return h.div.class("space-y-2 py-1").children(
@@ -135,15 +133,20 @@ function allowDocker(h: H, key: string, place?: string) {
   );
 }
 
+function machineCell(h: H, host: Host, key: string) {
+  return MachineLabel(h, { key, machine: host.machine, layout: "cell" });
+}
+
 function hostNote(h: H, host: Host, view: "list" | "detail") {
   const label = statuses[host.status];
+  const name = MachineLabel(h, { key: "note-" + view, machine: host.machine });
 
   return h.div.class("space-y-1 rounded-lg border border-line bg-surface px-4 py-3").children(
     !(host.status === "Disabled" && host.policyReadable) &&
-      h.h2.class("font-semibold wrap-anywhere").children(host.name, " · ", label),
+      h.h2.class("font-semibold wrap-anywhere").children(name, " · ", label),
     host.status === "Disabled" &&
       (host.policyReadable
-        ? allowDocker(h, "allow-" + view, host.name)
+        ? allowDocker(h, "allow-" + view, name)
         : h.p.children("The agent can't read its policy file.")),
     host.status === "Denied" &&
       h.p.children("Check that the agent can read the local Docker socket."),
@@ -166,7 +169,7 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
   const created = c?.created ?? item.created;
 
   const fields = [
-    ["Machine", host.name],
+    ["Machine", MachineLabel(h, { key: "detail", machine: host.machine })],
     ["Compose project", c?.project],
     ["Service", c?.service],
     ["Image", c?.image],
@@ -251,8 +254,9 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
                 "size-2 shrink-0 rounded-full",
                 host.online ? "bg-clean" : "bg-ink-muted",
               ),
-              MachineArt(h, { machine: host.machine, key: host.id, className: "w-5" }),
-              h.span.class("min-w-0 truncate font-medium").children(host.name),
+              h.span
+                .class("min-w-0 font-medium")
+                .children(machineCell(h, host, "summary-" + host.id)),
               h.span
                 .class("ms-auto shrink-0 text-xs text-ink-muted")
                 .children(
@@ -298,7 +302,9 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
                     .class("block text-xs text-danger")
                     .children(c.health === "unhealthy" ? "Unhealthy" : "Restarting"),
                 ),
-              h.span.class("ms-auto truncate text-xs text-ink-muted").children(host.name),
+              h.span
+                .class("ms-auto min-w-0 text-xs text-ink-muted")
+                .children(machineCell(h, host, JSON.stringify(["problem", host.id, c.id]))),
             ),
         ),
       ),
@@ -429,7 +435,7 @@ export const ContainersPage = Html.component({
                 ),
                 kind === "containers" &&
                   h.button
-                    .class(button, problems && "text-danger")
+                    .class(toolClass(problems))
                     .attrs({
                       type: "button",
                       "aria-pressed": problems ? "true" : "false",
@@ -439,10 +445,11 @@ export const ContainersPage = Html.component({
                     .on("click", Message.Filtered())
                     .children(Icon(h, TriangleAlert), problems && "Problems only"),
                 h.a
-                  .class(button + " lg:hidden")
+                  .class(toolClass(false) + " lg:hidden")
                   .attrs({
                     href: href({ search: { ...base, kind, summary: true } }),
                     "aria-label": "Summary",
+                    title: "Summary",
                   })
                   .children(Icon(h, ClipboardList)),
               ),
@@ -450,9 +457,9 @@ export const ContainersPage = Html.component({
                 h.a
                   .attr("href", href({ search: { kind } }))
                   .class(
-                    "inline-flex min-h-8 items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
+                    "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
                   )
-                  .children(Icon(h, Monitor), shown[0]?.name ?? "All machines", Icon(h, X)),
+                  .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
               note,
               total > 0 &&
                 h.div.class("overflow-hidden rounded-lg border border-line bg-surface").children(
@@ -480,10 +487,11 @@ export const ContainersPage = Html.component({
 
                     const { host, project, items } = group;
                     const page = items.slice(0, remaining);
+                    const groupKey = JSON.stringify([host.id, project]);
                     remaining -= page.length;
 
                     return h.details
-                      .key(JSON.stringify([host.id, project]))
+                      .key(groupKey)
                       .attr("open", "")
                       .class("group border-t border-line")
                       .children(
@@ -493,12 +501,12 @@ export const ContainersPage = Html.component({
                           )
                           .children(
                             Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
-                            Icon(h, kind === "containers" ? Layers : Monitor),
-                            h.span
-                              .class("truncate")
-                              .children(
-                                kind === "containers" ? (project ?? "Standalone") : host.name,
-                              ),
+                            kind === "containers"
+                              ? [
+                                  Icon(h, Layers),
+                                  h.span.class("truncate").children(project ?? "Standalone"),
+                                ]
+                              : machineCell(h, host, groupKey),
                             h.span.class(badge).children(String(items.length)),
                             group.problems > 0 &&
                               h.span
@@ -507,17 +515,8 @@ export const ContainersPage = Html.component({
                             !machine &&
                               kind === "containers" &&
                               h.span
-                                .class(
-                                  "ms-auto flex min-w-0 items-center gap-2 text-xs font-medium",
-                                )
-                                .children(
-                                  MachineArt(h, {
-                                    machine: host.machine,
-                                    key: host.id,
-                                    className: "w-4",
-                                  }),
-                                  h.span.class("truncate").children(host.name),
-                                ),
+                                .class("ms-auto min-w-0 text-xs font-medium")
+                                .children(machineCell(h, host, groupKey)),
                           ),
                         page.map((r) => {
                           const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
@@ -578,7 +577,7 @@ export const ContainersPage = Html.component({
                   }),
                 ),
               total > limit &&
-                h.button.class(button).on("click", Message.More()).children("Show more"),
+                h.button.class(toolClass(false)).on("click", Message.More()).children("Show more"),
               total === 0 &&
                 !note &&
                 (!filtering && !machine && !shown.length
@@ -612,9 +611,10 @@ export const ContainersPage = Html.component({
                     : h.h2.class("text-base font-semibold").children("Summary"),
                   showSummary &&
                     h.a
-                      .class(button + " lg:hidden")
+                      .class(toolClass(false) + " lg:hidden")
                       .attrs({
                         "aria-label": "Close summary",
+                        title: "Close summary",
                         href: href({ search: { ...base, kind } }),
                       })
                       .children(Icon(h, X)),
