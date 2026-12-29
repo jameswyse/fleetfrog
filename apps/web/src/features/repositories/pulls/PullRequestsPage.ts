@@ -333,10 +333,8 @@ export const PullRequestsPage = Html.component({
       const readings =
         page &&
         (page.latestReadAt || pending > 0 || page.stale > 0) &&
-        h.div
-          .class(
-            "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted",
-          )
+        h.p
+          .class("flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-ink-muted")
           .children(
             pending > 0
               ? h.span.children(
@@ -561,7 +559,6 @@ export const PullRequestsPage = Html.component({
                   ? "Review requests without a local branch stay visible."
                   : "Requests without a local branch stay visible.",
               ),
-          readings,
           page.rows.length
             ? pullRequestRows(h, page, machines, view, {
                 snapshot,
@@ -589,6 +586,7 @@ export const PullRequestsPage = Html.component({
                     .attr("href", link(index + 1))
                     .children("Next"),
               ),
+          readings,
         ],
       );
     },

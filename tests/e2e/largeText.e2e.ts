@@ -386,6 +386,61 @@ test("[deterministic] a repo and the summary take focus when large text makes th
   await expect(screen.getByRole("heading", { name: "Summary" })).toBeFocused();
 });
 
+test("[deterministic] refreshing GitHub readings leaves the first pull request group in place", async ({
+  screen,
+  browser,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.addInitScript(`
+      globalThis.WebSocket = class extends WebSocket {
+        constructor(url) {
+          super(url);
+          this.addEventListener("message", ({ data, isTrusted }) => {
+            if (!isTrusted || !data.includes('"latestReadAt"')) return;
+            globalThis.showReading = (pending, stale) => {
+              const reading = data.replace('"pending":0', '"pending":' + pending)
+                .replace('"stale":0', '"stale":' + stale);
+              this.dispatchEvent(new MessageEvent("message", { data: reading }));
+            };
+          });
+        }
+      };
+    `);
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/repos/pull-requests`);
+
+    const first = screen
+      .getByRole("region", { name: "Pull requests", exact: true })
+      .getByRole("heading")
+      .first();
+
+    await expect(first).toBeVisible();
+    const top = async () => (await first.boundingBox())?.y;
+    const start = await top();
+    await expect(screen.getByText(/^Last read /)).toBeVisible();
+    await browser.evaluate("showReading(3, 0)");
+    await expect(screen.getByText("Reading 3 repos…")).toBeVisible();
+    expect(await top()).toBe(start);
+    await browser.evaluate("showReading(0, 2)");
+    await expect(screen.getByText("Old readings for 2 repos")).toBeVisible();
+    expect(await top()).toBe(start);
+
+    const quietFooter = await browser.evaluate<boolean>(`(() => {
+      const list = document.querySelector('[role="region"][aria-label="Pull requests"]');
+      const reading = [...document.querySelectorAll("main time")]
+        .find(time => time.parentElement.textContent.startsWith("Last read "));
+      return reading.getBoundingClientRect().top >= list.getBoundingClientRect().bottom &&
+        !reading.closest('[aria-live], [role="status"], [role="alert"]');
+    })()`);
+
+    expect(quietFooter).toBe(true);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] compare a GitHub head with local work and return to the right copy", async ({
   screen,
   browser,
