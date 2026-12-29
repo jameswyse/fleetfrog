@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { File } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -39,6 +39,8 @@ const ask = (owner: string, request: FileRequest, poll = false) =>
 
 const count = (n: number) => n.toLocaleString("en-AU") + " file" + (n === 1 ? "" : "s");
 const title = "text-lg font-semibold";
+const heading = Html.ref("File transfer", "h2");
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
 export const SendFiles = Html.component({
   name: "SendFiles",
@@ -147,6 +149,10 @@ export const SendFiles = Html.component({
 
         const update = $.evolve({ result, waiting: false });
 
+        if (request._tag === "Review") {
+          return update.run(focusHeading);
+        }
+
         if (
           result._tag !== "Running" &&
           result._tag !== "Reconnecting" &&
@@ -170,7 +176,9 @@ export const SendFiles = Html.component({
                 Command.asNoop,
               ),
             )
-          : $.evolve($.model.result?._tag === "Review" ? { result: null, limit: 100 } : empty),
+          : $.evolve($.model.result?._tag === "Review" ? { result: null, limit: 100 } : empty).run(
+              focusHeading,
+            ),
       More: ($, { limit }) => $.evolve({ limit }),
     },
     view: (h, { from, to, source, destination, waiting, result, limit }) => {
@@ -180,6 +188,7 @@ export const SendFiles = Html.component({
       const back = Button(h, { disabled: waiting, onPress: Message.Edited() });
       const summary = "flex flex-wrap items-center justify-between gap-3 text-sm font-medium";
       const section = h.section.class("space-y-4");
+      const step = h.h2.ref(heading).attr("tabindex", "-1").class(title);
 
       if (result?._tag === "Review") {
         const { files, id, total, client } = result;
@@ -198,7 +207,7 @@ export const SendFiles = Html.component({
         };
 
         return section.children(
-          h.h2.class(title).children("Review files"),
+          step.children("Review files"),
           client && h.p.class("text-sm").children("Requested by ", h.strong(client)),
           h.div
             .class("space-y-1 text-sm")
@@ -290,8 +299,7 @@ export const SendFiles = Html.component({
 
       if (result) {
         return section.children(
-          h.h2
-            .class(title)
+          step
             .attr("role", "status")
             .children(
               result._tag === "Complete"
@@ -378,7 +386,7 @@ export const SendFiles = Html.component({
       const selected = source.names.length;
 
       return section.children(
-        h.h2.class(title).children("Send files"),
+        step.children("Send files"),
         h.div.class("grid gap-4 @2xl:grid-cols-2").children(column(false), column(true)),
         h.div.class(summary).children(
           selected ? String(selected) + " selected" : "Select files or folders to send",

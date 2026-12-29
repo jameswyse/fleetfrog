@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { Folder, ArrowUp } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
@@ -12,13 +12,13 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { TransferFiles } from "./TransferFiles.ts";
 
-const Event = UiSchema.TaggedEnum({
-  Changed: { folder: Schema.String, names: Schema.Array(Schema.String) },
-});
+const selection = { folder: Schema.String, names: Schema.Array(Schema.String) };
+const Event = UiSchema.TaggedEnum({ Changed: selection });
+const heading = Html.ref("Transfer folder", "div");
 
 const Message = UiSchema.TaggedEnum({
   Opened: { folder: Schema.String },
-  Loaded: { result: FileResult },
+  Loaded: { result: FileResult, focus: Schema.Boolean },
   Toggled: { name: Schema.String },
   More: {},
 });
@@ -28,14 +28,15 @@ const firstPage = 100;
 const listed = (
   { machine, owner, receive }: { machine: MachineId; owner: string; receive: boolean },
   folder: string,
+  focus = false,
 ) =>
   TransferFiles.make({
     owner,
     request: { _tag: "List", machine, receive, folder },
     poll: false,
-  }).pipe(Command.map((result) => Message.Loaded({ result })));
+  }).pipe(Command.map((result) => Message.Loaded({ result, focus })));
 
-const empty = { result: null, names: [], limit: firstPage };
+const empty = { result: null, limit: firstPage };
 
 export const TransferFolder = Html.component({
   name: "TransferFolder",
@@ -43,11 +44,11 @@ export const TransferFolder = Html.component({
     machine: MachineId,
     owner: Schema.String,
     receive: Schema.Boolean,
-    initial: Schema.Struct({ folder: Schema.String, names: Schema.Array(Schema.String) }),
+    initial: Schema.Struct(selection),
   }),
   model: Schema.Struct({
     result: Schema.NullOr(FileResult),
-    names: Schema.Array(Schema.String),
+    selected: Schema.Struct(selection),
     limit: Schema.Int,
   }),
   message: Message,
@@ -55,40 +56,46 @@ export const TransferFolder = Html.component({
 })
   .make({
     init: ($) =>
-      $.set({ ...empty, names: $.props.initial.names }).run(
+      $.set({ ...empty, selected: $.props.initial }).run(
         listed($.props, $.props.initial.folder || "."),
       ),
     update: {
       Opened: ($, { folder }) =>
-        $.set(empty)
+        $.evolve(empty)
           .emit(Event.Changed({ folder: "", names: [] }))
-          .run(listed($.props, folder)),
-      Loaded: ($, { result }) => {
-        const names =
-          result._tag === "Listed"
-            ? $.model.names.filter((name) => result.entries.some((e) => e.name === name))
-            : [];
+          .run(listed($.props, folder, true)),
+      Loaded: ($, { result, focus }) => {
+        const folder = result._tag === "Listed" ? result.folder : "";
+        const previous = $.model.selected;
+        const entries = new Set(result._tag === "Listed" ? result.entries.map((e) => e.name) : []);
 
-        return $.evolve({ result, names }).emit(
-          Event.Changed({ folder: result._tag === "Listed" ? result.folder : "", names }),
-        );
+        const names =
+          previous.folder === folder ? previous.names.filter((name) => entries.has(name)) : [];
+
+        const selected = previous.folder === folder ? { folder, names } : previous;
+        const loaded = $.evolve({ result, selected }).emit(Event.Changed({ folder, names }));
+
+        return focus && result._tag === "Listed"
+          ? loaded.run(HtmlCommand.focus(heading, () => Component.noop))
+          : loaded;
       },
       Toggled: ($, { name }) => {
-        const { result, names } = $.model;
+        const { result, selected } = $.model;
 
         if (result?._tag !== "Listed") {
           return $.model;
         }
 
+        const names = selected.folder === result.folder ? selected.names : [];
         const chosen = names.includes(name) ? names.filter((n) => n !== name) : [...names, name];
 
-        return $.evolve({ names: chosen }).emit(
+        return $.evolve({ selected: { folder: result.folder, names: chosen } }).emit(
           Event.Changed({ folder: result.folder, names: chosen }),
         );
       },
       More: ($) => $.evolve({ limit: $.model.limit + firstPage }),
     },
-    view: (h, { result, names, limit }) => {
+    view: (h, { result, selected, limit }) => {
       if (result?._tag === "Failed") {
         return h.div
           .class("space-y-2 text-sm")
@@ -103,6 +110,7 @@ export const TransferFolder = Html.component({
       }
 
       const { folder, roots, entries } = result;
+      const names = selected.folder === folder ? selected.names : [];
       const current = roots.find((r) => folder === r || folder.startsWith(r + "/"));
       const label = (path: string) => path.split("/").at(-1) ?? path;
       const up = folder.split("/").slice(0, -1).join("/");
@@ -111,6 +119,8 @@ export const TransferFolder = Html.component({
 
       return h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
         h.div
+          .ref(heading)
+          .attr("tabindex", "-1")
           .class(
             "flex min-h-11 items-center gap-2 border-b border-line bg-fill px-3 py-1 text-sm font-medium",
           )
@@ -167,7 +177,10 @@ export const TransferFolder = Html.component({
               .key(name)
               .class(row + " hover:bg-surface-raised")
               .children(
-                !receive && h.label.class("flex min-h-11 items-center").children(checkbox),
+                !receive &&
+                  h.label
+                    .class("-ml-3 -mr-2 flex size-11 shrink-0 cursor-pointer items-center pl-3")
+                    .children(checkbox),
                 h.button
                   .class(
                     "flex min-h-11 grow items-center gap-2 text-start wrap-anywhere text-accent-text",

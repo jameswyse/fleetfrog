@@ -192,13 +192,16 @@ export const MachinePage = Html.component({
               shownTab(machine, "files") === undefined &&
               SettingsRow(h, {
                 title: "File transfers",
-                description: h.code
-                  .class("wrap-anywhere")
-                  .children(
-                    fleet.machines.some((m) => allows(m, "send") || allows(m, "receive"))
-                      ? "fleetfrog agent files --join --receive --send <folder>"
-                      : "fleetfrog agent files [--join] --receive --send <folder>",
-                  ),
+                description: h.span.children(
+                  h.code
+                    .class("wrap-anywhere")
+                    .children(
+                      fleet.machines.some((m) => allows(m, "send") || allows(m, "receive"))
+                        ? "fleetfrog agent files --join --receive --send <folder>"
+                        : "fleetfrog agent files [--join] --receive --send <folder>",
+                    ),
+                  " With --join, paste your group code when prompted.",
+                ),
               }),
             actions !== null &&
               SettingsRow(h, { title: "What the hub can do", description: actions }),
