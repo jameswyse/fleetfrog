@@ -18,6 +18,16 @@ pub enum IconStyle {
     Mono,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Topic {
+    Alerts,
+    Resets,
+}
+
+impl Topic {
+    pub const ALL: [Self; 2] = [Self::Alerts, Self::Resets];
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
@@ -30,26 +40,58 @@ pub struct Settings {
     pub notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notified_alerts: Option<Vec<String>>,
+    pub reset_notifications: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notified_resets: Option<Vec<String>>,
 }
 
 impl Settings {
     pub fn runs(&self) -> bool {
-        self.visible || self.notifications
+        self.visible || self.notifies()
     }
 
-    pub fn turn_notifications(&mut self, on: bool) {
-        self.notifications = on;
-        self.notified_alerts = None;
+    pub fn notifies(&self) -> bool {
+        self.notifications || self.reset_notifications
     }
 
-    pub fn record_notified(&mut self, alerts: Vec<String>, active: &BTreeSet<String>) {
-        if let Some(notified) = &mut self.notified_alerts {
-            notified.extend(alerts);
+    pub fn notifies_about(&self, topic: Topic) -> bool {
+        match topic {
+            Topic::Alerts => self.notifications,
+            Topic::Resets => self.reset_notifications,
+        }
+    }
+
+    pub fn notified(&self, topic: Topic) -> Option<&Vec<String>> {
+        match topic {
+            Topic::Alerts => self.notified_alerts.as_ref(),
+            Topic::Resets => self.notified_resets.as_ref(),
+        }
+    }
+
+    pub fn notified_mut(&mut self, topic: Topic) -> &mut Option<Vec<String>> {
+        match topic {
+            Topic::Alerts => &mut self.notified_alerts,
+            Topic::Resets => &mut self.notified_resets,
+        }
+    }
+
+    pub fn turn_notifications(&mut self, topic: Topic, on: bool) {
+        match topic {
+            Topic::Alerts => self.notifications = on,
+            Topic::Resets => self.reset_notifications = on,
+        }
+
+        *self.notified_mut(topic) = None;
+    }
+
+    pub fn record_notified(&mut self, topic: Topic, ids: Vec<String>, listed: &BTreeSet<String>) {
+        if let Some(notified) = self.notified_mut(topic) {
+            notified.extend(ids);
 
             let mut excess = notified.len().saturating_sub(MOST_REMEMBERED);
 
-            notified.retain(|alert| {
-                let forget = excess > 0 && !active.contains(alert);
+            notified.retain(|id| {
+                let forget = excess > 0 && !listed.contains(id);
 
                 excess -= usize::from(forget);
                 !forget
@@ -73,6 +115,8 @@ impl Default for Settings {
             seen_alerts: Vec::new(),
             notifications: false,
             notified_alerts: None,
+            reset_notifications: false,
+            notified_resets: None,
         }
     }
 }
@@ -144,6 +188,7 @@ mod tests {
         assert_eq!(settings.icon, IconStyle::Mono);
         assert_eq!(settings.seen_alerts, ["cedar"]);
         assert!(!settings.notifications);
+        assert!(!settings.reset_notifications);
     }
 
     #[test]
@@ -155,7 +200,7 @@ mod tests {
             ..Settings::default()
         };
 
-        settings.record_notified(ids(150..300).collect(), &active);
+        settings.record_notified(Topic::Alerts, ids(150..300).collect(), &active);
 
         let kept: Vec<_> = ids(0..150).chain(ids(250..300)).collect();
 

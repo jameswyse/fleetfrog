@@ -101,7 +101,13 @@ describe("a reset", () => {
       "scheduled",
     ],
     [
-      "early, of a limit shorter than a week",
+      "on time, of a daily limit",
+      reading(after(2), [weekly(60, after(3), { minutes: 24 * 60 })]),
+      reading(after(3, 10), [weekly(0, after(4), { minutes: 24 * 60 })]),
+      "scheduled",
+    ],
+    [
+      "early, of a limit shorter than a day",
       reading(after(2), [weekly(60, after(2, 120), session)]),
       reading(after(2, 10), [weekly(0, after(2, 305), session)]),
       "early",
