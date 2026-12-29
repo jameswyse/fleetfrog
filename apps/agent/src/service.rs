@@ -58,7 +58,7 @@ fn quote_systemd_argument(argument: &str) -> String {
     )
 }
 
-fn escape_xml(text: &str) -> String {
+pub fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -121,7 +121,7 @@ WantedBy=default.target
 }
 
 /// Where launchd writes the agent's output on macOS. On Linux the journal keeps it.
-fn launchd_log_path() -> String {
+pub fn launchd_log_path() -> String {
     paths::join(
         &paths::home(),
         &format!("Library/Logs/{}.log", instance::named("fleetfrog-agent")),
@@ -239,7 +239,7 @@ async fn run(tool: &str, args: &[&str]) -> Result<String, ServiceError> {
         .map_err(|error| ServiceError::CommandFailed(error.message))
 }
 
-fn launchd_domain() -> String {
+pub fn launchd_domain() -> String {
     // SAFETY: `getuid` has no preconditions.
     format!("gui/{}", unsafe { libc::getuid() })
 }

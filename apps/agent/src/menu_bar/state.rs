@@ -78,6 +78,7 @@ impl State {
                 .any(|alert| !self.settings.seen_alerts.contains(&alert.id)),
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
+            agent_process: std::process::id(),
         }
     }
 
