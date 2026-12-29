@@ -1247,6 +1247,44 @@ test(
 );
 
 test(
+  "a failed send on another copy rules out the call even when only the original is reread",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, database, describer } = yield* sessionLibrary;
+      const original = { at: time(0), events: [prompt("Plan the orchard"), ...delegation(task)] };
+      const [starter] = yield* record([original]);
+
+      const change = <A, E>(effect: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
+        SqlClient.SqlClient.use(effect).pipe(Effect.provide(database));
+
+      const responded = change(
+        (sql) =>
+          sql`select responded_at=${time(3)} as sent from history_sessions where session=${starter}`,
+      );
+
+      assert.deepEqual(yield* responded, [{ sent: true }]);
+      const [child] = yield* record([sentFrom("pump", 10, task)]);
+      assert.match(yield* startedBy(reader.client, child), { session: starter });
+      const [copy] = yield* record([original]);
+
+      yield* change(
+        (
+          sql,
+        ) => sql`insert into history_activity(owner,session,source,reader,kind,key,event,details)
+          select owner,session,'log',1,'tool',call,ordinal,'{"outcome":"failed"}'
+          from history_thread_evidence where session=${copy} and sent_at is not null`,
+      );
+      yield* change(
+        (sql) => sql`update history_sessions set read_events=0 where session=${starter}`,
+      );
+      yield* describer.describeUnread;
+      assert.deepEqual(yield* responded, [{ sent: null }]);
+      assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
+    }),
+  ),
+);
+
+test(
   "a copied call counts once and a different sender withdraws the match until purged",
   liveEffect(() =>
     Effect.gen(function* () {
