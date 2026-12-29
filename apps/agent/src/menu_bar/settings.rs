@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +18,16 @@ pub enum IconStyle {
     Mono,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Topic {
+    Alerts,
+    Resets,
+}
+
+impl Topic {
+    pub const ALL: [Self; 2] = [Self::Alerts, Self::Resets];
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
@@ -28,13 +40,16 @@ pub struct Settings {
     pub notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notified_alerts: Option<Vec<String>>,
+    pub reset_notifications: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notified_resets: Option<Vec<String>>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub shown_limits: BTreeSet<String>,
 }
 
 impl Settings {
     pub fn runs(&self) -> bool {
-        self.visible || self.notifications
+        self.visible || self.notifies()
     }
 
     pub fn show_limit(&mut self, tool: String, shown: bool) {
@@ -45,19 +60,48 @@ impl Settings {
         }
     }
 
-    pub fn turn_notifications(&mut self, on: bool) {
-        self.notifications = on;
-        self.notified_alerts = None;
+    pub fn notifies(&self) -> bool {
+        self.notifications || self.reset_notifications
     }
 
-    pub fn record_notified(&mut self, alerts: Vec<String>, active: &BTreeSet<String>) {
-        if let Some(notified) = &mut self.notified_alerts {
-            notified.extend(alerts);
+    pub fn notifies_about(&self, topic: Topic) -> bool {
+        match topic {
+            Topic::Alerts => self.notifications,
+            Topic::Resets => self.reset_notifications,
+        }
+    }
+
+    pub fn notified(&self, topic: Topic) -> Option<&Vec<String>> {
+        match topic {
+            Topic::Alerts => self.notified_alerts.as_ref(),
+            Topic::Resets => self.notified_resets.as_ref(),
+        }
+    }
+
+    pub fn notified_mut(&mut self, topic: Topic) -> &mut Option<Vec<String>> {
+        match topic {
+            Topic::Alerts => &mut self.notified_alerts,
+            Topic::Resets => &mut self.notified_resets,
+        }
+    }
+
+    pub fn turn_notifications(&mut self, topic: Topic, on: bool) {
+        match topic {
+            Topic::Alerts => self.notifications = on,
+            Topic::Resets => self.reset_notifications = on,
+        }
+
+        *self.notified_mut(topic) = None;
+    }
+
+    pub fn record_notified(&mut self, topic: Topic, ids: Vec<String>, listed: &BTreeSet<String>) {
+        if let Some(notified) = self.notified_mut(topic) {
+            notified.extend(ids);
 
             let mut excess = notified.len().saturating_sub(MOST_REMEMBERED);
 
-            notified.retain(|alert| {
-                let forget = excess > 0 && !active.contains(alert);
+            notified.retain(|id| {
+                let forget = excess > 0 && !listed.contains(id);
 
                 excess -= usize::from(forget);
                 !forget
@@ -81,6 +125,8 @@ impl Default for Settings {
             seen_alerts: Vec::new(),
             notifications: false,
             notified_alerts: None,
+            reset_notifications: false,
+            notified_resets: None,
             shown_limits: BTreeSet::new(),
         }
     }
@@ -91,7 +137,11 @@ fn file() -> String {
 }
 
 pub fn load() -> Settings {
-    match read_optional(&file()) {
+    load_from(&file())
+}
+
+fn load_from(file: &str) -> Settings {
+    match read_optional(file) {
         Ok(None) => Settings::default(),
         Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_default(),
         Err(error) => {
@@ -102,7 +152,12 @@ pub fn load() -> Settings {
 }
 
 pub fn change(change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
-    let saved = load();
+    change_in(&file(), change)
+}
+
+fn change_in(file: &str, change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
+    let _other_changes_wait = lock(file)?;
+    let saved = load_from(file);
     let mut next = saved.clone();
 
     change(&mut next);
@@ -110,15 +165,28 @@ pub fn change(change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
     if next != saved {
         let json = serde_json::to_string(&next)?;
 
-        replace_private(&file(), format!("{json}\n").as_bytes())?;
+        replace_private(file, format!("{json}\n").as_bytes())?;
     }
 
     Ok(next)
 }
 
+fn lock(file: &str) -> std::io::Result<File> {
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(format!("{file}.lock"))?;
+
+    lock.lock()?;
+    Ok(lock)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Sandbox;
 
     #[test]
     fn settings_from_the_first_menu_bar_keep_their_choices_and_start_with_the_rest_off() {
@@ -131,6 +199,7 @@ mod tests {
         assert_eq!(settings.icon, IconStyle::Mono);
         assert_eq!(settings.seen_alerts, ["cedar"]);
         assert!(!settings.notifications);
+        assert!(!settings.reset_notifications);
         assert!(settings.shown_limits.is_empty());
     }
 
@@ -143,10 +212,33 @@ mod tests {
             ..Settings::default()
         };
 
-        settings.record_notified(ids(150..300).collect(), &active);
+        settings.record_notified(Topic::Alerts, ids(150..300).collect(), &active);
 
         let kept: Vec<_> = ids(0..150).chain(ids(250..300)).collect();
 
         assert_eq!(settings.notified_alerts, Some(kept));
+    }
+
+    #[test]
+    fn changes_made_at_the_same_time_are_all_saved() {
+        let home = Sandbox::new();
+        let file = home.path("menu-bar.json");
+
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                let file = &file;
+
+                scope.spawn(move || {
+                    for alert in 0..20 {
+                        change_in(file, |settings| {
+                            settings.seen_alerts.push(format!("{writer}-{alert}"));
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+
+        assert_eq!(load_from(&file).seen_alerts.len(), 160);
     }
 }

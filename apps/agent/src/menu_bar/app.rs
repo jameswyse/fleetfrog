@@ -147,9 +147,9 @@ define_class!(
             response: &UNNotificationResponse,
             done: &DynBlock<dyn Fn()>,
         ) {
-            if let Some(opened) = notifications::read(&response.notification())
-                && let Some(address) = &opened.address
-            {
+            let opened = notifications::read(&response.notification());
+
+            if let Some(address) = &opened.address {
                 open_page(address);
                 send(Event::OpenedAlerts(opened.alerts));
             }
@@ -226,8 +226,16 @@ define_class!(
 
         #[unsafe(method(chooseNotifications:))]
         fn choose_notifications(&self, _: Option<&AnyObject>) {
-            if let Some(open) = &*self.ivars().settings.borrow() {
-                send(Event::ChoseNotifications(open.window.chosen_notifications()));
+            let state = self.ivars();
+
+            if let Some(open) = &*state.settings.borrow()
+                && let Some(snapshot) = &*state.snapshot.borrow()
+            {
+                let chosen = open.window.chosen_notifications();
+
+                for topic in chosen.symmetric_difference(&snapshot.notifies_about) {
+                    send(Event::ChoseNotifications(*topic, chosen.contains(topic)));
+                }
             }
         }
 
@@ -391,7 +399,7 @@ impl Controller {
             .snapshot
             .borrow()
             .as_ref()
-            .is_some_and(|snapshot| snapshot.notifications);
+            .is_some_and(|snapshot| !snapshot.notifies_about.is_empty());
 
         if state.items.borrow().is_none() && state.settings.borrow().is_none() && !notifies {
             std::process::exit(0);

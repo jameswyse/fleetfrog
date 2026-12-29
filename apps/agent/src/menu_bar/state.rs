@@ -8,12 +8,12 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use url::Url;
 
-use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Snapshot};
-use super::settings::{self, Dashboard, IconStyle, Settings};
+use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
+use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
 use super::supervisor;
 use crate::log;
 use crate::process::Cancel;
-use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert};
+use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert, MenuBarReset};
 use crate::time::Utc;
 
 pub const LONG_WITHOUT_HUB: Duration = Duration::from_secs(3 * 60);
@@ -23,6 +23,7 @@ enum Work {
     Update {
         version: String,
     },
+    Measure,
     Action {
         verb: &'static str,
         checkout: Option<String>,
@@ -43,6 +44,7 @@ pub struct State {
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
     pub alerts: Option<Vec<MenuBarAlert>>,
+    pub resets: Option<Vec<MenuBarReset>>,
     pub hub_address: String,
     last_heard: Option<Utc>,
     unreachable_since: Option<Instant>,
@@ -85,11 +87,23 @@ impl State {
                         address: dashboard.map(|dashboard| {
                             format!("{}{}", dashboard.trim_end_matches('/'), alert.path)
                         }),
-                        notify: self.should_notify(&alert.id),
+                        notify: self.should_notify(Topic::Alerts, &alert.id),
                     })
                     .collect()
             }),
-            notifications: self.settings.notifications,
+            resets: self
+                .resets
+                .iter()
+                .flatten()
+                .map(|reset| Reset {
+                    reset: reset.clone(),
+                    notify: self.should_notify(Topic::Resets, &reset.id),
+                })
+                .collect(),
+            notifies_about: Topic::ALL
+                .into_iter()
+                .filter(|topic| self.settings.notifies_about(*topic))
+                .collect(),
             unseen_alert: self
                 .alert_ids()
                 .any(|alert| !self.settings.seen_alerts.contains(alert)),
@@ -103,17 +117,27 @@ impl State {
         self.alerts.iter().flatten().map(|alert| &alert.id)
     }
 
-    fn waits_for_first_alerts(&self) -> bool {
-        self.settings.notifications && self.settings.notified_alerts.is_none()
+    fn listed(&self, topic: Topic) -> BTreeSet<String> {
+        match topic {
+            Topic::Alerts => self.alert_ids().cloned().collect(),
+            Topic::Resets => {
+                let resets = self.resets.iter().flatten();
+
+                resets.map(|reset| reset.id.clone()).collect()
+            }
+        }
     }
 
-    fn should_notify(&self, alert: &String) -> bool {
-        self.settings.notifications
+    fn waits_for_first(&self, topic: Topic) -> bool {
+        self.settings.notifies_about(topic) && self.settings.notified(topic).is_none()
+    }
+
+    fn should_notify(&self, topic: Topic, id: &String) -> bool {
+        self.settings.notifies_about(topic)
             && self
                 .settings
-                .notified_alerts
-                .as_ref()
-                .is_some_and(|notified| !notified.contains(alert))
+                .notified(topic)
+                .is_some_and(|notified| !notified.contains(id))
     }
 
     fn hub(&self) -> HubState {
@@ -254,14 +278,19 @@ impl MenuBar {
         });
     }
 
-    pub fn show_alerts(&self, alerts: Vec<MenuBarAlert>) {
-        self.update(|state| state.alerts = Some(alerts));
+    pub fn show_news(&self, alerts: Vec<MenuBarAlert>, resets: Vec<MenuBarReset>) {
+        self.update(|state| {
+            state.alerts = Some(alerts);
+            state.resets = Some(resets);
+        });
         self.see_alerts();
-        self.start_notifying();
+        Topic::ALL
+            .into_iter()
+            .for_each(|topic| self.start_notifying(topic));
     }
 
-    pub fn set_notifications(&self, on: bool) {
-        self.change_settings(|settings| settings.turn_notifications(on));
+    pub fn set_notifications(&self, topic: Topic, on: bool) {
+        self.change_settings(|settings| settings.turn_notifications(topic, on));
         self.0.outdated.notify_one();
     }
 
@@ -270,24 +299,24 @@ impl MenuBar {
         self.0.outdated.notify_one();
     }
 
-    fn start_notifying(&self) {
-        let already_active: Vec<_> = {
+    fn start_notifying(&self, topic: Topic) {
+        let already_listed = {
             let state = self.0.state.borrow();
 
-            if !state.waits_for_first_alerts() || state.alerts.is_none() {
+            if !state.waits_for_first(topic) {
                 return;
             }
 
-            state.alert_ids().cloned().collect()
+            state.listed(topic).into_iter().collect()
         };
 
-        self.change_settings(|settings| settings.notified_alerts = Some(already_active));
+        self.change_settings(|settings| *settings.notified_mut(topic) = Some(already_listed));
     }
 
-    pub fn record_notified(&self, alerts: Vec<String>) {
-        let active = self.0.state.borrow().alert_ids().cloned().collect();
+    pub fn record_notified(&self, topic: Topic, ids: Vec<String>) {
+        let listed = self.0.state.borrow().listed(topic);
 
-        self.change_settings(|settings| settings.record_notified(alerts, &active));
+        self.change_settings(|settings| settings.record_notified(topic, ids, &listed));
     }
 
     pub fn see(&self, alerts: Vec<String>) {
@@ -350,6 +379,7 @@ impl MenuBar {
         self.update(|state| {
             state.limits.clear();
             state.alerts = None;
+            state.resets = None;
         });
         self.0.outdated.notify_one();
     }
@@ -369,6 +399,10 @@ impl MenuBar {
         self.show(Work::Update {
             version: version.into(),
         })
+    }
+
+    pub fn show_measuring(&self) -> ShownWork {
+        self.show(Work::Measure)
     }
 
     fn show(&self, work: Work) -> ShownWork {
@@ -403,6 +437,7 @@ fn verb(request: &ActionRequest) -> &'static str {
         ActionRequest::Clone { .. } => "Cloning",
         ActionRequest::Archive { .. } => "Archiving",
         ActionRequest::Unarchive { .. } => "Unarchiving",
+        ActionRequest::ClearRebuildable { .. } => "Clearing build files from",
         _ => ANY_ACTION,
     }
 }
@@ -434,10 +469,12 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
     let mut verbs = BTreeSet::new();
     let mut checkouts = BTreeSet::new();
     let mut unnamed = 0;
+    let mut measuring = false;
 
     for (_, work) in work {
         match work {
             Work::Update { version } => return Some(format!("Updating to {version}")),
+            Work::Measure => measuring = true,
             Work::Action { verb, checkout } => {
                 verbs.insert(*verb);
 
@@ -452,7 +489,7 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
     }
 
     let verb = match verbs.len() {
-        0 => return None,
+        0 => return measuring.then(|| "Measuring disk use".into()),
         1 => verbs.first()?,
         _ => ANY_ACTION,
     };
@@ -492,6 +529,21 @@ mod tests {
     #[test]
     fn the_status_names_the_work_until_it_ends() {
         let menu_bar = MenuBar::default();
+        let measuring = menu_bar.show_measuring();
+
+        assert_eq!(activity(&menu_bar).as_deref(), Some("Measuring disk use"));
+
+        let clearing = menu_bar.show_action(&ActionRequest::ClearRebuildable {
+            path: "/code/orchard".into(),
+            folders: Vec::new(),
+        });
+
+        assert_eq!(
+            activity(&menu_bar).as_deref(),
+            Some("Clearing build files from 1 repository")
+        );
+        drop((clearing, measuring));
+
         let orchard = menu_bar.show_action(&fetch("/code/orchard"));
         let nursery = menu_bar.show_action(&fetch("/code/nursery"));
 
@@ -673,7 +725,7 @@ mod tests {
 
             state.alerts = Some(ids.iter().map(alert).collect());
 
-            if state.waits_for_first_alerts() {
+            if state.waits_for_first(Topic::Alerts) {
                 state.settings.notified_alerts = Some(state.alert_ids().cloned().collect());
             }
 
@@ -686,20 +738,60 @@ mod tests {
 
         let mut state = State::default();
 
-        state.settings.turn_notifications(true);
+        state.settings.turn_notifications(Topic::Alerts, true);
         assert!(read(&mut state, &["disk"]).is_empty());
 
         let new = read(&mut state, &["disk", "offline"]);
 
         assert_eq!(new, ["offline"]);
-        state.settings.record_notified(new, &BTreeSet::new());
+        state
+            .settings
+            .record_notified(Topic::Alerts, new, &BTreeSet::new());
         assert!(read(&mut state, &["disk", "offline"]).is_empty());
         assert!(read(&mut state, &[]).is_empty());
         assert!(read(&mut state, &["disk", "offline"]).is_empty());
 
-        state.settings.turn_notifications(false);
+        state.settings.turn_notifications(Topic::Alerts, false);
         assert!(read(&mut state, &["backup"]).is_empty());
-        state.settings.turn_notifications(true);
+        state.settings.turn_notifications(Topic::Alerts, true);
         assert!(read(&mut state, &["backup"]).is_empty());
+    }
+
+    #[test]
+    fn each_kind_of_notification_is_turned_on_by_itself() {
+        let reset = |id: &str| MenuBarReset {
+            id: id.into(),
+            tool: "codex".into(),
+            kind: "early".into(),
+            limits: vec!["Week".into()],
+            every_limit: true,
+            next_reset_at: None,
+        };
+        let mut state = State {
+            alerts: Some(vec![MenuBarAlert {
+                id: "disk".into(),
+                title: String::new(),
+                detail: String::new(),
+                path: String::new(),
+            }]),
+            resets: Some(vec![reset("monday"), reset("tuesday")]),
+            ..State::default()
+        };
+        let notifying = |state: &State| -> Vec<_> {
+            let resets = state.snapshot().resets.into_iter();
+
+            resets.map(|reset| reset.notify).collect()
+        };
+
+        state.settings.turn_notifications(Topic::Resets, true);
+        assert_eq!(notifying(&state), [false, false]);
+        state.settings.notified_resets = Some(vec!["monday".into()]);
+
+        assert_eq!(notifying(&state), [false, true]);
+        assert!(!alert(&state).notify);
+        assert_eq!(
+            state.snapshot().notifies_about,
+            BTreeSet::from([Topic::Resets])
+        );
     }
 }

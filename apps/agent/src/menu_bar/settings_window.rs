@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::BTreeSet;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
@@ -15,14 +16,14 @@ use super::drawing::{
     Mood, brand, colour_icon, draw_colour_frog, draw_tool_mark, image, is_dark, mono_icon, rect,
 };
 use super::messages::{LIMIT_TOOLS, Snapshot};
-use super::settings::IconStyle;
+use super::settings::{IconStyle, Topic};
 use crate::client::views::agent_name;
 use crate::machine::agent_build;
 use crate::process_memory::footprint;
 
-const WIDTH: f64 = 440.0;
-const HEIGHT_WITHOUT_LIMITS: f64 = 400.0;
-const LIMITS_TOP: f64 = 252.0;
+const WIDTH: f64 = 500.0;
+const HEIGHT_WITHOUT_LIMITS: f64 = 444.0;
+const LIMITS_TOP: f64 = 296.0;
 const LIMITS_HEADING: f64 = 38.0;
 const LIMITS_LINE: f64 = 28.0;
 const BETWEEN_GROUPS: f64 = 16.0;
@@ -33,12 +34,23 @@ const MARK: NSSize = NSSize::new(16.0, 16.0);
 const SPACE_FOR_MARK: &str = "      ";
 const FROG: NSSize = NSSize::new(64.0, 49.0);
 
+struct NotificationSwitch {
+    topic: Topic,
+    switch: Retained<NSSwitch>,
+    allow: Retained<NSButton>,
+}
+
+impl NotificationSwitch {
+    fn is_on(&self) -> bool {
+        self.switch.state() == NSControlStateValueOn
+    }
+}
+
 pub struct SettingsWindow {
     window: Retained<NSWindow>,
     visible: Retained<NSSwitch>,
     icon: Retained<NSSegmentedControl>,
-    notifications: Retained<NSSwitch>,
-    allow_notifications: Retained<NSButton>,
+    notifications: [NotificationSwitch; 2],
     hub: Retained<NSTextField>,
     agent_memory: Retained<NSTextField>,
     menu_bar_memory: Retained<NSTextField>,
@@ -130,6 +142,47 @@ impl Sheet {
         let name = self.label(name, 13.0, false, false);
 
         self.left(&name, EDGE + PAD, middle - name.frame().size.height / 2.0);
+    }
+
+    fn notification_switch(
+        &self,
+        topic: Topic,
+        name: &str,
+        middle: f64,
+        actions: &Actions,
+    ) -> NotificationSwitch {
+        let switch = NSSwitch::new(self.mtm);
+        let allow = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                ns_string!("Allow in System Settings…"),
+                Some(&actions.target),
+                Some(actions.allow_notifications),
+                self.mtm,
+            )
+        };
+
+        switch.sizeToFit();
+        switch.setAccessibilityLabel(Some(&NSString::from_str(name)));
+        allow.sizeToFit();
+        allow.setHidden(true);
+        self.name(name, middle);
+        self.right(&switch, middle);
+        self.left(
+            &allow,
+            switch.frame().origin.x - GAP - allow.frame().size.width,
+            middle - allow.frame().size.height / 2.0,
+        );
+
+        unsafe {
+            switch.setTarget(Some(&actions.target));
+            switch.setAction(Some(actions.notifications));
+        }
+
+        NotificationSwitch {
+            topic,
+            switch,
+            allow,
+        }
     }
 
     fn value(&self, name: &str, middle: f64) -> Retained<NSTextField> {
@@ -264,7 +317,7 @@ impl SettingsWindow {
         );
         sheet.left(&version, EDGE + 82.0, 43.0);
 
-        sheet.group(84.0, 152.0, &[63.0, 107.0]);
+        sheet.group(84.0, 196.0, &[63.0, 107.0, 151.0]);
 
         let visible = NSSwitch::new(mtm);
         let help = sheet.label(
@@ -281,32 +334,11 @@ impl SettingsWindow {
         sheet.left(&help, EDGE + PAD, 115.0);
         sheet.right(&visible, 105.0);
 
-        let notifications = NSSwitch::new(mtm);
-        let allow_notifications = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                ns_string!("Allow in System Settings…"),
-                Some(&actions.target),
-                Some(actions.allow_notifications),
-                mtm,
-            )
-        };
-
-        notifications.sizeToFit();
-        notifications.setAccessibilityLabel(Some(ns_string!("Alert notifications")));
-        allow_notifications.sizeToFit();
-        allow_notifications.setHidden(true);
-        sheet.name("Alert notifications", 169.5);
-        sheet.right(&notifications, 169.5);
-        sheet.left(
-            &allow_notifications,
-            notifications.frame().origin.x - GAP - allow_notifications.frame().size.width,
-            169.5 - allow_notifications.frame().size.height / 2.0,
-        );
-
-        unsafe {
-            notifications.setTarget(Some(&actions.target));
-            notifications.setAction(Some(actions.notifications));
-        }
+        let notifications = [
+            (Topic::Alerts, "Alert notifications", 169.5),
+            (Topic::Resets, "Limit reset notifications", 213.5),
+        ]
+        .map(|(topic, name, middle)| sheet.notification_switch(topic, name, middle, actions));
 
         let icon = NSSegmentedControl::new(mtm);
 
@@ -322,8 +354,8 @@ impl SettingsWindow {
 
         icon.sizeToFit();
         icon.setAccessibilityLabel(Some(ns_string!("Icon")));
-        sheet.name("Icon", 213.5);
-        sheet.right(&icon, 213.5);
+        sheet.name("Icon", 257.5);
+        sheet.right(&icon, 257.5);
 
         unsafe {
             visible.setTarget(Some(&actions.target));
@@ -348,7 +380,6 @@ impl SettingsWindow {
             visible,
             icon,
             notifications,
-            allow_notifications,
             hub,
             agent_memory,
             menu_bar_memory,
@@ -406,13 +437,16 @@ impl SettingsWindow {
         }
     }
 
-    pub fn chosen_notifications(&self) -> bool {
-        self.notifications.state() == NSControlStateValueOn
+    pub fn chosen_notifications(&self) -> BTreeSet<Topic> {
+        let on = self.notifications.iter().filter(|row| row.is_on());
+
+        on.map(|row| row.topic).collect()
     }
 
     pub fn show_blocked(&self, blocked: bool) {
-        self.allow_notifications
-            .setHidden(!(blocked && self.chosen_notifications()));
+        for row in &self.notifications {
+            row.allow.setHidden(!(blocked && row.is_on()));
+        }
     }
 
     pub fn show(&self, snapshot: &Snapshot) {
@@ -421,11 +455,15 @@ impl SettingsWindow {
         } else {
             NSControlStateValueOff
         });
-        self.notifications.setState(if snapshot.notifications {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
+
+        for row in &self.notifications {
+            row.switch
+                .setState(if snapshot.notifies_about.contains(&row.topic) {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+        }
 
         for (tool, checkbox) in &self.limits {
             let shown = snapshot.shown_limits.iter().any(|shown| shown == tool);

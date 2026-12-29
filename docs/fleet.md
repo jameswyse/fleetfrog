@@ -52,7 +52,7 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 
 ### See FleetFrog in a Mac's menu bar
 
-A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos or updates itself, and turns red when it can't reach the hub.
+A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
 
 Each limit shows how much is left and when it resets. The mark on its bar shows how much would be left at a steady pace. If you're using it faster than that, the bar stops short of the mark and the percentage turns amber. It turns red at 10% or less. Hover over a limit to see whether it will run out early and exactly when it resets.
 
@@ -62,7 +62,9 @@ You can also keep a provider's limit in the menu bar. Open **Settings…** and t
 
 Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
 
-To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Each Mac has its own switch. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
+To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
+
+**Limit reset notifications** tell you when one of your plan limits resets, on time or early. They leave out limits shorter than a day. Each Mac has its own switches.
 
 To hide the frog, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
 

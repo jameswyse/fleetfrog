@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use super::settings::IconStyle;
-use crate::protocol::MenuBarAccount;
+use super::settings::{IconStyle, Topic};
+use crate::protocol::{MenuBarAccount, MenuBarReset};
 use crate::time::Utc;
 
 pub const LIMIT_TOOLS: [&str; 4] = ["codex", "claude-code", "grok-build", "antigravity"];
@@ -17,7 +19,8 @@ pub struct Snapshot {
     pub refreshing: bool,
     pub shown_limits: Vec<String>,
     pub alerts: Option<Vec<Alert>>,
-    pub notifications: bool,
+    pub resets: Vec<Reset>,
+    pub notifies_about: BTreeSet<Topic>,
     pub unseen_alert: bool,
     pub dashboard: Option<String>,
     pub hub_name: String,
@@ -50,6 +53,12 @@ pub struct Alert {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Reset {
+    pub reset: MenuBarReset,
+    pub notify: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum HubState {
     Connecting,
     Connected,
@@ -76,8 +85,8 @@ pub enum Event {
     Refresh,
     ChoseVisible(bool),
     ChoseIcon(IconStyle),
-    ChoseNotifications(bool),
+    ChoseNotifications(Topic, bool),
     ChoseLimit { tool: String, shown: bool },
-    Notified(Vec<String>),
+    Notified(Topic, Vec<String>),
     OpenedAlerts(Vec<String>),
 }

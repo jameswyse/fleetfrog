@@ -75,14 +75,14 @@ impl MenuBar {
             self.set_dashboard(address);
         }
 
-        self.show_alerts(reading.alerts);
+        self.show_news(reading.alerts, reading.resets);
     }
 }
 
 fn until_next_reading(state: &State) -> Duration {
     if state.open_menu.is_some() {
         WHILE_OPEN
-    } else if state.settings.notifications {
+    } else if state.settings.notifies() {
         WHILE_NOTIFYING
     } else if state.shows_limits() {
         WHILE_SHOWING_LIMITS
