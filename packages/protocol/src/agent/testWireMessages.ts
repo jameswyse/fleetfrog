@@ -333,12 +333,22 @@ const stream = [
       },
     ],
   }),
-  tag("CleanContainers", {
-    requestId,
-    items: [
-      { kind: "images", id: "image", name: "demo", detail: "abc", size: 200, createdAt: null },
-    ],
-  }),
+  ...["built", "registry"].map((origin) =>
+    tag("CleanContainers", {
+      requestId,
+      items: [
+        {
+          kind: "images",
+          id: "image",
+          name: "demo",
+          detail: "abc",
+          size: 200,
+          createdAt: null,
+          origin,
+        },
+      ],
+    }),
+  ),
   tag("CleanContainers", {
     requestId,
     items: [

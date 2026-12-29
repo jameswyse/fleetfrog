@@ -26,6 +26,8 @@ pub enum Kind {
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<super::usage::Origin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped_at: Option<String>,
     kind: Kind,
     id: String,
@@ -248,6 +250,7 @@ mod tests {
             name: "db".into(),
             detail: "local".into(),
             size: None,
+            origin: None,
             stopped_at: None,
             created_at: Some("2025-03-02T00:00:00Z".into()),
         }
@@ -389,6 +392,7 @@ mod tests {
             id: format!("sha256:{}", "a".repeat(64)),
             name: "worker:1".into(),
             size: Some(40),
+            origin: None,
             stopped_at: None,
             created_at: None,
             detail: String::new(),
@@ -459,6 +463,7 @@ mod tests {
             name: "app".into(),
             detail: "worker".into(),
             size: None,
+            origin: None,
             stopped_at: None,
             created_at: None,
         };
@@ -500,6 +505,7 @@ mod tests {
             detail: "worker".into(),
             size: Some(10),
             created_at: None,
+            origin: None,
             stopped_at: Some("first".into()),
         };
         let summary = json!({"Id":item.id,"Names":["/app"],"State":"exited","Image":"worker","ImageID":"i","Created":1,"Status":"Exited"});
