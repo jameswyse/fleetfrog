@@ -759,28 +759,17 @@ export const ActionHandlers = ActionRpcs.toLayer(
           );
 
         case "SwitchAlert": {
-          const { condition, subject, on } = action.input;
-
-          const { known } = yield* alerts.turn(
-            alertReader,
-            action.input,
-            record,
-            Effect.fnUntraced(function* (state) {
-              yield* check(alertSettings(state));
-
-              const listed = state.turnedOff.some(
-                (each) => each.condition === condition && each.subject === subject,
-              );
-
-              return on && !listed
-                ? yield* invalid("Choose an entry from turnedOff in the alerts area.")
-                : undefined;
-            }),
+          const { known } = yield* alerts.turn(alertReader, action.input, record, (state) =>
+            check(alertSettings(state)),
           );
 
           return known
             ? undefined
-            : yield* invalid("Choose a condition and subject from alerts-list.");
+            : yield* invalid(
+                action.input.on
+                  ? "Choose an entry from turnedOff in the alerts area."
+                  : "Choose a condition and subject from alerts-list.",
+              );
         }
 
         case "ChangeIgnoredGithubOwners":

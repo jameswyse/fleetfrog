@@ -252,6 +252,7 @@ test(
       ]);
 
       yield* alerts.turn(admin, { ...fly, on: true }, record);
+      assert.deepEqual(yield* alerts.turn(admin, { ...fly, on: true }, record), { known: false });
       yield* alerts.settle(answers);
       assert.equal((yield* titles).length, 2);
 

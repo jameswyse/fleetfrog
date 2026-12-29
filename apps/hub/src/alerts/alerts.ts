@@ -353,7 +353,7 @@ export class Alerts extends Context.Service<
                 yield* record(switchedEvent(switched));
               }
 
-              return true;
+              return switched !== undefined;
             }
 
             if (
