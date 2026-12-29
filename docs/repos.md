@@ -65,6 +65,8 @@ Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, inc
 
 ## Fetch, pull and clone
 
+If GitHub has new commits that the machine hasn't fetched, choose **Fetch** to update the commit counts without changing your files.
+
 In a machine's working trees, use **Pull working trees** to review a pull for every copy of the repo on that machine. The review lists paths that would be skipped and why.
 
 Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.

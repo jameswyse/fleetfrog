@@ -15,7 +15,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { Glyph, problemTones, problemWords } from "../CellContent.ts";
+import { Glyph, problemTones, problemWords, unfetchedCommits } from "../CellContent.ts";
 import { cellFor, checkoutKey } from "../cellSummary.ts";
 import { fleetPullRequests } from "../githubSummary.ts";
 import { selectionKey } from "../RepositorySelection.ts";
@@ -350,7 +350,7 @@ export function FleetOverview<M>(
                       : Glyph(h, {
                           className: "ms-auto text-sync",
                           symbol: "↓",
-                          meaning: "New commits on GitHub, not fetched yet",
+                          meaning: unfetchedCommits,
                         }),
                   ],
                 }),

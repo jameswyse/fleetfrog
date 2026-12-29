@@ -5,7 +5,9 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { summariseCheckout, type MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
 
+import { unfetchedCommits } from "../CellContent.ts";
 import { fileSize } from "../folderSize.ts";
 import { pullRequestFor } from "../githubSummary.ts";
 import { UnavailableCheckout } from "../UnavailableCheckout.ts";
@@ -25,7 +27,6 @@ import type {
   GitStatus,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
 import type { CheckoutDiskUse } from "@fleetfrog/protocol/domain/diskUse";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { WorkingTree, WorkingTreeProblem } from "@fleetfrog/protocol/domain/workingTrees";
@@ -93,13 +94,25 @@ function problemText(problem: WorkingTreeProblem) {
   }
 }
 
-function syncCounts(upstream: Upstream) {
+function syncStatus(upstream: Upstream, checkout: Checkout) {
+  const summary = summariseCheckout(checkout);
+
+  const needsFetch =
+    upstream.behind === 0 &&
+    summary._tag === "Read" &&
+    summary.remoteMoved &&
+    upstream.name === `origin/${checkout.github?.defaultBranch}`;
+
   const counts = [
     upstream.ahead > 0 && `${upstream.ahead} to push`,
     upstream.behind > 0 && `${upstream.behind} to pull`,
   ].filter(Boolean);
 
-  return counts.join(", ");
+  if (needsFetch) {
+    counts.push(unfetchedCommits);
+  }
+
+  return { needsFetch, text: counts.join(needsFetch ? " · " : ", ") };
 }
 
 function branchStatus<M>(
@@ -114,7 +127,11 @@ function branchStatus<M>(
   switch (head._tag) {
     case "Branch": {
       if (head.upstream && !head.upstream.gone) {
-        return status.children(syncCounts(head.upstream) || "Up to date");
+        const sync = syncStatus(head.upstream, checkout);
+
+        return status
+          .class(sync.needsFetch && "flex-[1_1_10rem] py-2 text-balance text-sync")
+          .children(sync.text || "Up to date");
       }
 
       if (!head.upstream && merge?._tag === "PullRequest") {
@@ -162,7 +179,9 @@ function UpstreamValue<M>(
   {
     upstream,
     merge,
+    checkout,
   }: {
+    readonly checkout: Checkout;
     readonly upstream: Upstream | null;
     readonly merge: MergeProof | null;
   },
@@ -179,16 +198,24 @@ function UpstreamValue<M>(
       : [name, " ", h.span.class("text-changes").children("· deleted, and no merge was found")];
   }
 
+  const sync = syncStatus(upstream, checkout);
+
   return [
     name,
     " ",
-    h.span.class("text-ink-muted").children("· ", syncCounts(upstream) || "up to date"),
+    h.span
+      .class(sync.needsFetch ? "text-sync" : "text-ink-muted")
+      .children("· ", sync.text || "up to date"),
   ];
 }
 
 function HeadFact<M>(
   h: Html.H<M>,
-  { git, merge }: { readonly git: GitStatus; readonly merge: MergeProof | null },
+  {
+    git,
+    merge,
+    checkout,
+  }: { readonly git: GitStatus; readonly merge: MergeProof | null; readonly checkout: Checkout },
 ) {
   const { head } = git;
 
@@ -196,7 +223,7 @@ function HeadFact<M>(
     case "Branch":
       return Fact(h, {
         term: "Upstream",
-        children: UpstreamValue(h, { upstream: head.upstream, merge }),
+        children: UpstreamValue(h, { upstream: head.upstream, merge, checkout }),
       });
     case "Detached":
       return Fact(h, {
@@ -348,7 +375,7 @@ export function WorkingTreeDetail<M>(
                         .children(head.upstream.name),
                     ],
                   })
-                : git !== null && HeadFact(h, { git, merge: tree.merge }),
+                : git !== null && HeadFact(h, { git, merge: tree.merge, checkout }),
               pullRequest !== null &&
                 Fact(h, {
                   term: "Pull request",
