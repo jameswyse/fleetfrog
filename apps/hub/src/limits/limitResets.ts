@@ -140,7 +140,7 @@ export const readLatestResets = Effect.fnUntraced(function* (owner: UserId, now:
       id,
       tool,
       kind: resets.find((reset) => reset.kind === "early")?.kind ?? kind,
-      limits: Array.map(resets, limitWindowName),
+      limits: Array.map(resets, (reset) => reset.name ?? limitWindowName(reset)),
       everyLimit: limits.every(isReset),
       nextResetAt: Array.isReadonlyArrayNonEmpty(upcoming)
         ? Array.min(upcoming, DateTime.Order)

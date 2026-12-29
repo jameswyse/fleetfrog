@@ -283,7 +283,7 @@ test(
         everyLimit: false,
         nextResetAt: hours(166),
       });
-      assert.deepEqual(both?.limits.toSorted(), ["Week", "Week, Fable"]);
+      assert.deepEqual(both?.limits.toSorted(), ["Fable", "Week"]);
       assert.deepEqual(yield* resets(stranger.options), []);
 
       const sessions = (enabled: boolean) =>

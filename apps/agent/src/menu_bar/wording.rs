@@ -298,19 +298,21 @@ fn describe_reset(at: Utc, now: Utc, local: &impl LocalTime) -> String {
 }
 
 pub fn reset_title(reset: &MenuBarReset) -> String {
-    let have = if reset.limits.len() == 1 {
-        "limit has"
-    } else {
-        "limits have"
+    let one = reset.limits.len() == 1;
+    let news = match (reset.kind.as_str(), one) {
+        ("early", true) => "limit reset early!",
+        ("early", false) => "limits reset early!",
+        (_, true) => "limit has reset!",
+        (_, false) => "limits have reset!",
     };
 
-    format!("{} {have} reset", agent_name(&reset.tool))
+    format!("{} {news}", agent_name(&reset.tool))
 }
 
 pub fn reset_body(reset: &MenuBarReset, local: &impl LocalTime) -> String {
-    let which = (!reset.every_limit).then(|| reset.limits.join(" and "));
+    let which = (!reset.every_limit).then(|| listed(&reset.limits));
     let how = match reset.kind.as_str() {
-        "early" => Some("Early".into()),
+        "early" if reset.every_limit => Some("A nice surprise".into()),
         "saved" => Some("Used a saved reset".into()),
         _ => None,
     };
@@ -323,6 +325,13 @@ pub fn reset_body(reset: &MenuBarReset, local: &impl LocalTime) -> String {
         .flatten()
         .collect::<Vec<_>>()
         .join(". ")
+}
+
+fn listed(names: &[String]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => names.concat(),
+    }
 }
 
 fn describe_run_out(at: Utc, now: Utc, local: &impl LocalTime) -> String {
@@ -484,46 +493,60 @@ mod tests {
 
     #[test]
     fn a_reset_notification_says_what_reset_how_and_when_the_next_one_is() {
-        let weekly = MenuBarReset {
-            id: "pond".into(),
-            tool: "codex".into(),
-            kind: "early".into(),
-            limits: vec!["Week".into()],
-            every_limit: true,
-            next_reset_at: Some(from_now(3 * 24 * 60)),
-        };
-        let both = MenuBarReset {
-            kind: "scheduled".into(),
-            limits: vec!["Week".into(), "Week, Fable".into()],
-            ..weekly.clone()
-        };
-        let spent = MenuBarReset {
-            kind: "saved".into(),
-            next_reset_at: None,
-            ..weekly.clone()
-        };
-        let one_of_several = MenuBarReset {
-            limits: vec!["Week, Fable".into()],
-            every_limit: false,
-            ..weekly.clone()
+        let words = |kind: &str, limits: &[&str], every_limit| {
+            let reset = MenuBarReset {
+                id: "pond".into(),
+                tool: "codex".into(),
+                kind: kind.into(),
+                limits: limits.iter().map(|name| (*name).into()).collect(),
+                every_limit,
+                next_reset_at: Some(from_now(3 * 24 * 60)),
+            };
+
+            (reset_title(&reset), reset_body(&reset, &Named))
         };
 
-        for (reset, title, body) in [
+        for (kind, limits, every_limit, title, body) in [
             (
-                weekly,
-                "Codex limit has reset",
-                "Early. Next reset Mon 5 Jan",
+                "scheduled",
+                &["Week"][..],
+                true,
+                "Codex limit has reset!",
+                "Next reset Mon 5 Jan",
             ),
-            (both, "Codex limits have reset", "Next reset Mon 5 Jan"),
-            (spent, "Codex limit has reset", "Used a saved reset"),
             (
-                one_of_several,
-                "Codex limit has reset",
-                "Week, Fable. Early. Next reset Mon 5 Jan",
+                "early",
+                &["Week", "Fable"],
+                true,
+                "Codex limits reset early!",
+                "A nice surprise. Next reset Mon 5 Jan",
+            ),
+            (
+                "early",
+                &["Fable"],
+                false,
+                "Codex limit reset early!",
+                "Fable. Next reset Mon 5 Jan",
+            ),
+            (
+                "scheduled",
+                &["Week", "Fable", "Heron"],
+                false,
+                "Codex limits have reset!",
+                "Week, Fable and Heron. Next reset Mon 5 Jan",
+            ),
+            (
+                "saved",
+                &["Week"],
+                true,
+                "Codex limit has reset!",
+                "Used a saved reset. Next reset Mon 5 Jan",
             ),
         ] {
-            assert_eq!(reset_title(&reset), title);
-            assert_eq!(reset_body(&reset, &Named), body);
+            assert_eq!(
+                words(kind, limits, every_limit),
+                (title.into(), body.into())
+            );
         }
     }
 

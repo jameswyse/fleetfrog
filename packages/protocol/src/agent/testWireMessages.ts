@@ -991,7 +991,7 @@ export const wireMessages = {
             id: "8d5a2c4e-6f13-4f0a-9d2b-7e4c1b3a5f60",
             tool: "claude-code",
             kind: "early",
-            limits: ["Week", "Week, Fable"],
+            limits: ["Week", "Fable"],
             everyLimit: false,
             nextResetAt: at,
           },
