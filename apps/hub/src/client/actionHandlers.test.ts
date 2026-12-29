@@ -694,7 +694,7 @@ test(
 );
 
 test(
-  "an admin's client dismisses and restores an alert, and a person's client can't",
+  "an admin's client dismisses an alert and turns it off and on, and a person's client can't",
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, owner, allow, read, change, revision } = yield* setup;
@@ -736,6 +736,33 @@ test(
 
       yield* change("DismissAlert", yield* revision("alerts"), { id, dismissed: false });
       assert.match((yield* read("alerts")).current, { alerts: [{ id, dismissed: false }] });
+
+      const { condition, subject } = alert;
+      const current = yield* revision("alerts");
+      yield* change("SwitchAlert", current, { condition, subject, on: false });
+      assert.match((yield* read("alerts")).current, {
+        alerts: [],
+        turnedOff: [{ condition, subject, title }],
+      });
+      assert.match((yield* hub.readActivity(owner)).entries[0], {
+        event: { _tag: "AlertSwitched", title, on: false },
+        detail: { viaClient: "Workshop" },
+      });
+
+      const late = yield* Effect.flip(change("SwitchAlert", current, { condition, on: false }));
+      assert.equal(late._tag, "ActionChanged");
+
+      const unseen = yield* Effect.flip(
+        change("SwitchAlert", yield* revision("alerts"), {
+          condition,
+          subject: "mill",
+          on: false,
+        }),
+      );
+
+      assert.equal(unseen._tag, "InvalidAction");
+      yield* change("SwitchAlert", yield* revision("alerts"), { condition, subject, on: true });
+      assert.match((yield* read("alerts")).current, { turnedOff: [] });
 
       const member = yield* hub.signIn("member", "user");
       const personal = yield* hub.grant(member, "read");

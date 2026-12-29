@@ -127,6 +127,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
         Effect.flatMap(alertReader, (reader) =>
           alerts.dismiss(reader, dismissal, recordChange),
         ).pipe(rpcStorage),
+      WatchAlertsTurnedOff: () => Stream.unwrap(Effect.map(alertReader, alerts.watchTurnedOff)),
+      SwitchAlert: (change) =>
+        Effect.flatMap(alertReader, (reader) => alerts.turn(reader, change, recordChange)).pipe(
+          Effect.asVoid,
+          rpcStorage,
+        ),
       StayPresent: () => presence.watch,
       WatchGridSessions: () =>
         Stream.unwrap(

@@ -214,6 +214,95 @@ test(
 );
 
 test(
+  "turning an alert off ends it and keeps it from starting until it's turned on, here or everywhere",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const recorded: Array<unknown> = [];
+      const record = (event: unknown) => Effect.sync(() => void recorded.push(event));
+      const condition = "integration-not-working";
+      const answers = [testAnswer("fly"), testAnswer("boat")];
+      const alerts = yield* startAlerts;
+      yield* alerts.settle(answers);
+
+      const titles = Effect.map(alerts.current(admin), (active) =>
+        active.map(({ title }) => title),
+      );
+
+      const fly = { condition, subject: "fly" } as const;
+      assert.deepEqual(yield* alerts.turn(admin, { ...fly, on: false }, record), { known: true });
+      yield* alerts.turn(admin, { ...fly, on: false }, record);
+      assert.deepEqual(yield* titles, ["boat isn't working"]);
+      assert.match(yield* alerts.past(admin, everything), {
+        alerts: [{ title: "fly isn't working", endedBecause: "turnedOff" }],
+      });
+
+      const restarted = yield* startAlerts;
+      yield* restarted.settle(answers);
+      assert.equal((yield* restarted.current(admin)).length, 1);
+
+      yield* alerts.turn(admin, { condition, on: false }, record);
+      yield* alerts.settle(answers);
+      assert.deepEqual(yield* titles, []);
+
+      yield* alerts.turn(admin, { condition, on: true }, record);
+      yield* alerts.settle(answers);
+      assert.deepEqual(yield* titles, ["boat isn't working"]);
+      assert.deepEqual((yield* alerts.state(admin)).turnedOff, [
+        { ...fly, title: "fly isn't working", machineId: null },
+      ]);
+
+      yield* alerts.turn(admin, { ...fly, on: true }, record);
+      yield* alerts.settle(answers);
+      assert.equal((yield* titles).length, 2);
+
+      const title = "fly isn't working";
+      assert.deepEqual(
+        recorded,
+        [
+          { title, on: false },
+          { title: null, on: false },
+          { title: null, on: true },
+          { title, on: true },
+        ].map((event) => ({ _tag: "AlertSwitched", condition, ...event })),
+      );
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "only alerts the hub has seen and the reader can see are turned off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const recorded: Array<unknown> = [];
+      const record = (event: unknown) => Effect.sync(() => void recorded.push(event));
+      const alerts = yield* startAlerts;
+      yield* alerts.settle([
+        testAnswer("fly"),
+        testAnswer("gone", { condition: "server-offline" }),
+      ]);
+      const condition = "integration-not-working";
+
+      for (const [reader, change] of [
+        [admin, { condition, subject: "mill" }],
+        [admin, { condition: "server-offline", subject: "gone" }],
+        [
+          { role: "user", signedIn: true },
+          { condition, subject: "fly" },
+        ],
+        [{ role: "admin", signedIn: false }, { condition }],
+      ] as const) {
+        assert.deepEqual(yield* alerts.turn(reader, { ...change, on: false }, record), {
+          known: false,
+        });
+      }
+
+      assert.deepEqual(recorded, []);
+      assert.equal((yield* alerts.current(admin)).length, 2);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
   "past alerts come newest first, a page at a time, as far back as the one that was asked for",
   liveEffect(() =>
     Effect.gen(function* () {

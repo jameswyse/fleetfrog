@@ -1,12 +1,12 @@
 import { DateTime } from "effect";
 
-import type { ActiveAlert, AlertId } from "@fleetfrog/protocol/domain/alert";
+import { isTurnedOff } from "@fleetfrog/protocol/domain/alert";
+
+import type { ActiveAlert, AlertId, AlertTurnedOff } from "@fleetfrog/protocol/domain/alert";
 
 import type { AlertAnswer, AlertWording, HoldingAnswer } from "./alertAnswer.ts";
 
-export interface OpenAlert extends Omit<ActiveAlert, "path"> {
-  readonly subject: string;
-}
+export type OpenAlert = Omit<ActiveAlert, "path">;
 
 export interface AlertChanges {
   readonly started: ReadonlyArray<HoldingAnswer & { readonly startedAt: DateTime.Utc }>;
@@ -36,10 +36,12 @@ export function alertChanges(
   answers: ReadonlyArray<AlertAnswer>,
   {
     open,
+    turnedOff = [],
     pending,
     now,
   }: {
     readonly open: ReadonlyArray<OpenAlert>;
+    readonly turnedOff?: ReadonlyArray<AlertTurnedOff>;
     readonly pending: AlertChanges["pending"];
     readonly now: DateTime.Utc;
   },
@@ -51,7 +53,10 @@ export function alertChanges(
   const ended: Array<AlertChanges["ended"][number]> = [];
   const stillPending = new Map<string, DateTime.Utc>();
 
-  for (const answer of answers) {
+  const isOn = ({ condition, subject }: AlertAnswer) =>
+    !isTurnedOff(turnedOff, { condition }) && !isTurnedOff(turnedOff, { condition, subject });
+
+  for (const answer of answers.filter(isOn)) {
     const key = keyOf(answer);
     const other = answerByKey.get(key);
 

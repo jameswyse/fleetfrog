@@ -9,26 +9,60 @@ export const AlertLevel = Schema.Literals(["critical", "warning"]);
 export type AlertLevel = typeof AlertLevel.Type;
 
 export const alertConditions = {
-  "disk-nearly-full": { label: "Disk nearly full", level: "critical" },
-  "tailscale-key-expired": { label: "Tailscale key expired", level: "critical" },
-  "agent-update-failed": { label: "Agent update failed", level: "critical" },
-  "integration-not-working": { label: "Integration not working", level: "critical" },
-  "backup-failed": { label: "Backup failed", level: "critical" },
-  "server-offline": { label: "Server offline", level: "warning" },
-  "tailscale-key-expires-soon": { label: "Tailscale key expires soon", level: "warning" },
-  "github-token-expires-soon": { label: "GitHub token expires soon", level: "warning" },
-  "checkouts-unavailable": { label: "Checkouts unavailable", level: "warning" },
-  "checkout-unreadable": { label: "Checkout can't be read", level: "warning" },
-} as const satisfies Record<string, { readonly label: string; readonly level: AlertLevel }>;
+  "disk-nearly-full": { label: "Disk nearly full", level: "critical", about: "disk" },
+  "tailscale-key-expired": {
+    label: "Tailscale key expired",
+    level: "critical",
+    about: "machine",
+  },
+  "agent-update-failed": { label: "Agent update failed", level: "critical", about: "machine" },
+  "integration-not-working": {
+    label: "Integration not working",
+    level: "critical",
+    about: "integration",
+  },
+  "backup-failed": { label: "Backup failed", level: "critical", about: "destination" },
+  "server-offline": { label: "Server offline", level: "warning", about: "server" },
+  "tailscale-key-expires-soon": {
+    label: "Tailscale key expires soon",
+    level: "warning",
+    about: "machine",
+  },
+  "github-token-expires-soon": {
+    label: "GitHub token expires soon",
+    level: "warning",
+    about: "owner",
+  },
+  "checkouts-unavailable": { label: "Checkouts unavailable", level: "warning", about: "machine" },
+  "checkout-unreadable": { label: "Checkout can't be read", level: "warning", about: "checkout" },
+} as const satisfies Record<
+  string,
+  { readonly label: string; readonly level: AlertLevel; readonly about: string }
+>;
 
 export const AlertCondition = Schema.Literals(Struct.keys(alertConditions));
 export type AlertCondition = typeof AlertCondition.Type;
+
+const conditionsWithoutSignIn: ReadonlyArray<AlertCondition> = [
+  "disk-nearly-full",
+  "server-offline",
+  "agent-update-failed",
+  "checkouts-unavailable",
+  "checkout-unreadable",
+];
+
+export const visibleConditions = ({
+  signedIn,
+}: {
+  readonly signedIn: boolean;
+}): ReadonlyArray<AlertCondition> => (signedIn ? AlertCondition.literals : conditionsWithoutSignIn);
 
 export const alertPath = (id: AlertId) => `/alerts?alert=${id}`;
 
 const alertFields = {
   id: AlertId,
   condition: Schema.String,
+  subject: Schema.String,
   level: AlertLevel,
   title: Schema.String,
   detail: Schema.String,
@@ -70,3 +104,46 @@ export type PastAlertsQuery = typeof PastAlertsQuery.Type;
 
 export const AlertDismissal = Schema.Struct({ id: AlertId, dismissed: Schema.Boolean });
 export type AlertDismissal = typeof AlertDismissal.Type;
+
+export const AlertSwitch = Schema.Struct({
+  condition: AlertCondition,
+  subject: Schema.optionalKey(Schema.NonEmptyString),
+  on: Schema.Boolean,
+});
+export type AlertSwitch = typeof AlertSwitch.Type;
+
+export const AlertTurnedOff = Schema.Struct({
+  condition: Schema.String,
+  subject: Schema.optionalKey(Schema.String),
+  title: Schema.NullOr(Schema.String),
+  machineId: Schema.NullOr(MachineId),
+});
+export type AlertTurnedOff = typeof AlertTurnedOff.Type;
+
+export const isTurnedOff = (
+  turnedOff: ReadonlyArray<Pick<AlertTurnedOff, "condition" | "subject">>,
+  { condition, subject }: Pick<AlertTurnedOff, "condition" | "subject">,
+) => turnedOff.some((each) => each.condition === condition && each.subject === subject);
+
+const machineSubjects: ReadonlyArray<string> = ["disk", "machine", "server", "checkout"];
+
+const isCondition = Schema.is(AlertCondition);
+
+export const conditionLabel = (condition: string) =>
+  isCondition(condition) ? alertConditions[condition].label : condition;
+
+export function switchableSubject({
+  condition,
+  machineId,
+}: Pick<ActiveAlert, "condition" | "machineId">) {
+  if (!isCondition(condition)) {
+    return null;
+  }
+
+  const { about } = alertConditions[condition];
+
+  return {
+    condition,
+    about: machineId === null && machineSubjects.includes(about) ? null : about,
+  };
+}

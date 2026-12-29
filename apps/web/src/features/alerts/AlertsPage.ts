@@ -8,13 +8,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { notice } from "#/ui/notice.ts";
-import { SaveState } from "#/ui/SaveState.ts";
+import { finishSaving, SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import {
   AlertCondition,
   alertConditions,
   AlertDismissal,
   AlertId,
+  AlertSwitch,
   pastAlertsLimit,
   pastAlertsPageSize,
 } from "@fleetfrog/protocol/domain/alert";
@@ -25,7 +26,9 @@ import { facetOptions } from "../overview/facetFields.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { choiceFilter } from "../overview/filters/pageFilters.ts";
 import { activeAlertRow, alertSection, pastAlertRow } from "./alertRows.ts";
+import { LiveAlertsTurnedOff, SwitchAlert, turnedOffQuery } from "./alertsTurnedOff.ts";
 import { DismissAlert } from "./dismissAlert.ts";
+import { FocusEndedAlert } from "./focusEndedAlert.ts";
 import { FocusOlderAlert, showOlderId } from "./focusOlderAlert.ts";
 import { alertsQuery } from "./liveAlerts.ts";
 import { LivePastAlerts } from "./pastAlerts.ts";
@@ -39,13 +42,14 @@ const Message = UiSchema.TaggedEnum({
   Filtered: { patch: FilterPatch },
   ChangedMenu: { id: Schema.NullOr(AlertId) },
   Dismissed: AlertDismissal.fields,
-  FinishedDismissing: { state: SaveState },
+  FinishedChanging: { state: SaveState },
+  Switched: { id: AlertId, change: AlertSwitch },
   Revealed: { id: AlertId },
   RequestedOlder: { after: AlertId, shown: Schema.Int },
   ReceivedPast: {},
 });
 
-const dismissing = notice("dismiss-alert");
+const changing = notice("change-alert");
 
 export const AlertsView = Html.component({
   name: "AlertsView",
@@ -55,12 +59,14 @@ export const AlertsView = Html.component({
     revealed: Schema.NullOr(AlertId),
     limit: Schema.Int,
     olderThan: Schema.NullOr(AlertId),
+    turningOff: Schema.NullOr(AlertId),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
     active: alertsQuery,
+    turnedOff: turnedOffQuery,
     past: {
       query: LivePastAlerts,
       args: ({ props, model }) => {
@@ -73,7 +79,13 @@ export const AlertsView = Html.component({
     },
   },
 }).make({
-  init: () => ({ menu: null, revealed: null, limit: pastAlertsPageSize, olderThan: null }),
+  init: () => ({
+    menu: null,
+    revealed: null,
+    limit: pastAlertsPageSize,
+    olderThan: null,
+    turningOff: null,
+  }),
   update: {
     Filtered: ($, { patch }) =>
       $.evolve({ limit: pastAlertsPageSize, olderThan: null }).run(
@@ -84,16 +96,20 @@ export const AlertsView = Html.component({
     ChangedMenu: ($, { id }) => $.evolve({ menu: id }),
     Dismissed: ($, { id, dismissed }) =>
       $.evolve({ menu: null })
-        .send(ToastProvider, dismissing.cleared)
+        .send(ToastProvider, changing.cleared)
         .run(
           DismissAlert.make({ id, dismissed }).pipe(
-            Command.map((state) => Message.FinishedDismissing({ state })),
+            Command.map((state) => Message.FinishedChanging({ state })),
           ),
         ),
-    FinishedDismissing: ($, { state }) =>
+    FinishedChanging: ($, { state }) =>
       state._tag === "Failed"
-        ? $.evolve({}).send(ToastProvider, dismissing.failed(state.message))
+        ? $.evolve({}).send(ToastProvider, changing.failed(state.message))
         : $.model,
+    Switched: ($, { id, change }) =>
+      $.evolve({ menu: null, turningOff: change.on ? null : id })
+        .send(ToastProvider, changing.cleared)
+        .run(SwitchAlert.make(change).pipe(finishSaving(Message.FinishedChanging))),
     Revealed: ($, { id }) => $.evolve({ revealed: id }),
     RequestedOlder: ($, { after, shown }) =>
       $.evolve({
@@ -101,12 +117,18 @@ export const AlertsView = Html.component({
         olderThan: after,
       }),
     ReceivedPast: ($) => {
-      const { olderThan } = $.model;
+      const { olderThan, turningOff } = $.model;
 
-      return olderThan === null
+      if (olderThan !== null) {
+        return $.evolve({ olderThan: null }).run(
+          FocusOlderAlert.make({ after: olderThan }).pipe(Command.asNoop),
+        );
+      }
+
+      return turningOff === null
         ? $.model
-        : $.evolve({ olderThan: null }).run(
-            FocusOlderAlert.make({ after: olderThan }).pipe(Command.asNoop),
+        : $.evolve({ turningOff: null }).run(
+            FocusEndedAlert.make({ id: turningOff }).pipe(Command.asNoop),
           );
     },
   },
@@ -116,6 +138,8 @@ export const AlertsView = Html.component({
 
     const loaded = AsyncResult.isSuccess(h.queries.active) ? h.queries.active.value : null;
     const history = AsyncResult.isSuccess(h.queries.past) ? h.queries.past.value : null;
+    const off = AsyncResult.isSuccess(h.queries.turnedOff) ? h.queries.turnedOff.value : null;
+    const turnedOff = off?._tag === "Ready" ? off.value : [];
     const past = history?._tag === "Ready" ? history.value : { alerts: [], hasMore: false };
 
     const oldest = past.alerts.at(-1);
@@ -136,6 +160,13 @@ export const AlertsView = Html.component({
     const marking = (id: AlertId) => ({
       marked: id === marked,
       onReveal: id === marked && id !== revealed ? Message.Revealed({ id }) : null,
+    });
+
+    const rowMenu = (id: AlertId) => ({
+      menuOpen: id === menu,
+      turnedOff,
+      onMenu: (open: boolean) => Message.ChangedMenu({ id: open ? id : null }),
+      onSwitch: (change: AlertSwitch) => Message.Switched({ id, change }),
     });
 
     const filters = FilterBar(h, {
@@ -181,8 +212,7 @@ export const AlertsView = Html.component({
                   active.map((alert) =>
                     activeAlertRow(h, alert, {
                       ...marking(alert.id),
-                      menuOpen: alert.id === menu,
-                      onMenu: (open) => Message.ChangedMenu({ id: open ? alert.id : null }),
+                      ...rowMenu(alert.id),
                       onDismiss: (dismissed) => Message.Dismissed({ id: alert.id, dismissed }),
                     }),
                   ),
@@ -196,7 +226,13 @@ export const AlertsView = Html.component({
             h,
             "Past",
             ["Started", "Ended", "Lasted"],
-            [h.ul.children(past.alerts.map((alert) => pastAlertRow(h, alert, marking(alert.id))))],
+            [
+              h.ul.children(
+                past.alerts.map((alert) =>
+                  pastAlertRow(h, alert, { ...marking(alert.id), ...rowMenu(alert.id) }),
+                ),
+              ),
+            ],
           ).class("border-t border-line first:border-t-0"),
       );
 
@@ -234,5 +270,12 @@ export const AlertsView = Html.component({
 });
 
 export const AlertsPage = AlertsView.pipe(
-  Component.provide([LivePastAlerts.layer, DismissAlert.layer, FocusOlderAlert.layer]),
+  Component.provide([
+    LivePastAlerts.layer,
+    DismissAlert.layer,
+    FocusOlderAlert.layer,
+    FocusEndedAlert.layer,
+    LiveAlertsTurnedOff.layer,
+    SwitchAlert.layer,
+  ]),
 );

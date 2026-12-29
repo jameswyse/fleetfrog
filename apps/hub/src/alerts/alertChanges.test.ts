@@ -7,6 +7,8 @@ import { clear, easing, unknown } from "./alertAnswer.ts";
 import { alertChanges } from "./alertChanges.ts";
 import { testAnswer } from "./testAlerts.ts";
 
+import type { AlertTurnedOff } from "@fleetfrog/protocol/domain/alert";
+
 import type { AlertAnswer } from "./alertAnswer.ts";
 import type { AlertChanges, OpenAlert } from "./alertChanges.ts";
 
@@ -108,6 +110,21 @@ test("a condition that is easing keeps its open alert up to date, and never star
 
   const quiet = check([answer], { minute: 9 });
   assert.deepEqual([quiet.started.length, quiet.pending.size], [0, 0]);
+});
+
+test("an alert that's turned off never starts, for one subject or for all of them", () => {
+  const { condition } = press;
+  const answers = [testAnswer("press"), testAnswer("mill")];
+  const off = { condition, title: null, machineId: null };
+
+  const startedWith = (turnedOff: ReadonlyArray<AlertTurnedOff>) =>
+    alertChanges(answers, { open: [], turnedOff, pending: new Map(), now: minutes(0) }).started.map(
+      ({ subject }) => subject,
+    );
+
+  assert.deepEqual(startedWith([{ ...off, subject: "press" }]), ["mill"]);
+  assert.deepEqual(startedWith([off]), []);
+  assert.deepEqual(startedWith([{ ...off, condition: "backup-failed" }]), ["press", "mill"]);
 });
 
 test("an open alert is reworded only when its wording changes", () => {

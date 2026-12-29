@@ -1,4 +1,5 @@
 import {
+  Bell,
   BrushCleaning,
   CircleDollarSign,
   DatabaseBackup,
@@ -18,6 +19,7 @@ import {
 import { redirectFor } from "#/app/redirectFor.ts";
 import { AppRoute } from "#/app/routes.ts";
 import { integrationIcons } from "#/ui/integrationIcons.ts";
+import { alertConditions, visibleConditions } from "@fleetfrog/protocol/domain/alert";
 import { wordsIn } from "@fleetfrog/protocol/domain/wordsIn";
 
 import type { IconNode } from "lucide";
@@ -277,6 +279,15 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Backups to keep", synonyms: "latest daily weekly monthly yearly retention" },
           { name: "Encryption", synonyms: "encrypt backup key restore" },
         ],
+      },
+      {
+        route: AppRoute.AlertSettings(),
+        name: "Alerts",
+        icon: Bell,
+        synonyms: "notifications warnings conditions turn off mute",
+        settings: visibleConditions({ signedIn: access !== "Open" }).map((condition) => ({
+          name: alertConditions[condition].label,
+        })),
       },
       {
         route: AppRoute.AuditLog(),

@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 import { Mount } from "effect/ui";
-import { ChevronRight, Ellipsis, Eye, EyeOff } from "lucide";
+import { Bell, BellOff, ChevronRight, Ellipsis, Eye, EyeOff } from "lucide";
 
 import { dateAndTime, dayAndTime } from "#/ui/dateFormats.ts";
 import { formatMinutes } from "#/ui/formatDuration.ts";
@@ -8,14 +8,21 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { isTurnedOff, switchableSubject } from "@fleetfrog/protocol/domain/alert";
 
+import { menuDivider } from "../overview/overviewMenus.ts";
 import { alertIcons, alertTones } from "./alertLevels.ts";
 import { alertRowId, revealAlert } from "./revealAlert.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { ActiveAlert, PastAlert } from "@fleetfrog/protocol/domain/alert";
+import type {
+  ActiveAlert,
+  AlertSwitch,
+  AlertTurnedOff,
+  PastAlert,
+} from "@fleetfrog/protocol/domain/alert";
 
 const levelNames = { critical: "Critical", warning: "Warning" };
 
@@ -110,16 +117,71 @@ function alertRow<M, R>(
 
 const spoken = <M>(h: Html.H<M>, label: string) => h.span.class("sr-only").children(`${label} `);
 
+interface RowMenu<M> {
+  readonly menuOpen: boolean;
+  readonly turnedOff: ReadonlyArray<AlertTurnedOff>;
+  readonly onMenu: (open: boolean) => M;
+  readonly onSwitch: (change: AlertSwitch) => M;
+}
+
+function switchItems<M>(
+  h: Html.H<M>,
+  alert: ActiveAlert | PastAlert,
+  { turnedOff, onSwitch }: RowMenu<M>,
+) {
+  const switchable = switchableSubject(alert);
+
+  if (switchable === null) {
+    return [];
+  }
+
+  const { condition, about } = switchable;
+  const { subject } = alert;
+  const everywhere = isTurnedOff(turnedOff, { condition });
+
+  const item = (scope: string, off: boolean, key: Omit<AlertSwitch, "on">) =>
+    MenuItem(
+      h,
+      off ? Bell : BellOff,
+      `Turn ${off ? "on" : "off"} ${scope}`,
+      onSwitch({ ...key, on: off }),
+    );
+
+  return [
+    about !== null &&
+      !everywhere &&
+      item(`for this ${about}`, isTurnedOff(turnedOff, { condition, subject }), {
+        condition,
+        subject,
+      }),
+    item("everywhere", everywhere, { condition }),
+  ];
+}
+
+function rowMenu<M>(
+  h: Html.H<M>,
+  { id, title }: ActiveAlert | PastAlert,
+  { menuOpen, onMenu }: RowMenu<M>,
+  content: View.Children<M, never>,
+) {
+  return Menu(h, {
+    key: id,
+    label: `Actions for ${title}`,
+    open: menuOpen,
+    onOpenChange: onMenu,
+    trigger: [Icon(h, Ellipsis)],
+    triggerClass:
+      "relative z-1 grid size-9 place-items-center rounded-md text-ink-muted hover:bg-fill-hover hover:text-ink pointer-coarse:size-11",
+    content,
+  });
+}
+
 export function activeAlertRow<M>(
   h: Html.H<M>,
   alert: ActiveAlert,
-  options: Marking<M> & {
-    readonly menuOpen: boolean;
-    readonly onMenu: (open: boolean) => M;
-    readonly onDismiss: (dismissed: boolean) => M;
-  },
+  options: Marking<M> & RowMenu<M> & { readonly onDismiss: (dismissed: boolean) => M },
 ) {
-  const { id, title, startedAt, dismissed } = alert;
+  const { id, startedAt, dismissed } = alert;
 
   const started = (key: string) => [
     spoken(h, "Started"),
@@ -134,23 +196,15 @@ export function activeAlertRow<M>(
     [
       h.span.class(cell).children(...started("started")),
       h.span.class(`${cell} md:col-span-2`).children(dismissed && "Dismissed"),
-      Menu(h, {
-        key: id,
-        label: `Actions for ${title}`,
-        open: options.menuOpen,
-        onOpenChange: options.onMenu,
-        trigger: [Icon(h, Ellipsis)],
-        triggerClass:
-          "relative z-1 grid size-9 place-items-center rounded-md text-ink-muted hover:bg-fill-hover hover:text-ink pointer-coarse:size-11",
-        content: [
-          MenuItem(
-            h,
-            dismissed ? Eye : EyeOff,
-            dismissed ? "Restore" : "Dismiss",
-            options.onDismiss(!dismissed),
-          ),
-        ],
-      }),
+      rowMenu(h, alert, options, [
+        MenuItem(
+          h,
+          dismissed ? Eye : EyeOff,
+          dismissed ? "Restore" : "Dismiss",
+          options.onDismiss(!dismissed),
+        ),
+        h.div.class(menuDivider).children(switchItems(h, alert, options)),
+      ]),
     ],
   );
 }
@@ -165,7 +219,7 @@ function moment<M>(h: Html.H<M>, at: DateTime.Utc) {
     .children(dayAndTime.format(date));
 }
 
-export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, marking: Marking<M>) {
+export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, options: Marking<M> & RowMenu<M>) {
   const { startedAt, endedAt, endedBecause } = alert;
   const lasted = formatMinutes(DateTime.toEpochMillis(endedAt) - DateTime.toEpochMillis(startedAt));
   const ending = endings[endedBecause];
@@ -173,7 +227,7 @@ export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, marking: Marking
   return alertRow(
     h,
     alert,
-    { ...marking, muted: true, linked: endedBecause !== "removed" },
+    { ...options, muted: true, linked: endedBecause !== "removed" },
     [
       spoken(h, "Started"),
       moment(h, startedAt),
@@ -191,6 +245,8 @@ export function pastAlertRow<M>(h: Html.H<M>, alert: PastAlert, marking: Marking
           ending !== null && h.span.class("block text-[0.8125rem]").children(ending),
         ),
       h.span.class(cell).children(spoken(h, "Lasted"), lasted),
+      switchableSubject(alert) !== null &&
+        rowMenu(h, alert, options, switchItems(h, alert, options)),
     ],
   );
 }

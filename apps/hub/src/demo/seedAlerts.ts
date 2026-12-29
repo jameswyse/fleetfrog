@@ -18,6 +18,7 @@ import type { AlertWording } from "../alerts/alertAnswer.ts";
 
 interface EndedAlert extends AlertWording {
   readonly condition: AlertCondition;
+  readonly subject: string;
   readonly hoursAgo: number;
   readonly lasted: Duration.Input;
   readonly because: AlertEnding;
@@ -38,6 +39,7 @@ function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
     {
       ...elsewhere,
       condition: "backup-failed",
+      subject: "bucket",
       title: "Backup to the bucket failed",
       detail: "The bucket didn't answer",
       fixPath: "/settings/backups",
@@ -47,6 +49,7 @@ function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
     {
       ...onServer,
       condition: "server-offline",
+      subject: server.id,
       title: `${machineLabel(server)} is offline`,
       detail: "No contact with its agent",
       hoursAgo: 52,
@@ -56,6 +59,7 @@ function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
     {
       ...elsewhere,
       condition: "integration-not-working",
+      subject: "github",
       title: "GitHub isn't working",
       detail: "Reads have kept failing for over an hour",
       fixPath: "/settings/github",
@@ -64,6 +68,7 @@ function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
     },
     {
       condition: "disk-nearly-full",
+      subject: `${computer.id}//`,
       title: `Disk nearly full on ${machineLabel(computer)}`,
       detail: "Root is 92% full, 38 GB free",
       fixPath: `/repos/clean-up?machine=${computer.id}`,
@@ -74,6 +79,7 @@ function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
     },
     {
       condition: "server-offline",
+      subject: "old-press",
       title: "old-press is offline",
       detail: "No contact with its agent",
       fixPath: "/fleet",
@@ -97,7 +103,6 @@ export const seedAlerts = Effect.gen(function* () {
     yield* sql`insert into alerts ${sql.insert({
       ...alert,
       id: randomUUID(),
-      subject: `ended/${hoursAgo}`,
       level: alertConditions[alert.condition].level,
       path: fixPath,
       machine_id: machineId,
@@ -113,6 +118,17 @@ export const seedAlerts = Effect.gen(function* () {
   ].map((answer) =>
     answer.state === "holds" ? { ...answer, since, after: Duration.zero } : answer,
   );
+
+  const quiet = fleet.machines.find(({ purpose }) => purpose === "storage");
+
+  if (quiet !== undefined) {
+    yield* sql`insert into alerts_turned_off ${sql.insert({
+      condition: "server-offline",
+      subject: quiet.id,
+      title: `${machineLabel(quiet)} is offline`,
+      machine_id: quiet.id,
+    })}`;
+  }
 
   yield* Alerts.use(({ settle }) => settle(answers));
 });

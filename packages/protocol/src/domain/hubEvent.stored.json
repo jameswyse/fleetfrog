@@ -273,6 +273,13 @@
     { "_tag": "AlertDismissalChanged", "title": "Studio is offline", "dismissed": true },
     { "_tag": "AlertDismissalChanged", "title": "Studio is offline", "dismissed": false },
     {
+      "_tag": "AlertSwitched",
+      "condition": "server-offline",
+      "title": "Studio is offline",
+      "on": false
+    },
+    { "_tag": "AlertSwitched", "condition": "server-offline", "title": null, "on": true },
+    {
       "_tag": "BoatConnected"
     },
     {

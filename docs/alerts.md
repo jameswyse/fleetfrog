@@ -4,6 +4,8 @@ The hub checks your machines, integrations and backups even when nobody has the 
 
 An alert ends by itself once its cause clears. To stop seeing one before then, choose **Dismiss** in its menu. That hides it from everyone, though it stays on the Alerts page, where you can restore it. If the cause clears and comes back, that starts a new alert.
 
+To stop an alert for good, choose **Turn off for this disk** in its menu, or for whatever it's about, or **Turn off everywhere**. Past alerts have the same menu. **Settings › Alerts** shows what's off, and lets you turn it on again.
+
 | Alert                                  | When it starts                                                                            |
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Disk nearly full                       | A disk stays 90% full with under 100 GB free, or 97% full at any size, for 5 minutes      |
@@ -19,6 +21,6 @@ Available disk space on a Mac includes storage macOS can reclaim. The hub only t
 
 With no dashboard open, the hub still reads Tailscale, GitHub and your sandbox providers every hour, or every 10 minutes while a read fails.
 
-To see alerts in a terminal, run `fleetfrog alerts`, or `fleetfrog alerts --past` to include past ones. Agents can call `alerts-list`, and dismiss or restore an alert through the `alerts` area of [`actions-list`](mcp.md). They all need an admin's token that can change settings in all projects.
+To see alerts in a terminal, run `fleetfrog alerts`, or `fleetfrog alerts --past` to include past ones. Agents can call `alerts-list`, and dismiss an alert or turn it off through the `alerts` area of [`actions-list`](mcp.md). They all need an admin's token that can change settings in all projects.
 
 Problems that agents report about a project are separate. See [Projects](projects.md).

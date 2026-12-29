@@ -1,5 +1,6 @@
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { conditionLabel } from "@fleetfrog/protocol/domain/alert";
 import {
   HubEvent,
   type AccountField,
@@ -317,6 +318,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
     AlertDismissalChanged: ({ title, dismissed }) =>
       `${dismissed ? "Dismissed" : "Restored"} the alert "${title}"`,
+    AlertSwitched: ({ condition, title, on }) =>
+      `Turned ${on ? "on" : "off"} ${title === null ? `"${conditionLabel(condition)}" alerts` : `the alert "${title}"`}`,
     BackupsTurnedOff: () => "Turned off backups to a bucket",
     BackupEncryptionChanged: ({ encrypted }) =>
       encrypted ? "Turned on backup encryption" : "Turned off backup encryption",

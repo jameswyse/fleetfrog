@@ -5,7 +5,7 @@ import { Schema, Struct } from "effect";
 import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { requestedSettings, DisplayChange } from "@fleetfrog/protocol/dashboard/settingApproval";
-import { AlertDismissal } from "@fleetfrog/protocol/domain/alert";
+import { AlertDismissal, AlertSwitch } from "@fleetfrog/protocol/domain/alert";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
@@ -93,6 +93,7 @@ export const SettingAction = Schema.TaggedUnion({
   ChangeIgnoredGithubOwners: { input: IgnoredGithubOwnerChange },
   ChangeIgnoredTailscaleDevices: { input: IgnoredTailscaleDeviceChange },
   DismissAlert: { input: AlertDismissal },
+  SwitchAlert: { input: AlertSwitch },
   RenameMachine: { input: machineInputs.RenameMachine },
   SetMachineIcon: { input: machineInputs.SetMachineIcon },
   SetMachinePurpose: { input: machineInputs.SetMachinePurpose },
@@ -168,6 +169,7 @@ export const areaOf = {
   ChangeIgnoredGithubOwners: "github",
   ChangeIgnoredTailscaleDevices: "tailscale",
   DismissAlert: "alerts",
+  SwitchAlert: "alerts",
   RenameMachine: "machines",
   SetMachineIcon: "machines",
   SetMachinePurpose: "machines",
@@ -212,7 +214,7 @@ const help: Record<Area, string> = {
   updates:
     "Each read asks fleetfrog.dev for the latest version. newerVersion is null when the hub is up to date. Your person updates the hub on the machine that runs it.",
   alerts:
-    "Dismiss an active alert by ID, which hides it from people until it ends, or restore it with dismissed false. If the cause comes back later, that starts a new alert. Dismiss one only when your person asks, or has said it doesn't matter to them. alerts-list has the details and links.",
+    "Dismiss an active alert by ID, which hides it from people until it ends, or restore it with dismissed false. If the cause comes back later, that starts a new alert. SwitchAlert with on false stops a condition for good, until someone turns it on again, and ends its active alerts. Give the condition and subject of an alert to turn it off just for that disk, machine or integration, or omit subject to turn the condition off everywhere. turnedOff lists what is off. Dismiss an alert or turn one off only when your person asks, or has said it doesn't matter to them. alerts-list has the details and links.",
   library: "Set the maximum upload size in bytes.",
   repos:
     "Send the whole layout with your changes. Use hidden for repo keys to hide from your dashboard only. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",

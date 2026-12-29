@@ -7,11 +7,14 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, live } from "../fleet/testFleet.ts";
 import { AlertsView } from "./AlertsPage.ts";
+import { LiveAlertsTurnedOff, SwitchAlert } from "./alertsTurnedOff.ts";
 import { DismissAlert } from "./dismissAlert.ts";
+import { FocusEndedAlert } from "./focusEndedAlert.ts";
 import { FocusOlderAlert } from "./focusOlderAlert.ts";
 import { LiveAlerts } from "./liveAlerts.ts";
 import { LivePastAlerts } from "./pastAlerts.ts";
@@ -22,6 +25,8 @@ import type { SaveState } from "#/ui/SaveState.ts";
 import type {
   ActiveAlert,
   AlertDismissal,
+  AlertSwitch,
+  AlertTurnedOff,
   PastAlert,
   PastAlertsQuery,
 } from "@fleetfrog/protocol/domain/alert";
@@ -34,12 +39,14 @@ const openAlerts = Effect.fnUntraced(function* ({
   active = [],
   past = [],
   hasMore = false,
+  off = [],
   answer = { _tag: "Saved" },
 }: {
   readonly path?: string;
   readonly active?: ReadonlyArray<ActiveAlert>;
   readonly past?: ReadonlyArray<PastAlert>;
   readonly hasMore?: boolean;
+  readonly off?: ReadonlyArray<AlertTurnedOff>;
   readonly answer?: SaveState;
 }) {
   yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-09-01T07:00:00Z")));
@@ -48,6 +55,8 @@ const openAlerts = Effect.fnUntraced(function* ({
   const queries: Array<PastAlertsQuery> = [];
   const dismissals: Array<AlertDismissal> = [];
   const focused: Array<string> = [];
+  const switches: Array<AlertSwitch> = [];
+  const turnedOff = yield* SubscriptionRef.make(off);
 
   const route = Option.getOrThrow(AppRoute.parse(path));
   assert(route._tag === "Alerts");
@@ -70,6 +79,13 @@ const openAlerts = Effect.fnUntraced(function* ({
           return answer;
         }),
       ),
+      FocusEndedAlert.toLayer(({ id }) => Effect.sync(() => void focused.push(id))),
+      LiveAlertsTurnedOff.toLayer(() =>
+        SubscriptionRef.changes(turnedOff).pipe(
+          Stream.map((value) => ({ _tag: "Ready", value }) as const),
+        ),
+      ),
+      SwitchAlert.toLayer((change) => Effect.sync(() => void switches.push(change))),
       FocusOlderAlert.toLayer(({ after }) => Effect.sync(() => void focused.push(after))),
       Router.memory({ ...routing, history: Router.memoryHistory(path) }),
     ),
@@ -78,11 +94,16 @@ const openAlerts = Effect.fnUntraced(function* ({
   const play = yield* HtmlPlay.make(AlertsView, { route }).pipe(Effect.provide(context));
   yield* TestHost.settle;
 
-  return { play, reported, history, queries, dismissals, focused };
+  return { play, reported, history, queries, dismissals, focused, switches, turnedOff };
 });
 
 const kept = testAlert(1, { title: "Disk nearly full on barn", fixPath: "/fleet/barn" });
-const ended = pastTestAlert(2, { title: "GitHub isn't working", fixPath: "/settings/github" });
+
+const ended = pastTestAlert(2, {
+  title: "GitHub isn't working",
+  condition: "integration-not-working",
+  fixPath: "/settings/github",
+});
 
 test(
   "active and past alerts each lead to the place to fix them, unless what they were about is gone",
@@ -177,6 +198,75 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Restore" }));
       yield* TestHost.settle;
       assert.deepEqual(dismissals[1], { id: kept.id, dismissed: false });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an active alert is turned off for its disk or everywhere, and focus follows it to Past",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const condition = "disk-nearly-full";
+      const { subject } = kept;
+      const machineId = MachineId.make("aaaaaaaa-0000-4000-8000-000000000001");
+
+      const { play, reported, history, focused, switches } = yield* openAlerts({
+        active: [{ ...kept, machineId }],
+      });
+
+      const menu = HtmlLocator.role("button", { name: "Actions for Disk nearly full on barn" });
+      yield* play.click(menu);
+      yield* play.expect(HtmlLocator.role("button", { name: "Turn off everywhere" })).toExist();
+      yield* play.click(HtmlLocator.role("button", { name: "Turn off for this disk" }));
+      yield* TestHost.settle;
+      assert.deepEqual(switches, [{ condition, subject, on: false }]);
+
+      yield* SubscriptionRef.set(reported, []);
+      yield* SubscriptionRef.set(history, [
+        pastTestAlert(1, { title: kept.title, endedBecause: "turnedOff" }),
+      ]);
+      yield* TestHost.settle;
+      yield* play.expect(section("Past")).toHaveText(/barn.*Turned off/u);
+      assert.deepEqual(focused, [kept.id]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a past alert's menu turns it on again, and offers only everywhere once its machine is gone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const condition = "integration-not-working";
+      const { subject } = ended;
+      const row = { title: null, machineId: null };
+      const gone = pastTestAlert(3, { title: "press is offline", condition: "server-offline" });
+
+      const { play, switches, turnedOff } = yield* openAlerts({
+        past: [ended, gone],
+        off: [{ ...row, condition, subject }],
+      });
+
+      const open = (title: string) =>
+        play.click(HtmlLocator.role("button", { name: `Actions for ${title}` }));
+
+      const item = (name: string) => HtmlLocator.role("button", { name });
+
+      yield* open("GitHub isn't working");
+      yield* play.expect(item("Turn off everywhere")).toExist();
+      yield* play.click(item("Turn on for this integration"));
+      yield* TestHost.settle;
+      assert.deepEqual(switches, [{ condition, subject, on: true }]);
+
+      yield* SubscriptionRef.set(turnedOff, [{ ...row, condition }]);
+      yield* TestHost.settle;
+      yield* open("GitHub isn't working");
+      yield* play.expect(item("Turn on everywhere")).toExist();
+      yield* play.expect(item("Turn on for this integration")).toBeAbsent();
+      yield* open("GitHub isn't working");
+
+      yield* open("press is offline");
+      yield* play.expect(item("Turn off everywhere")).toExist();
+      yield* play.expect(item("Turn off for this server")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
