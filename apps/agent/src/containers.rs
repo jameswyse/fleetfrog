@@ -18,6 +18,7 @@ use crate::protocol::{AgentRequest, Tier};
 pub mod cleanup;
 pub mod control;
 pub mod logs;
+pub mod updates;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
 const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
@@ -28,6 +29,12 @@ pub fn allowed() -> bool {
 
 #[derive(Deserialize, Default)]
 struct Compose {
+    #[serde(rename = "com.getarcaneapp.arcane.updater")]
+    arcane: Option<String>,
+    #[serde(rename = "com.centurylinklabs.watchtower.enable")]
+    watchtower: Option<String>,
+    #[serde(rename = "com.centurylinklabs.watchtower.monitor-only")]
+    monitor_only: Option<String>,
     #[serde(rename = "com.docker.compose.project")]
     project: Option<String>,
     #[serde(rename = "com.docker.compose.service")]
@@ -82,6 +89,10 @@ struct Summary {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Container {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<updates::Check>,
+    #[serde(skip)]
+    manager: Option<String>,
     id: String,
     name: String,
     image: String,
@@ -139,6 +150,8 @@ impl From<Summary> for Container {
         volumes.sort();
         volumes.dedup();
         Self {
+            update: None,
+            manager: updates::manager(&labels),
             one_off: labels
                 .one_off
                 .is_some_and(|value| value.eq_ignore_ascii_case("true")),
@@ -231,6 +244,12 @@ struct Network {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Inventory {
+    #[serde(
+        default,
+        rename = "checkingUpdates",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    checking_updates: bool,
     containers: Vec<Container>,
     images: Vec<Image>,
     volumes: Vec<Volume>,
@@ -371,6 +390,7 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
     volumes.sort_by(|a, b| a.name.cmp(&b.name));
     networks.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Some(Inventory {
+        checking_updates: false,
         containers,
         images,
         volumes,
@@ -378,17 +398,48 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
     }))
 }
 
+impl Inventory {
+    fn clear_updates(&mut self) {
+        self.checking_updates = false;
+        for container in &mut self.containers {
+            container.update = None;
+        }
+    }
+}
+
+impl Reading {
+    fn bounded(mut self, limit: usize) -> Self {
+        let fits =
+            |reading: &Self| serde_json::to_vec(reading).is_ok_and(|data| data.len() <= limit);
+        if !fits(&self) {
+            if let Self::Ready { inventory } = &mut self {
+                inventory.clear_updates();
+            }
+            if !fits(&self) {
+                return Self::TooLarge;
+            }
+        }
+        self
+    }
+}
+
 pub async fn report(
     client: Arc<HubClient>,
     mut watching: watch::Receiver<Option<bool>>,
     mut refreshes: mpsc::Receiver<oneshot::Sender<()>>,
+    check: Arc<tokio::sync::Notify>,
+    checks: updates::Checks,
 ) {
+    let mut jobs = tokio::task::JoinSet::new();
     let mut previous = None;
     let mut full = Instant::now();
     let mut next = full;
+    let mut requested = false;
     loop {
         let active = *watching.borrow_and_update();
         let Some(visible) = active.filter(|_| allowed()) else {
+            requested = false;
+            jobs.abort_all();
             previous = None;
             full = Instant::now();
             next = full;
@@ -399,6 +450,8 @@ pub async fn report(
         };
         let due = if visible { next.min(full) } else { full };
         let refresh = tokio::select! {
+            _=jobs.join_next(), if !jobs.is_empty()=>{ full=Instant::now(); None },
+            ()=check.notified(), if jobs.is_empty()=>{requested=true; full=Instant::now(); None},
             ()=tokio::time::sleep_until(due)=>None,
             request=refreshes.recv()=>match request {Some(done)=>Some(done),None=>return},
             changed=watching.changed()=>{
@@ -416,20 +469,29 @@ pub async fn report(
             None
         };
         let result = tokio::time::timeout(Duration::from_secs(20), async {
-            read(&socket().await?, cached).await
+            let path = socket().await?;
+            read(&path, cached)
+                .await
+                .map(|inventory| inventory.map(|i| (path, i)))
         })
         .await
         .unwrap_or(Err(Reading::Unavailable));
         next = Instant::now() + VISIBLE_INTERVAL;
         let reading = match result {
-            Ok(Some(inventory)) => Some(Reading::Ready { inventory }),
+            Ok(Some((path, mut inventory))) => {
+                checks.prepare(
+                    path,
+                    &mut inventory,
+                    std::mem::take(&mut requested),
+                    &mut jobs,
+                );
+                Some(Reading::Ready { inventory })
+            }
             Ok(None) => None,
             Err(problem) => Some(problem),
         };
-        if let Some(mut reading) = reading.filter(|_| allowed()) {
-            if !serde_json::to_vec(&reading).is_ok_and(|data| data.len() <= 2_000_000) {
-                reading = Reading::TooLarge;
-            }
+        if let Some(reading) = reading.filter(|_| allowed()) {
+            let reading = reading.bounded(2_000_000);
             previous = None;
             full = Instant::now() + FULL_INTERVAL;
             if client
@@ -438,8 +500,9 @@ pub async fn report(
                 })
                 .await
                 .is_ok()
-                && let Reading::Ready { inventory } = reading
+                && let Reading::Ready { mut inventory } = reading
             {
+                inventory.clear_updates();
                 previous = Some(inventory);
             }
         }

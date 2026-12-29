@@ -173,3 +173,57 @@ test("standalone problems come first and a stopped service still uses its volume
     ["worker"],
   );
 });
+
+test("the updates filter counts only available services in each Compose project", () => {
+  const inventory = snapshot.inventory;
+  assert(inventory);
+
+  const host = machineInventory(
+    {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: {
+          ...online.connection.capabilities,
+          checksContainerUpdates: true,
+          allowedTiers: ["containers", "container-control"],
+        },
+      },
+    },
+    {
+      ...snapshot,
+      inventory: {
+        ...inventory,
+        containers: [
+          { ...worker, update: { status: "available", checkedAt: at, managedBy: "Watchtower" } },
+          {
+            ...worker,
+            id: "current",
+            update: { status: "current", checkedAt: at, managedBy: null },
+          },
+          {
+            ...worker,
+            id: "private",
+            update: { status: "signIn", checkedAt: at, managedBy: null },
+          },
+        ],
+      },
+    },
+    at,
+  );
+
+  assert(host.checksUpdates);
+
+  const groups = groupedResources([host], "containers", "", {
+    problemsOnly: false,
+    updatesOnly: true,
+  });
+
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]?.updates, 1);
+  assert.deepEqual(
+    groups[0]?.items.map((item) => item.id),
+    ["worker"],
+  );
+  assert.equal(machineInventory(online, snapshot, at).checksUpdates, false);
+});

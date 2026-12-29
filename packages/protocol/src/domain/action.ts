@@ -171,6 +171,7 @@ export const AgentCapabilities = Schema.Struct({
   controlsContainers: Schema.optionalKey(Schema.Boolean),
   cleansContainers: Schema.optionalKey(Schema.Boolean),
   readsContainerLogs: Schema.optionalKey(Schema.Boolean),
+  checksContainerUpdates: Schema.optionalKey(Schema.Boolean),
   reportsLiveUsage: Schema.optionalKey(Schema.Boolean),
   pacesGitStatus: Schema.optionalKey(Schema.Boolean),
   measuresDiskUse: Schema.optionalKey(Schema.Boolean),

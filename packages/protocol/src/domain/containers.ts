@@ -7,7 +7,24 @@ import type { Machine } from "./fleet.ts";
 
 const names = Schema.Array(Schema.String);
 
+export const ImageCheck = Schema.Struct({
+  status: Schema.Literals([
+    "available",
+    "current",
+    "pinned",
+    "unverified",
+    "local",
+    "signIn",
+    "rateLimited",
+    "unavailable",
+  ]),
+  checkedAt: Schema.DateTimeUtc,
+  managedBy: Schema.NullOr(Schema.String),
+});
+export type ImageCheck = typeof ImageCheck.Type;
+
 export const Container = Schema.Struct({
+  update: Schema.optionalKey(ImageCheck),
   id: Schema.String,
   name: Schema.String,
   image: Schema.String,
@@ -27,6 +44,7 @@ export const Container = Schema.Struct({
 export type Container = typeof Container.Type;
 
 export const Inventory = Schema.Struct({
+  checkingUpdates: Schema.optionalKey(Schema.Boolean),
   containers: Schema.Array(Container),
   images: Schema.Array(
     Schema.Struct({
@@ -107,6 +125,7 @@ export const ContainerPage = Schema.Struct({
       name: Schema.String,
       status: Schema.String,
       sampledAt: ContainerSnapshot.fields.sampledAt,
+      checkingUpdates: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   kind: ResourceKind,

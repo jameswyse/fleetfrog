@@ -1,0 +1,659 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::task::JoinSet;
+
+use super::{Inventory, get, request};
+use crate::config::load_policy;
+use crate::protocol::Tier;
+use crate::time::Utc;
+
+const HOUR: i64 = 3_600_000;
+const DAY: i64 = 24 * HOUR;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Status {
+    Available,
+    Current,
+    Pinned,
+    Local,
+    Unverified,
+    SignIn,
+    RateLimited,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Check {
+    status: Status,
+    checked_at: Utc,
+    managed_by: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct LocalImage {
+    repo_digests: Option<Vec<String>>,
+    identity: Option<Identity>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Identity {
+    build: Option<Vec<serde::de::IgnoredAny>>,
+    pull: Option<Vec<Pull>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Pull {
+    repository: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Info {
+    driver_status: Vec<[String; 2]>,
+}
+
+#[derive(Default)]
+struct Batch {
+    tags: BTreeMap<String, Result<String, Status>>,
+    classic: Option<bool>,
+}
+
+impl Batch {
+    async fn verify_source(
+        &mut self,
+        path: &str,
+        image: &LocalImage,
+        repo: &str,
+    ) -> Result<(), Status> {
+        if let Some(identity) = &image.identity {
+            if identity
+                .build
+                .as_ref()
+                .is_some_and(|build| !build.is_empty())
+            {
+                return Err(Status::Local);
+            }
+            if identity
+                .pull
+                .iter()
+                .flatten()
+                .any(|pull| repository(&pull.repository) == repo)
+            {
+                return Ok(());
+            }
+            return Err(Status::Unverified);
+        }
+        let classic = match self.classic {
+            Some(value) => value,
+            None => {
+                let info: Info = get(path, "/info").await.map_err(|_| Status::Unavailable)?;
+                let value = !info
+                    .driver_status
+                    .iter()
+                    .flatten()
+                    .any(|value| value == "io.containerd.snapshotter.v1");
+                self.classic = Some(value);
+                value
+            }
+        };
+        if classic {
+            Ok(())
+        } else {
+            Err(Status::Unverified)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Distribution {
+    descriptor: Descriptor,
+}
+
+#[derive(Deserialize)]
+struct Descriptor {
+    digest: String,
+}
+
+fn valid_digest(value: &str) -> bool {
+    value
+        .strip_prefix("sha256:")
+        .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn repository(name: &str) -> String {
+    let name = name
+        .strip_prefix("index.docker.io/")
+        .or_else(|| name.strip_prefix("docker.io/"))
+        .unwrap_or(name);
+    match name.split_once('/') {
+        None => format!("docker.io/library/{name}"),
+        Some((prefix, _)) if prefix.contains(['.', ':']) || prefix == "localhost" => {
+            name.to_owned()
+        }
+        _ => format!("docker.io/{name}"),
+    }
+}
+
+fn tag(image: &str) -> Result<(String, String), Status> {
+    if image.contains('@') || valid_digest(image) {
+        return Err(Status::Pinned);
+    }
+    if image.is_empty()
+        || image.len() > 512
+        || image.split('/').any(|p| matches!(p, "" | "." | ".."))
+        || !image
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/:[]".contains(&b))
+    {
+        return Err(Status::Unavailable);
+    }
+    let (name, tag) = match image.rsplit_once(':') {
+        Some((name, tag)) if !tag.contains('/') => (name, tag),
+        _ => (image, "latest"),
+    };
+    if name.is_empty() || tag.is_empty() {
+        return Err(Status::Unavailable);
+    }
+    let repo = repository(name);
+    let reference = format!("{repo}:{tag}");
+    Ok((repo, reference))
+}
+
+fn failure(status: u16, body: &[u8]) -> Status {
+    let message = String::from_utf8_lossy(body).to_ascii_lowercase();
+    if status == 429 || message.contains("toomanyrequests") || message.contains("rate limit") {
+        Status::RateLimited
+    } else if matches!(status, 401 | 403)
+        || message.contains("unauthorized")
+        || message.contains("authentication required")
+        || message.contains("access denied")
+    {
+        Status::SignIn
+    } else {
+        Status::Unavailable
+    }
+}
+
+async fn remote_digest(socket: &str, reference: &str) -> Result<String, Status> {
+    let response = request(socket, "GET", &format!("/distribution/{reference}/json"))
+        .await
+        .map_err(|_| Status::Unavailable)?;
+    if response.status != 200 {
+        return Err(failure(response.status, &response.body));
+    }
+    serde_json::from_slice::<Distribution>(&response.body)
+        .ok()
+        .map(|d| d.descriptor.digest)
+        .filter(|d| valid_digest(d))
+        .ok_or(Status::Unavailable)
+}
+
+fn allowed() -> bool {
+    load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerControl))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Image {
+    name: String,
+    id: String,
+    container: Option<String>,
+}
+
+impl From<&super::Container> for Image {
+    fn from(c: &super::Container) -> Self {
+        Self {
+            name: c.image.clone(),
+            id: c.image_id.clone(),
+            container: valid_digest(&c.image).then(|| c.id.clone()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Inspection {
+    config: Config,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Config {
+    image: String,
+}
+
+impl Image {
+    async fn reference(&self, path: &str) -> Result<(String, String), Status> {
+        if !valid_digest(&self.id) {
+            return Err(Status::Unavailable);
+        }
+        let Some(container) = &self.container else {
+            return tag(&self.name);
+        };
+        if container.len() != 64 || !container.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Status::Unavailable);
+        }
+        let inspection: Inspection = get(path, &format!("/containers/{container}/json"))
+            .await
+            .map_err(|_| Status::Unavailable)?;
+        tag(&inspection.config.image)
+    }
+}
+
+#[derive(Default)]
+struct Cache {
+    results: BTreeMap<Image, (Status, Utc)>,
+    limited: BTreeMap<String, Utc>,
+}
+
+impl Cache {
+    fn due(&self, image: &Image, now: Utc) -> bool {
+        self.results.get(image).is_none_or(|(status, at)| {
+            let interval = match status {
+                Status::RateLimited | Status::Unavailable => HOUR,
+                _ => DAY,
+            };
+            now.millis() - at.millis() >= interval
+        })
+    }
+}
+
+#[derive(Default, Clone)]
+pub struct Checks(Arc<Mutex<Cache>>);
+
+impl Checks {
+    pub(super) fn prepare(
+        &self,
+        path: String,
+        inventory: &mut Inventory,
+        force: bool,
+        jobs: &mut JoinSet<()>,
+    ) {
+        if !allowed() {
+            jobs.abort_all();
+            return;
+        }
+        let mut cache = self.0.lock().unwrap();
+        let images: BTreeSet<_> = inventory.containers.iter().map(Image::from).collect();
+        let now = Utc::now();
+        cache
+            .results
+            .retain(|key, (_, at)| images.contains(key) || now.millis() - at.millis() < DAY);
+        cache.limited.retain(|_, until| *until > now);
+        for c in &mut inventory.containers {
+            if let Some((status, at)) = cache.results.get(&Image::from(&*c)) {
+                c.update = Some(Check {
+                    status: *status,
+                    checked_at: *at,
+                    managed_by: c.manager.clone(),
+                });
+            }
+        }
+        if jobs.is_empty() {
+            let pending: Vec<_> = images
+                .into_iter()
+                .filter(|key| force || cache.due(key, now))
+                .collect();
+            if !pending.is_empty() {
+                let checks = self.clone();
+                jobs.spawn(async move {
+                    checks.run(path, pending).await;
+                });
+            }
+        }
+        inventory.checking_updates = !jobs.is_empty();
+    }
+
+    async fn run(&self, path: String, images: Vec<Image>) {
+        let mut batch = Batch::default();
+        for image in images {
+            if !allowed() {
+                return;
+            }
+            let result = tokio::time::timeout(
+                Duration::from_secs(15),
+                self.check(&path, &image, &mut batch, allowed),
+            )
+            .await;
+            let status = match result {
+                Ok(Ok(true)) => Status::Available,
+                Ok(Ok(false)) => Status::Current,
+                Ok(Err(status)) => status,
+                Err(_) => Status::Unavailable,
+            };
+            self.0
+                .lock()
+                .unwrap()
+                .results
+                .insert(image, (status, Utc::now()));
+        }
+    }
+
+    async fn check(
+        &self,
+        path: &str,
+        image: &Image,
+        batch: &mut Batch,
+        permitted: fn() -> bool,
+    ) -> Result<bool, Status> {
+        let (repo, reference) = image.reference(path).await?;
+        let id = &image.id;
+        let local: LocalImage = get(path, &format!("/images/{id}/json"))
+            .await
+            .map_err(|_| Status::Unavailable)?;
+        let digests: Vec<_> = local
+            .repo_digests
+            .iter()
+            .flatten()
+            .filter_map(|entry| entry.rsplit_once('@'))
+            .filter(|(r, d)| repository(r) == repo && valid_digest(d))
+            .map(|(_, d)| d)
+            .collect();
+        batch.verify_source(path, &local, &repo).await?;
+        if digests.is_empty() {
+            return Err(Status::Unverified);
+        }
+        if let Some(digest) = batch.tags.get(&reference) {
+            return digest
+                .as_ref()
+                .map(|remote| !digests.contains(&remote.as_str()))
+                .map_err(|s| *s);
+        }
+        let registry = repo.split('/').next().unwrap();
+        if self
+            .0
+            .lock()
+            .unwrap()
+            .limited
+            .get(registry)
+            .is_some_and(|until| *until > Utc::now())
+        {
+            return Err(Status::RateLimited);
+        }
+        if !permitted() {
+            return Err(Status::Unavailable);
+        }
+        let digest = remote_digest(path, &reference).await;
+        if digest == Err(Status::RateLimited) {
+            self.0.lock().unwrap().limited.insert(
+                registry.to_owned(),
+                Utc::from_millis(Utc::now().millis() + HOUR),
+            );
+        }
+        let remote = batch
+            .tags
+            .entry(reference)
+            .or_insert(digest)
+            .as_ref()
+            .map_err(|s| *s)?;
+        Ok(!digests.contains(&remote.as_str()))
+    }
+}
+
+pub(super) fn manager(labels: &super::Compose) -> Option<String> {
+    let yes = |v: &Option<String>| {
+        v.as_deref()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    };
+    match (
+        yes(&labels.arcane),
+        yes(&labels.watchtower) && !yes(&labels.monitor_only),
+    ) {
+        (true, true) => Some("Arcane and Watchtower"),
+        (true, false) => Some("Arcane"),
+        (false, true) => Some("Watchtower"),
+        _ => None,
+    }
+    .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    fn digest(value: &str) -> String {
+        format!("sha256:{}", value.repeat(64))
+    }
+
+    #[test]
+    fn checks_new_images_immediately_and_retries_transient_failures_before_the_next_day() {
+        let mut cache = Cache::default();
+        let image = Image {
+            name: "nginx".to_owned(),
+            id: digest("a"),
+            container: None,
+        };
+        assert!(cache.due(&image, Utc::EPOCH));
+        for (status, interval) in [
+            (Status::Current, DAY),
+            (Status::RateLimited, HOUR),
+            (Status::Unavailable, HOUR),
+        ] {
+            cache.results.insert(image.clone(), (status, Utc::EPOCH));
+            assert!(!cache.due(&image, Utc::from_millis(interval - 1)));
+            assert!(cache.due(&image, Utc::from_millis(interval)));
+        }
+    }
+
+    #[test]
+    fn keeps_the_base_inventory_if_update_details_exceed_the_limit() {
+        let mut container = super::super::Container::from(serde_json::from_value::<super::super::Summary>(json!({
+            "Id":"c", "Names":["/web"], "Image":"web", "ImageID":"i", "Created":1, "State":"running", "Status":"Up"
+        })).unwrap());
+        container.update = Some(Check {
+            status: Status::Current,
+            checked_at: Utc::EPOCH,
+            managed_by: None,
+        });
+        let reading = super::super::Reading::Ready {
+            inventory: Inventory {
+                checking_updates: true,
+                containers: vec![container],
+                images: vec![],
+                volumes: vec![],
+                networks: vec![],
+            },
+        };
+        let size = serde_json::to_vec(&reading).unwrap().len();
+        assert!(
+            matches!(reading.clone().bounded(size-1), super::super::Reading::Ready { inventory } if !inventory.checking_updates && inventory.containers[0].update.is_none())
+        );
+        assert!(matches!(
+            reading.bounded(1),
+            super::super::Reading::TooLarge
+        ));
+    }
+
+    #[test]
+    fn references_distinguish_ports_tags_and_pins() {
+        for (image, expected) in [
+            ("nginx", "docker.io/library/nginx:latest"),
+            (
+                "index.docker.io/library/nginx:alpine",
+                "docker.io/library/nginx:alpine",
+            ),
+            ("acme/site", "docker.io/acme/site:latest"),
+            ("registry:5000/team/site", "registry:5000/team/site:latest"),
+            (
+                "localhost:5000/team/site:dev",
+                "localhost:5000/team/site:dev",
+            ),
+        ] {
+            assert_eq!(tag(image).unwrap().1, expected);
+        }
+        assert_eq!(tag(&format!("a@{}", digest("a"))), Err(Status::Pinned));
+        for name in ["", "../site", "repo?tag", "bad\r\n", "a/b:"] {
+            assert_eq!(tag(name), Err(Status::Unavailable));
+        }
+    }
+
+    #[test]
+    fn distinguishes_update_managers_from_monitoring() {
+        let labels = |value| serde_json::from_value(value).unwrap();
+        assert_eq!(
+            manager(&labels(json!({"com.getarcaneapp.arcane.updater":"true"}))).as_deref(),
+            Some("Arcane")
+        );
+        assert_eq!(
+            manager(&labels(
+                json!({"com.centurylinklabs.watchtower.enable":"1"})
+            ))
+            .as_deref(),
+            Some("Watchtower")
+        );
+        assert_eq!(
+            manager(&labels(
+                json!({"com.centurylinklabs.watchtower.enable":"true","com.centurylinklabs.watchtower.monitor-only":"true"})
+            )),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn compares_only_matching_repository_digests_and_reuses_the_tag_lookup() {
+        let id = digest("a");
+        let local = digest("b");
+        let remote = digest("c");
+        let container = "d".repeat(64);
+        let inspect = format!("/images/{id}/json");
+        let repo = "registry.example:5000/site";
+        let image = Image {
+            name: format!("{repo}:prod"),
+            id: id.clone(),
+            container: None,
+        };
+        let pulled = json!({"Pull":[{"Repository":repo}]});
+        let requests = [
+            (
+                inspect.clone(),
+                json!({"Identity":{"Build":[{}]}, "RepoDigests":[format!("{repo}@{local}")]}),
+            ),
+            (
+                inspect.clone(),
+                json!({"Identity":{"Pull":[{"Repository":"other"}]}, "RepoDigests":[format!("{repo}@{local}")]}),
+            ),
+            (
+                inspect.clone(),
+                json!({"RepoDigests":[format!("{repo}@{local}")]}),
+            ),
+            ("/info".to_owned(), json!({})),
+            (
+                inspect.clone(),
+                json!({"RepoDigests":[format!("{repo}@{local}")]}),
+            ),
+            (
+                "/info".to_owned(),
+                json!({"DriverStatus":[["driver-type","io.containerd.snapshotter.v1"]]}),
+            ),
+            (
+                inspect.clone(),
+                json!({"RepoDigests":[format!("{repo}@{local}")]}),
+            ),
+            (
+                "/info".to_owned(),
+                json!({"DriverStatus":[["Backing Filesystem","extfs"]]}),
+            ),
+            (
+                inspect.clone(),
+                json!({"Identity":pulled,"RepoDigests":[format!("other@{remote}")]}),
+            ),
+            (
+                inspect.clone(),
+                json!({"RepoDigests":[format!("{repo}@{local}")]}),
+            ),
+            (
+                inspect.clone(),
+                json!({"Identity":pulled,"RepoDigests":[format!("other@{remote}"),format!("{repo}@{local}")]}),
+            ),
+            (
+                format!("/distribution/{repo}:prod/json"),
+                json!({"Descriptor":{"digest":remote}}),
+            ),
+            (
+                format!("/containers/{container}/json"),
+                json!({"Config":{"Image":image.name,"Env":["not returned"]}}),
+            ),
+            (
+                inspect,
+                json!({"Identity":pulled,"RepoDigests":[format!("{repo}@{remote}")]}),
+            ),
+        ];
+        let path = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+        let socket = tokio::net::UnixListener::bind(&path).unwrap();
+        let server = async {
+            for (url, body) in requests {
+                let (stream, _) = socket.accept().await.unwrap();
+                let mut conn = BufReader::new(stream);
+                let mut line = String::new();
+                conn.read_line(&mut line).await.unwrap();
+                assert_eq!(line, format!("GET {url} HTTP/1.1\r\n"));
+                let text = body.to_string();
+                conn.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{text}",
+                        text.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            }
+        };
+        let client = async {
+            let checks = Checks::default();
+            let mut batch = Batch::default();
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, || true).await,
+                Err(Status::Local)
+            );
+            for status in [Status::Unverified, Status::Unavailable, Status::Unverified] {
+                assert_eq!(
+                    checks.check(&path, &image, &mut batch, || true).await,
+                    Err(status)
+                );
+            }
+            let mut batch = Batch::default();
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, || false).await,
+                Err(Status::Unavailable)
+            );
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, || true).await,
+                Err(Status::Unverified)
+            );
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, || false).await,
+                Err(Status::Unavailable)
+            );
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, || true).await,
+                Ok(true)
+            );
+            let moved = Image {
+                name: id.clone(),
+                id,
+                container: Some(container),
+            };
+            assert_eq!(
+                checks.check(&path, &moved, &mut batch, || true).await,
+                Ok(false)
+            );
+        };
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(client, server)
+        })
+        .await;
+        std::fs::remove_file(path).unwrap();
+        result.unwrap();
+    }
+}

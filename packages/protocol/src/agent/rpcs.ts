@@ -86,6 +86,7 @@ export const HubCommand = Schema.TaggedUnion({
   ReadContainerLogs: { requestId: Schema.String, window: LogWindow },
   CancelContainerLogs: { requestId: Schema.String },
   CleanContainers: { requestId: Schema.String, items: Schema.NonEmptyArray(CleanupItem) },
+  CheckContainerUpdates: {},
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },

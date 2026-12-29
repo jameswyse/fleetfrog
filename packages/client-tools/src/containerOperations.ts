@@ -1,9 +1,11 @@
 import { Effect, Redacted, Schema } from "effect";
 
+import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { CleanupQuery } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ContainerControl } from "@fleetfrog/protocol/domain/containerControl";
 import { LogQuery, logProblems } from "@fleetfrog/protocol/domain/containerLogs";
 import { ContainerPage, ContainerQuery } from "@fleetfrog/protocol/domain/containers";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { ContainerControlFailed, ContainerLogsFailed } from "./clientFailure.ts";
 import { operation, requestResult } from "./operation.ts";
@@ -14,9 +16,26 @@ export const containersList = operation(
   "containers-list",
   "read",
   [],
-  "List Docker containers, images, volumes or networks across machines. Requires an admin's container access to all projects. Defaults to containers. Filter by machine ID, composeProject or status (running, unhealthy, exited, used or unused). Use nextOffset as offset for the next page. Check each machine's status and sampledAt before relying on a reading. Only Ready is current.",
+  "List Docker containers, images, volumes or networks across machines. Requires an admin's container access to all projects. Defaults to containers. Filter by machine ID, composeProject or status (running, unhealthy, exited, used, unused or update). Use status update for containers with an available image update. container.update includes status, checkedAt and managedBy. A machine with checkingUpdates is still checking. Use nextOffset as offset for the next page. Check each machine's status and sampledAt before relying on a reading. Only Ready is current.",
   ContainerQuery,
   (client, query) => client("ReadContainers", query).pipe(requestResult, Effect.map(encode)),
+);
+
+export const containersCheckUpdates = operation(
+  "containers-check-updates",
+  "additive",
+  [],
+  "Ask Docker to check image tags on one machine. Requires admin container control. Read containers-list for results. This never pulls an image or changes a container.",
+  Schema.Struct({ machine: MachineId }),
+  (client, input) =>
+    client("CheckDockerUpdates", input).pipe(
+      requestResult,
+      Effect.flatMap((problem) =>
+        problem === null
+          ? Effect.succeed({ requested: true })
+          : Effect.fail(new InvalidAction({ reason: problem })),
+      ),
+    ),
 );
 
 export const containersControl = operation(

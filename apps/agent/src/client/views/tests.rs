@@ -2679,3 +2679,15 @@ fn actions_shows_runner_minutes_and_both_prices_even_when_fully_discounted() {
         assert!(text.contains(part), "{text}");
     }
 }
+
+#[test]
+fn container_updates_name_the_manager() {
+    let result = json!({
+        "machines":[{"machineId":"m","name":"nas","status":"Ready"}],
+        "items":[{"machineId":"m","name":"web","id":"c","status":"running",
+            "container":{"update":{"status":"available","checkedAt":"2026-06-10T01:00:00Z","managedBy":"Watchtower"}}}]
+    });
+    let shown = at(120, "containers-list", &result, json!({}));
+    assert!(shown.contains("Update available"));
+    assert!(shown.contains("Managed by Watchtower"));
+}

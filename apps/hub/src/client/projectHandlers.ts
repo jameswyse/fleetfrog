@@ -10,6 +10,7 @@ import {
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { FileTransfers } from "../agents/fileTransfers.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { requestCleanup } from "../approvals/reviewContainerCleanup.ts";
@@ -24,6 +25,7 @@ import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { ContainerControls } from "../machines/containerControl.ts";
 import { ContainerLogs } from "../machines/containerLogs.ts";
+import { checkContainerUpdates } from "../machines/containers.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import {
@@ -87,6 +89,7 @@ const equivalent = Schema.toEquivalence(LiveProjects);
 export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
+    const sessions = yield* AgentSessions;
     const controls = yield* ContainerControls;
     const logs = yield* ContainerLogs;
     const feed = yield* FleetFeed;
@@ -259,6 +262,16 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             ? requestCleanup(caller, input)
             : Effect.fail(new Denied()),
         ).pipe(rpcStorage),
+      CheckDockerUpdates: ({ machine }) =>
+        CurrentCaller.use((caller) => {
+          if (caller.role !== "admin" || caller._tag !== "Grant") {
+            return Effect.fail(new Denied());
+          }
+
+          return caller.containerControl.pipe(
+            Effect.andThen(checkContainerUpdates(sessions, machine)),
+          );
+        }).pipe(rpcStorage),
       ControlDocker: (input) =>
         CurrentCaller.use((caller) => {
           if (caller.role !== "admin" || caller._tag !== "Grant") {

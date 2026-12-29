@@ -47,6 +47,7 @@ const usage = {
   "containers-logs": ["Read recent container logs", []],
   "containers-cleanup": ["Ask to delete stopped containers or unused Docker resources", []],
   "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
+  "containers-check-updates": ["Check Docker images for updates", ["machine"]],
   "containers-list": ["List Docker containers, images, volumes or networks", []],
   "files-list": ["List files or receiving folders on a machine", ["machine"]],
   "files-review": ["Review files and replacements without sending", ["files"]],

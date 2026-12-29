@@ -1,5 +1,6 @@
 import { Effect, Option, Schema, Stream } from "effect";
 
+import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import {
   ContainerSnapshot,
   Inventory,
@@ -19,6 +20,38 @@ export const reportsContainers = (capabilities: AgentCapabilities) =>
   capabilities.reportsContainers === true &&
   capabilities.policyReadable &&
   capabilities.allowedTiers.includes("containers");
+
+export const checkContainerUpdates = Effect.fn("Containers.checkUpdates")(function* (
+  sessions: AgentSessions["Service"],
+  machine: MachineId,
+) {
+  const session = (yield* sessions.online).get(machine);
+
+  if (!session) {
+    return "The machine is offline.";
+  }
+
+  const { capabilities } = session;
+
+  if (!capabilities.checksContainerUpdates) {
+    return "Update the agent to check for image updates.";
+  }
+
+  if (
+    !reportsContainers(capabilities) ||
+    !capabilities.allowedTiers.includes("container-control")
+  ) {
+    return "Allow container collection and control on the machine first.";
+  }
+
+  const sent = yield* sessions.send(
+    machine,
+    HubCommand.cases.CheckContainerUpdates.make({}),
+    session.since,
+  );
+
+  return sent ? null : "The machine disconnected. Try again.";
+});
 
 export const clearDisabledInventory = (
   sql: SqlClient.SqlClient,

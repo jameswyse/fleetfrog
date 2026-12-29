@@ -418,6 +418,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("ArrangeMachineGroups", { payload: machineInputs.ArrangeMachineGroups }),
   Rpc.make("DeleteMachineGroup", { payload: machineInputs.DeleteMachineGroup }),
+  Rpc.make("CheckContainerUpdates", {
+    payload: { machine: MachineId },
+    success: Schema.NullOr(Schema.String),
+  }),
   Rpc.make("WatchContainerLogs", {
     payload: {
       ...LogQuery.fields,

@@ -179,6 +179,7 @@ const capabilities = {
   controlsContainers: true,
   cleansContainers: true,
   readsContainerLogs: true,
+  checksContainerUpdates: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksGitState: true,
@@ -225,6 +226,7 @@ const stream = [
   tag("Refresh"),
   tag("SetMenuBar", { visible: false }),
   tag("RefreshLimits"),
+  tag("CheckContainerUpdates"),
   ...actions.map(run),
   ...[
     clear,
@@ -880,6 +882,41 @@ export const wireMessages = {
     { requestId, result: { changed: [], problem: "Changed" } },
   ]),
   ReportContainers: rpc([
+    {
+      reading: {
+        _tag: "Ready",
+        inventory: {
+          checkingUpdates: true,
+          containers: [
+            "available",
+            "current",
+            "pinned",
+            "unverified",
+            "local",
+            "signIn",
+            "rateLimited",
+            "unavailable",
+          ].map((status, i) => ({
+            id: `c${i}`,
+            name: "web",
+            image: "example:1",
+            imageId: "i",
+            created: 1,
+            state: "running",
+            health: null,
+            project: null,
+            service: null,
+            ports: [],
+            volumes: [],
+            networks: [],
+            update: { status, checkedAt: at, managedBy: i === 0 ? "Arcane" : null },
+          })),
+          images: [],
+          networks: [],
+          volumes: [],
+        },
+      },
+    },
     {
       reading: {
         _tag: "Ready",
