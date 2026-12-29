@@ -45,4 +45,8 @@ impl MenuBar {
     pub fn show_update(&self, _: &str) -> ShownWork {
         ShownWork
     }
+
+    pub fn show_measuring(&self) -> ShownWork {
+        ShownWork
+    }
 }
