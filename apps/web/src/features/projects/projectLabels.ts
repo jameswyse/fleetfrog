@@ -7,7 +7,7 @@ import type {
   ProjectSnapshot,
 } from "@fleetfrog/protocol/projects";
 
-const asDisplayed = (text: string) => text.trim().replace(/\s+/gu, " ");
+export const asDisplayed = (text: string) => text.trim().replace(/\s+/gu, " ");
 
 export function visibleSpaces(value: string) {
   return value.startsWith('"') || value !== asDisplayed(value)

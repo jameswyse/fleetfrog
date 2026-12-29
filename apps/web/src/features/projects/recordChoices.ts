@@ -17,7 +17,7 @@ export function recordChoices<M, Selection extends string>(
 ) {
   const { label, choices, selection, onChoose, add } = options;
 
-  return h.div.class("flex items-start justify-between gap-1").children(
+  return h.div.class("flex items-start justify-between gap-1 max-xs:flex-wrap").children(
     h.div
       .attrs({ role: "group", "aria-label": label })
       .class("flex flex-wrap gap-0.5")

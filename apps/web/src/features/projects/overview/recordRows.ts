@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, FileText, Split } from "lucide";
+import { FileText } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
@@ -7,6 +7,7 @@ import { plural } from "#/ui/plural.ts";
 
 import { withInlineCode } from "../../markdown/withInlineCode.ts";
 import { instant } from "../../sessions/sessionsView.ts";
+import { recordKind } from "../recordKind.ts";
 import { describeRecorder } from "../recordOrigin.ts";
 import { recordVersions } from "../recordVersions.ts";
 import { emptyRow, panelRows, rowDetails, rowLink } from "./overviewPanel.ts";
@@ -19,15 +20,6 @@ import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 import type { RecorderNames } from "../recordOrigin.ts";
 
 const shown = 3;
-
-const kinds = {
-  decision: { icon: Split, label: "Decision", tone: "" },
-  claimed: { icon: CircleDashed, label: "Claimed result", tone: "" },
-  confirmed: { icon: CircleCheck, label: "Confirmed by you", tone: "font-medium text-clean" },
-} as const;
-
-const kindOf = ({ kind, confirmedAt }: ProjectRecord) =>
-  kinds[kind === "decision" ? kind : confirmedAt === null ? "claimed" : "confirmed"];
 
 export function recordRows<M>(
   h: Html.H<M>,
@@ -52,7 +44,7 @@ export function recordRows<M>(
     most: shown,
     draw: (record, rowClass) => {
       const { recordId, title, library, source, recordedBy } = record;
-      const { icon, label, tone } = kindOf(record);
+      const { icon, label, tone } = recordKind(record);
       const earlier = names ? earlierThan(record).length : 0;
 
       return h.li
