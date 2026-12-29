@@ -8,6 +8,7 @@ import { seedClient } from "./demoClient.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { seedRecords } from "./demoRecords.ts";
 import { seedAlerts } from "./seedAlerts.ts";
+import { seedApproval } from "./seedApproval.ts";
 import { seedAuditLog } from "./seedAuditLog.ts";
 import { seedLibrary } from "./seedLibrary.ts";
 import { seedProjects } from "./seedProjects.ts";
@@ -25,6 +26,7 @@ export const DemoWork = Layer.effectDiscard(
       { concurrency: 2 },
     );
     yield* seedClient;
+    yield* seedApproval;
     yield* seedAlerts;
     yield* seedAuditLog;
     yield* seedResets;

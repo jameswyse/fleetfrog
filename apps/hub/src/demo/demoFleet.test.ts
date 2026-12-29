@@ -1,3 +1,5 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import {
   Clock,
@@ -9,12 +11,14 @@ import {
   ManagedRuntime,
   Option,
   Schedule,
+  Schema,
   Stream,
 } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -27,6 +31,7 @@ import { AuthRoutes } from "../auth/authRoutes.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { StoredServices } from "../hubServices.ts";
+import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -75,7 +80,9 @@ const FleetHub = DemoFleet.layer.pipe(
 );
 
 const demo = ManagedRuntime.make(
-  HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
+  HttpRouter.serve(Layer.mergeAll(ClientServer, AuthRoutes, MobileRoutes), {
+    disableLogger: true,
+  }).pipe(
     Layer.provideMerge(NodeHttpServer.layerTest),
     Layer.provide(VisitorSignedIn),
     Layer.provideMerge(DemoWork.pipe(Layer.provideMerge(FleetHub))),
@@ -89,6 +96,10 @@ const demoTest = <A, E>(
   liveEffect(() =>
     demo.contextEffect.pipe(Effect.flatMap((context) => run().pipe(Effect.provide(context)))),
   );
+
+const decodeAccess = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }));
+
+const decodeSnapshot = Schema.decodeUnknownSync(MobileFleetV1);
 
 const openDashboard = Effect.gen(function* () {
   const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
@@ -239,6 +250,80 @@ describe("DemoFleet", () => {
         assert(files !== undefined);
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
+        });
+      }),
+    ),
+  );
+
+  test(
+    "mobile access needs consent and the matching verifier, works once and ends on sign-out",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        yield* Effect.promise(async (signal) => {
+          const request = (path: string, options: RequestInit = {}) =>
+            fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
+
+          const verifier = randomBytes(32).toString("base64url");
+          const challenge = createHash("sha256").update(verifier).digest("base64url");
+          const state = randomBytes(32).toString("base64url");
+
+          const consent = (origin: string, user: string) =>
+            request("authorize", {
+              method: "POST",
+              headers: { origin },
+              body: new URLSearchParams({ owner: user, challenge, state }),
+            });
+
+          assert.equal((await consent("https://other.example", owner)).status, 400);
+          assert.equal((await consent(url, randomUUID())).status, 400);
+          const answer = await consent(url, owner);
+          assert.equal(answer.status, 303);
+          const callback = new URL(answer.headers.get("location") ?? "");
+          assert.equal(callback.protocol, "dev.fleetfrog.app:");
+          assert.equal(callback.pathname, "/connected");
+          assert.equal(callback.searchParams.get("iss"), url);
+          assert.equal(callback.searchParams.get("state"), state);
+
+          const exchange = (proof: string) =>
+            request("token", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ code: callback.searchParams.get("code"), verifier: proof }),
+            });
+
+          assert.equal((await exchange(state)).status, 400);
+          const replies = await Promise.all([exchange(verifier), exchange(verifier)]);
+          assert.deepEqual(
+            replies.map((r) => r.status).toSorted((a, b) => a - b),
+            [200, 400],
+          );
+
+          const access = decodeAccess(await replies.find((r) => r.ok)?.json());
+
+          const headers = { authorization: "Bearer " + access.token };
+          assert.equal((await request("fleet")).status, 401);
+          assert.equal(
+            (await request("fleet", { headers: { cookie: "fleetfrog_session=" + access.token } }))
+              .status,
+            401,
+          );
+          const fleet = await request("fleet", { headers });
+          assert.equal(fleet.status, 200);
+          assert.equal(fleet.headers.get("cache-control"), "no-store");
+
+          const snapshot = decodeSnapshot(await fleet.json());
+
+          assert.equal(snapshot.machines.length, demoMachines.length);
+          assert.greaterThan(snapshot.alerts.length, 0);
+          assert.equal(snapshot.requests[0]?.action, "Confirm a project result");
+          assert.equal(
+            snapshot.requests[0]?.title,
+            "Failed deliveries can be resent from the dashboard",
+          );
+          assert.equal((await request("logout", { method: "POST", headers })).status, 204);
+          assert.equal((await request("fleet", { headers })).status, 401);
         });
       }),
     ),
