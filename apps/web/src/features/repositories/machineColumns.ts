@@ -38,11 +38,17 @@ export function compactHeadings(labels: readonly string[]) {
   const headings = labels.map((label) => {
     const characters = Array.from(label);
 
-    if (characters.length <= 4) {
+    if (characters.length <= 5) {
       return label;
     }
 
     const words = label.split(/[\s._-]+/u).filter(Boolean);
+
+    const number = words.at(-1);
+
+    if (words.length === 2 && number && /^\d{1,3}$/u.test(number)) {
+      return (characters[0] ?? "").toUpperCase() + number;
+    }
 
     return words.length > 1
       ? words
@@ -54,10 +60,23 @@ export function compactHeadings(labels: readonly string[]) {
   });
 
   const counts = Map.groupBy(headings, (name) => name.toLowerCase());
+  const names = Map.groupBy(labels, (name) => name.toLowerCase());
 
-  return headings.map((name, index) =>
-    !name || name.startsWith("#") || counts.get(name.toLowerCase())?.length !== 1
-      ? `#${index + 1}`
-      : name,
-  );
+  return headings.map((name, index) => {
+    if (
+      name &&
+      (counts.get(name.toLowerCase())?.length === 1 ||
+        (name === labels[index] && names.get(name.toLowerCase())?.length === 1))
+    ) {
+      return name;
+    }
+
+    let number = `#${index + 1}`;
+
+    while (counts.has(number)) {
+      number = "#" + number;
+    }
+
+    return number;
+  });
 }

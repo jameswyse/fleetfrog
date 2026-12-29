@@ -17,6 +17,43 @@ import { createProject, linkRepository, testOwner } from "./testOwner.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
+test("[deterministic] the grid remembers a hidden summary and keeps its place when it reopens", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1100, height: 520 });
+  await app.open("/repos/grid");
+  const toggle = screen.getByRole("button", { name: "Summary", exact: true });
+  const summary = screen.getByRole("heading", { name: "Summary", exact: true });
+  await expect(summary).toBeVisible();
+  await toggle.click();
+  await expect(summary).toBeHidden();
+  await browser.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(summary).toBeHidden();
+
+  const top = () =>
+    browser.evaluate<number>("document.querySelector('[data-preview-grid]').scrollTop");
+
+  await browser.evaluate("document.querySelector('[data-preview-grid]').scrollTop = 90");
+  await expect.poll(top).toBe(90);
+
+  const rowPosition = () =>
+    browser.evaluate<number>(
+      "document.querySelectorAll('th[scope=row]')[4].getBoundingClientRect().top",
+    );
+
+  const before = await rowPosition();
+  await toggle.press("Enter");
+  await expect(summary).toBeVisible();
+  await expect
+    .poll(() => browser.evaluate<boolean>("!!document.querySelector('[data-compact]')"))
+    .toBe(true);
+  await expect.poll(top).toBe(90);
+  await expect.poll(rowPosition).toBe(before);
+});
+
 test("[deterministic] search and changes filters show the matching repositories", async ({
   app,
   screen,

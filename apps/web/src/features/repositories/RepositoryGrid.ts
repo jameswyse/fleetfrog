@@ -114,7 +114,7 @@ export const RepositoryGrid = Html.component({
     sessionOwner: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Struct({
-    compact: Schema.Boolean,
+    compact: Schema.NullOr(Schema.Boolean),
     drag: Schema.NullOr(GroupDrag),
     actions: Schema.NullOr(OpenContextMenu),
     dialog: Schema.NullOr(GridDialog),
@@ -151,7 +151,7 @@ export const RepositoryGrid = Html.component({
 })
   .make({
     init: () => ({
-      compact: false,
+      compact: null,
       drag: null,
       actions: null,
       dialog: null,
@@ -375,7 +375,7 @@ export const RepositoryGrid = Html.component({
               .attr("data-preview-grid", "")
               .attrs({ "data-compact": headings ? "" : undefined })
               .class(
-                `relative min-h-[min(12rem,100dvh)] w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-[min(12rem,100dvh)] w-full max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.div
@@ -409,7 +409,10 @@ export const RepositoryGrid = Html.component({
                           .onMount(keepGridFocusVisible())
                           .attr("tabindex", "-1")
                           .style({ "--machines": String(machines.length) })
-                          .class("w-full border-separate border-spacing-0 text-sm")
+                          .class(
+                            "w-full border-separate border-spacing-0 text-sm",
+                            compact === null && machines.length > 1 && !sessions && "opacity-0",
+                          )
                           .children(
                             h.caption
                               .class("sr-only")
@@ -439,7 +442,10 @@ export const RepositoryGrid = Html.component({
                                 machines.map((machine, index) =>
                                   h.th
                                     .key(machine.id)
-                                    .attr("scope", "col")
+                                    .attrs({
+                                      scope: "col",
+                                      title: headings ? machineLabel(machine) : undefined,
+                                    })
                                     .class(
                                       "sticky top-0 z-[3] border-b border-line p-0 text-center align-middle font-normal " +
                                         (arrangement.headed
