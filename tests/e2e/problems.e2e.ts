@@ -26,14 +26,14 @@ test("[deterministic] browse and act on project problems without leaving the lis
     await screen.getByRole("button", { name: /^Mark fixed: The API guide/ }).click();
     await expect(screen.getByRole("link", { name: /^Problems 4$/ })).toBeVisible();
     await expect(title).toBeHidden();
-    await status.selectOption("fixed");
+    await status.selectOption({ label: "Fixed" });
     await title.click();
     await screen.getByRole("button", { name: /^Reopen: The API guide/ }).click();
     await expect(tab).toBeVisible();
     await search.fill("");
-    await status.selectOption("dismissed");
+    await status.selectOption({ label: "Not worth fixing" });
     await expect(screen.getByRole("button", { name: /^The first type check/ })).toBeVisible();
-    await status.selectOption("open");
+    await status.selectOption({ label: "Open" });
     await title.click();
     await screen.getByRole("button", { name: "Merge into…" }).click();
     await screen.getByRole("searchbox", { name: "Search open problems" }).fill("shop");
