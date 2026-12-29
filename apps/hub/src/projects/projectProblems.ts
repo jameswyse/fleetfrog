@@ -11,6 +11,7 @@ import {
   type ProblemClosing,
   type ProblemMerge,
   type ProblemReport,
+  type ProblemQuery,
 } from "@fleetfrog/protocol/projects";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
@@ -28,7 +29,7 @@ import type { TitleMatch } from "../names/titleMatch.ts";
 
 interface Scope {
   readonly owner: string;
-  readonly projectId?: string;
+  readonly projectId?: string | undefined;
 }
 
 export const isReport = (sql: SqlClient.SqlClient, row: string) =>
@@ -127,14 +128,19 @@ const decodeRanked = Schema.decodeUnknownEffect(
 
 export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
   limit,
-}: {
-  limit: number;
-}) {
+  projectId,
+  status = projectId === undefined ? "open" : undefined,
+  sort = "most",
+  search,
+}: ProblemQuery) {
   const store = yield* ProjectStore;
   yield* store.requireReady;
-  const caller = yield* CurrentCaller;
+
+  const caller =
+    projectId === undefined ? yield* CurrentCaller : yield* projectAccess(projectId, "read");
+
   const { owner } = caller;
-  const allowed = yield* caller.projects;
+  const allowed = projectId === undefined ? yield* caller.projects : [projectId];
 
   if (allowed !== "all" && allowed.length === 0) {
     return { problems: [], more: 0 };
@@ -143,17 +149,41 @@ export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
   const sql = yield* SqlClient.SqlClient;
   const source = yield* recordSource(caller);
   const selected = allowed === "all" ? sql`true` : sql.in("p.project_id", allowed);
+  const filter = status === undefined ? sql`` : sql`and p.status=${status}`;
+  const term = search?.trim();
 
-  const rows = yield* sql`with ${problemsIn(sql, { owner })}, ranked as (
+  const matches = !term
+    ? sql``
+    : sql`and (strpos(lower(project.saved::jsonb->>'name'),lower(${term}))>0 or exists (
+    select 1 from individual d where d.project_id=p.project_id and coalesce(d.merged_into,d.series)=p.series
+    and (strpos(lower(d.title),lower(${term}))>0 or strpos(lower(d.workaround),lower(${term}))>0)
+  ))`;
+
+  const groups =
+    status === undefined
+      ? sql`case p.status when 'open' then 0 when 'dismissed' then 1 else 2 end,`
+      : sql``;
+
+  const reports =
+    sort === "latest"
+      ? sql`latest.recorded_at desc,`
+      : sort === "least"
+        ? sql`p.combined asc,`
+        : sql`p.combined desc,`;
+
+  const order = sql`order by ${groups} ${reports} p.latest desc`;
+
+  const rows = yield* sql`with ${problemsIn(sql, { owner, projectId })}, ranked as (
       select p.*,project.saved::jsonb->>'name' as "projectName",count(*) over()::int as total
       from problems p join projects project on project.owner=${owner} and project.project_id=p.project_id
-      where p.status='open' and project.saved is not null and ${selected}
-      order by p.combined desc,p.latest desc limit ${limit}
+      ${sort === "latest" ? sql`join entries latest on latest.sequence=p.latest` : sql``}
+      where project.saved is not null and ${selected} ${filter} ${matches}
+      ${order} limit ${limit}
     )
     select ${problemFields(sql, source)},p.project_id as "projectId",p."projectName",p.total
     from ranked p join entries latest on latest.sequence=p.latest
     join entries primary_report on primary_report.sequence=p.reported
-    order by p.combined desc,p.latest desc`.pipe(Effect.flatMap(decodeRanked));
+    ${order}`.pipe(Effect.flatMap(decodeRanked));
 
   return {
     problems: rows.map(({ total: _, ...problem }) => problem),
@@ -272,7 +302,7 @@ export const closeProblem = Effect.fn("Problems.close")(
 );
 
 export const changeProblemMerge = Effect.fn("Problems.changeMerge")(function* (
-  input: ProblemMerge,
+  input: ProblemMerge & { readonly expectedOpenGroupSize?: number },
   action: "merge" | "separate",
 ) {
   const { projectId, problem, into } = input;
@@ -284,11 +314,14 @@ export const changeProblemMerge = Effect.fn("Problems.changeMerge")(function* (
     return yield* new Denied();
   }
 
+  const { expectedOpenGroupSize } = input;
+
   const [pair] = yield* sql`with ${problemsIn(sql, { owner, projectId })}
     select d.series as duplicate,p.series as destination,d.merged_into as parent
     from individual d cross join problems p
     where d.problem=${problem} and p.problem=${into} and d.series<>p.series
-    ${caller._tag === "Grant" ? sql`and d.status='open' and p.status='open'` : sql``}`.pipe(
+    ${caller._tag === "Grant" || expectedOpenGroupSize !== undefined ? sql`and d.status='open' and p.status='open'` : sql``}
+    ${expectedOpenGroupSize === undefined ? sql`` : sql`and 1+(select count(*) from individual where merged_into=d.series)=${expectedOpenGroupSize}`}`.pipe(
     Effect.flatMap(
       Schema.decodeUnknownEffect(
         Schema.Array(
@@ -315,5 +348,5 @@ export const changeProblemMerge = Effect.fn("Problems.changeMerge")(function* (
     yield* recordChange(caller, projectId, merging ? "ProblemsMerged" : "ProblemSeparated");
   }
 
-  return input;
+  return { projectId, problem, into };
 }, write);

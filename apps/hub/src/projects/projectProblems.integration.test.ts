@@ -174,6 +174,7 @@ test(
         Effect.flip(editor.client("CloseProblem", { ...close, as: "dismissed" })),
         Effect.flip(editor.client("DeleteRecord", target)),
         Effect.flip(limited("ReadProblems", { projectId: other })),
+        Effect.flip(limited("RankedProblems", { projectId: other, limit: 1, status: "fixed" })),
         Effect.flip(stranger("ReadProblems", { projectId: project })),
         Effect.flip(stranger("ReportProblem", again(project, problem))),
         Effect.flip(stranger("CloseProblem", { ...close, as: "dismissed" })),
@@ -536,6 +537,11 @@ test(
         );
       }
 
+      assert.equal(
+        (yield* Effect.flip(dashboard("MergeProblems", { ...pair, expectedOpenGroupSize: 1 })))
+          ._tag,
+        "Conflict",
+      );
       yield* dashboard("MergeProblems", pair);
       assert.match(yield* dashboard("ReadProblems", { projectId }), [
         { status: "dismissed", reports: 2 },
@@ -558,6 +564,93 @@ test(
       });
       yield* dashboard("DeleteRecord", { projectId, recordId: third, merged: [second, first] });
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
+    }),
+  ),
+);
+
+test(
+  "filters and sorts problems before the limit, including merged workarounds and closed reports",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        editor: { client },
+        database,
+        owner,
+        url,
+        project,
+      } = yield* setup;
+
+      const { recordId: first } = yield* client("ReportProblem", newProblem(project));
+      yield* client("ReportProblem", again(project, first));
+
+      const { recordId: second } = yield* client(
+        "ReportProblem",
+        newProblem(project, "Broken import"),
+      );
+
+      const { recordId: duplicate } = yield* client("ReportProblem", {
+        ...newProblem(project, "CSV fails"),
+        workaround: "Use 50% samples",
+      });
+
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const merge = { projectId: project, problem: duplicate, into: first };
+      assert.deepEqual(
+        yield* dashboard("MergeProblems", { ...merge, expectedOpenGroupSize: 1 }),
+        merge,
+      );
+      assert.equal(
+        (yield* Effect.flip(
+          dashboard("MergeProblems", {
+            projectId: project,
+            problem: first,
+            into: second,
+            expectedOpenGroupSize: 1,
+          }),
+        ))._tag,
+        "Conflict",
+      );
+      assert.match(yield* client("RankedProblems", { limit: 1, search: "orchard" }), {
+        problems: [{ problemId: first }],
+        more: 1,
+      });
+      assert.match(yield* client("RankedProblems", { limit: 1, sort: "least" }), {
+        problems: [{ problemId: second }],
+        more: 1,
+      });
+      assert.match(yield* client("RankedProblems", { limit: 1, search: "IMPORT" }), {
+        problems: [{ problemId: second }],
+        more: 0,
+      });
+      assert.match(yield* client("RankedProblems", { limit: 1, search: "50%" }), {
+        problems: [{ problemId: first, reports: 3 }],
+        more: 0,
+      });
+      yield* client("ReportProblem", again(project, second));
+      assert.match(yield* client("RankedProblems", { limit: 1, sort: "latest" }), {
+        problems: [{ problemId: second }],
+        more: 1,
+      });
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      yield* sql`update project_records set recorded_at=recorded_at+interval '1 day' where record_id=${duplicate}`;
+      assert.match(yield* client("RankedProblems", { limit: 1, sort: "latest" }), {
+        problems: [{ problemId: first }],
+        more: 1,
+      });
+      yield* client("CloseProblem", {
+        projectId: project,
+        commandId: randomUUID(),
+        problem: second,
+        as: "fixed",
+      });
+      assert.match(yield* client("RankedProblems", { limit: 1, status: "fixed" }), {
+        problems: [{ problemId: second }],
+        more: 0,
+      });
+      assert.match(
+        yield* client("RankedProblems", { limit: 1, projectId: project, status: "open" }),
+        { problems: [{ problemId: first }], more: 0 },
+      );
     }),
   ),
 );

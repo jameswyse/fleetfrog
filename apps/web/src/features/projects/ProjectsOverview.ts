@@ -12,6 +12,7 @@ import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import {
@@ -49,6 +50,7 @@ import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
 import { firstProject } from "./firstProject.ts";
+import { ProblemsOverview } from "./ProblemsOverview.ts";
 import { noFilters, projectFilters, ProjectsPatch } from "./projectFilters.ts";
 import { groupedProjects, previewProjects } from "./projectGroupCommands.ts";
 import { groupOf, projectGroupMenu, projectMenu } from "./projectMenu.ts";
@@ -129,14 +131,17 @@ export const ProjectsOverview = Html.component({
   queries: {
     fleet: {
       ...repositoryQuery,
-      args: ({ props: { shown, snapshot } }) =>
-        shown && snapshot?.projects.length ? repositoryQuery.args() : undefined,
+      args: ({ props: { shown, snapshot, route } }) =>
+        shown && !route.search.tab && snapshot?.projects.length
+          ? repositoryQuery.args()
+          : undefined,
     },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, shown }, queries, model }) =>
+      args: ({ props: { owner, shown, route }, queries, model }) =>
         shown &&
+        !route.search.tab &&
         !AsyncResult.isInitial(queries.preferences) &&
         usesCosts(model.viewing?.view ?? savedView(queries.preferences))
           ? recentUsage(owner, "project")
@@ -235,7 +240,9 @@ export const ProjectsOverview = Html.component({
       },
     },
     subscriptions: ({ props }) => [
-      props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      props.shown &&
+        !props.route.search.tab &&
+        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { viewing, dialog, actions, drag }) => {
       const { route, snapshot: source, blocked, busy } = h.props;
@@ -243,6 +250,35 @@ export const ProjectsOverview = Html.component({
 
       if (snapshot === null) {
         return h.div();
+      }
+
+      const showingProblems = route.search.tab === "problems";
+      const totals = loadedValue(h.queries.openProblems);
+
+      const tabs = h.div.class("border-b border-line").children(
+        PageTabs(h, {
+          label: "Project views",
+          tabs: [
+            { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
+            {
+              label: "Problems",
+              href: AppRoute.Projects.href({ search: { tab: "problems" } }),
+              current: showingProblems,
+              total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
+            },
+          ],
+        }),
+      );
+
+      const layout = "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-1 pb-16 sm:px-8";
+
+      if (showingProblems) {
+        return h.div
+          .class(layout, clearsAppHeader)
+          .children(
+            tabs,
+            ProblemsOverview(h, { props: { owner: h.props.owner, route, snapshot } }),
+          );
       }
 
       const { groups } = snapshot.directory;
@@ -366,112 +402,107 @@ export const ProjectsOverview = Html.component({
 
       const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
 
-      return h.div
-        .class(
-          "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
-          clearsAppHeader,
-          holdsLiftedRow(drag),
-        )
-        .children(
-          FilterBar(h, {
-            key: "filters",
-            shown: h.props.shown,
-            status: {
-              text: counted ? plural(found, "project") : null,
-              separateCount: found !== (chosenGroup?.count ?? projects.length),
-              hint: null,
-              note: null,
-              searching: false,
-            },
-            temporaryShortcuts: !view.grouped,
-            filters: projectFilters({
-              several,
-              groups: view.grouped || selection !== null ? choices : [],
-              selection,
-              active: filters,
-              count,
-              onChange: changeFilters,
-            }),
-            onClear: changeFilters(noFilters),
-            search: several
-              ? overviewSearch(h, {
-                  inputRef: searchRef,
-                  label: "Search projects",
-                  value: search,
-                  onSearch: (text) => Message.Searched({ search: text }),
-                  onClear: Message.ClearedSearch(),
-                })
-              : null,
-            actions: [
-              viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
-              manageGroupsButton(h, { hasGroups: groups.length > 0, onPress: manageGroups }),
-              h.button
-                .key("create")
-                .attr("type", "button")
-                .disabled(blocked)
-                .class(addButtonClass)
-                .on("click", Message.RequestedProject({ groupId }))
-                .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Create project")),
-            ],
+      return h.div.class(layout, clearsAppHeader, holdsLiftedRow(drag)).children(
+        tabs,
+        FilterBar(h, {
+          key: "filters",
+          shown: h.props.shown,
+          status: {
+            text: counted ? plural(found, "project") : null,
+            separateCount: found !== (chosenGroup?.count ?? projects.length),
+            hint: null,
+            note: null,
+            searching: false,
+          },
+          temporaryShortcuts: !view.grouped,
+          filters: projectFilters({
+            several,
+            groups: view.grouped || selection !== null ? choices : [],
+            selection,
+            active: filters,
+            count,
+            onChange: changeFilters,
           }),
-          uncountedProblems !== null &&
-            h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
-          h.div
-            .class("@container", allColumns && "md:pe-32")
-            .onMount(
-              followDrag<Message>({
-                disabled: busy || !grouped || h.isRunning(ArrangeGroups),
-                holdsPage: false,
-                onDrag: (event) => Message.Dragged({ event }),
-                onMove: (projectId, to) => Message.Moved({ projectId, groupId: to }),
-                onArrange: (from, target) => Message.Arranged({ groupId: from, target }),
-              }),
-            )
-            .children(
-              ContextMenu(h, {
-                key: "project-actions",
-                label: "Actions for " + (openedGroup?.name ?? openedProject?.name ?? "project"),
-                open: actions,
-                sections: menuSections,
-                disabled: busy,
-                onChange: (change) => Message.ChangedActions({ change }),
-                view: (area) =>
-                  h.div.class("isolate space-y-5", allColumns && "md:-me-32").children(
-                    (grouped ? withDropTargets(sections, groups, drag) : sections).map((section) =>
-                      OverviewTable(h, {
-                        kind: "project",
-                        section,
-                        title: sectionTitle(section),
-                        columns,
-                        sort: view.sort,
-                        defaultSort: defaultProjectsView.sort,
-                        menu: { area, drag },
-                        row: (item) =>
-                          projectRow(h, item, {
-                            view,
-                            costs,
-                            menu: { area, drag, link: projectLinkRef },
-                          }),
-                        onSort: (sort) => changeView({ ...view, sort }),
-                        onChooseMembers: (group) =>
-                          Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
-                      }),
-                    ),
-                    counted &&
-                      sections.length === 0 &&
-                      h.div
-                        .class(
-                          "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
-                        )
-                        .children(
-                          "No projects match.",
-                          Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
-                        ),
+          onClear: changeFilters(noFilters),
+          search: several
+            ? overviewSearch(h, {
+                inputRef: searchRef,
+                label: "Search projects",
+                value: search,
+                onSearch: (text) => Message.Searched({ search: text }),
+                onClear: Message.ClearedSearch(),
+              })
+            : null,
+          actions: [
+            viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
+            manageGroupsButton(h, { hasGroups: groups.length > 0, onPress: manageGroups }),
+            h.button
+              .key("create")
+              .attr("type", "button")
+              .disabled(blocked)
+              .class(addButtonClass)
+              .on("click", Message.RequestedProject({ groupId }))
+              .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Create project")),
+          ],
+        }),
+        uncountedProblems !== null &&
+          h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
+        h.div
+          .class("@container", allColumns && "md:pe-32")
+          .onMount(
+            followDrag<Message>({
+              disabled: busy || !grouped || h.isRunning(ArrangeGroups),
+              holdsPage: false,
+              onDrag: (event) => Message.Dragged({ event }),
+              onMove: (projectId, to) => Message.Moved({ projectId, groupId: to }),
+              onArrange: (from, target) => Message.Arranged({ groupId: from, target }),
+            }),
+          )
+          .children(
+            ContextMenu(h, {
+              key: "project-actions",
+              label: "Actions for " + (openedGroup?.name ?? openedProject?.name ?? "project"),
+              open: actions,
+              sections: menuSections,
+              disabled: busy,
+              onChange: (change) => Message.ChangedActions({ change }),
+              view: (area) =>
+                h.div.class("isolate space-y-5", allColumns && "md:-me-32").children(
+                  (grouped ? withDropTargets(sections, groups, drag) : sections).map((section) =>
+                    OverviewTable(h, {
+                      kind: "project",
+                      section,
+                      title: sectionTitle(section),
+                      columns,
+                      sort: view.sort,
+                      defaultSort: defaultProjectsView.sort,
+                      menu: { area, drag },
+                      row: (item) =>
+                        projectRow(h, item, {
+                          view,
+                          costs,
+                          menu: { area, drag, link: projectLinkRef },
+                        }),
+                      onSort: (sort) => changeView({ ...view, sort }),
+                      onChooseMembers: (group) =>
+                        Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+                    }),
                   ),
-              }),
-            ),
-          dialogs,
-        );
+                  counted &&
+                    sections.length === 0 &&
+                    h.div
+                      .class(
+                        "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                      )
+                      .children(
+                        "No projects match.",
+                        Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
+                      ),
+                ),
+            }),
+          ),
+        dialogs,
+      );
     },
   })
   .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, CountOpenProblems.layer]));

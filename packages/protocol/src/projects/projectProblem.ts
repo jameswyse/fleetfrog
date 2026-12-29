@@ -71,6 +71,17 @@ export const ProjectProblem = Schema.Struct({
 });
 export type ProjectProblem = typeof ProjectProblem.Type;
 
+export const ProblemSort = Schema.Literals(["most", "least", "latest"]);
+
+export const ProblemQuery = Schema.Struct({
+  projectId: Schema.optionalKey(Id),
+  status: Schema.optionalKey(ProjectProblem.fields.status),
+  search: Schema.optionalKey(Schema.String),
+  sort: Schema.optionalKey(ProblemSort),
+  limit: Count.check(Schema.isGreaterThanOrEqualTo(1)),
+});
+export type ProblemQuery = typeof ProblemQuery.Type;
+
 export const RankedProblems = Schema.Struct({
   problems: Schema.Array(
     ProjectProblem.mapFields((fields) => ({

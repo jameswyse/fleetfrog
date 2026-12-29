@@ -83,6 +83,26 @@ See one project's problems in full with fleetfrog problems list Orchard
 }
 
 #[test]
+fn filtered_problems_name_the_status_and_keep_empty_searches_distinct() {
+    let mut fixed = problems();
+    for item in fixed["problems"].as_array_mut().unwrap() {
+        item["status"] = json!("fixed");
+    }
+    assert!(
+        at(80, "problems-list", &fixed, json!({"status":"fixed"})).starts_with("2 fixed problems")
+    );
+    assert_eq!(
+        at(
+            80,
+            "problems-list",
+            &json!({"problems":[],"more":0}),
+            json!({"search":"seed"})
+        ),
+        "No matching problems.\n"
+    );
+}
+
+#[test]
 fn unfinished_work_keeps_the_branch_and_drops_the_folder_when_narrow() {
     assert_eq!(
         at(120, "repos-local", &local(), json!({})),

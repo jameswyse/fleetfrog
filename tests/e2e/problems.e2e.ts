@@ -1,0 +1,48 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+import { startDemoHub } from "../../tools/demo/demoHub.ts";
+
+test("[deterministic] browse and act on project problems without leaving the list", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.goto(hub.url + "/projects");
+    const tab = screen.getByRole("link", { name: /^Problems 5$/ });
+    await tab.click();
+    const title = screen.getByRole("button", { name: /^The API guide/ });
+    const search = screen.getByRole("searchbox", { name: "Search problems" });
+    const status = screen.getByRole("combobox", { name: "Status" });
+    await screen
+      .getByRole("combobox", { name: "Project", exact: true })
+      .selectOption({ label: "Lilypad" });
+    await search.fill("config/staging");
+    await expect(screen.getByText("1 problem", { exact: true })).toBeVisible();
+    await title.click();
+    await expect(screen.getByText(/Use the address in config\/staging/)).toBeVisible();
+    await screen.getByRole("button", { name: /^Mark fixed: The API guide/ }).click();
+    await expect(screen.getByRole("link", { name: /^Problems 4$/ })).toBeVisible();
+    await expect(title).toBeHidden();
+    await status.selectOption("fixed");
+    await title.click();
+    await screen.getByRole("button", { name: /^Reopen: The API guide/ }).click();
+    await expect(tab).toBeVisible();
+    await search.fill("");
+    await status.selectOption("dismissed");
+    await expect(screen.getByRole("button", { name: /^The first type check/ })).toBeVisible();
+    await status.selectOption("open");
+    await title.click();
+    await screen.getByRole("button", { name: "Merge into…" }).click();
+    await screen.getByRole("searchbox", { name: "Search open problems" }).fill("shop");
+    await screen.getByRole("radio", { name: /^The staging shop/ }).click();
+    await screen.getByRole("button", { name: "Merge problems" }).click();
+    await expect(title).toBeHidden();
+    await screen.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(title).toBeVisible();
+  } finally {
+    await hub.close();
+  }
+});
