@@ -22,6 +22,7 @@ import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardAddresses } from "./dashboard/dashboardAddresses.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { ActionsUsageReader } from "./github/actionsUsage.ts";
 import { GithubBilling } from "./github/githubBilling.ts";
 import { GithubJobs } from "./github/githubJobs.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
@@ -108,6 +109,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 );
 
 const Requests = Layer.mergeAll(
+  ActionsUsageReader.layer,
   HistoryIngest.layer,
   TranscriptReplacer.layer,
   SessionDescriber.layer,

@@ -1,7 +1,8 @@
-import { DateTime, Effect, Schema, Stream, Struct } from "effect";
+import { DateTime, Effect, Equal, Schema, Stream, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -13,25 +14,33 @@ import { pageLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { projectIcon } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { SaveState } from "#/ui/SaveState.ts";
+import { Switch } from "#/ui/TextField.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
 import { PullRequestPage, PullRequestQuery } from "@fleetfrog/protocol/dashboard/pullRequests";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultLocalWorkView } from "@fleetfrog/protocol/domain/preferences";
+import { defaultPullRequestsView, PullRequestsView } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { GithubIdentity } from "../../account/GithubIdentity.ts";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
-import { toolClass } from "../../overview/overviewMenus.ts";
+import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
+import { DisplayOptions, menuRow, toolClass } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
+import { editView, preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
+import { SavePreference, saveView } from "../../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
-import { pullRequestRows } from "./pullRequestRows.ts";
+import { columns, pullRequestRows } from "./pullRequestRows.ts";
+import { TransferredRepository } from "./TransferredRepository.ts";
 
 export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   "web/LivePullRequests",
@@ -77,6 +86,10 @@ const Message = UiSchema.TaggedEnum({
   ChoseMachine: { machine: Schema.NullOr(MachineId) },
   ChoseProject: { project: Schema.NullOr(Schema.String) },
   ClearedFilters: {},
+  Resized: PhoneView.fields,
+  ChangedView: { view: PullRequestsView },
+  Saved: { state: SaveState },
+  ToggledView: { draft: viewDraft(PullRequestsView) },
 });
 
 export const PullRequestsPage = Html.component({
@@ -85,7 +98,12 @@ export const PullRequestsPage = Html.component({
     route: AppRoute.subset(["PullRequests"]),
     owner: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ linking: Schema.Boolean }),
+  model: Schema.Struct({
+    ...PhoneView.fields,
+    linking: Schema.Boolean,
+    viewing: viewDraft(PullRequestsView),
+  }),
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   queries: {
     hub: fleetQuery,
@@ -136,14 +154,37 @@ export const PullRequestsPage = Html.component({
   },
 })
   .make({
-    init: () => ({ linking: false }),
+    init: () => ({ phone: false, details: false, linking: false, viewing: null }),
     subscriptions: ({ props, queries }) => [
+      watchPhoneView("pullRequests", Message.Resized),
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
         Router.unsettled,
       HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
+      Resized: ($, { phone, details }) => $.evolve({ phone, details }),
+      ChangedView: ($, { view }) => {
+        const details = $.model.viewing?.details ?? $.model.details;
+
+        const saved =
+          AsyncResult.getOrElse($.queries.preferences, () => null)?.pullRequests ??
+          defaultPullRequestsView;
+
+        const next = $.evolve({ viewing: null, details }).run(
+          ...rememberDetails("pullRequests", { current: $.model.details, details }),
+        );
+
+        return Equal.equals(view, saved)
+          ? next
+          : next.run(
+              Command.map(saveView($.queries.preferences, "pullRequests", view), (state) =>
+                Message.Saved({ state }),
+              ),
+            );
+      },
+      Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("pull-requests", state)),
+      ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       Linking: ($, { pending }) => $.evolve({ linking: pending }),
       Identified: ($) => {
         if (!$.model.linking) {
@@ -207,13 +248,18 @@ export const PullRequestsPage = Html.component({
           }).pipe(Command.asNoop),
         ),
     },
-    view: (h) => {
+    view: (h, { viewing, phone, details }) => {
       const { search } = h.props.route;
       const { work, hub, session, preferences, projects } = h.queries;
 
-      const view = AsyncResult.isSuccess(preferences)
-        ? preferences.value.localWork
-        : defaultLocalWorkView;
+      const view =
+        preview(viewing) ??
+        (AsyncResult.isSuccess(preferences)
+          ? preferences.value.pullRequests
+          : defaultPullRequestsView);
+
+      const current = viewing?.view ?? view;
+      const changeView = (next: PullRequestsView) => Message.ChangedView({ view: next });
 
       const fleet = currentFleet(hub);
 
@@ -254,7 +300,13 @@ export const PullRequestsPage = Html.component({
       const link = (number: number) =>
         AppRoute.PullRequests.href({ search: { ...search, page: number } });
 
-      const warning = page && (!page.connected || page.limited || page.failed || page.unavailable);
+      const transfers = page?.transferred?.map((path) =>
+        TransferredRepository(h, { key: path, props: { path } }),
+      );
+
+      const warning =
+        page &&
+        (!page.connected || page.limited || page.failed || page.unavailable || transfers?.length);
 
       const pending = page?.failed ? 0 : (page?.pending ?? 0);
 
@@ -358,6 +410,29 @@ export const PullRequestsPage = Html.component({
                   }),
                 )
                 .children(search.all ? "Just yours" : `All open (${page.total})`),
+            RowHeightButtons(h, view, changeView),
+            DisplayOptions(h, {
+              draft: viewing,
+              ...(phone && { phoneDetails: details }),
+              view,
+              defaultView: defaultPullRequestsView,
+              columns,
+              onDraft: (draft) => Message.ToggledView({ draft }),
+              onApply: changeView,
+              grouping: [
+                h.div.class(menuRow).children(
+                  h.span.attr("aria-hidden", "true").children("Group by repo"),
+                  Switch(h, {
+                    label: "Group by repo",
+                    checked: current.groupByRepo,
+                    onToggle: (groupByRepo) =>
+                      Message.ToggledView({
+                        draft: editView(viewing, { ...current, groupByRepo }),
+                      }),
+                  }),
+                ),
+              ],
+            }),
           ],
         }),
         missingGroup &&
@@ -387,6 +462,16 @@ export const PullRequestsPage = Html.component({
             h.div
               .class("space-y-1 rounded-md bg-changes-soft px-3 py-2 text-sm text-changes")
               .children(
+                transfers && transfers.length > 1
+                  ? h.details.children(
+                      h.summary
+                        .class("cursor-pointer py-1 underline")
+                        .children(
+                          `${transfers.length} repos changed owners. Update their remotes to see pull requests`,
+                        ),
+                      h.div.class("ps-3").children(transfers),
+                    )
+                  : transfers,
                 !page.connected &&
                   h.p.children(
                     "Only pull requests reported by machines are available. ",
@@ -444,11 +529,16 @@ export const PullRequestsPage = Html.component({
                   ? "Review requests without a local branch stay visible."
                   : "Requests without a local branch stay visible.",
               ),
+          readings,
           page.rows.length
-            ? pullRequestRows(h, page, machines, view.compact ? "compact" : "regular", readings)
+            ? pullRequestRows(h, page, machines, view, {
+                snapshot,
+                simple: phone && !(viewing?.details ?? details),
+                count,
+              })
             : h.div
                 .class("flex flex-col items-center gap-2 py-16 text-center text-sm text-ink-muted")
-                .children(count > 0 ? "This page is empty." : noResults, readings),
+                .children(count > 0 ? "This page is empty." : noResults),
           (index > 0 || count > localWorkPageSize) &&
             h.nav
               .attr("aria-label", "Results")
@@ -470,4 +560,4 @@ export const PullRequestsPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide([LivePullRequests.layer, LiveProjects.layer]));
+  .pipe(Component.provide([LivePullRequests.layer, LiveProjects.layer, SavePreference.layer]));

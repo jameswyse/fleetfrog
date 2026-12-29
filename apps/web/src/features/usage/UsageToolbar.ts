@@ -13,6 +13,7 @@ import { toolClass } from "../overview/overviewMenus.ts";
 import { editView, ViewDialog, type ViewDraft } from "../overview/ViewDialog.ts";
 import { groupingLabels, extraColumns } from "./usageLabels.ts";
 
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
@@ -127,6 +128,7 @@ function viewOptions<M>(h: Html.H<M>, by: UsageGrouping, view: ViewOptions<M>) {
 export function UsageToolbar<M>(
   h: Html.H<M>,
   options: {
+    readonly navigation: View.Content<M> | undefined;
     readonly summary: string | null;
     readonly outdated: boolean;
     readonly period: PageFilter<M, DatesField>;
@@ -144,6 +146,7 @@ export function UsageToolbar<M>(
 
   const toolbar = FilterBar(h, {
     key: "toolbar",
+    ...(options.navigation && { navigation: options.navigation }),
     shown: true,
     status: { text: summary, hint: null, note: null, searching: false, outdated },
     period,

@@ -96,6 +96,12 @@ test("a client gets only project reading unless the person ticks more", () => {
   assert(scene.query(Locator.text("client.example.test")));
   assert(scene.query(Locator.text(admin.email)));
   assert.equal(HtmlLocator.checked(scene.get(history)), false);
+  assert(scene.query(Locator.text("The client can also refresh your plan limits.")));
+  assert(
+    scene.query(
+      Locator.text("FleetFrog deletes them after 30 days. Earlier deletion needs your approval."),
+    ),
+  );
   assert.equal(HtmlLocator.checked(scene.get(settings)), false);
   assert.equal(HtmlLocator.checked(scene.get(editing)), false);
   scene.click(button("Allow access")).expectExact(approval("read", false));

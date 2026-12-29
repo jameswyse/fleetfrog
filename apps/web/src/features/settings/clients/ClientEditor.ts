@@ -269,7 +269,7 @@ function sessionChoice(h: H, { historyRead, scope }: Model) {
       .class("-mt-1.5 ps-8 text-ink-muted")
       .children(
         scope === "all"
-          ? "Includes prompts, tool results, usage, and your plan limits, credits and spending."
+          ? "Includes prompts, tool results, usage, and your plan limits, credits and spending. The client can also refresh your plan limits."
           : "Includes prompts, tool results and usage.",
       ),
   );
@@ -341,7 +341,7 @@ function form(
             ? h.p
                 .class("text-ink-muted")
                 .children(
-                  `Can edit all projects, including new ones, and read, save and archive items across the whole Library. Can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
+                  `Can edit all projects, including new ones, and read, save and archive Library items. It can move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. It can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
                 )
             : projectChoices(h, { model, data, client }),
           client

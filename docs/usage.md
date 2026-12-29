@@ -1,12 +1,10 @@
 # Usage
 
-Usage shows what your coding agents have used, from the [sessions](sessions.md) FleetFrog has collected.
+Usage estimates coding agent costs from your [sessions](sessions.md). Admins with [GitHub billing access](repos.md#show-pull-requests-from-github) can also check [GitHub Actions](#github-actions) separately.
 
-## Cost
+## Coding agents
 
-The cost here is an estimate of what the same work would cost through each provider's API, in US dollars. If you pay for a subscription, it isn't what you're charged.
-
-[Fleet](fleet.md#see-cloud-sandboxes) shows GitHub Actions costs separately. It estimates running jobs by rounding each job up to a whole minute, before any included minutes. Changing a runner price in **Settings › Prices** affects estimates only.
+The estimate uses each provider's API prices in US dollars. If you pay for a subscription, it isn't what you're charged.
 
 Group by **Type** to see what input, cache reads, cache writes and output cost. Output includes reasoning. **Speed** groups fast and ultrafast responses together. **Extra for fast** is how much less the same tokens would have cost at standard speed. It's already in the total. A session can appear in several rows.
 
@@ -36,3 +34,11 @@ An admin can set a price for a model FleetFrog doesn't know, such as one you hos
 Claude deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
 
 To see how much of a plan you have left, open [Limits](limits.md).
+
+## GitHub Actions
+
+Choose **GitHub Actions** to check runner costs across the GitHub accounts the hub can read. Days start at midnight UTC. Open a repo to see the runner types and sizes GitHub reports.
+
+GitHub reports one count of minutes per runner. **Cost** is what you pay in US dollars. **Before discounts** shows the full price. **Discounts** includes the value of your included minutes. GitHub can take time to report usage, so the hub checks recent days again when you open them.
+
+[Fleet](fleet.md#see-cloud-sandboxes) includes Actions storage in the monthly bill. It estimates jobs still running by rounding each job up to a whole minute before any included minutes. Changing a runner price in **Settings › Prices** affects estimates only.

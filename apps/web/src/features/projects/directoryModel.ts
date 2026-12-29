@@ -174,13 +174,13 @@ export function isEditorPage(page: Page): page is EditorPage {
 }
 
 export const action =
-  "min-h-9 rounded-md px-2.5 font-medium text-accent-text hover:bg-accent-soft disabled:opacity-60 inline-flex items-center justify-center gap-1.5";
+  "min-h-9 max-md:min-h-11 rounded-md px-2.5 font-medium text-accent-text hover:bg-accent-soft disabled:opacity-60 inline-flex items-center justify-center gap-1.5";
 
 export const subtle =
-  "inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-accent-soft hover:text-accent-text disabled:opacity-50";
+  "inline-flex min-h-9 max-md:min-h-11 min-w-9 max-md:min-w-11 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-accent-soft hover:text-accent-text disabled:opacity-50";
 
 export const primary =
-  "inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-accent px-3 font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-60 aria-disabled:opacity-60";
+  "inline-flex min-h-9 max-md:min-h-11 items-center justify-center gap-2 rounded-md bg-accent px-3 font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-60 aria-disabled:opacity-60";
 
 export const input =
-  "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-sm";
+  "mt-1 block min-h-9 max-md:min-h-11 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-sm";

@@ -23,6 +23,46 @@ const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 
 const report = { "report.md": "# Lid report\n\nThe orchard lid fits.\n" };
 const list = { sort: newest };
 
+test(
+  "storage and missing files need all projects, and hub totals need admin settings access",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, save, owner, rpc, project, grant } = yield* librarySetup;
+      const limited = yield* grant(owner, "read", [project]);
+      yield* save({ "notes.md": "abc" });
+      assert.equal(
+        (yield* Effect.flip(limited.client("LibrarySpace", { all: false })))._tag,
+        "Denied",
+      );
+      assert.equal((yield* Effect.flip(limited.client("MissingLibraryFiles", {})))._tag, "Denied");
+      assert.match(yield* reader.client("LibrarySpace", { all: false }), {
+        used: 3,
+        storageAllowanceBytes: null,
+      });
+      assert.equal(
+        (yield* Effect.flip(reader.client("LibrarySpace", { all: true })))._tag,
+        "Denied",
+      );
+      assert.equal(
+        (yield* rpc(owner, {
+          _tag: "Update",
+          id: reader.id,
+          revision: 2,
+          label: "Workshop",
+          historyRead: false,
+          projects: "all",
+          settingsWrite: true,
+        })).outcome,
+        "Success",
+      );
+      assert.match(yield* reader.client("LibrarySpace", { all: true }), {
+        used: 3,
+        unavailable: null,
+      });
+    }),
+  ),
+);
+
 const filesIn = (folder: string) =>
   Effect.promise(async () => {
     const entries = await fs.readdir(folder, { recursive: true, withFileTypes: true });
@@ -293,7 +333,7 @@ test(
   "an interrupted save can be retried, and a damaged or undeclared file is refused",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, dashboard, start, put, project } = yield* librarySetup;
+      const { editor, dashboard, start, put, project, grant, owner } = yield* librarySetup;
       const contents = { "a.txt": "first file", "b.txt": "second file" };
       const input = newItem(contents);
       const { address, item } = yield* start(editor.client, input);
@@ -335,6 +375,11 @@ test(
       assert.equal((yield* put(byHand.address, "a.txt", "first file"))._tag, "Saved");
 
       const cancelled = yield* start(editor.client, newItem(contents));
+      const other = yield* grant(owner, "edit");
+      yield* other.client("CancelLibrarySave", { save: cancelled.save });
+      assert.match(yield* put(cancelled.address, "b.txt", contents["b.txt"]), {
+        waiting: ["a.txt"],
+      });
       yield* editor.client("CancelLibrarySave", { save: cancelled.save });
       assert.equal(
         (yield* put(cancelled.address, "a.txt", contents["a.txt"]))._tag,
@@ -819,14 +864,38 @@ test(
           (yield* Effect.flip(refused("StartLibrarySave", newItem(report))))._tag,
           "Denied",
         );
-        assert.equal((yield* Effect.flip(refused("LibraryTrash", {})))._tag, "Denied");
+
+        for (const change of [
+          "TrashFromLibrary",
+          "RestoreToLibrary",
+          "EraseFromLibrary",
+        ] as const) {
+          assert.equal(
+            (yield* Effect.flip(refused(change, { item: mine.item, version: null })))._tag,
+            "Denied",
+          );
+        }
       }
 
       const target = { item: mine.item, version: null };
 
-      for (const change of ["TrashFromLibrary", "RestoreToLibrary", "EraseFromLibrary"] as const) {
-        assert.equal((yield* Effect.flip(editor.client(change, target)))._tag, "Denied");
+      for (const { item } of [...hidden, mine]) {
+        yield* editor.client("TrashFromLibrary", { item, version: null });
       }
+
+      assert.match(yield* client("LibraryTrash", {}), [target]);
+      assert.equal((yield* reader.client("LibraryTrash", {})).length, 3);
+      assert.equal((yield* Effect.flip(editor.client("EraseFromLibrary", target)))._tag, "Denied");
+      yield* editor.client("RestoreToLibrary", target);
+      assert.deepEqual(yield* client("LibraryTrash", {}), []);
+      assert.equal((yield* client("LibraryItem", { item: mine.item })).item, mine.item);
+
+      const changed = (yield* recordedEntries(sql, ["Library"])).filter(
+        ({ event }) => event._tag === "LibraryTrashed" || event._tag === "LibraryRestored",
+      );
+
+      assert.equal(changed.length, 4);
+      assert(changed.every(({ by }) => by?.viaClient));
 
       const upload = yield* start(editor.client, newItem(report));
       yield* sql`delete from project_grants where id=${editor.id}`;
@@ -997,6 +1066,9 @@ test(
 
       const whole = { item, version: null };
       yield* dashboard("TrashFromLibrary", whole);
+      assert.match(yield* Effect.flip(dashboard("RestoreToLibrary", { item, version: 2 })), {
+        _tag: "LibraryItemMissing",
+      });
       assert.deepEqual((yield* reader.client("LibraryItems", list)).items, []);
       assert.equal(
         (yield* Effect.flip(reader.client("LibraryItem", { item })))._tag,
@@ -1058,6 +1130,7 @@ test(
       const refuse = Effect.fnUntraced(function* (reason: FilesUnavailable) {
         const unavailable = { _tag: "LibraryUnavailable", reason } as const;
         assert.match(yield* dashboard("LibraryStatus", {}), { unavailable: reason });
+        assert.match(yield* editor.client("LibrarySpace", { all: false }), { unavailable: reason });
         assert.match(
           yield* Effect.flip(editor.client("StartLibrarySave", newItem(report))),
           unavailable,
@@ -1102,7 +1175,7 @@ test(
   "starting again with empty storage lists every lost file and forgets unfinished saves",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep, sql } =
+      const { editor, save, start, put, libraryDirectory, libraryUpkeep, sql } =
         yield* librarySetup;
 
       const lost = yield* save(report);
@@ -1122,7 +1195,7 @@ test(
       const upload = yield* start(editor.client, newItem(report));
       yield* libraryUpkeep.sweep;
       assert.equal((yield* put(upload.address, "report.md", report["report.md"]))._tag, "Saved");
-      assert.match(yield* dashboard("MissingLibraryFiles", {}), [
+      assert.match(yield* editor.client("MissingLibraryFiles", {}), [
         { item: lost.item, paths: ["report.md"] },
       ]);
       assert.match(yield* start(editor.client, unfinished), { waiting: ["a.txt", "b.txt"] });

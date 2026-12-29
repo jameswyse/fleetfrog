@@ -241,3 +241,35 @@ test("[deterministic] Back restores the dates in an open Custom filter", async (
     await hub.close();
   }
 });
+
+test("[deterministic] Actions keeps the period separate from coding agent costs", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/usage?range=week`);
+    await screen.getByRole("link", { name: "GitHub Actions" }).click();
+    const chart = screen.getByRole("slider", { name: "Daily runner cost" });
+    await expect(chart).toHaveAttribute("max", "6");
+    await expect(screen.getByRole("region", { name: "Usage overview" })).toBeHidden();
+    await screen.getByText("orchard/dashboard", { exact: true }).click();
+    await expect(screen.getByText("macOS", { exact: true }).first()).toBeVisible();
+    await expect
+      .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"))
+      .toBe(0);
+    await screen.getByRole("button", { name: "Today" }).click();
+    await expect(chart).toHaveAttribute("max", "0");
+    await screen.getByRole("link", { name: "Coding agents" }).click();
+    await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(chart).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});

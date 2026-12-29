@@ -3,7 +3,12 @@ import { SecureRandom } from "effect/crypto";
 import { Command, UiSchema } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { ClosedAs, ProjectProblem, RecordTarget } from "@fleetfrog/protocol/projects";
+import {
+  ClosedAs,
+  ProjectProblem,
+  RecordTarget,
+  UpdateVersion,
+} from "@fleetfrog/protocol/projects";
 
 import { refused } from "./recordFields.ts";
 import { CountOpenProblems, ReadProblems, ReadRankedProblems, recordsOf } from "./recordQueries.ts";
@@ -16,7 +21,10 @@ export const Change = UiSchema.TaggedEnum({
     expectedOpenGroupSize: Schema.optionalKey(Schema.Int),
   },
   Separate: { duplicate: ProjectProblem.fields.problemId },
-  Delete: { merged: Schema.Array(ProjectProblem.fields.problemId) },
+  Delete: {
+    updates: Schema.Array(UpdateVersion),
+    merged: Schema.Array(ProjectProblem.fields.problemId),
+  },
 });
 type Change = typeof Change.Type;
 
@@ -82,8 +90,8 @@ export class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/ch
                 ),
               Reopen: ({ closing }) =>
                 client("DeleteRecord", { projectId, recordId: closing }).pipe(Effect.as(null)),
-              Delete: ({ merged }) =>
-                client("DeleteRecord", { projectId, recordId: problemId, merged }).pipe(
+              Delete: ({ merged, updates }) =>
+                client("DeleteRecord", { projectId, recordId: problemId, merged, updates }).pipe(
                   Effect.as(null),
                 ),
             });

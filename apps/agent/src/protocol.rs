@@ -1791,6 +1791,8 @@ pub struct MenuBarAlert {
 pub struct MenuBarReset {
     pub id: String,
     pub tool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_number: Option<usize>,
     pub kind: String,
     pub limits: Vec<String>,
     pub every_limit: bool,

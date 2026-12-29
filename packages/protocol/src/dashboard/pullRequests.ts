@@ -2,9 +2,10 @@ import { Schema } from "effect";
 
 import { PullRequest } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
+import { GithubPath } from "../domain/github.ts";
 import { MachineId } from "../domain/machine.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
-import { LocalWorkQuery } from "./localWork.ts";
+import { FolderSession, LocalWorkQuery } from "./localWork.ts";
 
 export const PullRequestQuery = Schema.Struct({
   ...LocalWorkQuery.fields,
@@ -24,8 +25,24 @@ export const PullRequestCopy = Schema.Struct({
   matches: Schema.NullOr(Schema.Boolean),
   online: Schema.Boolean,
   scannedAt: Schema.DateTimeUtc,
+  lastSession: Schema.optionalKey(FolderSession),
 });
 export type PullRequestCopy = typeof PullRequestCopy.Type;
+
+export const PullRequestStatus = Schema.Literals([
+  "draft",
+  "conflicts",
+  "changes-requested",
+  "your-review",
+  "awaiting-review",
+  "behind",
+  "blocked",
+  "ready",
+  "approved",
+  "open",
+  "unknown",
+]);
+export type PullRequestStatus = typeof PullRequestStatus.Type;
 
 export const PullRequestRow = Schema.Struct({
   ...PullRequest.fields,
@@ -34,6 +51,13 @@ export const PullRequestRow = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   section: Schema.Literals(["review", "opened", "other"]),
   checks: Schema.NullOr(Schema.String),
+  status: PullRequestStatus,
+  reviewDecision: Schema.NullOr(Schema.String),
+  mergeStateStatus: Schema.NullOr(Schema.String),
+  additions: Schema.NullOr(Count),
+  deletions: Schema.NullOr(Count),
+  createdAt: Schema.NullOr(Schema.DateTimeUtc),
+  updatedAt: Schema.NullOr(Schema.DateTimeUtc),
   readAt: Schema.DateTimeUtc,
   stale: Schema.Boolean,
   copies: Schema.Array(PullRequestCopy),
@@ -42,6 +66,7 @@ export type PullRequestRow = typeof PullRequestRow.Type;
 
 export const PullRequestPage = Schema.Struct({
   rows: Schema.Array(PullRequestRow),
+  transferred: Schema.optionalKey(Schema.Array(GithubPath)),
   total: Count,
   personal: Count,
   identified: Schema.Boolean,

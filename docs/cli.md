@@ -38,15 +38,43 @@ fleetfrog library search 'bed drawing'
 
 Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles, descriptions and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
 
+The list includes the latest update on each problem. Use `--problem` to read every update on one problem. Post only information the next person or agent can act on. Skip progress logs. Use `problems report` if you hit the problem again.
+
+```sh
+fleetfrog problems update <problem-id> 'Try the fix in #41 on a fresh checkout.' --project <project>
+fleetfrog problems <project> --problem <problem-id> --json
+```
+
+Use the `updateId` and `version` from that list to correct or delete your own update.
+
+```sh
+fleetfrog problems edit-update <update-id> 'Try #42 instead.' --project <project> --version 1
+fleetfrog problems delete-update <update-id> --project <project> --version 2
+```
+
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
 `fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` to include alerts that have ended. It needs an admin's token that can change settings in all projects.
+
+Run `fleetfrog usage actions` for the last 30 days of [GitHub Actions runner costs](usage.md#github-actions). To choose the dates, add `--from 2026-12-01 --to 2026-12-07`. Both UTC days count. The client needs an admin's **All projects** and **Allow changing settings** permissions.
+
+Run `fleetfrog machines` for total CPU cores, memory and disk space across the machines you can see. To exclude a guest whose host already counts, run `fleetfrog settings set machines --target studio include-in-fleet-stats=false`. This changes the totals for everyone.
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
 Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there. When a machine name could be ambiguous, FleetFrog includes its ID.
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
+
+## Sessions and Insights
+
+`fleetfrog sessions list --order active --active-from 2026-06-01` finds sessions active since that day. Use `--from` to filter by start date instead. Pass comma-separated IDs to `--projects` or `--machines`, or agent names to `--agents`. Use `--projects null` for unassigned sessions and `--started-by null` for top-level sessions. Add `--counts` for totals before project, machine, agent, parent and speaker filters. Counts may be unavailable during a search or when a filtered search matches individual words. With `--project` and `--text`, add `--last-command` to preview the last successful shell command for a matching prompt. Leave out `--said-by` and `--started-by` for this lookup.
+
+Run `fleetfrog sessions outline <session>` to find prompts, saves, copies and the source of a fork. Add `--view files` for edits or `--view totals` for time and cost by prompt and child session.
+
+Use `fleetfrog insights --section overview` to compare the last 30 days with the previous 30. Choose `tools` or `turns` for more detail, or `skills` for skill loads and sizes.
+
+`fleetfrog limits refresh` asks online machines for new readings. Check `fleetfrog limits` afterwards. Both need session access across all projects.
 
 ## Find Docker containers
 
@@ -80,6 +108,10 @@ fleetfrog settings set backups run-now=true
 ```
 
 Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf` and use the suggested command to open that file in the Library.
+
+Use `fleetfrog library trash <item>` to move an item to the Trash for 30 days. List it with `fleetfrog library trashed` and bring it back with `fleetfrog library restore <item> --trash`. For a single version, add `--version 2` to `trash` or use it in place of `--trash` with `restore`. Without either flag, `restore` brings back an archived item.
+
+`fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library. To stop an unfinished upload from this client, run `fleetfrog library cancel <save-id>`.
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 

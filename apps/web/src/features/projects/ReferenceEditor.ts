@@ -197,7 +197,7 @@ export const ReferenceEditor = Html.component({
             h.label.class("min-w-0").children(
               "Machine",
               Select(h, {
-                className: "mt-1",
+                className: "mt-1 max-md:[&_select]:min-h-11",
                 element: h.select
                   .attrs({ name: "machineId", required: "" })
                   .disabled(blocked)

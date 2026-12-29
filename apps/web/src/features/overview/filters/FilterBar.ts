@@ -484,7 +484,7 @@ const Bar = Html.component({
       ];
 
     const summary = info ? [result, ...info] : result;
-    const minimum = "min-w-[min(100%,9rem)]";
+    const minimum = "min-w-[min(100%,var(--filter-search-min,9rem))]";
 
     const lead = h.div
       .key("lead")

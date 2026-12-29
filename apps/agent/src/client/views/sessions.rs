@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const RESULT_LINES: usize = 3;
+const SEARCH_AGAIN: &str =
+    "Try two more short phrases, changing the verb or name. Stop after three in total.";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +26,7 @@ struct Session {
     project_name: Option<String>,
     machine_name: Option<String>,
     started_at: Option<Utc>,
+    active_at: Option<Utc>,
     #[serde(default)]
     incomplete: bool,
 }
@@ -59,16 +62,52 @@ fn unfinished(page: &mut Page, before: Option<&str>) {
 
 pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Sessions { sessions, before } = read(answer)?;
+    if let Some(counts) = answer.get("counts") {
+        if let Some(groups) = counts.as_array() {
+            page.title("Sessions by project, machine and agent");
+            for group in groups {
+                page.facts(
+                    2,
+                    &[
+                        &counted(group["sessions"].as_u64()?, "session", "sessions"),
+                        group["projectName"]
+                            .as_str()
+                            .or_else(|| group["project"].as_str())
+                            .unwrap_or("Unassigned"),
+                        group["machineName"]
+                            .as_str()
+                            .or_else(|| group["machine"].as_str())?,
+                        agent_name(group["tool"].as_str()?),
+                    ],
+                    None,
+                );
+            }
+            page.gap();
+        } else {
+            page.note("Counts aren't available for this search.");
+        }
+    }
+    if let Some(command) = answer.get("lastCommand") {
+        page.title("Last successful command (preview)");
+        page.prose(
+            2,
+            Tone::Plain,
+            &one_line(command["summary"].as_str()?),
+            None,
+        );
+        page.hint("See the full command at", command["link"].as_str()?);
+        page.gap();
+    }
     let Some(first) = sessions.first() else {
         if before.is_some() {
             unfinished(page, before.as_deref());
         } else if input.as_object().is_some_and(|input| !input.is_empty()) {
             page.title("No sessions match.");
-            page.note("--text looks in titles and opening messages.");
-            page.hint(
-                "Look through whole conversations with",
-                "fleetfrog sessions search <words>",
-            );
+            page.note(if input.get("text").is_some() {
+                SEARCH_AGAIN
+            } else {
+                "Try fewer filters."
+            });
         } else {
             page.title("No sessions yet.");
             page.note("FleetFrog collects them from each machine that sends its sessions.");
@@ -77,11 +116,16 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return Some(());
     };
     for session in &sessions {
+        let date = if input["order"] == "active" {
+            session.active_at
+        } else {
+            session.started_at
+        };
         page.line(0, &[cell(title(&session.title)).strong()]);
         page.facts(
             2,
             &[
-                &when(page, session.started_at),
+                &when(page, date),
                 session.project_name.as_deref().unwrap_or_default(),
                 agent_name(&session.tool),
                 session.machine_name.as_deref().unwrap_or_default(),
@@ -106,7 +150,7 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             return Some(());
         }
         page.title("No conversation mentions that.");
-        page.note("Try fewer or different words, or leave out filters.");
+        page.note(SEARCH_AGAIN);
         return Some(());
     };
     let text = typed(input, "text");

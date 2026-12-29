@@ -20,6 +20,9 @@ export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts"
 export {
   ClosedAs,
   OpenProblems,
+  PostProblemUpdate,
+  UpdateTarget,
+  UpdateVersion,
   ProblemClosing,
   ProblemMerge,
   problemLimits,
@@ -29,6 +32,7 @@ export {
   ProblemReport,
   ProblemQuery,
   ProblemSort,
+  ProblemUpdate,
   ProjectProblem,
   RankedProblems,
 } from "./projectProblem.ts";
