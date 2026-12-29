@@ -199,7 +199,7 @@ export function machineRow<M>(
     compact,
     identity: h.span
       .class(stackedNameCell + (marksStatus ? "col-span-6" : "col-span-4"))
-      .children(machineIdentity(h, identity, { compact, marksStatus })),
+      .children(machineIdentity(h, identity, { compact, marksStatus, row: true })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

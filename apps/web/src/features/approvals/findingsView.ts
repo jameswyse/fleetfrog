@@ -3,7 +3,9 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
 import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
@@ -15,6 +17,8 @@ import { settingDetails } from "./settingDetails.ts";
 import type { View } from "effect/ui";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
+
+import type { Snapshot } from "../projects/directoryModel.ts";
 
 type Findings<Tag extends ApprovalFindings["_tag"]> = Extract<ApprovalFindings, { _tag: Tag }>;
 type Child<M, R = never> = View.Children<M, R>[number];
@@ -292,6 +296,7 @@ export function whereItIs<M>(
   findings: ApprovalFindings,
   name: string,
   phase: Phase,
+  { machines, projects }: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = (href: string, label: Child<M>) =>
     phase === "Waiting"
@@ -331,7 +336,10 @@ export function whereItIs<M>(
                 ? { tab: "problems", problem: findings.recordId }
                 : { tab: "records", record: findings.recordId },
           }),
-          findings.project,
+          ProjectLabel(h, findings.projectId, {
+            name: findings.project,
+            icon: projectIcon(projects, findings.projectId),
+          }),
         ),
       ],
       ["Recorded", dateAndTime.format(new Date(findings.recordedAt))],
@@ -340,7 +348,16 @@ export function whereItIs<M>(
 
   if (findings._tag === "DeleteProject") {
     return [
-      ["Project", link(AppRoute.Project.href({ params: { projectId: findings.projectId } }), name)],
+      [
+        "Project",
+        link(
+          AppRoute.Project.href({ params: { projectId: findings.projectId } }),
+          ProjectLabel(h, findings.projectId, {
+            name,
+            icon: projectIcon(projects, findings.projectId),
+          }),
+        ),
+      ],
       ["Library items kept", findings.items.toLocaleString()],
     ];
   }
@@ -372,11 +389,11 @@ export function whereItIs<M>(
   }
 
   if (findings._tag === "EmptyTrash") {
-    const machines = [...new Set(findings.items.map(({ machine }) => machine))];
+    const names = [...new Set(findings.items.map(({ machine }) => machine))];
     const size = findings.items.reduce((total, { sizeBytes }) => total + (sizeBytes ?? 0), 0);
 
     return [
-      [machines.length === 1 ? "Machine" : "Machines", machines.join(", ")],
+      [names.length === 1 ? "Machine" : "Machines", names.join(", ")],
       ...(size > 0 ? [["Size", formatBytes(size)] as const] : []),
     ];
   }
@@ -392,7 +409,10 @@ export function whereItIs<M>(
   const { machine, path } = findings;
 
   const folder: ReadonlyArray<readonly [string, Child<M>]> = [
-    ["Machine", machine],
+    [
+      "Machine",
+      MachineLabel(h, { key: findings.machineId, id: findings.machineId, name: machine, machines }),
+    ],
     ["Folder", h.span.attr("translate", "no").class(code).children(path)],
   ];
 

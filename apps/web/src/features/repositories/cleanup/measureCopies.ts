@@ -4,6 +4,7 @@ import { Command } from "effect/ui";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -279,7 +280,9 @@ export function scanStatus<M>(
       .key(machineId)
       .class("flex flex-wrap items-center gap-x-3 text-sm")
       .children(
-        h.span.class("font-medium").children(name),
+        h.span
+          .class("font-medium")
+          .children(machine ? MachineLabel(h, { key: machineId, machine }) : name),
         !result && Spinner(h),
         h.span
           .class("tabular-nums", problem || incomplete ? "text-changes" : "text-ink-muted")

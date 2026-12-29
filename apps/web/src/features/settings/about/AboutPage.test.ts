@@ -122,14 +122,14 @@ test(
 );
 
 test(
-  "the frog finishes its hop before it can hop again",
+  "the frog hops on arrival and a press replays the hop once",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openAbout("user");
       const frog = HtmlLocator.role("button", { name: "Make the frog hop" });
       const hopping = () => play.root.query(Locator.className("hop"));
 
-      assert.equal(hopping(), undefined);
+      assert(play.root.query(Locator.className("hop-on-arrival")));
       yield* play.click(frog);
       const firstHop = hopping();
       assert(firstHop);

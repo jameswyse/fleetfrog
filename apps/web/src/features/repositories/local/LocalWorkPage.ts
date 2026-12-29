@@ -13,8 +13,10 @@ import { isAdmin } from "#/rpc/viewerRole.ts";
 import { changedMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
+import { projectIcon } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -42,6 +44,8 @@ import { EditGrid, GridEdit, layoutFailure } from "../gridLayout.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { columns, localWorkRows } from "./localWorkRows.ts";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 export class LiveLocalWork extends Query.StreamService<LiveLocalWork>()("web/LiveLocalWork", {
   args: { owner: Schema.NullOr(Schema.String), input: LocalWorkQuery },
@@ -104,21 +108,23 @@ const reasons = {
   stale: "Scan overdue",
 };
 
-function warnings<M>(h: Html.H<M>, page: WorkPage, names: ReadonlyMap<string, string>) {
-  const details = page.warnings.map(({ machine, reason, readAt }) =>
-    h.span
-      .key(machine)
+function warnings<M>(h: Html.H<M>, page: WorkPage, machines: ReadonlyMap<string, Machine>) {
+  const details = page.warnings.map(({ machine: id, reason, readAt }) => {
+    const machine = machines.get(id);
+
+    return h.span
+      .key(id)
       .class("block truncate")
       .children(
-        names.get(machine) ?? "Unknown machine",
+        machine ? MachineLabel(h, { key: id, machine }) : "Unknown machine",
         " · ",
         reasons[reason],
         " · ",
         readAt
-          ? ["Last status scan ", RelativeTime(h, { key: machine, props: { at: readAt } })]
+          ? ["Last status scan ", RelativeTime(h, { key: id, props: { at: readAt } })]
           : "Not read yet",
-      ),
-  );
+      );
+  });
 
   if (!details.length) {
     return null;
@@ -279,8 +285,9 @@ export const LocalWorkPage = Html.component({
       }
 
       const machines = fleet.machines.filter((m) => m.features.repositories);
-      const names = new Map(machines.map((machine) => [machine.id, machineLabel(machine)]));
-      const list = AsyncResult.getOrElse(projects, () => null)?.projects ?? [];
+      const byId = new Map(machines.map((machine) => [machine.id, machine]));
+      const snapshot = AsyncResult.getOrElse(projects, () => null);
+      const list = snapshot?.projects ?? [];
 
       const missingProject =
         search.project !== undefined && !list.some(({ projectId }) => projectId === search.project);
@@ -342,8 +349,13 @@ export const LocalWorkPage = Html.component({
             }),
             singleFilter({
               id: "machine",
+              picture: (id) => byId.get(id),
               active: search.machine,
-              label: (value) => names.get(value) ?? "Unknown machine",
+              label: (value) => {
+                const machine = byId.get(value);
+
+                return machine ? machineLabel(machine) : "Unknown machine";
+              },
               options: machines.map((machine) => ({
                 value: machine.id,
                 label: machineLabel(machine),
@@ -354,6 +366,7 @@ export const LocalWorkPage = Html.component({
             (h.props.owner !== null || missingProject) &&
               singleFilter({
                 id: "project",
+                picture: (id) => projectIcon(snapshot, id),
                 active: search.project,
                 label: (value) =>
                   list.find(({ projectId }) => projectId === value)?.name ?? "Unknown project",
@@ -392,10 +405,10 @@ export const LocalWorkPage = Html.component({
               )
           : result === null && pageLoadingMark(h, "Hub"),
         page && [
-          warnings(h, page, names),
+          warnings(h, page, byId),
           page.rows.length
             ? localWorkRows(h, page, {
-                names,
+                machines: byId,
                 view,
                 menu,
                 layout: AsyncResult.getOrElse(h.queries.layout, () => null),

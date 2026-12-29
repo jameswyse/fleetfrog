@@ -1,4 +1,5 @@
 import { AppRoute } from "#/app/routes.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { overviewCell, overviewRow } from "../../overview/OverviewTable.ts";
@@ -8,6 +9,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { PullRequestPage } from "@fleetfrog/protocol/dashboard/pullRequests";
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 const sections = { review: "Your review", opened: "Opened by you", other: "Other pull requests" };
 
@@ -29,6 +31,7 @@ function checkLabel(state: string | null) {
 export function pullRequestRows<M, R>(
   h: Html.H<M>,
   page: PullRequestPage,
+  machines: readonly Machine[],
   density: "compact" | "regular",
   readings: View.Content<M, R> | null | false,
 ) {
@@ -119,7 +122,7 @@ export function pullRequestRows<M, R>(
                       h.span
                         .attr("data-work-row", key)
                         .children(
-                          copy.name,
+                          MachineLabel(h, { key, id: copy.machine, machines, name: copy.name }),
                           copy.parked && " · Parked",
                           copy.awaitingScan && " · Awaiting scan",
                           !copy.online && " · Offline",

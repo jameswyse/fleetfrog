@@ -2,6 +2,7 @@ import { Option, Redacted, Schema } from "effect";
 
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { GithubPath } from "@fleetfrog/protocol/domain/github";
@@ -91,7 +92,13 @@ export function GithubMoves<M>(h: Html.H<M>, moves: GithubStatus["moves"], fleet
                       .class("text-ink-muted")
                       .attr("data-personal", "")
                       .children(
-                        !machine && machines.get(machineId),
+                        !machine &&
+                          MachineLabel(h, {
+                            key: id,
+                            id: machineId,
+                            name: machines.get(machineId) ?? "Unknown machine",
+                            machines: fleet?.machines ?? [],
+                          }),
                         " ",
                         h.code.class("text-xs").children(checkout.path),
                       ),
