@@ -18,7 +18,9 @@ import { machineInfo } from "../demo/demoWorld.ts";
 import { setup } from "../history/testHistory.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { readResets } from "./limitResets.ts";
-import { askForLimits, readLimits, recordLimits } from "./machineLimits.ts";
+import { askForLimits, readLimits, readPlanLimits, recordLimits } from "./machineLimits.ts";
+
+import type { PastReset } from "@fleetfrog/protocol/domain/limits";
 
 import type { OnlineMachines } from "./machineLimits.ts";
 
@@ -845,7 +847,7 @@ const resettingMachines = Effect.gen(function* () {
       Effect.provide(database),
     );
 
-  return { ...hub, weekly, resets };
+  return { ...hub, id, weekly, resets };
 });
 
 test(
@@ -1024,6 +1026,71 @@ test(
         ),
         [],
       );
+    }),
+  ),
+);
+
+test(
+  "an account lists its own resets from the last 90 days, one for all the limits that reset together",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, weekly, clock, database, auth, id } = yield* resettingMachines;
+      const day = 24 * 60;
+      const start = yield* DateTime.now.pipe(Effect.provideService(Clock.Clock, clock));
+
+      const both = (usedPercent: number, usedByFable: number, dueInMinutes: number) => {
+        const reading = weekly(usedPercent, dueInMinutes);
+        const [window] = reading.windows;
+        assert(window);
+
+        return {
+          ...reading,
+          windows: [window, { ...window, name: "Fable", usedPercent: usedByFable }],
+        };
+      };
+
+      const listed = Effect.gen(function* () {
+        const accounts = yield* readLimits(id, new Map());
+        const plans = yield* readPlanLimits({ owner: id, projects: "all" });
+        const pastResets = accounts.map((account) => account.pastResets);
+
+        assert.deepEqual<unknown>(
+          plans.map((plan) => plan.pastResets),
+          pastResets,
+        );
+
+        return pastResets;
+      }).pipe(
+        Effect.provideService(Clock.Clock, clock),
+        Effect.provideService(AuthSettingsStore, auth),
+        Effect.provide(database),
+      );
+
+      yield* report(first, [both(60, 80, 2000), weekly(5, 2000, { account: "b", home: "/b" })]);
+      yield* at(10);
+      yield* report(first, [both(0, 0, week + 5), weekly(6, 2000, { account: "b", home: "/b" })]);
+
+      const early: PastReset = {
+        kind: "early",
+        dueAt: DateTime.add(start, { minutes: 2000 }),
+        lastReadAt: start,
+        noticedAt: DateTime.add(start, { minutes: 10 }),
+        limits: [
+          { name: null, minutes: week, usedPercent: 60 },
+          { name: "Fable", minutes: week, usedPercent: 80 },
+        ],
+      };
+
+      const lists = yield* listed;
+      assert.equal(lists.length, 2);
+      assert.deepEqual(lists.flat(), [early]);
+
+      yield* at(89 * day);
+      yield* report(first, [both(1, 1, 90 * day)]);
+      assert.deepEqual((yield* listed).flat().at(-1), early);
+      yield* at(91 * day);
+      yield* report(first, [both(1, 1, 97 * day)]);
+      assert.notContains(JSON.stringify(yield* listed), '"kind":"early"');
     }),
   ),
 );

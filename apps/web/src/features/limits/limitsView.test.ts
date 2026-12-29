@@ -8,6 +8,7 @@ import {
   type AccountState,
   describeAvailableResets,
   describeBalance,
+  describePastReset,
   describeRunOut,
   describeReset,
   describeSpending,
@@ -15,7 +16,7 @@ import {
   tellApart,
 } from "./limitsView.ts";
 
-import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
+import type { AccountLimits, PastReset } from "@fleetfrog/protocol/domain/limits";
 
 const pond = MachineId.make("00000000-0000-4000-8000-000000000001");
 const kiln = MachineId.make("00000000-0000-4000-8000-000000000002");
@@ -28,6 +29,7 @@ function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]):
     plan: null,
     windows: [],
     readAt: DateTime.makeUnsafe(0),
+    pastResets: [],
     check: "ready",
     homes,
   };
@@ -188,4 +190,49 @@ test("accounts of one agent are told apart by folder without listing machines", 
   const twin = account("codex", { machine: kiln, home: "/kiln/.codex" });
 
   assert.equal(tellApart([personal, twin], () => "Pond")[0], "pond/.codex");
+});
+
+const weekly = { name: null, minutes: 7 * 24 * 60, usedPercent: 63 };
+
+const reset: PastReset = {
+  kind: "early",
+  dueAt: DateTime.makeUnsafe("2026-06-13T12:00:00Z"),
+  lastReadAt: DateTime.makeUnsafe("2026-06-10T11:00:00Z"),
+  noticedAt: DateTime.makeUnsafe("2026-06-10T12:00:00Z"),
+  limits: [weekly],
+};
+
+test("a past reset says how early it was only when the hub knows to within two hours", () => {
+  const timing = (fields: Partial<PastReset>) => describePastReset({ ...reset, ...fields }).timing;
+
+  assert.equal(timing({}), "3 days early");
+  assert.equal(timing({ dueAt: DateTime.makeUnsafe("2026-06-10T13:00:00Z") }), "1 hour early");
+  assert.equal(timing({ lastReadAt: DateTime.makeUnsafe("2026-06-10T09:00:00Z") }), "Early");
+  assert.equal(timing({ dueAt: null }), "Early");
+  assert.equal(timing({ kind: "saved" }), "Saved reset used");
+  assert.equal(timing({ kind: "scheduled" }), null);
+  assert.equal(timing({ kind: "unknown", dueAt: null }), null);
+});
+
+test("a past reset shows what was left of each limit, and names all but the plain weekly one", () => {
+  const { left } = describePastReset({
+    ...reset,
+    limits: [
+      weekly,
+      { ...weekly, name: "Fable", usedPercent: 99.6 },
+      { name: null, minutes: 300, usedPercent: 100 },
+    ],
+  });
+
+  assert.deepEqual(left, ["37% left", "Fable <1%", "5 hours 0%"]);
+});
+
+test("a past reset is dated when it was due, or across the days it may have happened", () => {
+  const dated = (fields: Partial<PastReset>) => describePastReset({ ...reset, ...fields }).day;
+  const lastReadAt = DateTime.makeUnsafe("2026-06-07T12:00:00Z");
+  const dueAt = DateTime.makeUnsafe("2026-06-08T12:00:00Z");
+
+  assert.match(dated({}), /10/);
+  assert.match(dated({ kind: "scheduled", dueAt, lastReadAt }), /^\D*8\D*$/);
+  assert.match(dated({ lastReadAt }), /7.*10/);
 });

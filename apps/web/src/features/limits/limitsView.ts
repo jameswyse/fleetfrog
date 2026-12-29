@@ -3,6 +3,7 @@ import { Array, DateTime, Order, Schema } from "effect";
 import { agentNames } from "#/ui/agentNames.ts";
 import { plural } from "#/ui/plural.ts";
 import { isOldReading } from "@fleetfrog/protocol/domain/limits";
+import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
 import type {
   AccountLimits,
@@ -11,6 +12,7 @@ import type {
   LimitSpending,
   LimitsCheck,
   LimitWindow,
+  PastReset,
 } from "@fleetfrog/protocol/domain/limits";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -73,6 +75,56 @@ export function describeReset({ resetsAt }: LimitWindow, now: number) {
     .join(" ");
 
   return { over: false, text: `Resets in ${duration}` };
+}
+
+export function describeLeft({ usedPercent }: Pick<LimitWindow, "usedPercent">) {
+  const left = Math.max(0, 100 - usedPercent);
+
+  return { left, text: left > 0 && left < 1 ? "<1%" : `${Math.floor(left)}%` };
+}
+
+const resetDayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+
+const longestExactGapMillis = 2 * hourMillis;
+
+function describeEarly({ dueAt, lastReadAt, noticedAt }: PastReset) {
+  const noticed = DateTime.toEpochMillis(noticedAt);
+  const early = dueAt === null ? 0 : DateTime.toEpochMillis(dueAt) - noticed;
+
+  if (early <= 0 || noticed - DateTime.toEpochMillis(lastReadAt) > longestExactGapMillis) {
+    return "Early";
+  }
+
+  const { millis, unit } = [
+    { millis: dayMillis, unit: "day" },
+    { millis: hourMillis, unit: "hour" },
+  ].find((size) => early >= size.millis) ?? { millis: minuteMillis, unit: "minute" };
+
+  return `${plural(Math.round(early / millis), unit)} early`;
+}
+
+export function describePastReset(reset: PastReset) {
+  const { kind, dueAt, lastReadAt, noticedAt, limits } = reset;
+
+  const happened =
+    kind === "scheduled" && dueAt !== null
+      ? resetDayFormat.format(DateTime.toDate(dueAt))
+      : resetDayFormat.formatRange(DateTime.toDate(lastReadAt), DateTime.toDate(noticedAt));
+
+  const timing =
+    kind === "early" ? describeEarly(reset) : kind === "saved" ? "Saved reset used" : null;
+
+  const left = limits.map((limit, index) => {
+    const name = limit.minutes === 7 * day ? limit.name : limitWindowName(limit);
+
+    return [name, describeLeft(limit).text, index === 0 && "left"].filter(Boolean).join(" ");
+  });
+
+  return { day: happened, timing, left };
 }
 
 const estimates = [

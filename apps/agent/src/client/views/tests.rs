@@ -2025,3 +2025,50 @@ fn a_disk_is_nearly_full_only_when_little_is_free_or_almost_none_is_left() {
     assert!(nearly_full(4e12, 99e9));
     assert!(nearly_full(20e12, 600e9));
 }
+
+#[test]
+fn limits_list_the_latest_past_resets_and_how_early_they_came() {
+    let reset = |kind: &str, last_read_at: &str, due_at: Value| {
+        json!({
+            "kind": kind, "dueAt": due_at, "lastReadAt": last_read_at,
+            "noticedAt": "2026-06-07T12:00:00Z",
+            "limits": [
+                {"name": "Week", "minutes": 10080, "usedPercent": 63},
+                {"name": "Week, Fable", "minutes": 10080, "usedPercent": 88.4},
+            ],
+        })
+    };
+    let due = json!("2026-06-10T14:00:00Z");
+    let shown = at(
+        100,
+        "limits-show",
+        &json!({"accounts": [{
+            "tool": "claude-code", "plan": "Max", "windows": [], "ageSeconds": 1,
+            "accountNumber": 1, "readAt": "2026-06-10T01:00:00Z",
+            "pastResets": [
+                reset("early", "2026-06-07T11:00:00Z", due.clone()),
+                reset("early", "2026-06-06T12:00:00Z", due.clone()),
+                reset("saved", "2026-06-07T11:00:00Z", due.clone()),
+                reset("scheduled", "2026-06-07T11:00:00Z", due.clone()),
+                reset("unknown", "2026-06-07T11:00:00Z", Value::Null),
+                reset("saved", "2026-06-07T11:00:00Z", due),
+            ],
+        }]}),
+        json!({}),
+    );
+    let rows: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.contains("reset 2d ago"))
+        .collect();
+    assert_eq!(rows.len(), 5, "{shown}");
+    for (row, end) in rows.iter().zip([
+        "  3d 2h early",
+        "  early",
+        "  saved reset used",
+        "Week 63% · Week, Fable 88% used",
+        "Week 63% · Week, Fable 88% used",
+    ]) {
+        assert!(row.trim_end().ends_with(end), "{shown}");
+        assert!(row.contains("Week 63% · Week, Fable 88% used"), "{shown}");
+    }
+}

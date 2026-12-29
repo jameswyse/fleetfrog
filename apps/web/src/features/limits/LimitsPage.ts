@@ -27,6 +27,7 @@ import {
   readingStatus,
   tellApart,
 } from "./limitsView.ts";
+import { PastResets } from "./PastResets.ts";
 import { readLimitsAgain, ReadLimits, RefreshLimits } from "./readLimits.ts";
 
 const Refresh = UiSchema.TaggedEnum({
@@ -38,6 +39,7 @@ const Refresh = UiSchema.TaggedEnum({
 
 const Message = UiSchema.TaggedEnum({
   ChangedDetails: { key: Schema.String, open: Schema.Boolean },
+  ToggledResets: {},
   Refreshed: {},
   Asked: { asked: Schema.Boolean },
   Received: { limits: Schema.Array(AccountLimits) },
@@ -63,6 +65,7 @@ export const LimitsView = Html.component({
   model: Schema.Struct({
     refresh: Refresh,
     accounts: Schema.Array(AccountState),
+    showsAllResets: Schema.Boolean,
   }),
   message: Message,
   queries: {
@@ -87,7 +90,7 @@ export const LimitsView = Html.component({
   },
 })
   .make({
-    init: () => ({ refresh: Refresh.Idle(), accounts: [] }),
+    init: () => ({ refresh: Refresh.Idle(), accounts: [], showsAllResets: false }),
     update: {
       ChangedDetails: ($, { key, open }) =>
         $.evolve({
@@ -95,6 +98,7 @@ export const LimitsView = Html.component({
             state.key === key ? { ...state, open } : state,
           ),
         }),
+      ToggledResets: ($) => $.evolve({ showsAllResets: !$.model.showsAllResets }),
       Refreshed: ($) =>
         $.evolve({
           refresh: Refresh.Running(),
@@ -119,7 +123,7 @@ export const LimitsView = Html.component({
         $.model.refresh._tag === "Running" ? $.evolve({ refresh: Refresh.Failed() }) : $.model,
       Retried: ($) => $.run(readLimitsAgain.make({})),
     },
-    view: (h, { refresh, accounts: previous }) => {
+    view: (h, { refresh, accounts: previous, showsAllResets }) => {
       const { now, projects, fleet } = h.queries;
       const limits = loadedValue(h.queries.limits);
 
@@ -256,6 +260,7 @@ export const LimitsView = Html.component({
               ),
             ),
         }),
+        PastResets(h, rows, { all: showsAllResets, onToggle: Message.ToggledResets() }),
       );
     },
   })

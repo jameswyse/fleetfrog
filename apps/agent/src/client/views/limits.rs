@@ -1,6 +1,6 @@
 use super::super::page::{Cell, Page, cell, column};
 use super::super::terminal::Tone;
-use super::super::values::{bar, counted, dollars};
+use super::super::values::{bar, counted, dollars, duration};
 use super::{agent_name, read, when};
 use crate::time::Utc;
 use serde::Deserialize;
@@ -9,6 +9,8 @@ use serde_json::Value;
 const BAR: usize = 16;
 const LOW: f64 = 80.0;
 const OLD_SECONDS: u64 = 3600;
+const PAST_RESETS: usize = 5;
+const LONGEST_EXACT_GAP_MILLIS: i64 = 2 * 60 * 60 * 1000;
 
 #[derive(Deserialize)]
 struct Limits {
@@ -26,6 +28,8 @@ struct Account {
     pay_as_you_go: Option<Spending>,
     #[serde(default)]
     resets: Vec<Reset>,
+    #[serde(default)]
+    past_resets: Vec<PastReset>,
     read_at: Option<Utc>,
     age_seconds: Option<u64>,
 }
@@ -57,6 +61,48 @@ struct Spending {
 struct Reset {
     count: u64,
     expires_at: Option<Utc>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PastReset {
+    kind: String,
+    due_at: Option<Utc>,
+    last_read_at: Utc,
+    noticed_at: Utc,
+    limits: Vec<UsedLimit>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UsedLimit {
+    name: String,
+    used_percent: f64,
+}
+
+fn past_reset(page: &Page, reset: &PastReset) -> Vec<Cell> {
+    let gap = reset.noticed_at.millis() - reset.last_read_at.millis();
+    let early = reset
+        .due_at
+        .map(|due| due.millis() - reset.noticed_at.millis())
+        .filter(|early| *early > 0 && gap <= LONGEST_EXACT_GAP_MILLIS);
+    let timing = match (reset.kind.as_str(), early) {
+        ("early", Some(early)) => format!("{} early", duration(early as f64)),
+        ("early", None) => "early".into(),
+        ("saved", _) => "saved reset used".into(),
+        _ => String::new(),
+    };
+    let used: Vec<String> = reset
+        .limits
+        .iter()
+        .map(|limit| format!("{} {:.0}%", limit.name, limit.used_percent))
+        .collect();
+
+    vec![
+        cell(format!("reset {}", page.screen.when(reset.noticed_at))),
+        cell(format!("{} used", used.join(" · "))).quiet(),
+        cell(timing),
+    ]
 }
 
 fn money(amount: f64, currency: &str) -> String {
@@ -167,6 +213,13 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         for fact in [credits, paid, resets].into_iter().flatten() {
             page.line(2, &[cell(fact).quiet()]);
         }
+        let past: Vec<_> = account
+            .past_resets
+            .iter()
+            .take(PAST_RESETS)
+            .map(|reset| past_reset(page, reset))
+            .collect();
+        page.table(2, &[column(""), column(""), column("")], &past);
     }
     Some(())
 }

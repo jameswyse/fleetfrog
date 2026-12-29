@@ -6,6 +6,8 @@ The mark on each bar shows how much time was left at the last check. If the bar 
 
 A missing Codex credit balance doesn't mean zero. For Claude Code, the amount left under the monthly cap tells you how much more you can spend on extra usage. It doesn't tell you how much prepaid credit you have.
 
+**Recent resets** covers the last 90 days and shows what was left when each limit reset. The hub notices a reset by comparing one reading with the next, so it can miss one while all your computers are off.
+
 To read the limits, the agent on your computer asks the `claude`, `codex` or `grok` program that's already signed in there. It never reads or sends your sign-in. Choose **Refresh** to check again.
 
 If a check fails or a reading gets old, the last figures stay visible without a forecast. Once a reset is due, wait for a new reading before relying on that limit. Choose the reset time for the exact date and time, or the check time for home folders and details of any spare resets.
