@@ -159,6 +159,7 @@ test(
         projects: { grouped: false },
         sessions: { order: "started", nested: false, columnOrder: ["agent", "project"] },
         library: { sections: "date" },
+        pullRequests: { groupByRepo: true, hiddenColumns: ["opened"] },
         localWork: { hiddenColumns: ["machine"] },
         usage: { by: "day", sort: { by: "cost", descending: true } },
       };

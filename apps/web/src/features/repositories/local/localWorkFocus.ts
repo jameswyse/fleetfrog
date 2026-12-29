@@ -3,7 +3,7 @@ import { Component, Mount } from "effect/ui";
 
 const openedRows = new WeakMap<NavigationHistoryEntry, string>();
 
-export const localWorkFocus = Mount.make("LocalWorkFocus", {}, (list: HTMLUListElement) =>
+export const localWorkFocus = Mount.make("LocalWorkFocus", {}, (list: HTMLElement) =>
   Effect.gen(function* () {
     const entry = "navigation" in globalThis ? navigation.currentEntry : null;
 

@@ -2304,3 +2304,35 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
         assert!(width(line) <= 60, "{line}");
     }
 }
+
+#[test]
+fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
+    let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "copies":[{"name":"Alex's MacBook Pro","matches":false,"lastSession":{"session":session,"title":"Repair valve"}}]}]
+    });
+    let shown = at(120, "repos-pulls", &answer, json!({}));
+    for part in [
+        "ready to merge",
+        "+25 −8",
+        "checks passed",
+        "Alex's MacBook Pro",
+        "local commit differs",
+        "Repair valve",
+        session,
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+    let narrow = at(80, "repos-pulls", &answer, json!({}));
+    assert!(
+        narrow.contains("Alex's MacBook Pro · local commit differs"),
+        "{narrow}"
+    );
+    assert!(
+        narrow.lines().any(|line| line.trim() == session),
+        "{narrow}"
+    );
+}
