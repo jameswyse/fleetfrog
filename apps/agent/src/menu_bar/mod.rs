@@ -3,6 +3,7 @@ mod application;
 mod drawing;
 mod hub_readings;
 mod launch;
+mod limits_footer;
 mod local_time;
 mod messages;
 mod notifications;

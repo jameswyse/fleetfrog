@@ -6,25 +6,33 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityStaticTextRole, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSColor,
-    NSCompositingOperation, NSFont, NSFontWeight, NSFontWeightMedium, NSFontWeightRegular,
-    NSFontWeightSemibold, NSRectFillUsingOperation, NSView,
+    NSCompositingOperation, NSFont, NSFontWeight, NSFontWeightRegular, NSFontWeightSemibold,
+    NSRectFillUsingOperation, NSView,
 };
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
 use super::drawing::{Mood, Text, brand, draw_bar, draw_colour_frog, draw_tool_mark, hex, rect};
 use super::messages::Machine;
-use super::wording::{LimitRow, Row, Tone, describe_share, readings};
+use super::wording::{LimitRow, Reading, Row, Tone, describe_share, readings};
 
-pub const WIDTH: f64 = 320.0;
-const INSET: f64 = 16.0;
-const ACCOUNT_HEADER: f64 = 28.0;
-const LIMIT: f64 = 52.0;
-const GAP: f64 = 8.0;
+pub const WIDTH: f64 = 340.0;
+pub const INSET: f64 = 16.0;
+const GAP: f64 = 10.0;
+const NAME: f64 = INSET + 22.0;
+const WIDEST_NAME: f64 = 110.0;
+const LINE: f64 = 26.0;
+const BAR: f64 = 6.0;
+
+#[derive(PartialEq)]
+pub struct Shown {
+    row: Row,
+    name_width: f64,
+}
 
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = RefCell<Row>]
+    #[ivars = RefCell<Shown>]
     pub struct RowView;
 
     unsafe impl NSObjectProtocol for RowView {}
@@ -44,11 +52,14 @@ define_class!(
         fn draw_rect(&self, _: NSRect) {
             let width = self.bounds().size.width;
 
-            match &*self.ivars().borrow() {
+            let Shown { row, name_width } = &*self.ivars().borrow();
+
+            match row {
                 Row::Status { detail, unreachable } => draw_status(detail, *unreachable, width),
                 Row::Machine(machine) => draw_machine(machine, width),
-                Row::Account { tool, name, plan, limits } => {
-                    draw_account(tool, name, plan.as_deref(), limits, self.is_dark(), width);
+                Row::LimitHeadings => draw_limit_headings(&Columns::new(*name_width, width)),
+                Row::Limit(limit) => {
+                    draw_limit(limit, &Columns::new(*name_width, width), self.is_dark());
                 }
             }
         }
@@ -56,9 +67,9 @@ define_class!(
 );
 
 impl RowView {
-    pub fn new(mtm: MainThreadMarker, row: Row) -> Retained<Self> {
+    pub fn new(mtm: MainThreadMarker, row: Row, name_width: f64) -> Retained<Self> {
         let frame = rect(0.0, 0.0, WIDTH, height(&row));
-        let this = Self::alloc(mtm).set_ivars(RefCell::new(row));
+        let this = Self::alloc(mtm).set_ivars(RefCell::new(Shown { row, name_width }));
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
 
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
@@ -68,18 +79,24 @@ impl RowView {
         view
     }
 
-    pub fn show(&self, row: Row) {
-        if *self.ivars().borrow() != row {
-            self.ivars().replace(row);
+    pub fn show(&self, row: Row, name_width: f64) {
+        let shown = Shown { row, name_width };
+
+        if *self.ivars().borrow() != shown {
+            self.ivars().replace(shown);
             self.describe();
             self.setNeedsDisplay(true);
         }
     }
 
     fn describe(&self) {
-        let spoken = NSString::from_str(&self.ivars().borrow().spoken());
+        let row = &self.ivars().borrow().row;
 
-        self.setAccessibilityLabel(Some(&spoken));
+        self.setAccessibilityLabel(Some(&NSString::from_str(&row.spoken())));
+
+        if let Row::Limit(limit) = row {
+            self.setToolTip(Some(&NSString::from_str(&limit.tooltip)));
+        }
     }
 
     fn is_dark(&self) -> bool {
@@ -95,7 +112,50 @@ pub fn height(row: &Row) -> f64 {
     match row {
         Row::Status { .. } => 40.0,
         Row::Machine(_) => 54.0,
-        Row::Account { limits, .. } => ACCOUNT_HEADER + LIMIT * limits.len() as f64,
+        Row::LimitHeadings => 20.0,
+        Row::Limit(_) => LINE,
+    }
+}
+
+pub fn name_width(rows: &[Row]) -> f64 {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Limit(limit) => Some(limit),
+            _ => None,
+        })
+        .map(|limit| width_of(&limit.name, &name_font(limit)))
+        .fold(0.0, f64::max)
+        .min(WIDEST_NAME)
+}
+
+struct Columns {
+    name_width: f64,
+    bar: f64,
+    bar_width: f64,
+    left_end: f64,
+    reset_end: f64,
+}
+
+impl Columns {
+    fn new(name_width: f64, width: f64) -> Self {
+        let small = regular(11.0);
+        let widest = |texts: &[&str]| {
+            texts
+                .iter()
+                .map(|text| width_of(text, &small))
+                .fold(0.0, f64::max)
+        };
+        let reset_end = width - INSET;
+        let left_end = reset_end - widest(&["Resets in", "23 hours", "30 days", "59 min"]) - GAP;
+        let bar = NAME + name_width + GAP;
+
+        Self {
+            name_width,
+            bar,
+            bar_width: left_end - width_of("100%", &semibold(13.0)) - GAP - bar,
+            left_end,
+            reset_end,
+        }
     }
 }
 
@@ -103,12 +163,24 @@ fn font(size: f64, weight: NSFontWeight) -> Retained<NSFont> {
     NSFont::monospacedDigitSystemFontOfSize_weight(size, weight)
 }
 
-fn regular(size: f64) -> Retained<NSFont> {
+pub fn regular(size: f64) -> Retained<NSFont> {
     font(size, unsafe { NSFontWeightRegular })
 }
 
 fn semibold(size: f64) -> Retained<NSFont> {
     font(size, unsafe { NSFontWeightSemibold })
+}
+
+pub fn width_of(text: &str, font: &NSFont) -> f64 {
+    Text::new(text, font, &NSColor::labelColor()).width().ceil()
+}
+
+fn name_font(limit: &LimitRow) -> Retained<NSFont> {
+    if limit.is_provider {
+        semibold(13.0)
+    } else {
+        regular(13.0)
+    }
 }
 
 fn draw_status(detail: &str, unreachable: bool, width: f64) {
@@ -151,100 +223,66 @@ fn draw_machine(machine: &Machine, width: f64) {
     }
 }
 
-fn draw_account(
-    tool: &str,
-    name: &str,
-    plan: Option<&str>,
-    limits: &[LimitRow],
-    dark: bool,
-    width: f64,
-) {
-    let color = brand(tool, dark);
-    let right = width - INSET;
+fn draw_limit_headings(columns: &Columns) {
+    let quiet = NSColor::secondaryLabelColor();
 
-    draw_tool_mark(tool, NSPoint::new(INSET, 6.0), 15.0, &color);
+    Text::new("Left", &regular(11.0), &quiet).draw_right(columns.left_end, 4.0);
+    Text::new("Resets in", &regular(11.0), &quiet).draw_right(columns.reset_end, 4.0);
+}
 
-    let x = INSET + 22.0;
-    let end = Text::new(name, &semibold(13.0), &NSColor::labelColor()).draw_left(x, 5.0, right - x);
+fn draw_limit(limit: &LimitRow, columns: &Columns, dark: bool) {
+    let quiet = NSColor::secondaryLabelColor();
+    let brand = brand(&limit.tool, dark);
+    let (ink, fill) = if limit.muted {
+        (quiet.clone(), NSColor::tertiaryLabelColor())
+    } else {
+        (NSColor::labelColor(), brand.clone())
+    };
 
-    if let Some(plan) = plan {
-        Text::new(plan, &regular(11.0), &NSColor::secondaryLabelColor()).draw_left(
-            end + 6.0,
-            7.0,
-            right - end - 6.0,
-        );
+    if limit.is_provider {
+        draw_tool_mark(&limit.tool, NSPoint::new(INSET, 5.5), 15.0, &brand);
     }
 
-    for (index, limit) in limits.iter().enumerate() {
-        let top = ACCOUNT_HEADER + LIMIT * index as f64;
+    Text::new(&limit.name, &name_font(limit), &ink).draw_left(NAME, 5.0, columns.name_width);
 
-        draw_limit(limit, &color, dark, top, right);
+    if let Some(reading) = &limit.reading {
+        let left = match (limit.tone, dark) {
+            (Tone::Plain, _) => ink,
+            (Tone::Ahead, false) => hex(0x9a5b06),
+            (Tone::Ahead, true) => hex(0xe8b04f),
+            (Tone::Danger, false) => hex(0xb3261e),
+            (Tone::Danger, true) => hex(0xf0857c),
+        };
+
+        draw_reading(reading, columns, &fill);
+        Text::new(&reading.percentage, &semibold(13.0), &left).draw_right(columns.left_end, 5.0);
+        Text::new(&reading.reset, &regular(11.0), &quiet).draw_right(columns.reset_end, 6.5);
     }
 }
 
-fn draw_limit(limit: &LimitRow, brand: &NSColor, dark: bool, top: f64, right: f64) {
-    let danger = hex(if dark { 0xf0857c } else { 0xb3261e });
-    let ahead = hex(if dark { 0xe8b04f } else { 0x9a5b06 });
-    let quiet = NSColor::secondaryLabelColor();
-    let ink = if limit.muted {
-        quiet.clone()
-    } else {
-        NSColor::labelColor()
-    };
-    let track = right - INSET;
-    let mut name_end = right;
+fn draw_reading(reading: &Reading, columns: &Columns, fill: &NSColor) {
+    let Columns { bar, bar_width, .. } = *columns;
+    let top = (LINE - BAR) / 2.0;
 
     draw_bar(
-        rect(INSET, top + 19.0, track, 6.0),
+        rect(bar, top, bar_width, BAR),
         &NSColor::quaternaryLabelColor(),
     );
 
-    if let Some(left) = &limit.left {
-        let color = if left.near { &danger } else { &ink };
-        let muted = NSColor::tertiaryLabelColor();
-        let fill = if limit.muted { &muted } else { brand };
-
-        name_end = Text::new(&left.text, &semibold(13.0), color).draw_right(right, top) - GAP;
-
-        if left.percent > 0.0 {
-            draw_bar(
-                rect(
-                    INSET,
-                    top + 19.0,
-                    (track * left.percent / 100.0).max(6.0),
-                    6.0,
-                ),
-                fill,
-            );
-        }
-    }
-
-    Text::new(&limit.name, &regular(13.0), &ink).draw_left(INSET, top, name_end - INSET);
-
-    if let Some(time_left) = limit.time_left {
-        let x = INSET + track * time_left;
-
-        NSRectFillUsingOperation(
-            rect(x - 3.0, top + 19.0, 6.0, 6.0),
-            NSCompositingOperation::Clear,
+    if let Some(left) = reading.left.filter(|left| *left > 0.0) {
+        draw_bar(
+            rect(bar, top, (bar_width * left / 100.0).max(BAR), BAR),
+            fill,
         );
-        draw_bar(rect(x - 1.0, top + 17.0, 2.0, 10.0), &NSColor::labelColor());
     }
 
-    let mut pace_end = right;
+    if let Some(time_left) = reading.time_left {
+        let x = bar + bar_width * time_left;
 
-    if let Some(reset) = &limit.reset {
-        pace_end = Text::new(reset, &regular(11.0), &quiet).draw_right(right, top + 28.0) - GAP;
-    }
-
-    if let Some((text, tone)) = &limit.pace {
-        let medium = font(11.0, unsafe { NSFontWeightMedium });
-        let (color, font) = match tone {
-            Tone::Plain => (&quiet, regular(11.0)),
-            Tone::Ahead => (&ahead, medium),
-            Tone::Danger => (&danger, medium),
-        };
-
-        Text::new(text, &font, color).draw_left(INSET, top + 28.0, pace_end - INSET);
+        NSRectFillUsingOperation(rect(x - 3.0, top, 6.0, BAR), NSCompositingOperation::Clear);
+        draw_bar(
+            rect(x - 1.0, top - 2.0, 2.0, BAR + 4.0),
+            &NSColor::labelColor(),
+        );
     }
 }
