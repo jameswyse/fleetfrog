@@ -99,6 +99,19 @@ test(
       const partial = yield* Fiber.join(running);
       assert.equal(partial.isError, true);
       assert.match(reply(partial), result);
+      const retry = yield* call("containers-control", input).pipe(Effect.forkScoped);
+      const { requestId } = yield* next("ControlContainers").pipe(Effect.timeout("5 seconds"));
+
+      const problem =
+        "FleetFrog couldn't confirm what changed. Check the containers before trying again.";
+
+      yield* hub.agent.ReportContainerControl(
+        { requestId, result: { changed: [], problem } },
+        hub.asMachine,
+      );
+      const unknown = yield* Fiber.join(retry);
+      assert.equal(unknown.isError, true);
+      assert.match(reply(unknown), { message: problem, changed: [], problem });
       assert.equal((yield* access(4, false)).outcome, "Success");
       assert.equal((yield* Effect.flip(run()))._tag, "Denied");
     }),

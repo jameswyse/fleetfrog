@@ -131,6 +131,24 @@ test(
         },
         hub.asMachine,
       );
+      const restarting = yield* control().pipe(Effect.forkScoped);
+
+      const restart = Option.getOrThrow(
+        yield* commands.pipe(
+          Stream.filter((command) => command._tag === "ControlContainers"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        ),
+      );
+
+      const problem =
+        "FleetFrog couldn't confirm what changed. Check the containers before trying again.";
+
+      yield* hub.agent.ReportContainerControl(
+        { requestId: restart.requestId, result: { changed: [], problem } },
+        hub.asMachine,
+      );
+      assert.match(yield* Fiber.join(restarting), /Check the containers before trying again/);
       const at = "2026-01-01T00:00:00.000000001Z";
 
       const logs = yield* spawner

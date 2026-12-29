@@ -101,6 +101,8 @@ Admins can open **Containers** to see Compose projects on machines reporting now
 
 To let admins read logs and start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
 
+If FleetFrog loses contact with the machine during an action, Docker may still finish it. Check the containers before trying again.
+
 Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
 
 Run `fleetfrog agent deny container-control` to return to inventory only. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.

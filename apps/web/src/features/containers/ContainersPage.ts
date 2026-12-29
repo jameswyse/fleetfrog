@@ -1,6 +1,6 @@
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Mount, UiSchema, type View } from "effect/ui";
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   ArrowLeft,
@@ -35,7 +35,7 @@ import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/doma
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
-import { ContainerControls } from "./ContainerControls.ts";
+import { ContainerControls, Control, Request, controlResult } from "./ContainerControls.ts";
 import { ContainerLogs } from "./ContainerLogs.ts";
 import {
   Inventories,
@@ -49,7 +49,16 @@ import {
   type Host,
 } from "./inventory.ts";
 
-const Message = UiSchema.TaggedEnum({ Searched: { q: Schema.String }, Filtered: {}, More: {} });
+const actionResult = { subject: Schema.String, ...controlResult };
+
+const Message = UiSchema.TaggedEnum({
+  Searched: { q: Schema.String },
+  Filtered: {},
+  More: {},
+  Submitted: { request: Request, subject: Schema.String },
+  Finished: actionResult,
+  Dismissed: {},
+});
 type H = Html.H<typeof Message.Type>;
 const inputRef = Html.ref("Container search", "input");
 const icons = { containers: Box, images: Layers, volumes: HardDrive, networks: Network };
@@ -176,7 +185,17 @@ function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
   if (host.controls) {
     return ContainerControls(h, {
       key: JSON.stringify([host.id, c.id]),
-      props: { machine: host.id, machineName: host.name, project: null, members: [c] },
+      props: {
+        machine: host.id,
+        machineName: host.name,
+        project: null,
+        members: [c],
+        pending: h.isRunning(Control, { machine: host.id, container: c.id }),
+      },
+      onEmit: {
+        Submitted: ({ request }) =>
+          Message.Submitted({ request, subject: c.name + " on " + host.name }),
+      },
     });
   }
 
@@ -383,7 +402,12 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
 export const ContainersPage = Html.component({
   name: "ContainersPage",
   props: Schema.Struct({ route: AppRoute.subset(["Containers"]), admin: Schema.Boolean }),
-  model: Schema.Struct({ q: Schema.String, problems: Schema.Boolean, limit: Schema.Int }),
+  model: Schema.Struct({
+    q: Schema.String,
+    problems: Schema.Boolean,
+    limit: Schema.Int,
+    result: Schema.NullOr(Schema.Struct(actionResult)),
+  }),
   message: Message,
   queries: {
     fleet: fleetQuery,
@@ -392,13 +416,20 @@ export const ContainersPage = Html.component({
   },
 })
   .make({
-    init: () => ({ q: "", problems: false, limit: 100 }),
+    init: () => ({ q: "", problems: false, limit: 100, result: null }),
     update: {
       Searched: ($, { q }) => $.evolve({ q, limit: 100 }),
       Filtered: ($) => $.evolve({ problems: !$.model.problems, limit: 100 }),
       More: ($) => $.evolve({ limit: $.model.limit + 100 }),
+      Submitted: ($, { request, subject }) =>
+        $.run(
+          Command.map(Control.make(request), (result) => Message.Finished({ subject, ...result })),
+        ),
+      Finished: ($, { subject, status, problem: failure }) =>
+        $.evolve({ result: { subject, status, problem: failure } }),
+      Dismissed: ($) => $.evolve({ result: null }),
     },
-    view: (h, { q, problems, limit }) => {
+    view: (h, { q, problems, limit, result: outcome }) => {
       const fleet = currentFleet(h.queries.fleet);
 
       if (!fleet || !AsyncResult.isSuccess(h.queries.inventories)) {
@@ -418,11 +449,33 @@ export const ContainersPage = Html.component({
       const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
       const { hosts, shown, empty } = inventoryView(all, machine);
 
+      const notice =
+        h.props.admin &&
+        outcome &&
+        h.div
+          .class("flex items-start gap-3 rounded-lg border border-line bg-surface px-3 py-2")
+          .children(
+            h.div
+              .attr("role", "status")
+              .class("min-w-0 flex-1 wrap-anywhere")
+              .children(
+                h.p.class("font-semibold").children(outcome.subject),
+                outcome.status && h.p.children(outcome.status),
+                outcome.problem && h.p.class("text-danger").children(outcome.problem),
+              ),
+            h.button
+              .class(toolClass(false))
+              .attrs({ type: "button", "aria-label": "Dismiss result", title: "Dismiss result" })
+              .on("click", Message.Dismissed())
+              .children(Icon(h, X)),
+          );
+
       if (empty) {
         return h.div
           .class("space-y-3 px-3 py-3 text-sm sm:px-6")
           .children(
             h.h1.class("sr-only").children("Containers"),
+            notice,
             h.div
               .class("rounded-lg border border-line bg-surface px-4 py-3")
               .children(
@@ -528,6 +581,7 @@ export const ContainersPage = Html.component({
                   )
                   .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
               note,
+              h.div.class("contents").children(!panel && notice),
               total > 0 &&
                 h.div.class("overflow-hidden rounded-lg border border-line bg-surface").children(
                   h.div
@@ -572,6 +626,17 @@ export const ContainersPage = Html.component({
                               machineName: host.name,
                               project,
                               members: [first, ...others],
+                              pending: h.isRunning(Control, {
+                                machine: host.id,
+                                composeProject: project,
+                              }),
+                            },
+                            onEmit: {
+                              Submitted: ({ request }) =>
+                                Message.Submitted({
+                                  request,
+                                  subject: project + " on " + host.name,
+                                }),
                             },
                           })
                         : null;
@@ -718,6 +783,7 @@ export const ContainersPage = Html.component({
                       })
                       .children(Icon(h, X)),
                 ),
+              h.div.class("contents").children(panel && notice),
               viewing && item
                 ? h.div.class("flex min-h-0 flex-1 flex-col gap-2 p-4 pb-1").children(
                     h.h2
@@ -756,4 +822,4 @@ export const ContainersPage = Html.component({
         );
     },
   })
-  .pipe(Component.provide([Inventories.layer, Now.layer]));
+  .pipe(Component.provide([Inventories.layer, Now.layer, Control.layer]));

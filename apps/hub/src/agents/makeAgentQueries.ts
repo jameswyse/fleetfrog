@@ -8,6 +8,7 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 export function makeAgentQueries<Answer>(options: {
   readonly timeout: Duration.Input;
+  readonly timeoutMessage?: string;
   readonly unanswered: (message: string) => Answer;
 }) {
   const pending = new Map<
@@ -39,7 +40,8 @@ export function makeAgentQueries<Answer>(options: {
                     orElse: () =>
                       Effect.succeed(
                         options.unanswered(
-                          "The machine didn't respond in time. Check its connection.",
+                          options.timeoutMessage ??
+                            "The machine didn't respond in time. Check its connection.",
                         ),
                       ),
                   }),

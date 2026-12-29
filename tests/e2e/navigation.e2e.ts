@@ -225,6 +225,17 @@ test("[deterministic] container detail returns focus to the matching service", a
     await screen.getByRole("button", { name: "Restart 5 containers" }).click();
     await confirmation.getByRole("button", { name: "Restart 5 containers" }).click();
     await expect(screen.getByText(/Restarted media-api-1/)).toBeVisible();
+    await search.fill("");
+    await screen.getByRole("button", { name: "Problems only" }).click();
+    const lilypad = screen.getByRole("button", { name: /^Actions for lilypad on / });
+    await lilypad.click();
+    await screen.getByRole("button", { name: "Stop 5 containers" }).click();
+    await confirmation.getByRole("button", { name: "Stop 5 containers" }).click();
+    await expect(lilypad).toHaveCount(0);
+    const stopped = screen.getByText(/Stopped lilypad-api-1/);
+    await expect(stopped).toBeVisible();
+    await screen.getByRole("button", { name: "Dismiss result" }).click();
+    await expect(stopped).toHaveCount(0);
 
     const summary = screen.getByRole("link", { name: "Summary", exact: true });
 
