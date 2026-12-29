@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Layers, Plus } from "lucide";
+import { ChartColumn, Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -43,7 +43,7 @@ import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
-import { addButtonClass } from "../overview/overviewMenus.ts";
+import { addButtonClass, toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -57,6 +57,7 @@ import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { fleetFilters, FleetPatch, noFilters } from "./fleetFilters.ts";
+import { FleetStats } from "./FleetStats.ts";
 import { countPassing, describeFleet, fleetSections, type FleetSection } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands, previewFleet } from "./machineGroupCommands.ts";
 import { machineGroupMenu, machineMenu } from "./machineMenu.ts";
@@ -90,6 +91,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedAll: {},
   Previewed: { preview: groupPreview(FleetView) },
   ChangedView: { view: FleetView },
+  LeftOverview: {},
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
@@ -159,6 +161,7 @@ export const FleetOverview = Html.component({
   }),
   model: Schema.Struct({
     viewing: groupPreview(FleetView),
+    statsEntrance: Schema.Literals(["ready", "playing", "done"]),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -187,8 +190,20 @@ export const FleetOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ viewing: null, dialog: null, actions: null, drag: null }),
+    init: () => ({
+      statsEntrance: "ready",
+      viewing: null,
+      dialog: null,
+      actions: null,
+      drag: null,
+    }),
+    onPropsChange: ({ shown }, previous) =>
+      previous.shown && !shown ? Message.LeftOverview() : undefined,
     update: {
+      LeftOverview: ($) =>
+        $.evolve({
+          statsEntrance: $.model.statsEntrance === "playing" ? "done" : $.model.statsEntrance,
+        }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
         $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
@@ -211,9 +226,16 @@ export const FleetOverview = Html.component({
         ),
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view }) => {
-        const { grouped } = savedView($.queries.preferences);
+        const { grouped, showStats } = savedView($.queries.preferences);
 
-        return $.evolve({ viewing: null, dialog: null }).run(
+        const statsEntrance =
+          $.model.statsEntrance === "ready" && view.showStats && !showStats
+            ? "playing"
+            : $.model.statsEntrance === "playing"
+              ? "done"
+              : $.model.statsEntrance;
+
+        return $.evolve({ statsEntrance, viewing: null, dialog: null }).run(
           Command.map(saveView($.queries.preferences, "fleet", view), (state) =>
             Message.FinishedSave({ state }),
           ),
@@ -248,7 +270,7 @@ export const FleetOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, dialog, actions, drag }) => {
+    view: (h, { viewing, dialog, actions, drag, statsEntrance }) => {
       const { sandboxes } = h.queries;
       const source = currentSnapshot(h.queries.fleet);
       const snapshot = source && { ...source, fleet: previewFleet(source.fleet, viewing?.groups) };
@@ -504,6 +526,12 @@ export const FleetOverview = Html.component({
               })
             : null,
           actions: [
+            h.button
+              .key("stats")
+              .attrs({ type: "button", "aria-expanded": view.showStats ? "true" : "false" })
+              .class(toolClass(view.showStats) + " max-md:hidden")
+              .on("click", changeView({ ...view, showStats: !view.showStats }))
+              .children(Icon(h, ChartColumn), "Stats"),
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
             manageGroupsButton(h, {
@@ -514,6 +542,8 @@ export const FleetOverview = Html.component({
             addMachineLink(h, "max-md:sr-only"),
           ],
         }),
+        view.showStats &&
+          FleetStats(h, { machines: fleet.machines, animate: statsEntrance === "playing" }),
         h.div
           .class("@container " + width.container)
           .onMount(

@@ -8,6 +8,10 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
+Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. FleetFrog remembers your choice. Filters don't change the totals. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
+
+If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone.
+
 Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, change the row height in **View options**.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.

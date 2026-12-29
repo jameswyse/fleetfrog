@@ -64,11 +64,16 @@ const fleetColumns = [
 
 export const FleetColumn = Schema.Literals(fleetColumns);
 export type FleetColumn = typeof FleetColumn.Type;
-export const FleetView = overviewView(fleetColumns);
+
+export const FleetView = overviewView(fleetColumns).mapFields((fields) => ({
+  ...fields,
+  showStats: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+}));
 export type FleetView = typeof FleetView.Type;
 
 export const defaultFleetView: FleetView = {
   ...standardView,
+  showStats: false,
   hideEmptyGroups: true,
   hiddenColumns: ["status"],
 };
@@ -276,7 +281,11 @@ const patches = {
   ...preferences,
   gridColumns: viewPatch(GridColumns.fields),
   localWork: viewPatch(LocalWorkView.fields),
-  fleet: viewPatch({ ...FleetView.fields, columnOrder: FleetView.fields.columnOrder.to }),
+  fleet: viewPatch({
+    ...FleetView.fields,
+    showStats: FleetView.fields.showStats.to,
+    columnOrder: FleetView.fields.columnOrder.to,
+  }),
   projects: viewPatch({ ...ProjectsView.fields, columnOrder: ProjectsView.fields.columnOrder.to }),
   sessions: viewPatch({
     ...SessionsView.fields,

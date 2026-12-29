@@ -415,6 +415,26 @@ potting-shed
 }
 
 #[test]
+fn machine_totals_show_partial_coverage_and_the_machine_setting() {
+    let answer = json!({
+        "machines": [{"label": "shed", "connection": {"_tag": "Offline"}, "includeInFleetStats": false}],
+        "fleetStats": {
+            "machines": 2,
+            "cpuCores": {"machines": 2, "total": 16},
+            "memoryBytes": {"machines": 1, "total": 17179869184_u64},
+            "diskBytes": {"machines": 0, "total": null}
+        }
+    });
+    let list = at(100, "machines-list", &answer, json!({}));
+    assert!(
+        list.contains("2 machines · 16 CPU cores · 16 GB (1/2) memory · – disk"),
+        "{list}"
+    );
+    let detail = at(80, "machines-show", &answer, json!({}));
+    assert!(detail.contains("Excluded"), "{detail}");
+}
+
+#[test]
 fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
     let answer = json!({"machines": [{
         "label": "potting-shed", "connection": {"_tag": "Online"},

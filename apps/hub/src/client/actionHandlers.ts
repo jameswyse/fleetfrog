@@ -891,6 +891,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
         case "RenameMachine":
         case "SetMachineSshName":
+        case "SetMachineFleetStats":
         case "SetMachineLinks":
         case "SetMachinePurpose":
         case "SetMachineIcon":
@@ -949,6 +950,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 return yield* edit.RenameMachine(action.input);
               case "SetMachineSshName":
                 return yield* edit.SetMachineSshName(action.input);
+              case "SetMachineFleetStats":
+                return yield* edit.SetMachineFleetStats(action.input);
               case "SetMachineLinks":
                 return yield* edit.SetMachineLinks(action.input);
               case "SetMachinePurpose":

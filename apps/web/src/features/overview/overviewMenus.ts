@@ -203,10 +203,10 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
   });
 }
 
-export function overviewOptions<M, Column extends string, R>(
+export function overviewOptions<M, Column extends string, R, V extends OverviewView<Column>>(
   h: Html.H<M>,
-  options: ViewOptions<M, OverviewView<Column>> & {
-    readonly defaultView: OverviewView<Column>;
+  options: ViewOptions<M, V> & {
+    readonly defaultView: V;
     readonly columns: ReadonlyArray<OverviewColumn<Column>>;
     readonly offers?: (column: Column) => boolean;
     readonly hasGroups: boolean;
@@ -215,7 +215,7 @@ export function overviewOptions<M, Column extends string, R>(
 ) {
   const { defaultView, columns, offers = () => true, hasGroups } = options;
   const view = options.draft?.view ?? options.view;
-  const onChange = (next: OverviewView<Column>) => options.onDraft(editView(options.draft, next));
+  const onChange = (next: V) => options.onDraft(editView(options.draft, next));
   const { sort, grouped, hideEmptyGroups } = view;
 
   const sorts = [
@@ -235,6 +235,19 @@ export function overviewOptions<M, Column extends string, R>(
       }),
     ],
     grouping: [
+      "showStats" in view &&
+        h.div.class(menuRow + " md:hidden").children(
+          h.label
+            .attr("for", "show-fleet-stats")
+            .class("flex-1 cursor-pointer py-3")
+            .children("Show fleet stats"),
+          Switch(h, {
+            id: "show-fleet-stats",
+            label: "Show fleet stats",
+            checked: view.showStats === true,
+            onToggle: (showStats) => onChange({ ...view, showStats }),
+          }),
+        ),
       hasGroups &&
         h.div.class(menuRow).children(
           h.span.attr("aria-hidden", "true").children("Groups"),

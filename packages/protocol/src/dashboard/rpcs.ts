@@ -299,6 +299,10 @@ export const machineInputs = {
   }),
   SetMachineLinks: Schema.Struct({ machineId: MachineId, links: MachineLinks }),
   SetMachineSshName: Schema.Struct({ machineId: MachineId, sshName: Schema.NullOr(SshName) }),
+  SetMachineFleetStats: Schema.Struct({
+    machineId: MachineId,
+    includeInFleetStats: Schema.Boolean,
+  }),
   SetMachineDiskFigure: Schema.Struct({ machineId: MachineId, figure: DiskFigure }),
   SetMachineGroup: Schema.Struct({ machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) }),
   SaveMachineGroup: Schema.Struct({ group: MachineGroup, machines: Schema.Array(MachineId) }),
@@ -384,6 +388,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachineSshName", {
     payload: machineInputs.SetMachineSshName,
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachineFleetStats", {
+    payload: machineInputs.SetMachineFleetStats,
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineLinks", {

@@ -36,10 +36,10 @@ export const groupPreview = <S extends Schema.Top>(view: S) =>
 const Tab = Schema.Literals(["display", "groups"]);
 const focusName = HtmlCommand.focus(groupName, () => Component.noop);
 
-function makeGroupOptions<C extends string, I>(
+function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
   kind: Exclude<MemberKind, "repository">,
-  View: Schema.Codec<OverviewView<C>, I>,
-  defaultView: OverviewView<C>,
+  View: Schema.Codec<V, I>,
+  defaultView: V,
   column: Schema.Codec<C, string>,
 ) {
   const Preview = groupPreview(View);
