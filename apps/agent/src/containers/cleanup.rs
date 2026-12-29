@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 
 use super::{Container, Image, Network, Volume, control, get, list, request, socket};
@@ -24,6 +25,8 @@ pub enum Kind {
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stopped_at: Option<String>,
     kind: Kind,
     id: String,
     name: String,
@@ -40,6 +43,17 @@ fn check_access() -> Result<(), &'static str> {
     } else {
         Err("Allow container clean-up on the machine first.")
     }
+}
+
+pub(super) async fn stopped_times(socket: &str, containers: &mut [Container]) {
+    let stopped = containers
+        .iter_mut()
+        .filter(|c| c.state == "exited" && !c.protected && c.replacement.is_none());
+    stream::iter(stopped)
+        .for_each_concurrent(6, |c| async move {
+            c.stopped_at = control::stopped_at(socket, c, None).await.ok();
+        })
+        .await;
 }
 
 fn full_id(value: &str) -> bool {
@@ -118,10 +132,16 @@ async fn endpoint(path: &str, item: &Item) -> Result<String, &'static str> {
             if c.name != item.name || c.image != item.detail || c.state != "exited" {
                 return Err(CHANGED);
             }
-            control::check_stopped(path, c).await?;
+            let stopped = control::stopped_at(path, c, item.size).await?;
+            if item.stopped_at.as_ref() != Some(&stopped) {
+                return Err(CHANGED);
+            }
             Ok(format!("/containers/{id}"))
         }
         Kind::Images => {
+            if super::service::held_images()?.contains(id) {
+                return Err(super::service::BUSY);
+            }
             let image = get::<Vec<Image>>(path, "/images/json")
                 .await
                 .map_err(|_| UNAVAILABLE)?
@@ -129,7 +149,8 @@ async fn endpoint(path: &str, item: &Item) -> Result<String, &'static str> {
                 .find(|image| image.id == *id)
                 .ok_or(CHANGED)?;
             let tags = image.tags.as_deref().unwrap_or_default();
-            if tags.len() > 1
+            if image.targeted(&super::updates::target_digests())
+                || tags.len() > 1
                 || tags.first().map(String::as_str).unwrap_or(&id[..19]) != item.name
                 || Some(image.size) != item.size
             {
@@ -151,6 +172,13 @@ async fn endpoint(path: &str, item: &Item) -> Result<String, &'static str> {
             Ok(format!("/networks/{id}"))
         }
         Kind::Volumes => {
+            let bytes = item.size.ok_or(UNAVAILABLE)?;
+            let data = super::usage::read(path, super::usage::VOLUMES)
+                .await
+                .ok_or(UNAVAILABLE)?;
+            if super::usage::volume_size(&data, id, item.created_at.as_deref()) != Some(bytes) {
+                return Err(CHANGED);
+            }
             let volume: Volume = get(path, &format!("/volumes/{id}"))
                 .await
                 .map_err(|_| CHANGED)?;
@@ -220,6 +248,7 @@ mod tests {
             name: "db".into(),
             detail: "local".into(),
             size: None,
+            stopped_at: None,
             created_at: Some("2025-03-02T00:00:00Z".into()),
         }
     }
@@ -255,6 +284,7 @@ mod tests {
         let created_at = volume().created_at;
         let at = Utc::parse(created_at.as_ref().unwrap()).unwrap();
         let volume = Volume {
+            size: None,
             name: "db".into(),
             driver: "local".into(),
             created_at,
@@ -359,6 +389,7 @@ mod tests {
             id: format!("sha256:{}", "a".repeat(64)),
             name: "worker:1".into(),
             size: Some(40),
+            stopped_at: None,
             created_at: None,
             detail: String::new(),
         };
@@ -387,9 +418,18 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_a_replacement_volume_and_deletes_only_the_reviewed_volume() {
+        let list = ("GET /containers/json?all=1".into(), json!([]));
+        assert_eq!(
+            docker(vec![volume()], vec![list]).await,
+            (Err(UNAVAILABLE), vec![])
+        );
         for same in [false, true] {
             let mut requests = vec![
                 ("GET /containers/json?all=1".into(), json!([])),
+                (
+                    format!("GET {}", super::super::usage::VOLUMES),
+                    json!({"Volumes":[{"Name":"db","CreatedAt":volume().created_at,"UsageData":{"Size":20}}]}),
+                ),
                 (
                     "GET /volumes/db".into(),
                     json!({"Name":"db","Driver":"local","CreatedAt":if same{"2025-03-02T00:00:00Z"}else{"2025-04-02T00:00:00Z"}}),
@@ -398,7 +438,14 @@ mod tests {
             if same {
                 requests.push(("DELETE /volumes/db".into(), json!(null)));
             }
-            let (result, changed) = docker(vec![volume()], requests).await;
+            let (result, changed) = docker(
+                vec![Item {
+                    size: Some(20),
+                    ..volume()
+                }],
+                requests,
+            )
+            .await;
             assert_eq!(result, if same { Ok(()) } else { Err(CHANGED) });
             assert_eq!(changed.len(), usize::from(same));
         }
@@ -412,6 +459,7 @@ mod tests {
             name: "app".into(),
             detail: "worker".into(),
             size: None,
+            stopped_at: None,
             created_at: None,
         };
         let summary = json!({
@@ -441,5 +489,37 @@ mod tests {
             }
             assert!(changed.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_second_exit_or_changed_volume_size_invalidates_the_selection() {
+        let item = Item {
+            kind: Kind::Containers,
+            id: "a".repeat(64),
+            name: "app".into(),
+            detail: "worker".into(),
+            size: Some(10),
+            created_at: None,
+            stopped_at: Some("first".into()),
+        };
+        let summary = json!({"Id":item.id,"Names":["/app"],"State":"exited","Image":"worker","ImageID":"i","Created":1,"Status":"Exited"});
+        let current = json!({"Id":item.id,"Name":"/app","Config":{},"HostConfig":{"AutoRemove":false},"State":{"Status":"exited","FinishedAt":"second"},"SizeRw":10});
+        let requests = vec![
+            ("GET /containers/json?all=1".into(), json!([summary])),
+            (format!("GET /containers/{}/json?size=1", item.id), current),
+        ];
+        assert_eq!(docker(vec![item], requests).await, (Err(CHANGED), vec![]));
+        let item = Item {
+            size: Some(9),
+            ..volume()
+        };
+        let requests = vec![
+            ("GET /containers/json?all=1".into(), json!([])),
+            (
+                format!("GET {}", super::super::usage::VOLUMES),
+                json!({"Volumes":[{"Name":"db","CreatedAt":item.created_at,"UsageData":{"Size":10}}]}),
+            ),
+        ];
+        assert_eq!(docker(vec![item], requests).await, (Err(CHANGED), vec![]));
     }
 }

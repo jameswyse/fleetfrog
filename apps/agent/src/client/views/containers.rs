@@ -1,5 +1,6 @@
 use super::super::page::{Page, one_line};
 use super::super::terminal::Tone;
+use super::super::values::bytes;
 use super::{read, when};
 use crate::time::Utc;
 use serde::Deserialize;
@@ -20,6 +21,7 @@ struct Machine {
     name: String,
     status: String,
     sampled_at: Option<Utc>,
+    image_bytes: Option<f64>,
     #[serde(default)]
     checking_updates: bool,
 }
@@ -32,6 +34,7 @@ struct Item {
     status: String,
     id: String,
     container: Option<Container>,
+    size: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -72,12 +75,20 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         page.heading(one_line(&machine.name));
         let sampled = when(page, machine.sampled_at);
         page.facts(0, &[&machine.status, &sampled], None);
+        if let Some(total) = machine.image_bytes {
+            page.note(format!("{} across all images", bytes(total)));
+        }
         if machine.checking_updates {
             page.note("Checking for updates…");
         }
         for item in rows {
             page.prose(2, Tone::Plain, &one_line(&item.name), None);
-            page.facts(4, &[&one_line(&item.status)], Some(&one_line(&item.id)));
+            let size = item.size.map(bytes).unwrap_or_default();
+            page.facts(
+                4,
+                &[&one_line(&item.status), &size],
+                Some(&one_line(&item.id)),
+            );
             if let Some(state) = item
                 .container
                 .as_ref()

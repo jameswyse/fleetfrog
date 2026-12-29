@@ -3,6 +3,7 @@ import { Query } from "effect/ui";
 
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
+import { formatBytes } from "#/ui/formatBytes.ts";
 import { protectedContainers } from "@fleetfrog/protocol/domain/containerControl";
 import {
   ContainerSnapshot,
@@ -144,6 +145,29 @@ export function inventoryView(all: Host[], machine?: MachineId) {
 
 export const problem = (status: string) => status === "unhealthy" || status === "restarting";
 
+function groupSize(host: Host, kind: ResourceKind, items: Resource[]) {
+  if (
+    kind === "images" &&
+    host.inventory?.images.length === items.length &&
+    host.inventory.imageBytes !== undefined
+  ) {
+    return formatBytes(host.inventory.imageBytes);
+  }
+
+  const sizes = new Map(items.map((item) => [item.id, item.size]));
+  let bytes = 0;
+
+  for (const size of sizes.values()) {
+    if (size === undefined) {
+      return null;
+    }
+
+    bytes += size;
+  }
+
+  return (kind === "images" && sizes.size > 1 ? "Up to " : "") + formatBytes(bytes);
+}
+
 export function groupedResources(
   hosts: Host[],
   kind: ResourceKind,
@@ -184,6 +208,7 @@ export function groupedResources(
         host,
         project,
         items,
+        size: groupSize(host, kind, items),
         updates: items.filter((item) => item.container?.update?.status === "available").length,
         problems: host.status === "Ready" ? items.filter((item) => problem(item.status)).length : 0,
       }),

@@ -54,10 +54,14 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
           checkedAt: now,
           managedBy: machine === "nas" && service === "web" ? "Arcane" : null,
         },
+        size: (i + 1) * 1800000,
         created: created + i,
         state:
           name === "payments-worker-1" ? "restarting" : service === "mail" ? "exited" : "running",
-        ...(service === "mail" && { exitCode: 0 }),
+        ...(service === "mail" && {
+          exitCode: 0,
+          stoppedAt: new Date(created * 1000).toISOString(),
+        }),
         health: name === "lilypad-api-1" ? "unhealthy" : service === "db" ? "healthy" : null,
         ports: port ? [`${port} → ${port}/tcp`] : [],
         volumes: service === "db" ? [project + "_data"] : [],
@@ -69,6 +73,7 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
   return {
     _tag: "Ready",
     inventory: {
+      imageBytes: projects.length ? 1085000000 : 750000000,
       containers,
       images: [
         ...services.map(([service, tag], i) => ({
@@ -91,10 +96,11 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
           .map((name) => ({ id: "old-" + name, name: name + "_staging", driver: "bridge" })),
       ],
       volumes: [
-        ...projects.map((name) => ({ name: name + "_data", driver: "local" })),
+        ...projects.map((name) => ({ name: name + "_data", driver: "local", size: 620000000 })),
         ...projects.slice(0, 1).map((name) => ({
           name: name + "_db_backup",
           driver: "local",
+          size: 2450000000,
           createdAt: new Date(created * 1000).toISOString(),
         })),
       ],

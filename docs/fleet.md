@@ -117,7 +117,13 @@ If FleetFrog loses contact with the machine during an action, Docker may still f
 
 Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. If a machine disconnects, the page keeps the lines you were reading and resumes live output when it reconnects. Paused logs stay paused. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
 
-To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control. Open **Containers**, choose **Clean up** beside the machine and review what to delete. Clean-up skips images with more than one tag. Images can share layers, so Docker may free less space than the total shown. Removing a container keeps its volumes. Deleting a volume permanently erases its data. Review each volume separately.
+To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control.
+
+Open **Containers** and choose **Clean up**. To work on just one machine, select it in **Summary** first. Searching the list doesn't limit clean-up. Removing a container deletes files in its writable layer and keeps its mounts. Stopped containers and volumes start unselected. FleetFrog leaves them out if it can't check their size or identify the last time the container stopped. Deleting a volume permanently erases its data. These deletions skip the Trash.
+
+Docker counts shared layers once in the total for all images on a machine. A filtered list or an older agent may only have individual image sizes. Their sum is an upper bound. Clean-up skips images with multiple tags and resources needed to recover a service. It only removes items you reviewed, so removing a stopped container can leave its image available for a later clean-up.
+
+Agents can use `containers-list` and `containers-cleanup` with separate clean-up access. Each request covers one kind on one machine and needs your approval. Request one volume at a time.
 
 Run `fleetfrog agent deny container-cleanup` to turn off deletion and `fleetfrog agent deny container-control` to turn off control, logs and image checks. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 

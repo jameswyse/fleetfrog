@@ -60,7 +60,7 @@ pub struct Outcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) review: Option<super::service::Review>,
     pub(super) changed: Vec<String>,
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) unconfirmed: Option<usize>,
 }
@@ -68,6 +68,7 @@ pub struct Outcome {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Inspection {
+    size_rw: Option<i64>,
     id: String,
     name: String,
     host_config: HostConfig,
@@ -91,6 +92,7 @@ struct HostConfig {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct State {
+    finished_at: Option<String>,
     status: String,
 }
 
@@ -197,11 +199,30 @@ async fn inspect(path: &str, c: &Container) -> Result<Inspection, &'static str> 
     verify(c, current)
 }
 
-pub(super) async fn check_stopped(path: &str, c: &Container) -> Result<(), &'static str> {
-    if inspect(path, c).await?.state.status != "exited" {
+pub(super) async fn stopped_at(
+    path: &str,
+    c: &Container,
+    size: Option<u64>,
+) -> Result<String, &'static str> {
+    let current = if let Some(bytes) = size {
+        let value: Inspection = get(path, &format!("/containers/{}/json?size=1", c.id))
+            .await
+            .map_err(|_| UNAVAILABLE)?;
+        if value.size_rw.and_then(|n| u64::try_from(n).ok()) != Some(bytes) {
+            return Err(CHANGED);
+        }
+        verify(c, value)?
+    } else {
+        inspect(path, c).await?
+    };
+    if current.state.status != "exited" {
         return Err(CHANGED);
     }
-    Ok(())
+    current
+        .state
+        .finished_at
+        .filter(|at| !at.is_empty())
+        .ok_or(UNAVAILABLE)
 }
 
 pub(super) fn check_service(c: &Container, value: &serde_json::Value) -> Result<(), &'static str> {

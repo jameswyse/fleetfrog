@@ -20,6 +20,7 @@ pub mod control;
 pub mod logs;
 pub mod service;
 pub mod updates;
+mod usage;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
 const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
@@ -96,6 +97,10 @@ struct Summary {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Container {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stopped_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     update: Option<updates::Check>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,6 +166,8 @@ impl From<Summary> for Container {
         volumes.sort();
         volumes.dedup();
         Self {
+            stopped_at: None,
+            size: None,
             update: None,
             replacement: labels.replacement.as_deref().and_then(|token| {
                 row.names
@@ -223,6 +230,10 @@ impl From<Summary> for Container {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Image {
+    #[serde(rename = "RepoDigests", default, skip_serializing)]
+    digests: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    held: bool,
     #[serde(alias = "Id")]
     id: String,
     #[serde(alias = "RepoTags")]
@@ -233,6 +244,17 @@ struct Image {
     size: u64,
 }
 
+impl Image {
+    fn targeted(&self, targets: &std::collections::BTreeSet<String>) -> bool {
+        targets.contains(&self.id)
+            || self.digests.iter().flatten().any(|entry| {
+                entry
+                    .rsplit_once('@')
+                    .is_some_and(|(_, digest)| targets.contains(digest))
+            })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct VolumeList {
@@ -241,6 +263,8 @@ struct VolumeList {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Volume {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
     #[serde(
         alias = "CreatedAt",
         rename = "createdAt",
@@ -266,6 +290,12 @@ struct Network {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Inventory {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "imageBytes"
+    )]
+    image_bytes: Option<u64>,
     #[serde(
         default,
         rename = "checkingUpdates",
@@ -413,16 +443,48 @@ async fn list(socket: &str) -> Result<Vec<Container>, Reading> {
     Ok(containers)
 }
 
-async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
-    let containers = list(socket).await?;
+async fn read(
+    socket: &str,
+    previous: Option<&Inventory>,
+    refresh: Option<&Inventory>,
+) -> Result<Option<Inventory>, Reading> {
+    let mut containers = list(socket).await?;
     if previous.is_some_and(|p| p.containers == containers) {
         return Ok(None);
     }
-    let (mut images, volumes, mut networks) = tokio::try_join!(
-        get::<Vec<Image>>(socket, "/images/json"),
-        get::<VolumeList>(socket, "/volumes"),
-        get::<Vec<Network>>(socket, "/networks")
-    )?;
+    let (resources, (usage, volume_data), _) = tokio::join!(
+        async {
+            tokio::try_join!(
+                get::<Vec<Image>>(socket, "/images/json"),
+                get::<VolumeList>(socket, "/volumes"),
+                get::<Vec<Network>>(socket, "/networks")
+            )
+        },
+        async {
+            let layers = usage::read(socket, usage::LAYERS).await;
+            let volumes = if refresh.is_some()
+                || layers
+                    .as_ref()
+                    .is_some_and(|data| data["Volumes"].is_array())
+            {
+                None
+            } else {
+                usage::read(socket, usage::VOLUMES).await
+            };
+            (layers, volumes)
+        },
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            cleanup::stopped_times(socket, &mut containers)
+        )
+    );
+    let (mut images, volumes, mut networks) = resources?;
+    let held = service::held_images();
+    let targets = updates::target_digests();
+    for image in &mut images {
+        image.held =
+            image.targeted(&targets) || held.as_ref().map_or(true, |ids| ids.contains(&image.id));
+    }
     let mut volumes = volumes.volumes.unwrap_or_default();
     let now = crate::time::Utc::now();
     for volume in &mut volumes {
@@ -433,13 +495,34 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
     images.sort_by(|a, b| a.id.cmp(&b.id));
     volumes.sort_by(|a, b| a.name.cmp(&b.name));
     networks.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(Some(Inventory {
+    let mut inventory = Inventory {
+        image_bytes: None,
         checking_updates: false,
         containers,
         images,
         volumes,
         networks,
-    }))
+    };
+    let layers = usage.unwrap_or_default();
+    usage::measure(
+        &mut inventory,
+        &layers,
+        volume_data.as_ref().unwrap_or(&layers),
+    );
+    if let Some(previous) = refresh {
+        for volume in &mut inventory.volumes {
+            if let Ok(index) = previous
+                .volumes
+                .binary_search_by(|v| v.name.cmp(&volume.name))
+            {
+                let old = &previous.volumes[index];
+                if old.created_at == volume.created_at && old.driver == volume.driver {
+                    volume.size = old.size;
+                }
+            }
+        }
+    }
+    Ok(Some(inventory))
 }
 
 impl Inventory {
@@ -467,10 +550,15 @@ impl Reading {
     }
 }
 
+pub struct Refresh {
+    pub done: oneshot::Sender<()>,
+    pub reuse_volume_sizes: bool,
+}
+
 pub async fn report(
     client: Arc<HubClient>,
     mut watching: watch::Receiver<Option<bool>>,
-    mut refreshes: mpsc::Receiver<oneshot::Sender<()>>,
+    mut refreshes: mpsc::Receiver<Refresh>,
     check: Arc<tokio::sync::Notify>,
 ) {
     let mut checks = updates::Checks::start();
@@ -521,9 +609,13 @@ pub async fn report(
         } else {
             None
         };
+        let reuse = refresh
+            .as_ref()
+            .filter(|r| r.reuse_volume_sizes && Instant::now() < full)
+            .and(previous.as_ref());
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let path = socket().await?;
-            read(&path, cached)
+            read(&path, cached, reuse)
                 .await
                 .map(|inventory| inventory.map(|i| (path, i)))
         })
@@ -546,8 +638,10 @@ pub async fn report(
         };
         if let Some(reading) = reading.filter(|_| allowed()) {
             let reading = reading.bounded(2_000_000);
+            if reuse.is_none() {
+                full = Instant::now() + FULL_INTERVAL;
+            }
             previous = None;
-            full = Instant::now() + FULL_INTERVAL;
             if client
                 .call(AgentRequest::ReportContainers {
                     reading: reading.clone(),
@@ -557,11 +651,15 @@ pub async fn report(
                 && let Reading::Ready { mut inventory } = reading
             {
                 inventory.clear_updates();
+                for c in &mut inventory.containers {
+                    c.size = None;
+                    c.stopped_at = None;
+                }
                 previous = Some(inventory);
             }
         }
-        if let Some(done) = refresh {
-            let _ = done.send(());
+        if let Some(refresh) = refresh {
+            let _ = refresh.done.send(());
         }
     }
 }
@@ -571,6 +669,21 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokio::io::AsyncBufReadExt;
+
+    #[test]
+    fn pulled_service_targets_are_reserved_before_a_recovery_journal_exists() {
+        let image: Image = serde_json::from_value(json!({"Id":"local","Created":1,"Size":123,
+            "RepoDigests":["example/app@remote"]}))
+        .unwrap();
+        assert!(image.targeted(&["remote".into()].into()));
+        assert!(!image.targeted(&["other".into()].into()));
+        assert!(
+            serde_json::to_value(image)
+                .unwrap()
+                .get("RepoDigests")
+                .is_none()
+        );
+    }
 
     #[test]
     fn finds_orbstack_when_docker_desktop_is_absent() {
@@ -602,7 +715,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ff-{}.sock", std::process::id()));
         let listener = tokio::net::UnixListener::bind(&dir).unwrap();
         let server = tokio::spawn(async move {
-            for n in 0..5 {
+            for n in 0..17 {
                 let (stream, _) = listener.accept().await.unwrap();
                 let mut socket = BufReader::new(stream);
                 let mut line = String::new();
@@ -630,6 +743,15 @@ mod tests {
                             {"Type": "volume", "Source": "/private", "Name": "files"}
                         ]
                     }]),
+                    usage::LAYERS if n >= 12 => {
+                        json!({"LayersSize":900,"Images":[{"Id":"i"}], "Containers":[{"Id":"c1"}], "Volumes":[{"Name":"files","UsageData":{"Size":209}}]})
+                    }
+                    usage::LAYERS => {
+                        json!({"LayersSize":900,"Images":[{"Id":"i"}], "Containers":[{"Id":"c1"}]})
+                    }
+                    usage::VOLUMES => {
+                        json!({"Volumes":[{"Name":"files","UsageData":{"Size":101}}]})
+                    }
                     "/images/json" => json!([{
                         "Id": "i", "RepoTags": ["web:1"], "Created": -62135596800_i64,
                         "Size": 1024, "Labels": {"private": "private"}
@@ -664,7 +786,7 @@ mod tests {
             }
         });
         let socket = dir.to_str().unwrap();
-        let inventory = read(socket, None).await.ok().flatten().unwrap();
+        let mut inventory = read(socket, None, None).await.ok().flatten().unwrap();
         assert!(
             !serde_json::to_string(&inventory)
                 .unwrap()
@@ -678,7 +800,22 @@ mod tests {
         assert_eq!(c.volumes, ["files"]);
         assert_eq!(c.networks, ["internal"]);
         assert_eq!(c.ports, ["8080 → 80/tcp"]);
-        assert!(matches!(read(socket, Some(&inventory)).await, Ok(None)));
+        assert_eq!(inventory.image_bytes, Some(900));
+        assert_eq!(c.size, Some(0));
+        assert_eq!(inventory.volumes[0].size, Some(101));
+        inventory.containers[0].size = None;
+        assert!(matches!(
+            read(socket, Some(&inventory), None).await,
+            Ok(None)
+        ));
+        let cached = read(socket, None, Some(&inventory))
+            .await
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(cached.volumes[0].size, Some(101));
+        let fresh = read(socket, None, None).await.ok().flatten().unwrap();
+        assert_eq!(fresh.volumes[0].size, Some(209));
         server.await.unwrap();
         std::fs::remove_file(dir).unwrap();
     }

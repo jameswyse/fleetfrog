@@ -19,6 +19,7 @@ export function cleanupMachineName(machine: Machine, machines: readonly Machine[
 }
 
 export const CleanupItem = Schema.Struct({
+  stoppedAt: Schema.optionalKey(Schema.String),
   kind: ResourceKind,
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
@@ -51,13 +52,20 @@ export function cleanupCandidates(
   const { containers, images, volumes, networks } = inventory;
 
   for (const c of containers) {
-    if (c.state === "exited" && !c.replacement && !protectedIds.has(c.id)) {
+    if (
+      c.state === "exited" &&
+      c.stoppedAt &&
+      c.size !== undefined &&
+      !c.replacement &&
+      !protectedIds.has(c.id)
+    ) {
       items.push({
         kind: "containers",
         id: c.id,
         name: c.name,
         detail: c.image,
-        size: null,
+        stoppedAt: c.stoppedAt,
+        size: c.size,
         createdAt: null,
       });
     }
@@ -67,7 +75,7 @@ export function cleanupCandidates(
     const rows = resources(inventory, kind);
 
     for (const [index, row] of rows.entries()) {
-      if (row.containers.length || row.name.toLowerCase().includes("fleetfrog")) {
+      if (row.status !== "unused" || row.name.toLowerCase().includes("fleetfrog")) {
         continue;
       }
 
@@ -95,11 +103,18 @@ export function cleanupCandidates(
       } else {
         const volume = volumes[index];
 
-        if (volume?.driver !== "local" || !volume.createdAt) {
+        if (volume?.driver !== "local" || !volume.createdAt || volume.size === undefined) {
           continue;
         }
 
-        items.push({ kind, id, name, detail: "local", size: null, createdAt: volume.createdAt });
+        items.push({
+          kind,
+          id,
+          name,
+          detail: "local",
+          size: row.size ?? null,
+          createdAt: volume.createdAt,
+        });
       }
     }
   }
@@ -122,6 +137,7 @@ export function validCleanup(items: readonly CleanupItem[], candidates: readonly
       available.delete(key) &&
       found?.name === item.name &&
       found.detail === item.detail &&
+      found.stoppedAt === item.stoppedAt &&
       found.createdAt === item.createdAt &&
       found.size === item.size
     );

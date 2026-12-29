@@ -1,278 +1,403 @@
-import { Effect, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Effect, Redacted, Schema, Stream } from "effect";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ArrowLeft } from "lucide";
+import { ChevronDown, BrushCleaning, X } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
-import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { CopyButton } from "#/ui/CopyButton.ts";
+import { DialogFrame } from "#/ui/DialogFrame.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
-import {
-  CleanupItem,
-  CleanupSelection,
-  cleanupKey,
-  validCleanup,
-} from "@fleetfrog/protocol/domain/containerCleanup";
-import { ContainerOutcome } from "@fleetfrog/protocol/domain/containerControl";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { cleanupKey } from "@fleetfrog/protocol/domain/containerCleanup";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
+import { toolClass } from "../overview/overviewMenus.ts";
 import {
-  cleanupDetails,
-  cleanupLabels,
-  cleanupLoss,
-  cleanupRow,
-  cleanupSize,
-  confirmVolume,
-} from "./cleanupDetails.ts";
+  Clean,
+  Source,
+  Plan,
+  Results,
+  freedSpace,
+  keyOf,
+  plan,
+  selection,
+} from "./cleanContainers.ts";
+import { cleanupLabels, cleanupRow, cleanupSize } from "./cleanupDetails.ts";
 
-const heading = Html.ref("Clean up Docker", "h1");
-const focus = HtmlCommand.focus(heading, () => Component.noop);
+const partialSelection = Mount.make(
+  "PartialSelection",
+  { args: { mixed: Schema.Boolean } },
+  (input: HTMLInputElement, _args, changes) =>
+    Stream.runForEach(changes, ({ mixed }) =>
+      Effect.sync(() => {
+        input.indeterminate = mixed;
+      }),
+    ).pipe(Effect.as(Component.noop)),
+);
+
+const heading = Html.ref("Docker clean-up", "h2");
+const permission = "fleetfrog agent allow container-cleanup";
 
 const Message = UiSchema.TaggedEnum({
-  Toggle: { item: CleanupItem },
-  Review: { volume: Schema.NullOr(CleanupItem) },
-  Back: {},
-  Confirm: {},
+  Open: {},
+  Close: {},
+  Clear: {},
+  Toggle: { keys: Schema.Array(Schema.String), reveal: Schema.optionalKey(Schema.String) },
+  Expand: { key: Schema.String },
   Submit: {},
-  Finished: { result: ContainerOutcome },
+  Finished: { results: Results },
 });
 
-class CleanupRefused extends HubRequestFailed.extend<CleanupRefused>("CleanupRefused")({
-  changed: ContainerOutcome.fields.changed,
-}) {}
+type H = Html.H<typeof Message.Type>;
 
-class Clean extends Command.Service<Clean>()("web/CleanContainers", {
-  args: CleanupSelection.fields,
-  group: ["machine"],
-  success: ContainerOutcome,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (input) =>
-        hub
-          .write(
-            (client) =>
-              Effect.gen(function* () {
-                const result = yield* client.CleanContainers(input);
+function machineHeading(h: H, machines: readonly Machine[], id: string, name: string) {
+  return h.h3
+    .class("section-heading flex min-h-10 items-center gap-2 px-3 py-2 font-semibold wrap-anywhere")
+    .children(MachineLabel(h, { key: id, id, machines, name }));
+}
 
-                if (result.problem !== null) {
-                  return yield* new CleanupRefused({
-                    message: result.problem,
-                    changed: result.changed,
-                  });
-                }
+function report(
+  h: H,
+  machines: readonly Machine[],
+  results: typeof Results.Type,
+  freed: string | null,
+) {
+  const all = results.flatMap((host) => host.outcomes);
+  const deleted = all.filter((row) => !row.problem);
 
-                return result;
-              }),
-            { task: "finish cleaning up Docker" },
-          )
-          .pipe(
-            Effect.catch((error) =>
-              Effect.succeed({
-                changed: error instanceof CleanupRefused ? error.changed : [],
-                problem: error.message,
-              }),
-            ),
+  return [
+    h.div
+      .class("flex flex-wrap items-baseline justify-between gap-2 font-semibold")
+      .children(
+        h.p.class("text-base").children("Deleted " + plural(deleted.length, "item") + "."),
+        freed && h.span.class("tabular-nums").children(freed),
+      ),
+    ...results.map(({ machine, name, outcomes }) =>
+      h.section
+        .key(machine)
+        .class("overflow-hidden rounded-lg border border-line")
+        .children(
+          machineHeading(h, machines, machine, name),
+          outcomes.map(({ item, problem }) =>
+            h.div
+              .key(cleanupKey(item))
+              .class("flex flex-wrap items-center gap-x-3 border-t border-line px-3 py-2")
+              .children(
+                ...cleanupRow(h, item),
+                problem
+                  ? h.p.class("w-full text-danger wrap-anywhere").children(problem)
+                  : h.span.class("text-clean").children("Deleted"),
+              ),
           ),
+        ),
     ),
-  );
+  ];
 }
 
 export const ContainerCleanup = Html.component({
   name: "ContainerCleanup",
-  props: Schema.Struct({
-    machine: MachineId,
-    name: Schema.String,
-    items: Schema.Array(CleanupItem),
-    available: Schema.Boolean,
-  }),
+  props: Schema.Struct({ machines: Schema.Array(Machine), sources: Schema.Array(Source) }),
   model: Schema.Struct({
-    selected: Schema.Array(CleanupItem),
-    review: Schema.NullOr(Schema.NonEmptyArray(CleanupItem)),
-    confirmed: Schema.Boolean,
-    result: Schema.NullOr(ContainerOutcome),
+    review: Schema.NullOr(Plan),
+    selected: Schema.Array(Schema.String),
+    expanded: Schema.Array(Schema.String),
+    results: Schema.NullOr(Results),
+    busy: Schema.Boolean,
   }),
   message: Message,
 })
   .make({
-    init: ($) => $.set({ selected: [], review: null, confirmed: false, result: null }).run(focus),
+    init: () => ({ review: null, selected: [], expanded: [], results: null, busy: false }),
     update: {
-      Toggle: ($, { item }) => {
-        const selected = $.model.selected.filter((i) => cleanupKey(i) !== cleanupKey(item));
+      Open: ($) => {
+        const review = plan($.props.sources);
+
+        const selected = review.flatMap(({ machine, items }) =>
+          items
+            .filter((item) => item.kind === "images" || item.kind === "networks")
+            .map((item) => keyOf(machine, item)),
+        );
+
+        return $.evolve({ review, selected, expanded: [], results: null });
+      },
+      Close: ($) =>
+        $.model.busy ? $.model : $.evolve({ review: null, results: null, selected: [] }),
+      Clear: ($) => $.evolve({ selected: [] }),
+      Expand: ($, { key }) =>
+        $.evolve({
+          expanded: $.model.expanded.includes(key)
+            ? $.model.expanded.filter((id) => id !== key)
+            : [...$.model.expanded, key],
+        }),
+      Toggle: ($, { keys, reveal }) => {
+        const selected = new Set($.model.selected);
+        const remove = keys.every((key) => selected.has(key));
+
+        for (const key of keys) {
+          if (remove) {
+            selected.delete(key);
+          } else {
+            selected.add(key);
+          }
+        }
+
+        const { expanded } = $.model;
 
         return $.evolve({
-          selected: selected.length === $.model.selected.length ? [...selected, item] : selected,
-          result: null,
+          selected: [...selected],
+          expanded:
+            reveal && !remove && !expanded.includes(reveal) ? [...expanded, reveal] : expanded,
         });
       },
-      Review: ($, { volume }) => {
-        const [first, ...rest] = volume ? [volume] : $.model.selected;
-
-        return first
-          ? $.evolve({ review: [first, ...rest], confirmed: false, result: null }).run(focus)
-          : $.model;
-      },
-      Back: ($) =>
-        $.evolve({
-          review: null,
-          confirmed: false,
-          selected: $.model.selected.filter((i) => validCleanup([i], $.props.items)),
-        }).run(focus),
-      Confirm: ($) => $.evolve({ confirmed: !$.model.confirmed }),
       Submit: ($) => {
-        const items = $.model.review;
+        const { review, selected, busy, results } = $.model;
 
-        if (
-          !items ||
-          !$.props.available ||
-          !validCleanup(items, $.props.items) ||
-          (items[0].kind === "volumes" && !$.model.confirmed)
-        ) {
+        if (!review || !selected.length || busy || results) {
           return $.model;
         }
 
-        return $.run(
-          Command.map(Clean.make({ machine: $.props.machine, items }), (result) =>
-            Message.Finished({ result }),
+        return $.evolve({ busy: true }).run(
+          Command.map(
+            Clean.make({ selected: selection(review, selected), current: plan($.props.sources) }),
+            (outcomes) => Message.Finished({ results: outcomes }),
           ),
         );
       },
-      Finished: ($, { result }) =>
-        $.evolve({ result, selected: [], review: null, confirmed: false }).run(focus),
+      Finished: ($, { results }) =>
+        $.evolve({ results, busy: false }).run(HtmlCommand.focus(heading, () => Component.noop)),
     },
-    view: (h, { selected, review, confirmed, result }) => {
-      const { machine, name, items, available } = h.props;
-      const busy = h.isRunning(Clean, { machine });
-      const count = review?.length ?? selected.length;
-      const size = cleanupSize(review ?? selected);
-      const volume = review?.[0].kind === "volumes";
-      const stale = !busy && available && count > 0 && !validCleanup(review ?? selected, items);
-      const label = volume ? "Delete volume" : "Delete " + plural(count, "item");
-      const chosen = new Set(selected.map(cleanupKey));
-      const back = AppRoute.Containers.href({ search: { machine } });
+    view: (h, { review, selected, expanded, results, busy }) => {
+      const { machines, sources } = h.props;
+      const hosts = review?.filter((host) => host.items.length) ?? [];
+      const chosen = new Set(selected);
+      const chosenItems = selection(hosts, selected).flatMap((host) => host.items);
+      const volumes = chosenItems.filter((item) => item.kind === "volumes");
+      const containers = chosenItems.some((item) => item.kind === "containers");
+      const denied = h.props.sources.filter((host) => !host.inventory && !host.unavailable);
+      const size = cleanupSize(chosenItems, "estimate");
 
-      return h.div
-        .class("mx-auto w-full max-w-2xl space-y-3 px-3 pt-3 text-sm sm:px-6 sm:pt-5")
-        .children(
-          h.a
-            .attr("href", back)
-            .class("inline-flex min-h-9 items-center gap-2 text-accent-text hover:underline")
-            .children(Icon(h, ArrowLeft), "Containers"),
-          h.h1
-            .ref(heading)
-            .attr("tabindex", "-1")
-            .class("text-xl font-semibold wrap-anywhere outline-none")
-            .children(review ? "Review deletion on " : "Clean up ", name),
-          result &&
-            h.div
-              .attr("role", "status")
-              .class("space-y-1 rounded-xl border border-line bg-surface p-3 wrap-anywhere")
-              .children(
-                result.changed.length > 0 &&
-                  h.p.children("Deleted ", result.changed.join(", "), "."),
-                result.problem && h.p.class("text-danger").children(result.problem),
-              ),
-          !available &&
-            h.p
-              .attr("role", "status")
-              .children("Clean-up needs a current Docker reading and permission on this machine."),
-          review
-            ? [
-                h.p.children(cleanupLoss(review)),
-                cleanupDetails(h, review),
-                volume && confirmVolume(h, { checked: confirmed, toggle: Message.Confirm() }),
-              ]
-            : available && [
-                !items.length && h.p.class("text-ink-muted").children("Nothing to clean up."),
-                ...(["containers", "images", "networks", "volumes"] as const).map((kind) => {
-                  const rows = items.filter((i) => i.kind === kind);
+      const sections = hosts.map(({ machine, name, items }) =>
+        h.section
+          .key(machine)
+          .class("overflow-hidden rounded-lg border border-line")
+          .children(
+            machineHeading(h, machines, machine, name),
+            Array.from(
+              Map.groupBy(items, (item) => item.kind),
+              ([kind, rows]) => {
+                const key = machine + "/" + kind;
+                const keys = rows.map((row) => keyOf(machine, row));
+                const count = keys.filter((id) => chosen.has(id)).length;
+                const open = expanded.includes(key);
+                const label = cleanupLabels[kind];
+                const total = cleanupSize(rows);
 
-                  return (
-                    rows.length > 0 &&
-                    h.section
-                      .key(kind)
-                      .class("overflow-hidden rounded-xl border border-line bg-surface")
-                      .children(
-                        h.h2
-                          .class("section-heading px-3.5 py-2.5 font-semibold")
-                          .children(cleanupLabels[kind]),
-                        rows.map((item) => {
-                          const row =
-                            "flex min-h-14 items-center gap-3 border-t border-line px-3 py-2";
-
-                          return kind === "volumes"
-                            ? h.div
-                                .key(item.id)
-                                .class(row)
-                                .children(
-                                  ...cleanupRow(h, item),
-                                  Button(h, {
-                                    className: "min-h-11",
-                                    onPress: Message.Review({ volume: item }),
-                                  }).children("Review"),
-                                )
-                            : h.label
-                                .key(item.id)
-                                .class(row + " cursor-pointer hover:bg-fill")
-                                .children(
-                                  h.input
-                                    .attr("type", "checkbox")
-                                    .class("size-4 shrink-0 accent-accent")
-                                    .checked(chosen.has(cleanupKey(item)))
-                                    .on("change", Message.Toggle({ item })),
-                                  ...cleanupRow(h, item),
-                                );
-                        }),
-                      )
-                  );
-                }),
-              ],
-          (review || count > 0) &&
-            h.div
-              .class("sticky bottom-0 space-y-2 border-t border-line bg-surface px-3 py-3")
-              .children(
-                stale &&
-                  h.p
-                    .attr("role", "alert")
-                    .class("text-danger")
-                    .children("The list changed. Check your selection again."),
-                h.div.class("flex flex-wrap items-center gap-2").children(
-                  h.div
-                    .attr("role", "status")
-                    .class("me-auto font-semibold", review && "max-sm:w-full")
-                    .children(
-                      String(count),
-                      " selected",
-                      size &&
-                        h.div.class("text-[0.8125rem] font-normal text-ink-muted").children(size),
+                return h.div
+                  .key(key)
+                  .class("border-t border-line")
+                  .children(
+                    h.div.class("flex items-center").children(
+                      h.label
+                        .class("flex min-h-11 flex-1 cursor-pointer items-center gap-2.5 ps-3 py-1")
+                        .children(
+                          h.input
+                            .attr("type", "checkbox")
+                            .class("size-4 shrink-0 accent-accent")
+                            .checked(count === rows.length)
+                            .onMount(partialSelection({ mixed: count > 0 && count < rows.length }))
+                            .disabled(busy)
+                            .on(
+                              "change",
+                              Message.Toggle({ keys, ...(kind === "volumes" && { reveal: key }) }),
+                            ),
+                          h.span
+                            .class("min-w-0")
+                            .children(label, h.span.class("sr-only").children(" on ", name)),
+                          h.span
+                            .class("text-xs text-ink-muted tabular-nums")
+                            .children(
+                              count && count < rows.length
+                                ? String(count) + "/" + String(rows.length)
+                                : String(rows.length),
+                            ),
+                        ),
+                      h.button
+                        .class(
+                          "flex min-h-11 min-w-11 items-center justify-end gap-2 rounded-md px-3 text-[0.8125rem] text-ink-muted tabular-nums hover:bg-fill",
+                        )
+                        .attrs({
+                          type: "button",
+                          "aria-expanded": open ? "true" : "false",
+                          "aria-label": label + " on " + name + " details",
+                          ...(total && { "aria-description": total }),
+                        })
+                        .on("click", Message.Expand({ key }))
+                        .children(total, Icon(h, ChevronDown, open ? "rotate-180" : "")),
                     ),
-                  review
-                    ? [
-                        Button(h, {
-                          className: "min-h-11",
-                          disabled: busy,
-                          onPress: Message.Back(),
-                        }).children("Back"),
-                        Button(h, {
-                          tone: "danger",
-                          className: "min-h-11",
-                          disabled: busy || !available || stale || (volume && !confirmed),
-                          onPress: Message.Submit(),
-                        }).children(busy ? "Deleting…" : label),
-                      ]
-                    : stale
-                      ? Button(h, { onPress: Message.Back() }).children("Refresh selection")
-                      : Button(h, {
-                          tone: "primary",
-                          className: "min-h-11",
-                          disabled: !available,
-                          onPress: Message.Review({ volume: null }),
-                        }).children("Review deletion"),
+                    open &&
+                      rows.map((item) =>
+                        h.label
+                          .key(item.id)
+                          .class(
+                            "flex min-h-12 cursor-pointer items-center gap-3 border-t border-line py-2 ps-6 pe-3 hover:bg-fill",
+                          )
+                          .children(
+                            h.input
+                              .attr("type", "checkbox")
+                              .class("size-4 shrink-0 accent-accent")
+                              .checked(chosen.has(keyOf(machine, item)))
+                              .disabled(busy)
+                              .on("change", Message.Toggle({ keys: [keyOf(machine, item)] })),
+                            ...cleanupRow(h, item),
+                          ),
+                      ),
+                  );
+              },
+            ),
+          ),
+      );
+
+      return DialogFrame(h, {
+        key: "clean-up",
+        open: review !== null,
+        onClose: busy ? undefined : Message.Close(),
+        closesOnPressOutside: false,
+        trigger: (p) =>
+          p
+            .finalFocus(h.button)
+            .class(toolClass(false))
+            .attrs({ type: "button", "aria-haspopup": "dialog" })
+            .on("click", Message.Open())
+            .children(Icon(h, BrushCleaning), "Clean up"),
+        className:
+          "ms-auto flex h-dvh w-full max-w-xl flex-col overflow-hidden border-s text-sm short:block short:overflow-y-auto short:overscroll-contain",
+        content: (p) => [
+          h.div.class("flex items-center gap-2 border-b border-line px-4 py-3 sm:px-5").children(
+            p
+              .title(
+                h.h2
+                  .ref(heading)
+                  .attrs({ tabindex: "-1", autofocus: "" })
+                  .class("me-auto text-lg font-semibold"),
+              )
+              .children(results ? "Clean-up result" : "Clean up Docker"),
+            !results &&
+              hosts.length > 0 &&
+              Button(h, {
+                tone: "quiet",
+                disabled: busy || !selected.length,
+                onPress: Message.Clear(),
+                className: "min-h-11",
+              }).children("Clear selection"),
+            p
+              .close(
+                h.button
+                  .disabled(busy)
+                  .attr("aria-label", "Close")
+                  .class(
+                    "grid size-11 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill",
+                  ),
+              )
+              .children(Icon(h, X)),
+          ),
+          h.div
+            .key(results ? "outcome" : "review")
+            .class(
+              "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5 short:overflow-visible",
+            )
+            .children(
+              results
+                ? report(h, machines, results, freedSpace(review ?? [], results, sources))
+                : [
+                    !hosts.length &&
+                      !denied.length &&
+                      !h.props.sources.some((source) => source.unavailable) &&
+                      h.p.children("Nothing to clean up."),
+                    ...sections,
+                    denied.length > 0 &&
+                      h.div.class("space-y-2 wrap-anywhere").children(
+                        h.h3.class("font-semibold").children("Allow clean-up"),
+                        h.p.children(
+                          "Run this on " +
+                            denied.map((host) => host.name).join(", ") +
+                            ", then reopen Clean up.",
+                        ),
+                        h.div.class("flex flex-wrap items-center gap-2").children(
+                          h.code.class("select-all").children(permission),
+                          CopyButton(h, {
+                            key: "permission",
+                            props: {
+                              text: Redacted.make(permission),
+                              label: "Copy command",
+                              tone: "secondary",
+                              whenCopied: "Copied the command",
+                              whenRefused: "Select the command and copy it.",
+                            },
+                          }),
+                        ),
+                      ),
+                    ...h.props.sources.map(
+                      (host) =>
+                        host.unavailable &&
+                        h.p.class("wrap-anywhere").children(host.name + " · " + host.unavailable),
+                    ),
+                  ],
+            ),
+          h.div.class("space-y-3 border-t border-line bg-surface p-4 sm:px-5").children(
+            !results &&
+              hosts.length > 0 &&
+              h.div
+                .attr("role", "status")
+                .class("space-y-1")
+                .children(
+                  h.p
+                    .class(
+                      "flex flex-wrap items-baseline justify-between gap-x-3 font-semibold tabular-nums",
+                    )
+                    .children(
+                      selected.length.toLocaleString() + " selected",
+                      size && h.span.children(size),
+                    ),
+                  selected.length > 0 &&
+                    h.p
+                      .class(volumes.length ? "font-medium text-danger" : "text-ink-muted")
+                      .children(
+                        volumes.length
+                          ? (containers
+                              ? "Permanently erases container files and all data in "
+                              : "Permanently erases all data in ") +
+                              plural(volumes.length, "volume") +
+                              "."
+                          : containers
+                            ? "Deletion is permanent, including files inside containers."
+                            : "Deletion is permanent.",
+                      ),
                 ),
-              ),
-        );
+            h.div.class("flex flex-wrap justify-end gap-2").children(
+              Button(h, {
+                disabled: busy,
+                onPress: Message.Close(),
+                className: "min-h-11",
+              }).children(results || !hosts.length ? "Done" : "Cancel"),
+              !results &&
+                hosts.length > 0 &&
+                Button(h, {
+                  tone: "danger",
+                  disabled: busy || !selected.length,
+                  onPress: Message.Submit(),
+                  className: "min-h-11",
+                }).children(
+                  busy
+                    ? "Deleting…"
+                    : selected.length
+                      ? "Delete " + plural(selected.length, "item")
+                      : "Delete",
+                ),
+            ),
+          ),
+        ],
+      });
     },
   })
   .pipe(Component.provide([Clean.layer]));

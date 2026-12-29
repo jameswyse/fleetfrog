@@ -24,6 +24,8 @@ export const ImageCheck = Schema.Struct({
 export type ImageCheck = typeof ImageCheck.Type;
 
 export const Container = Schema.Struct({
+  stoppedAt: Schema.optionalKey(Schema.String),
+  size: Schema.optionalKey(Count),
   replacement: Schema.optionalKey(Schema.Literals(["updating", "previous", "failed", "blocked"])),
   update: Schema.optionalKey(ImageCheck),
   id: Schema.String,
@@ -45,11 +47,13 @@ export const Container = Schema.Struct({
 export type Container = typeof Container.Type;
 
 export const Inventory = Schema.Struct({
+  imageBytes: Schema.optionalKey(Count),
   checkingUpdates: Schema.optionalKey(Schema.Boolean),
   containers: Schema.Array(Container),
   images: Schema.Array(
     Schema.Struct({
       id: Schema.String,
+      held: Schema.optionalKey(Schema.Boolean),
       tags: Schema.NullOr(names),
       created: Schema.Int,
       size: Count,
@@ -59,6 +63,7 @@ export const Inventory = Schema.Struct({
     Schema.Struct({
       name: Schema.String,
       driver: Schema.String,
+      size: Schema.optionalKey(Count),
       createdAt: Schema.optionalKey(Schema.String),
     }),
   ),
@@ -126,6 +131,7 @@ export const ContainerPage = Schema.Struct({
       name: Schema.String,
       status: Schema.String,
       sampledAt: ContainerSnapshot.fields.sampledAt,
+      imageBytes: Schema.optionalKey(Count),
       checkingUpdates: Schema.optionalKey(Schema.Boolean),
     }),
   ),
@@ -143,6 +149,7 @@ export function resources(inventory: Inventory, kind: ResourceKind): Resource[] 
       name: container.name,
       status: container.health === "unhealthy" ? "unhealthy" : container.state,
       containers: [container.id],
+      ...(container.size !== undefined && { size: container.size }),
       container,
     }));
   }
@@ -157,10 +164,10 @@ export function resources(inventory: Inventory, kind: ResourceKind): Resource[] 
     }
   }
 
-  const use = (key: string) => {
+  const use = (key: string, held = false) => {
     const ids = links.get(key) ?? [];
 
-    return { containers: ids, status: ids.length ? "used" : "unused" };
+    return { containers: ids, status: ids.length ? "used" : held ? "reserved" : "unused" };
   };
 
   if (kind === "images") {
@@ -169,7 +176,7 @@ export function resources(inventory: Inventory, kind: ResourceKind): Resource[] 
       name: image.tags?.join(", ") || image.id.slice(0, 19),
       size: image.size,
       created: image.created,
-      ...use(image.id),
+      ...use(image.id, image.held),
     }));
   }
 
@@ -177,6 +184,7 @@ export function resources(inventory: Inventory, kind: ResourceKind): Resource[] 
     id: "id" in item ? item.id : item.name,
     name: item.name,
     driver: item.driver,
+    ...("size" in item && { size: item.size }),
     ...use(item.name),
   }));
 }

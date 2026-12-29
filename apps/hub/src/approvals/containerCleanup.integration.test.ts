@@ -250,3 +250,60 @@ test(
     }),
   ),
 );
+
+test(
+  "an image reserved for recovery leaves both the unused list and a pending approval",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { access, page, grant, hub, machineId, items, reading, owner } = yield* setup();
+      yield* access(2, true);
+      const image = items.find((item) => item.kind === "images");
+      assert(image);
+
+      const ask = () =>
+        grant.client("RequestDockerCleanup", {
+          machine: machineId,
+          kind: "images",
+          ids: [image.id],
+        });
+
+      const { requestId } = yield* receiptOf(yield* ask());
+      const review = waiting(yield* page.show(requestId));
+      const { inventory } = reading;
+      yield* hub.agent.ReportContainers(
+        {
+          reading: {
+            _tag: "Ready",
+            inventory: {
+              ...inventory,
+              images: inventory.images.map((row) =>
+                row.id === image.id ? { ...row, held: true } : row,
+              ),
+            },
+          },
+        },
+        hub.asMachine,
+      );
+
+      const unused = yield* grant.client("ReadContainers", {
+        machine: machineId,
+        kind: "images",
+        status: "unused",
+      });
+
+      assert.deepEqual(unused.items, []);
+      assert.match(yield* page.approve(requestId, review.revision), {
+        _tag: "Waiting",
+        problem: /changed/,
+      });
+      assert.equal((yield* Effect.flip(ask()))._tag, "InvalidAction");
+      assert.match(
+        yield* hub.dashboard.CleanContainers(
+          { machine: machineId, items: [image] },
+          { headers: { cookie: owner } },
+        ),
+        { problem: /changed/, changed: [] },
+      );
+    }),
+  ),
+);

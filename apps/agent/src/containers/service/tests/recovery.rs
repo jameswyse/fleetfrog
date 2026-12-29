@@ -787,3 +787,30 @@ async fn changing_an_upload_beyond_the_first_ten_invalidates_the_review() {
     assert_eq!(reviews[0].runtime, reviews[2].runtime);
     assert_ne!(reviews[0].fingerprint, reviews[2].fingerprint);
 }
+
+#[test]
+fn cleanup_keeps_the_recorded_images_even_if_a_container_disappears() {
+    let dir = crate::test_support::Sandbox::new();
+    let file = dir.path("service.json");
+    let mut entry = Fixture::new(Phase::Failed).entry;
+    entry.moving_tag = true;
+    entry.record(&file, Phase::Restore).unwrap();
+    let protected = held_images_at(&file).unwrap();
+    assert!(protected.contains(&entry.review.previous));
+    assert!(protected.contains(&entry.review.target));
+    entry.moving_tag = false;
+    entry.tagged = Some("other".into());
+    entry.record(&file, Phase::Failed).unwrap();
+    assert_eq!(
+        held_images_at(&file).unwrap(),
+        [
+            entry.review.previous.clone(),
+            entry.review.target.clone(),
+            "other".into()
+        ]
+    );
+    entry.clear(&file).unwrap();
+    assert!(held_images_at(&file).unwrap().is_empty());
+    std::fs::write(&file, b"invalid").unwrap();
+    assert!(held_images_at(&file).is_err());
+}

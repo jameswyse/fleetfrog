@@ -227,3 +227,37 @@ test("the updates filter counts only available services in each Compose project"
   );
   assert.equal(machineInventory(online, snapshot, at).checksUpdates, false);
 });
+
+test("group sizes use Docker's total only for all images and never count a shared image twice", () => {
+  const inventory = snapshot.inventory;
+  assert(inventory);
+
+  const images = ["web:1", "web:2", "db:1"].map((name) => ({
+    id: name,
+    tags: [name],
+    size: 10000000,
+    created: 1,
+  }));
+
+  const group = (q: string, imageBytes?: number) =>
+    groupedResources(
+      [
+        machineInventory(
+          online,
+          {
+            ...snapshot,
+            inventory: { ...inventory, images, ...(imageBytes !== undefined && { imageBytes }) },
+          },
+          at,
+        ),
+      ],
+      "images",
+      q,
+      { problemsOnly: false },
+    )[0];
+
+  assert.equal(group("", 21000000)?.size, "21 MB");
+  assert.equal(group("web", 21000000)?.size, "Up to 20 MB");
+  assert.equal(group("")?.size, "Up to 30 MB");
+  assert.equal(group("db:1", 21000000)?.size, "10 MB");
+});
