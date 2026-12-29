@@ -4,7 +4,7 @@ import { containersList } from "./containerOperations.ts";
 import { dashboardOperations } from "./dashboardOperations.ts";
 import { guide } from "./guideOperation.ts";
 import { libraryOperations } from "./libraryOperations.ts";
-import { limitsShow } from "./limitOperations.ts";
+import { limitsRefresh, limitsShow } from "./limitOperations.ts";
 import { machinesList } from "./machineOperations.ts";
 import { problemOperations } from "./problemOperations.ts";
 import {
@@ -25,6 +25,7 @@ import {
 import { reposLocal } from "./repositoryOperations.ts";
 import {
   sessionsList,
+  sessionsOutline,
   sessionsSearch,
   sessionsShow,
   sessionsTimeline,
@@ -55,7 +56,9 @@ export const operations = [
   projectsEditLink,
   projectsUnlink,
   limitsShow,
+  limitsRefresh,
   sessionsList,
+  sessionsOutline,
   sessionsSearch,
   sessionsShow,
   sessionsTimeline,
@@ -69,6 +72,10 @@ type OperationName = (typeof operations)[number]["name"];
 
 export const previousToolNames = {
   guide: "guide",
+  "library-trashed": "library-trashed",
+  "library-trash": "library-trash",
+  "library-cancel": "library-cancel",
+  "library-storage": "library-storage",
   "library-edit": "library-edit",
   "library-archive": "library-archive",
   "library-restore": "library-restore",
@@ -89,6 +96,9 @@ export const previousToolNames = {
   "projects-remove-reference": "remove-reference",
   "projects-order-services": "order-services",
   "problems-list": "problems",
+  "problems-update": "problems-update",
+  "problems-edit-update": "problems-edit-update",
+  "problems-delete-update": "problems-delete-update",
   "problems-report": "report-problem",
   "problems-merge": "merge-problems",
   "problems-fix": "fix-problem",
@@ -97,6 +107,8 @@ export const previousToolNames = {
   "containers-list": "containers-list",
   "alerts-list": "alerts-list",
   "limits-show": "plan-limits",
+  "limits-refresh": "limits-refresh",
+  "sessions-outline": "sessions-outline",
   "sessions-list": "history-sessions",
   "sessions-show": "history-session",
   "sessions-search": "history-search",

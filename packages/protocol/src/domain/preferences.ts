@@ -64,11 +64,16 @@ const fleetColumns = [
 
 export const FleetColumn = Schema.Literals(fleetColumns);
 export type FleetColumn = typeof FleetColumn.Type;
-export const FleetView = overviewView(fleetColumns);
+
+export const FleetView = overviewView(fleetColumns).mapFields((fields) => ({
+  ...fields,
+  showStats: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+}));
 export type FleetView = typeof FleetView.Type;
 
 export const defaultFleetView: FleetView = {
   ...standardView,
+  showStats: false,
   hideEmptyGroups: true,
   hiddenColumns: ["status"],
 };
@@ -225,6 +230,33 @@ export const defaultLocalWorkView: LocalWorkView = {
   columnOrder: [],
 };
 
+export const pullRequestColumns = [
+  "status",
+  "checks",
+  "changes",
+  "local",
+  "updated",
+  "author",
+  "branch",
+  "opened",
+] as const;
+export type PullRequestColumn = (typeof pullRequestColumns)[number];
+
+export const PullRequestsView = Schema.Struct({
+  compact: Schema.Boolean,
+  groupByRepo: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(pullRequestColumns)),
+  columnOrder: columnOrder(pullRequestColumns),
+});
+export type PullRequestsView = typeof PullRequestsView.Type;
+
+export const defaultPullRequestsView: PullRequestsView = {
+  compact: false,
+  groupByRepo: false,
+  hiddenColumns: ["author", "branch", "opened"],
+  columnOrder: [],
+};
+
 export const GridColumns = Schema.Struct({
   columnOrder: Schema.Array(MachineId),
   hiddenColumns: Schema.Array(MachineId),
@@ -236,6 +268,7 @@ const preferences = {
   gridColumns: GridColumns,
   repositoryView: RepositoryView,
   localWork: LocalWorkView,
+  pullRequests: PullRequestsView,
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fahrenheit: Schema.Boolean,
@@ -255,6 +288,9 @@ export const Preferences = Schema.Struct({
   gridColumns: GridColumns.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultGridColumns))),
   repositoryView: RepositoryView.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("local-work" as const)),
+  ),
+  pullRequests: PullRequestsView.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultPullRequestsView)),
   ),
   localWork: LocalWorkView.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultLocalWorkView)),
@@ -276,7 +312,12 @@ const patches = {
   ...preferences,
   gridColumns: viewPatch(GridColumns.fields),
   localWork: viewPatch(LocalWorkView.fields),
-  fleet: viewPatch({ ...FleetView.fields, columnOrder: FleetView.fields.columnOrder.to }),
+  pullRequests: viewPatch(PullRequestsView.fields),
+  fleet: viewPatch({
+    ...FleetView.fields,
+    showStats: FleetView.fields.showStats.to,
+    columnOrder: FleetView.fields.columnOrder.to,
+  }),
   projects: viewPatch({ ...ProjectsView.fields, columnOrder: ProjectsView.fields.columnOrder.to }),
   sessions: viewPatch({
     ...SessionsView.fields,
@@ -302,6 +343,7 @@ export const defaultPreferences: Preferences = {
   gridColumns: defaultGridColumns,
   repositoryView: "local-work",
   localWork: defaultLocalWorkView,
+  pullRequests: defaultPullRequestsView,
   colorScheme: "system",
   blurPersonal: false,
   fahrenheit: false,
@@ -333,6 +375,7 @@ export function changePreferences(saved: Preferences, patch: PreferencesPatch): 
     machine: { ...saved.machine, ...patch.machine },
     gridColumns: { ...saved.gridColumns, ...patch.gridColumns },
     localWork: { ...saved.localWork, ...patch.localWork },
+    pullRequests: { ...saved.pullRequests, ...patch.pullRequests },
     fleet: { ...saved.fleet, ...patch.fleet },
     projects: { ...saved.projects, ...patch.projects },
     sessions: { ...saved.sessions, ...patch.sessions },

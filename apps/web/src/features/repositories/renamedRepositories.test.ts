@@ -3,6 +3,7 @@ import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { watchShown } from "#/ui/watchShown.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -245,6 +246,8 @@ function openFromGrid(input: typeof fleet, path?: string) {
       preferences: defaultPreferences,
       repositoryLayout: unsavedRepositoryLayout,
     })
+    .mounted(Locator.attr("data-grid-fit", "rows"), watchOverflow, false)
+    .mounted(Locator.attr("data-grid-fit", "summary"), watchOverflow, false)
     .mounted(watchShown({ mark: "narrow" }), false)
     .childEmit(RepositoryGrid, "grid", {
       _tag: "Selected",

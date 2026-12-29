@@ -109,7 +109,7 @@ export const forgetOldRequests = Effect.gen(function* () {
 const deletions: Partial<Record<ApprovalAction, string>> = {
   ClearRebuildable: "everything in the listed build folders",
   DeleteProject: "the project, including its records, problems and links",
-  DeleteRecord: "the record, including all reports if it is a problem",
+  DeleteRecord: "the record, including all reports and updates if it is a problem",
   DeleteSession: "the session, its copies and their subagents from the hub",
   DeleteLibraryVersion: "the selected Library version and its files",
   DeleteLibraryItem: "the Library item and every version of it",

@@ -39,9 +39,9 @@ Cloudflare's own install step would fail, because pnpm needs Cargo while the Rus
 
 ## Counting hubs
 
-Hubs ask `/api/releases/latest` for the latest version, which is the `version` in this package's `package.json`. A hub's daily check also sends its version, a rough age and whether it's the hub's first check of the week or month. [`hubChecks.ts`](hubChecks.ts) adds those to daily totals in one Durable Object, named `all`. It keeps no record of single checks, and the Worker never logs what a hub sent. A failure to count doesn't stop the answer. Deploying creates the Durable Object. Previews don't have one, so they never count.
+Hubs ask `/api/releases/latest` for the latest version, which is the `version` in this package's `package.json`. A hub's daily check also sends its version, a rough age and whether it's the hub's first check of the week or month. [`hubChecks.ts`](hubChecks.ts) adds those to daily totals in one Durable Object, named `all`. It keeps no record of single checks, and the Worker never logs what a hub sent. A failure to count doesn't stop the answer. The preview of `main` has its own counter, separate from the one on fleetfrog.dev.
 
-To read the totals, open the `HubChecks` Durable Object in the Cloudflare dashboard, choose **Data Studio**, enter the name `all` and run one of these queries. Weeks start on Monday, and days, weeks and months are in UTC.
+To read the live totals, open the `fleetfrog-website_HubChecks` Durable Object in the Cloudflare dashboard, choose **Data Studio**, enter the name `all` and run one of these queries. Weeks start on Monday, and days, weeks and months are in UTC.
 
 Hubs for each day, week and month:
 

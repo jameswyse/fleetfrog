@@ -2,6 +2,8 @@ import { Schema, Struct } from "effect";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
+  LastCommand,
+  SessionCounts,
   SearchResults,
   SessionId,
   SessionList,
@@ -26,6 +28,8 @@ export const locatedProblem = [
   "description",
   "workaround",
   "reports",
+  "updates",
+  "updateCount",
   "status",
   "merged",
 ] as const;
@@ -81,6 +85,17 @@ export const listedSession = [
 ] as const;
 
 export const SessionsAnswer = Schema.Struct({
+  counts: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          ...SessionCounts.members[0].value.fields,
+          ...Struct.pick(place, ["projectName", "machineName"]),
+        }),
+      ),
+    ),
+  ),
+  lastCommand: Schema.optionalKey(Schema.Struct({ ...LastCommand.fields, link: Schema.String })),
   sessions: Schema.Array(
     Schema.Struct({
       ...Struct.pick(SessionList.fields.sessions.value.fields, listedSession),

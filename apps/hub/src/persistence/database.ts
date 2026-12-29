@@ -62,7 +62,7 @@ const UpgradeBehindStartingPage = Layer.effectDiscard(
 
 export const maxMessageSize = 128 * 1024 * 1024;
 
-const withoutCompiling = { jit: "off" };
+export const withoutCompiling = { jit: "off" };
 const stoppingWithTheHub = { client_connection_check_interval: "10s" };
 
 const createSchemas = Effect.gen(function* () {

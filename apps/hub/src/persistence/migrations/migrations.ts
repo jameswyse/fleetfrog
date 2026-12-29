@@ -148,6 +148,8 @@ import { t3SenderNotices } from "./0148_t3SenderNotices.ts";
 import { gpuReadings } from "./0149_gpuReadings.ts";
 import { containers } from "./0150_containers.ts";
 import { problemDescriptions } from "./0151_problemDescriptions.ts";
+import { machineFleetStats } from "./0152_machineFleetStats.ts";
+import { problemUpdates } from "./0153_problemUpdates.ts";
 import { actionsUsage } from "./0154_actionsUsage.ts";
 
 export const migrations = {
@@ -301,5 +303,7 @@ export const migrations = {
   "0149_gpuReadings": gpuReadings,
   "0150_containers": containers,
   "0151_problemDescriptions": problemDescriptions,
+  "0152_machineFleetStats": machineFleetStats,
+  "0153_problemUpdates": problemUpdates,
   "0154_actionsUsage": actionsUsage,
 };

@@ -3,7 +3,7 @@ import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -19,6 +19,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { testPreferences } from "../fleet/testFleet.ts";
 import { FileUpload } from "../library/adding/FileUpload.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../repositories/RepositoryLayoutService.ts";
 import {
   orchard as orchardId,
@@ -178,7 +179,8 @@ test(
 
       const { play } = yield* openPage(services, AppRoute.Projects());
 
-      yield* play.click(button("Manage groups"));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
       yield* play.click(button("Edit Garden"));
       yield* play.click(button("Delete group"));
       yield* play.click(button("Undo"));
@@ -251,7 +253,8 @@ test(
       const { play } = yield* openPage(services, AppRoute.Projects());
       const name = HtmlLocator.role("textbox", { name: "Name" });
 
-      yield* play.click(button("Manage groups"));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
       yield* play.click(button("Edit Garden"));
       yield* play.type(name, "Allotment");
       yield* SubscriptionRef.set(state, null);
@@ -905,6 +908,27 @@ test(
       assert(!play.root.query(dialog));
       assert.deepEqual(links[1], links[0]);
     }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the phone list shows open problems and waits for More details before reading costs in name order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const hub = yield* testSessionHub;
+      hub.problems.push(testProblem("The seed fails"));
+      yield* Ref.set(hub.usage, usageCosting({ [orchardId]: { "2026-09-01": 5 } }));
+      const { play } = yield* openPage(hub.layer, AppRoute.Projects());
+
+      yield* play.expect(Locator.inside(link("Orchard"), Locator.text("1 open problem"))).toExist();
+      assert(!hub.requests.some(({ tag }) => tag === "Usage"));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "More details" }));
+      yield* play.click(button("Apply"));
+      yield* play.expect(Locator.text("$5.00", { exact: true })).toExist();
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );
 

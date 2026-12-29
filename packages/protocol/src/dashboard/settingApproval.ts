@@ -75,6 +75,7 @@ export const DisplayChange = Schema.Struct({
   sessions: preference.sessions.check(nonEmpty),
   library: preference.library.check(nonEmpty),
   localWork: preference.localWork.check(nonEmpty),
+  pullRequests: preference.pullRequests.check(nonEmpty),
   usage: preference.usage.check(nonEmpty),
 }).check(nonEmpty);
 

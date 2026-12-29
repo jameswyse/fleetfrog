@@ -4,7 +4,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Config, Deferred, Effect, Fiber, Layer, Redacted, References } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { maxMessageSize, Migrations } from "./database.ts";
+import { maxMessageSize, Migrations, withoutCompiling } from "./database.ts";
 
 const url = Config.Redacted("FLEETFROG_TEST_DATABASE_URL");
 
@@ -28,7 +28,13 @@ export const TestDatabase = Layer.unwrap(
       () => sql`drop database ${sql(database)}`.pipe(Effect.orDie),
     );
 
-    return PgClient.layer({ url: yield* url, database, maxConnections: 4, maxMessageSize });
+    return PgClient.layer({
+      url: yield* url,
+      database,
+      maxConnections: 4,
+      maxMessageSize,
+      startupParameters: withoutCompiling,
+    });
   }),
 ).pipe(Layer.provide(PgClient.layerConfig({ url, maxConnections: Config.succeed(1) })));
 

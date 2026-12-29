@@ -26,9 +26,9 @@ type Part = typeof Part.Type;
 const reportVersions: Record<Part, string> = {
   overview: "overview:1",
   turns: "turns:1",
-  tools: "tools:1",
-  skills: "skills:1",
-  filters: "filters:1",
+  tools: "tools:2",
+  skills: "skills:2",
+  filters: "filters:2",
 };
 
 const denied = new Denied();

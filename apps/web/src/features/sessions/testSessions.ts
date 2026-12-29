@@ -45,6 +45,7 @@ import type { LibraryCounts, LibraryListing } from "@fleetfrog/protocol/library/
 import type {
   ProblemClosing,
   ProblemReport,
+  PostProblemUpdate,
   ProjectProblem,
   ProjectRecord,
   DashboardRecordInput,
@@ -337,6 +338,7 @@ export const noLibrary = {
   LibraryItem: unexpected,
   LibraryNeighbours: unexpected,
   LibraryStatus: unexpected,
+  LibrarySpace: unexpected,
   ReadLibraryFile: unexpected,
   SavePageStorage: unexpected,
   DownloadFromLibrary: unexpected,
@@ -530,6 +532,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
             problems: problems.filter(({ status }) => status === "open").length,
           },
         ]),
+      PostProblemUpdate: answer(
+        "PostProblemUpdate",
+        ({ projectId, commandId }: PostProblemUpdate) =>
+          Effect.succeed({
+            projectId,
+            commandId,
+            recordId: crypto.randomUUID(),
+            status: "Recorded" as const,
+          }),
+      ),
+      EditProblemUpdate: answer("EditProblemUpdate", Effect.succeed),
+      DeleteProblemUpdate: answer("DeleteProblemUpdate", Effect.succeed),
       ReportProblem: answer(
         "ReportProblem",
         Effect.fnUntraced(function* (report: ProblemReport) {

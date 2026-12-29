@@ -1,5 +1,6 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { ArrowLeft, ChevronDown } from "lucide";
 
 import { backToList } from "#/ui/backToList.ts";
@@ -15,7 +16,6 @@ import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
 import { ungrouped } from "./overviewSections.ts";
 
 import type { Renderer, View } from "effect/ui";
-import type { Html } from "effect/ui/html";
 
 import type { MenuArea } from "#/ui/ContextMenu.ts";
 
@@ -50,6 +50,8 @@ export const revealCurrent = Mount.make(
     ),
 );
 
+export const sidebarToggle = Html.ref("Toggle list", "button");
+
 const toolClass =
   "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink";
 
@@ -61,6 +63,7 @@ export function OverviewSidebar<M, R>(
     readonly current: string | null;
     readonly loaded: boolean;
     readonly listed: boolean;
+    readonly picker?: boolean;
     readonly search: string;
     readonly searchRef: Renderer.Ref<HTMLInputElement>;
     readonly onSearch: (search: string) => M;
@@ -70,53 +73,71 @@ export function OverviewSidebar<M, R>(
   },
 ) {
   const { kind, overviewUrl, current, loaded, listed, search, searchRef, sections } = options;
+  const { picker = false } = options;
+  const collapsed = picker && !listed;
+
+  const tool = picker
+    ? "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 font-medium wrap-anywhere hover:bg-surface-raised"
+    : toolClass + " max-md:size-[44px]";
+
   const words = memberWords[kind];
   const searching = search.trim() !== "";
 
+  const toggle = h.button
+    .ref(sidebarToggle)
+    .attrs({
+      type: "button",
+      "aria-label": words.list,
+      "aria-expanded": listed ? "true" : "false",
+    })
+    .on("click", options.onToggleList)
+    .class(tool + " md:hidden")
+    .children(
+      picker && words.list,
+      Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : "")),
+    );
+
   return h.nav
     .attr("aria-label", words.title)
-    .class(clearsAppHeader, kind === "machine" && "machine-page max-md:[&_input]:min-h-11")
+    .class(clearsAppHeader, "max-md:[&_input]:min-h-11", kind === "machine" && "machine-page")
     .children(
-      h.div.class(sidebarList.toolbar).children(
-        h.a
-          .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
-          .class(toolClass)
-          .onMount(backToList())
-          .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-        SearchBox(h, {
-          inputRef: searchRef,
-          label: words.search,
-          placeholder: "Search",
-          value: search,
-          className: "min-w-0 flex-1",
-          onSearch: options.onSearch,
-          onClear: options.onClearSearch,
-        }),
-        h.button
-          .attrs({
-            type: "button",
-            "aria-label": words.list,
-            "aria-expanded": listed ? "true" : "false",
-          })
-          .on("click", options.onToggleList)
-          .class(toolClass + " md:hidden")
-          .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
-      ),
       h.div
-        .class(
-          "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
-            sidebarList.scroller +
-            " " +
-            (listed ? "" : "max-md:hidden"),
-        )
-        .onMount(revealCurrent({ current, loaded, listed, searching }))
+        .class(picker ? "flex flex-wrap items-center justify-between px-2" : sidebarList.toolbar)
         .children(
-          h.p
-            .attr("role", "status")
-            .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
-            .children(searching && sections.length === 0 && words.noMatch),
-          h.div.class(sidebarList.sections).children(sections),
+          h.a
+            .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
+            .class(tool)
+            .onMount(backToList())
+            .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100"), picker && words.all),
+          picker && toggle,
+          !collapsed &&
+            SearchBox(h, {
+              inputRef: searchRef,
+              label: words.search,
+              placeholder: "Search",
+              value: search,
+              className: picker ? "basis-full min-w-0 my-2 mx-2" : "min-w-0 flex-1",
+              onSearch: options.onSearch,
+              onClear: options.onClearSearch,
+            }),
+          !picker && toggle,
         ),
+      !collapsed &&
+        h.div
+          .class(
+            "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+              sidebarList.scroller +
+              " " +
+              (listed ? "" : "max-md:hidden"),
+          )
+          .onMount(revealCurrent({ current, loaded, listed, searching }))
+          .children(
+            h.p
+              .attr("role", "status")
+              .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
+              .children(searching && sections.length === 0 && words.noMatch),
+            h.div.class(sidebarList.sections).children(sections),
+          ),
     );
 }
 
@@ -155,7 +176,11 @@ export function SidebarGroup<M, R>(
       "aria-controls": open ? listId : undefined,
     })
     .on("click", () => (searching ? undefined : onToggle))
-    .class(sidebarList.heading, group && isDraggedHeading(group.id, drag) && draggedClass)
+    .class(
+      sidebarList.heading,
+      kind === "project" && "max-md:min-h-11",
+      group && isDraggedHeading(group.id, drag) && draggedClass,
+    )
     .children(
       groupIcon(h, group ?? { id, icon: null }, "size-4"),
       h.span

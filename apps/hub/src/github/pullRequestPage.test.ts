@@ -12,7 +12,7 @@ import {
   testMachine,
 } from "@fleetfrog/protocol/domain/testFleet";
 
-import { pullRequestPage } from "./pullRequestPage.ts";
+import { pullRequestPage, pullRequestStatus } from "./pullRequestPage.ts";
 
 import type { Checkout, PullRequest } from "@fleetfrog/protocol/domain/checkout";
 
@@ -154,18 +154,29 @@ test("the latest agent details stay visible with an older branch match", () => {
 
 function pageWithHead(
   fleet: ReturnType<typeof buildFleet>,
-  renamedTo?: string,
-  allowed?: ReadonlySet<string>,
-  selected: ReadonlyArray<RepositoryKey> | null = null,
-  query = "",
+  {
+    renamedTo,
+    allowed,
+    selected,
+    query = "",
+    restrictedDraft,
+  }: {
+    renamedTo?: string;
+    allowed?: ReadonlySet<string>;
+    selected?: ReadonlyArray<RepositoryKey>;
+    query?: string;
+    restrictedDraft?: boolean;
+  } = {},
 ) {
   const key = RepositoryKey.make(`remote:github.com/${path}`);
   const owner = GithubOwner.make("orchard");
   const token = "github_pat_orchard";
+  const onlyOwn = restrictedDraft !== undefined;
+  const request = { ...pull(2, renamedTo), draft: restrictedDraft ?? false };
 
   return pullRequestPage(
     fleet,
-    { filter: "all", page: 0, machine: null, query, repositories: selected },
+    { filter: "all", page: 0, machine: null, query, repositories: selected ?? null },
     null,
     { connections: [{ owner, token, login: "gardener" }], ignored: [] },
     {
@@ -181,18 +192,20 @@ function pageWithHead(
             pullRequests: {
               key,
               readAt: now,
-              onlyOwn: false,
-              pullRequests: [pull(2, renamedTo)],
+              onlyOwn,
+              pullRequests: onlyOwn ? [] : [request],
               ...(renamedTo && { renamedTo }),
             },
             details: {
               incomplete: false,
-              restricted: [],
+              restricted: onlyOwn ? [request] : [],
+              repositoryId: "pump",
               partial: false,
               byNumber: new Map([
                 [
                   2,
                   {
+                    draft: request.draft,
                     author: null,
                     authorId: undefined,
                     reviewers: [],
@@ -200,6 +213,12 @@ function pageWithHead(
                     branch: "main",
                     sha: "tip",
                     checks: null,
+                    reviewDecision: null,
+                    mergeStateStatus: request.draft ? "DRAFT" : "CLEAN",
+                    additions: undefined,
+                    deletions: undefined,
+                    createdAt: undefined,
+                    updatedAt: undefined,
                   },
                 ],
               ]),
@@ -217,6 +236,36 @@ function pageWithHead(
     { demo: false, allowed },
   );
 }
+
+test("a transfer names only the old repo, within the caller's scope and filters", () => {
+  const fleet = buildFleet(
+    testFleet([
+      testMachine(laptop),
+      [{ ...copy([pull(1, "other/pump")], -5), githubTransferred: true }],
+    ]),
+  );
+
+  const page = pageFromAgents(fleet);
+  assert.deepEqual(page.rows, []);
+  assert.deepEqual(page.transferred, [path]);
+  assert.equal(pageFromAgents(fleet, new Set()).transferred, undefined);
+  assert.equal(pageFromAgents(fleet, undefined, desktop).transferred, undefined);
+  assert.equal(pageWithHead(fleet, { selected: [] }).transferred, undefined);
+});
+
+test("the newest draft flag wins when a checkout reveals a pull request outside the hub's own list", () => {
+  for (const restrictedDraft of [true, false]) {
+    const machine = { ...pull(2), draft: !restrictedDraft };
+
+    const row = (minutes: number) =>
+      pageWithHead(buildFleet(testFleet([testMachine(laptop), [copy([machine], minutes)]])), {
+        restrictedDraft,
+      }).rows[0];
+
+    assert.match(row(-1), { draft: restrictedDraft, status: restrictedDraft ? "draft" : "ready" });
+    assert.equal(row(1)?.draft, machine.draft);
+  }
+});
 
 test("without a hub connection, the newest applicable agent reading adds PRs without a local branch", () => {
   const fleet = buildFleet(
@@ -504,7 +553,7 @@ test("a rename combines visible branches once, keeping project grants and links 
     testFleet([testMachine(laptop), [original]], [testMachine(desktop), [renamed]]),
   );
 
-  const both = pageWithHead(fleet, next, undefined, [nextKey]);
+  const both = pageWithHead(fleet, { renamedTo: next, selected: [nextKey] });
   assert.equal(both.total, 1);
   assert.equal(both.rows[0]?.repository, nextKey);
   assert.deepEqual(
@@ -516,12 +565,15 @@ test("a rename combines visible branches once, keeping project grants and links 
       [nextKey, desktop, null],
     ],
   );
-  const limited = pageWithHead(fleet, next, new Set([oldKey]));
+  const limited = pageWithHead(fleet, { renamedTo: next, allowed: new Set([oldKey]) });
   assert.deepEqual(
     limited.rows.map((row) => [row.url, row.copies.map((c) => c.machine)]),
     [["https://github.com/orchard/valve/pull/2", [laptop]]],
   );
-  assert.equal(pageWithHead(fleet, next, new Set([oldKey]), [nextKey]).total, 0);
+  assert.equal(
+    pageWithHead(fleet, { renamedTo: next, allowed: new Set([oldKey]), selected: [nextKey] }).total,
+    0,
+  );
 });
 
 test("other repos' agent readings cannot replace an open pull request or mark it merged", () => {
@@ -564,8 +616,11 @@ test("agent-only pulls match both confirmed names when filtering by branch and s
     repositories: fleet.repositories.map((repo) => ({ ...repo, label: "github.com/orchard/pump" })),
   };
 
-  assert.equal(pageWithHead(labelled, next, undefined, null, "github.com/orchard/pump").total, 2);
-  const row = pageWithHead(fleet, next).rows.find(({ number }) => number === 7);
+  assert.equal(
+    pageWithHead(labelled, { renamedTo: next, query: "github.com/orchard/pump" }).total,
+    2,
+  );
+  const row = pageWithHead(fleet, { renamedTo: next }).rows.find(({ number }) => number === 7);
   assert.deepEqual(new Set(row?.copies.map(({ machine }) => machine)), new Set([laptop, desktop]));
 });
 
@@ -648,4 +703,33 @@ test("a machine alone can follow a rename within the project's original grant", 
     new Set(all.rows.find(({ number }) => number === 7)?.copies.map(({ machine }) => machine)),
     new Set([laptop, desktop]),
   );
+});
+
+test("only a current clean GitHub merge state with no outstanding review is ready", () => {
+  const ready = {
+    draft: false,
+    section: "opened" as const,
+    stale: false,
+    checks: "SUCCESS",
+    reviewDecision: "APPROVED",
+    mergeStateStatus: "CLEAN",
+  };
+
+  assert.equal(pullRequestStatus(ready), "ready");
+  assert.equal(pullRequestStatus({ ...ready, reviewDecision: null, checks: null }), "ready");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: null }), "unknown");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "UNKNOWN" }), "unknown");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "DIRTY" }), "conflicts");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "BLOCKED" }), "blocked");
+  assert.equal(
+    pullRequestStatus({ ...ready, reviewDecision: "REVIEW_REQUIRED" }),
+    "awaiting-review",
+  );
+  assert.equal(
+    pullRequestStatus({ ...ready, reviewDecision: "CHANGES_REQUESTED" }),
+    "changes-requested",
+  );
+  assert.equal(pullRequestStatus({ ...ready, checks: "FAILURE" }), "approved");
+  assert.equal(pullRequestStatus({ ...ready, stale: true }), "approved");
+  assert.equal(pullRequestStatus({ ...ready, draft: true }), "draft");
 });

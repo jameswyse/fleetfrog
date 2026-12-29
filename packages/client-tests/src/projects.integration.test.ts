@@ -234,9 +234,16 @@ test(
 
       const compared = yield* read({});
       assert.match(compared, {
+        fleetStats: {
+          machines: 1,
+          cpuCores: { machines: 1, total: info.system.cpu.cores },
+          memoryBytes: { machines: 1, total: info.system.memoryBytes },
+          diskBytes: { machines: 1, total: 9500 },
+        },
         machines: [
           {
             machineId,
+            includeInFleetStats: true,
             connection: { _tag: "Offline", lastSeenAt: null },
             usage: {
               disks: diskReadings,

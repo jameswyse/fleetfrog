@@ -390,6 +390,19 @@ test(
       assert.match(reply(yield* call("machines-list", { machine: machineId })), {
         machines: [{ sshName: "builder@workshop", hostname: /./ }],
       });
+      assert.match(reply(yield* call("machines-list")), {
+        fleetStats: { machines: 1 },
+        machines: [{ includeInFleetStats: true }],
+      });
+      yield* change("SetMachineFleetStats", yield* revision("machines", machineId), {
+        machineId,
+        includeInFleetStats: false,
+      });
+      assert.match(reply(yield* call("machines-list")), {
+        fleetStats: { machines: 0, cpuCores: { machines: 0, total: null } },
+        machines: [{ includeInFleetStats: false }],
+      });
+      assert.match((yield* read("machines", machineId)).current, { includeInFleetStats: false });
       assert.match((yield* read("machines", machineId)).current, {
         customName: "Workbench",
         groupId: group.id,

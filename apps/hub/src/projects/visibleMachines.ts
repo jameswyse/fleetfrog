@@ -22,6 +22,7 @@ export function visibleMachines(
       t3CodeVersion,
       codingAgents,
       sshName,
+      includeInFleetStats,
     }) => {
       const label = labels.get(machineId);
 
@@ -32,6 +33,7 @@ export function visibleMachines(
               machineId,
               label,
               ...(sshName && { sshName }),
+              includeInFleetStats,
               purpose,
               links,
               features,

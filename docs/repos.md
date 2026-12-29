@@ -29,7 +29,9 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 Choose **Hide** to leave a repo out of your **Local work** and **Grid** lists and their counts. Its files, pins and groups stay where they are. Search and **Clean up** still find it, and other people and agents still see it. To bring it back, filter the grid by **Hidden** and choose **Unhide**.
 
-Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one.
+On a wide screen, **Summary** opens beside the grid if all the machines fit. Show or hide it to remember your choice in this browser.
+
+Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one. **Home** jumps to the repo name and **End** to the last visible machine.
 
 To select text in a repo name or group heading, hold **Alt** while you drag across it.
 
@@ -37,13 +39,15 @@ To select text in a repo name or group heading, hold **Alt** while you drag acro
 
 **Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
 
+**Ready to merge** means GitHub last reported a clean merge with no outstanding required review. The session beside a machine is the latest one you can read in that folder. It can predate a branch switch.
+
 If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, enter your GitHub username on **Pull requests** or in **Settings › Profile**. FleetFrog looks up your account so it can still match your pull requests if you rename it. If GitHub needs a token to find you, FleetFrog can use a connection you added yourself. If GitHub can't find your managed account, save your connection again in **Settings › GitHub**.
 
 Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. When the hub has no GitHub connection, the list also includes open pull requests those machines find that have no local branch. When a machine scans several worktrees of the same repo together, they share one GitHub check. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. For checks, direct review requests and updates while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) with read access to pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works. Admins get an [alert](alerts.md) 14 days before a token expires.
 
-After a rename under the same owner, FleetFrog follows GitHub's redirect. Run the command from **Settings › GitHub** in each listed folder before someone reuses the old name. If a repo changes owners, check its new address on GitHub and update the remote before FleetFrog reads it again.
+After a rename under the same owner, FleetFrog follows GitHub's redirect. Run the command from **Settings › GitHub** in each listed folder before someone reuses the old name. If a repo changes owners, FleetFrog stops showing its pull requests. On **Pull requests**, expand the notice, check the new owner on GitHub and paste the clone URL. Run the command in each clone to update `origin`. After FleetFrog scans the repo again, open each linked project, choose **Edit repo** and select the new GitHub path.
 
 If you don't want to connect an owner, ignore it there and the hub stops checking its repos.
 
@@ -55,7 +59,7 @@ You can't create a token for an organisation that you aren't a member of, or one
 
 Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
-Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pages start at 0.
+Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, including review and merge status, changed lines and local copies. Session details require history access. Pages start at 0.
 
 ## Fetch, pull and clone
 
