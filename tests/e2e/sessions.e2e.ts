@@ -49,6 +49,19 @@ function collectionSwitch(screen: Screen, agent: string) {
   return screen.getByRole("checkbox", { name: `Collect ${agent} sessions on E2E machine` });
 }
 
+async function expectSessionUsage(browser: Browser, screen: Screen, tokens: RegExp) {
+  const usage = screen.getByText(tokens);
+
+  if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
+    const details = button(screen, "Details");
+    await expect(details).toBeVisible();
+    await expect(usage).toBeHidden();
+    await details.click();
+  }
+
+  await expect(usage).toBeVisible();
+}
+
 async function waitUntilCollected(browser: Browser, session: Locator) {
   const timeouts = [2_000, 4_000];
 
@@ -629,7 +642,7 @@ testOwner(
     const session = screen.getByRole("link", { name: /Count the mangoes/ });
     await waitUntilCollected(browser, session);
     await session.click();
-    await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
+    await expectSessionUsage(browser, screen, /At least 520 tokens/);
     await openSettings(screen, "Sessions");
     await button(screen, "E2E machine").click();
     const deepseek = collectionSwitch(screen, "DeepSeek");
@@ -714,7 +727,7 @@ testOwner(
       const session = screen.getByRole("link", { name: /Lemon harvest/ });
       await waitUntilCollected(browser, session);
       await session.click();
-      await expect(screen.getByText(/200 tokens/)).toBeVisible();
+      await expectSessionUsage(browser, screen, /200 tokens/);
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");
       await button(screen, "E2E machine").click();

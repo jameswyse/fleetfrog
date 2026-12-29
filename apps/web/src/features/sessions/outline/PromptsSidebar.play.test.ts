@@ -1,11 +1,12 @@
-import { Effect } from "effect";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { Effect, Layer } from "effect";
+import { HtmlLocator, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import { openPage } from "../openSessionsPage.ts";
 import { pumpSession, valveSession } from "../testSessions.ts";
 
@@ -13,7 +14,7 @@ const link = (name: RegExp | string) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
 const sidebar = HtmlLocator.role("navigation", { name: "Prompts" });
-const searchRow = HtmlLocator.role("search", { name: "This session" });
+const promptSteps = HtmlLocator.role("group", { name: "Your prompts" });
 const nextIn = (place: Locator.Locator) => Locator.inside(place, button("Your next prompt"));
 
 const pumpAt = (at?: number) =>
@@ -41,15 +42,17 @@ test(
   "the row that stays in view steps between prompts until a search takes its place",
   testEffect(() =>
     Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
       const { play, address } = yield* openPage(pumpAt(), (hub) => hub.addAgentMessages(100, 200));
-      const next = nextIn(searchRow);
+      const next = nextIn(promptSteps);
       yield* play.click(next);
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
       yield* play.expect(next).toBeFocused();
 
+      yield* play.click(button("Search this session"));
       yield* play.type(HtmlLocator.role("searchbox", { name: "Search this session" }), "p");
       yield* play.expect(next).toBeAbsent();
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );
 

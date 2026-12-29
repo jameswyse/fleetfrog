@@ -24,6 +24,8 @@ Right-click a session to see the files it edited, move it to another project or 
 
 ## Read a session
 
+On a phone, open **Details** for the full title, timing, prompt count, sessions started, tokens and cost. You can also go to the previous or next session there. To search the conversation, tap the magnifying glass beside the tabs.
+
 - **Conversation** shows each prompt and reply, with the tool calls between them. Replies can show [maths](library.md) in Markdown. Searching shows the source so you can find the original notation. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
 - **Saved** links to each Library item, decision, result or problem and the step that saved it. If the session saved several versions, it links to the last one it saved. It appears once the session has saved something.
