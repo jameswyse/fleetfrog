@@ -33,7 +33,8 @@ const startOfAccount = (owner: string) =>
   `fleetfrog.draft.${JSON.stringify([owner]).slice(0, -1)},`;
 
 const discarded = "";
-export const draftWrites = new EventTarget();
+const saved = "saved";
+export const draftWrites = new Map<string, (entry: typeof DraftEntry.Type | undefined) => void>();
 
 export function newDraftKey(place: TextPlace, resumed?: typeof DraftEntry.Type) {
   const start = startOf(place);
@@ -73,12 +74,14 @@ function removeIfUnchanged(entry: typeof DraftEntry.Type | undefined) {
   }
 }
 
-export function discardDrafts(drafts: ReadonlyArray<typeof DraftEntry.Type>) {
+export const revisions = (draftKey: string) => entriesStartingWith(draftKey + ":");
+
+function finish(entries: ReadonlyArray<typeof DraftEntry.Type>, marker: string) {
   try {
-    for (const { key, value } of drafts) {
+    for (const { key, value } of entries) {
       if (localStorage.getItem(key) === value) {
-        localStorage.setItem(key, discarded);
-        removeIfUnchanged({ key, value: discarded });
+        localStorage.setItem(key, marker);
+        removeIfUnchanged({ key, value: marker });
       }
     }
 
@@ -89,28 +92,33 @@ export function discardDrafts(drafts: ReadonlyArray<typeof DraftEntry.Type>) {
   }
 }
 
-export function removedDraft({ draftKey, resumed }: DraftKeys, event: StorageEvent) {
-  return (
-    event.newValue === null &&
-    event.oldValue !== discarded &&
-    (event.key === draftKey || (event.key === resumed?.key && event.oldValue === resumed.value))
-  );
+export const discardDrafts = (drafts: ReadonlyArray<typeof DraftEntry.Type>) =>
+  finish(drafts, discarded);
+
+export function removedDraft(entry: DraftKeys["resumed"], event: StorageEvent) {
+  return event.newValue === null && event.key === entry?.key && event.oldValue === entry.value;
 }
 
-export function matchesDraft(value: string | null, text: string) {
-  return Option.exists(decode(value), (draft) => draft.text === text);
+export function draftText(value: string | null | undefined) {
+  return Option.getOrNull(decode(value))?.text;
 }
 
 export function freedDraftSpace(event: StorageEvent) {
   return event.newValue === null && event.key?.startsWith("fleetfrog.draft.");
 }
 
-export function discardsDraft({ draftKey, resumed }: DraftKeys, event: StorageEvent) {
-  const draft = draftKey.slice(0, draftKey.lastIndexOf(".") + 1);
+const draftPrefix = (draftKey: string) => draftKey.slice(0, draftKey.lastIndexOf(".") + 1);
 
+export const matchingDraftKeys = (draftKey: string, text: string) =>
+  entriesStartingWith(draftPrefix(draftKey))
+    .filter(({ value }) => draftText(value) === text)
+    .map(({ key }) => key);
+
+export function finishesDraft({ draftKey, resumed }: DraftKeys, event: StorageEvent, text: string) {
   return (
-    event.newValue === discarded &&
-    (event.key === resumed?.key || event.key?.startsWith(draft) === true)
+    (event.newValue === discarded ||
+      (event.newValue === saved && draftText(event.oldValue) === text)) &&
+    (event.key === resumed?.key || event.key?.startsWith(draftPrefix(draftKey)) === true)
   );
 }
 
@@ -119,22 +127,57 @@ export function keepDraft(
   draft: Omit<Draft, "keptAt">,
   resumed?: DraftKeys["resumed"],
 ) {
+  let written: typeof DraftEntry.Type | undefined;
+
   try {
-    localStorage.setItem(key, encode({ ...draft, keptAt: Date.now() }));
+    const previous = revisions(key);
+    const latest = previous[0];
+
+    if (latest && draftText(latest.value) === draft.text) {
+      written = latest;
+    } else {
+      const revision = {
+        key: key + ":" + SecureRandom.uuidV4Unsafe(),
+        value: encode({ ...draft, keptAt: Date.now() }),
+      };
+
+      localStorage.setItem(revision.key, revision.value);
+      written = revision;
+
+      for (const entry of previous) {
+        removeIfUnchanged(entry);
+      }
+    }
+
     removeIfUnchanged(resumed);
-    draftWrites.dispatchEvent(new Event(key));
 
     return true;
     // oxlint-disable-next-line wyse/no-swallowed-errors -- The editor asks before leaving when the browser can't keep the text.
   } catch {
     return false;
+  } finally {
+    draftWrites.get(key)?.(written);
   }
 }
 
-export function dropDraft({ draftKey, resumed }: DraftKeys) {
+export function dropDraft({ draftKey, resumed }: DraftKeys, savedText?: string) {
   try {
-    localStorage.removeItem(draftKey);
-    removeIfUnchanged(resumed);
+    const entries = revisions(draftKey);
+
+    if (resumed) {
+      entries.push(resumed);
+    }
+
+    if (savedText !== undefined) {
+      finish(
+        entries.filter(({ value }) => draftText(value) === savedText),
+        saved,
+      );
+    }
+
+    for (const entry of entries) {
+      removeIfUnchanged(entry);
+    }
     // oxlint-disable-next-line eslint/no-empty -- A browser that blocks site data never kept a draft.
   } catch {}
 }

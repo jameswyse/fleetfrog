@@ -786,73 +786,197 @@ testOwner(
   },
 );
 
+for (const scenario of ["new typing", "an undo before autosave", "a delayed handover"]) {
+  testOwner(
+    `[deterministic] discard keeps only later edits with ${scenario}`,
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      await button(screen, "Edit").click();
+      const later = scenario === "new typing";
+      const handover = scenario === "a delayed handover";
+
+      const kept = await browser.evaluate<string[]>(`new Promise(resolve => {
+        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+        const drafts = () => Object.keys(other).filter(key => key.startsWith("fleetfrog.draft."));
+        const field = document.querySelector("textarea");
+        const type = text => {
+          field.value = text;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        field.focus();
+        type("Old draft");
+        const original = drafts()[0];
+        if (${handover}) {
+          other.setItem(original.replace(/[^.]+$/, "another-tab"), other.getItem(original));
+          other.removeItem(original);
+          type("Second draft");
+          field.blur();
+        } else if (!${later}) {
+          type("Old draft!");
+          type("Old draft");
+        }
+        const keys = drafts();
+        addEventListener("storage", event => {
+          if (event.key === keys.at(-1) && event.newValue === null) {
+            field.blur();
+            resolve(drafts().map(key => JSON.parse(other.getItem(key)).text));
+          }
+        });
+        for (const key of keys) {
+          other.setItem(key, "");
+          other.removeItem(key);
+        }
+        if (${later}) {
+          type("New planting notes");
+          field.blur();
+        }
+      })`);
+
+      assert.deepEqual(kept, later ? ["New planting notes"] : []);
+    },
+  );
+}
+
+for (const action of ["save", "discard original first", "discard original last", "replace"]) {
+  testOwner(
+    `[deterministic] an undo that did not fit follows the confirmed revision on ${action}`,
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      await button(screen, "Edit").click();
+
+      const remaining = await browser.evaluate<string[]>(`new Promise(resolve => {
+        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+        const drafts = () => Object.keys(other).filter(key => key.startsWith("fleetfrog.draft."));
+        const field = document.querySelector("textarea");
+        const type = text => {
+          field.focus();
+          field.value = text;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.blur();
+        };
+        type("Plant in autumn");
+        const first = drafts()[0];
+        const sibling = first.replace(/[^.]+$/, "another-tab");
+        other.setItem(sibling, other.getItem(first));
+        type("Plant");
+        const shorter = drafts().find(key => key !== sibling);
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") };
+        type("Plant in autumn");
+        Storage.prototype.setItem = write;
+        const save = ${action === "save"};
+        const keys = save ? [sibling] : [sibling, shorter];
+        if (${action === "discard original last"}) keys.reverse();
+        if (${action === "replace"}) {
+          const next = JSON.parse(other.getItem(sibling));
+          keys[0] = sibling + ":next";
+          other.setItem(keys[0], JSON.stringify({ ...next, text: "Harvest" }));
+          other.removeItem(sibling);
+        }
+        addEventListener("storage", event => {
+          if (event.key === keys.at(-1) && event.newValue === null) {
+            resolve(drafts().map(key => JSON.parse(other.getItem(key)).text));
+          }
+        });
+        for (const key of keys) {
+          other.setItem(key, save ? "saved" : "");
+          other.removeItem(key);
+        }
+      })`);
+
+      assert.deepEqual(remaining, action === "replace" ? ["Plant in autumn"] : []);
+    },
+  );
+}
+
 testOwner(
-  "[deterministic] a delayed discard cannot delete a newer edit in the same tab",
+  "[deterministic] a pending save warns before closing when the latest edit did not fit",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
     await button(screen, "Edit").click();
-    const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
-    await editor.fill("Old draft");
-
-    const kept = await browser.evaluate<string | null>(`new Promise(resolve => {
-      const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
-      const key = Object.keys(other).find(key => key.startsWith("fleetfrog.draft."));
-      addEventListener("storage", event => {
-        if (event.key === key && event.newValue === null) resolve(localStorage.getItem(key));
-      });
-      other.setItem(key, "");
-      other.removeItem(key);
+    await browser.setNetwork("offline");
+    await browser.evaluate(`(() => {
       const field = document.querySelector("textarea");
-      field.value = "New planting notes";
+      field.focus();
+      field.value = "First";
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.blur();
-    })`);
-
-    assert(kept?.includes("New planting notes"));
+      Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") };
+      field.value = "More than fits";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
+    })()`);
+    await expect(button(screen, "Saving…")).toBeVisible();
+    await button(screen, "Close editor").click();
+    await button(screen, "Keep editing").click();
+    await browser.setNetwork("online");
+    await expect(button(screen, "Edit")).toBeVisible();
   },
 );
 
-for (const action of ["closes the editor and discards", "discards at sign-out"]) {
+for (const scenario of [
+  "discarding in the other editor",
+  "discarding an earlier edit at sign-out",
+  "undoing before sign-out",
+  "making room after a failed resume",
+  "making room after a failed restore",
+]) {
   testOwner(
-    `[deterministic] a resumed draft gets its own copy when another tab ${action}`,
+    `[deterministic] resuming with full storage supports ${scenario}`,
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      const original = "Plant in autumn";
+      const changed = "Plant in spring instead";
       await button(screen, "Edit").click();
-      await editor.fill("Plant in autumn");
+      await editor.fill(original);
       await browser.reload();
       await browser.evaluate(`(() => {
+        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+        other.setItem("fleetfrog.draft.filler", "Full");
         const write = Storage.prototype.setItem;
         Storage.prototype.setItem = function(key, value) {
-          if (key.startsWith("fleetfrog.draft.") && Object.keys(this).some(k => k.startsWith("fleetfrog.draft."))) {
+          if (key.startsWith("fleetfrog.draft.") && this.getItem("fleetfrog.draft.filler")) {
             throw new DOMException("Full", "QuotaExceededError");
           }
           write.call(this, key, value);
         };
       })()`);
       await button(screen, "Continue editing").click();
-      await expect(editor).toHaveValue("Plant in autumn");
-      const signingOut = action === "discards at sign-out";
-      const text = signingOut ? "Plant in spring instead" : "Plant in autumn";
+      await expect(editor).toHaveValue(original);
+      const undo = scenario === "undoing before sign-out";
+      const edited = scenario === "discarding an earlier edit at sign-out";
 
-      if (signingOut) {
-        await editor.fill(text);
+      if (edited || undo) {
+        await editor.fill(changed);
+
+        if (undo) {
+          await editor.fill(original);
+        }
+
         await browser.evaluate(`document.querySelector("textarea").blur()`);
       }
 
-      await browser.evaluate(`(() => {
-        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
-        const key = Object.keys(other).find(key => key.startsWith("fleetfrog.draft."));
-        if (${signingOut}) other.setItem(key, "");
-        other.removeItem(key);
-      })()`);
-      await expect
-        .poll(() =>
-          browser.evaluate<boolean>(
-            `Object.values(localStorage).some(value => value.includes(${JSON.stringify(text)}))`,
-          ),
-        )
-        .toBe(true);
+      const before = scenario === "making room after a failed restore";
+      const resume = scenario === "making room after a failed resume";
+
+      const texts = await browser.evaluate<string[]>(`new Promise(resolve => {
+        const other = document.querySelector("body > iframe").contentWindow.localStorage;
+        const drafts = () => Object.keys(other).filter(k => k.startsWith("fleetfrog.draft.["));
+        const key = drafts()[0];
+        const filler = "fleetfrog.draft.filler";
+        const last = ${before || resume} ? filler : key;
+        addEventListener("storage", event => {
+          if (event.key === last && event.newValue === null) {
+            resolve(drafts().map(k => JSON.parse(other.getItem(k)).text));
+          }
+          if (${before} && event.key === key && event.newValue === null) other.removeItem(filler);
+        });
+        if (${edited || undo}) other.setItem(key, "");
+        if (!${before}) other.removeItem(filler);
+        if (!${resume}) other.removeItem(key);
+      })`);
+
+      assert.deepEqual(texts, undo ? [] : [edited ? changed : original]);
       await button(screen, "Close editor").click();
       await expect(editor).toBeHidden();
     },
@@ -908,6 +1032,93 @@ for (const saving of [false, true]) {
 
       await browser.setNetwork("online");
       assert.deepEqual(remaining, saving ? [] : ["New notes"]);
+    },
+  );
+}
+
+for (const full of [false, true]) {
+  testOwner(
+    full
+      ? "[deterministic] a paused editor keeps its text when another tab saves different text with full storage"
+      : "[deterministic] a paused editor stays clear after another tab saves its draft and discards a replacement",
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      const address = await browser.url();
+      const other = await chromium.launch();
+
+      try {
+        const context = await other.newContext({
+          viewport: await browser.evaluate<{ width: number; height: number }>(
+            "({ width: innerWidth, height: innerHeight })",
+          ),
+        });
+
+        await context.addCookies(await browser.cookies(fleet.url));
+        const first = await context.newPage();
+        const second = await context.newPage();
+        const press = (name: string) => second.getByRole("button", { name, exact: true }).click();
+        const editor = second.getByRole("textbox", { name: "Text of garden.md" });
+        const debuggerSession = await context.newCDPSession(first);
+        await first.goto(address);
+        await first.getByRole("button", { name: "Edit", exact: true }).click();
+        await first.getByRole("textbox", { name: "Text of garden.md" }).fill("First notes");
+        await first.evaluate(`addEventListener("storage", ({ key }) => {
+        if (key === "done") localStorage.setItem("processed", "true");
+      })`);
+        await debuggerSession.send("Debugger.enable");
+        await debuggerSession.send("Debugger.pause");
+
+        try {
+          await second.goto(address);
+
+          if (full) {
+            await second.evaluate(`(() => {
+            const write = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(key, value) {
+              if (key.startsWith("fleetfrog.draft.") && Object.keys(this).some(k => k.startsWith("fleetfrog.draft.")) && !this.getItem(key)) {
+                throw new DOMException("Full", "QuotaExceededError");
+              }
+              write.call(this, key, value);
+            };
+          })()`);
+          }
+
+          await press("Continue editing");
+          assert.equal(await editor.inputValue(), "First notes");
+
+          if (full) {
+            await editor.fill("Different notes");
+          }
+
+          await press("Save");
+          await press("Edit");
+          await editor.fill("Later notes");
+          await second.evaluate(() => {
+            for (const key of Object.keys(localStorage)) {
+              if (key.startsWith("fleetfrog.draft.")) {
+                localStorage.setItem(key, "");
+                localStorage.removeItem(key);
+              }
+            }
+
+            localStorage.setItem("done", "true");
+          });
+        } finally {
+          await debuggerSession.send("Debugger.resume");
+        }
+
+        await first.waitForFunction(() => localStorage.getItem("processed"));
+        assert.deepEqual(
+          await first.evaluate(() =>
+            Object.keys(localStorage)
+              .filter((key) => key.startsWith("fleetfrog.draft."))
+              .map((key) => localStorage.getItem(key)?.includes("First notes")),
+          ),
+          full ? [true] : [],
+        );
+      } finally {
+        await other.close();
+      }
     },
   );
 }

@@ -3,13 +3,15 @@ import { Mount } from "effect/ui";
 
 import { ReadingPosition } from "../preview/readingPosition.ts";
 import {
-  discardsDraft,
+  draftText,
   draftWrites,
   dropDraft,
+  finishesDraft,
   freedDraftSpace,
   keepDraft,
-  matchesDraft,
+  matchingDraftKeys,
   removedDraft,
+  revisions,
 } from "./drafts.ts";
 import { Base } from "./editText.ts";
 import { resumeReading } from "./selectText.ts";
@@ -23,58 +25,71 @@ export const keepTyped = Mount.makeStream(
     Stream.callback<{ readonly kept: boolean }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          if (element instanceof HTMLTextAreaElement) {
-            resumeReading(element, position);
+          if (!(element instanceof HTMLTextAreaElement)) {
+            return () => undefined;
           }
 
+          resumeReading(element, position);
           const { text: saved, form, sha256, draftKey, version, resumed } = base;
           const listeners = new AbortController();
           const { signal } = listeners;
           let waiting: ReturnType<typeof setTimeout> | undefined;
           let typed = false;
-          let lastWrite: "Kept" | "Restored" | "Failed" = "Kept";
+          let current = revisions(draftKey)[0] ?? resumed;
+          let shared = draftText(resumed?.value);
+          const copies = new Set<string>();
+          let needsWrite = resumed !== undefined;
 
-          const kept = () => {
-            lastWrite = "Kept";
+          const report = (kept: boolean) => {
             typed = false;
-            Queue.offerUnsafe(queue, { kept: true });
+            needsWrite = !kept;
+
+            if (kept && element.value !== shared) {
+              shared = undefined;
+            }
+
+            if (!kept) {
+              for (const key of matchingDraftKeys(draftKey, element.value)) {
+                copies.add(key);
+              }
+            }
+
+            Queue.offerUnsafe(queue, { kept });
           };
 
-          draftWrites.addEventListener(draftKey, kept, { signal });
+          draftWrites.set(draftKey, (entry) => {
+            current = entry ?? current;
+            report(entry !== undefined);
+          });
 
-          const store = ({ value }: HTMLTextAreaElement) => {
+          const store = () => {
+            const { value } = element;
+
             if (value === saved) {
               dropDraft(base);
-              kept();
+              current = undefined;
+              report(true);
+            } else if (current !== resumed && value === draftText(current?.value)) {
+              report(true);
             } else {
-              const stored = keepDraft(
+              keepDraft(
                 draftKey,
-                {
-                  text: value,
-                  form,
-                  sha256,
-                  ...(version && { version }),
-                },
+                { text: value, form, sha256, ...(version && { version }) },
                 resumed,
               );
-
-              if (!stored) {
-                lastWrite = "Failed";
-                Queue.offerUnsafe(queue, { kept: false });
-              }
             }
           };
 
           const keep = () => {
-            if (typed && element instanceof HTMLTextAreaElement && !element.readOnly) {
-              typed = false;
-              store(element);
+            if (typed && !element.readOnly) {
+              store();
             }
           };
 
           element.addEventListener(
             "input",
             () => {
+              copies.clear();
               typed = true;
 
               if (waiting === undefined) {
@@ -91,22 +106,29 @@ export const keepTyped = Mount.makeStream(
           window.addEventListener(
             "storage",
             (event) => {
-              if (!(element instanceof HTMLTextAreaElement)) {
-                return;
-              }
+              if (finishesDraft(base, event, element.value)) {
+                const mine = event.key === current?.key;
 
-              if (removedDraft(base, event)) {
-                const unchanged = !typed && matchesDraft(event.oldValue, element.value);
-                store(element);
-
-                if (unchanged) {
-                  lastWrite = "Restored";
+                if (mine) {
+                  current = undefined;
                 }
-              } else if (!typed && lastWrite === "Restored" && discardsDraft(base, event)) {
-                lastWrite = "Kept";
-                dropDraft({ draftKey });
-              } else if (lastWrite === "Failed" && freedDraftSpace(event)) {
-                store(element);
+
+                if (
+                  element.value === shared ||
+                  ((mine || copies.has(event.key ?? "")) &&
+                    element.value === draftText(event.oldValue))
+                ) {
+                  shared = undefined;
+                  current = undefined;
+                  dropDraft({ draftKey });
+                  report(true);
+                }
+              } else if (removedDraft(current, event)) {
+                current = undefined;
+                shared = draftText(event.oldValue);
+                store();
+              } else if (needsWrite && freedDraftSpace(event)) {
+                store();
               }
             },
             { signal },
@@ -117,6 +139,7 @@ export const keepTyped = Mount.makeStream(
           return () => {
             clearTimeout(waiting);
             keep();
+            draftWrites.delete(draftKey);
             listeners.abort();
           };
         }),
