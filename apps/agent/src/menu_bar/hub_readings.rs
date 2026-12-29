@@ -57,11 +57,8 @@ impl MenuBar {
             } else {
                 WHILE_CLOSED
             };
-            let needs_reading = state.wait_for(|state| {
-                !state.settings.runs()
-                    || state.menu_open && !was_open
-                    || state.settings.notifications && !notifying
-            });
+            let needs_reading =
+                state.wait_for(|state| !state.settings.runs() || state.menu_open && !was_open);
 
             tokio::select! {
                 _ = tokio::time::timeout(interval, needs_reading) => {}

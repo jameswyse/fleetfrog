@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { Effect, Schedule, Stream } from "effect";
@@ -140,6 +140,7 @@ export async function pairMachine(
 ) {
   const home = path.join(directory, "machine");
   mkdirSync(home);
+  writeFileSync(path.join(home, "menu-bar.json"), '{"visible":false}');
 
   const environment = inheritedEnvironment(
     { FLEETFROG_INSTANCE: "dev", FLEETFROG_CONFIG_DIR: home, PATH: hideT3Code(home) },

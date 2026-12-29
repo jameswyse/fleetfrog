@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::config::{config_directory, read_optional};
@@ -38,10 +40,18 @@ impl Settings {
         self.notified_alerts = None;
     }
 
-    pub fn record_notified(&mut self, alerts: Vec<String>) {
+    pub fn record_notified(&mut self, alerts: Vec<String>, active: &BTreeSet<String>) {
         if let Some(notified) = &mut self.notified_alerts {
             notified.extend(alerts);
-            notified.drain(..notified.len().saturating_sub(MOST_REMEMBERED));
+
+            let mut excess = notified.len().saturating_sub(MOST_REMEMBERED);
+
+            notified.retain(|alert| {
+                let forget = excess > 0 && !active.contains(alert);
+
+                excess -= usize::from(forget);
+                !forget
+            });
         }
     }
 }
@@ -110,5 +120,21 @@ mod tests {
         assert_eq!(settings.icon, IconStyle::Mono);
         assert_eq!(settings.seen_alerts, ["cedar"]);
         assert!(!settings.notifications);
+    }
+
+    #[test]
+    fn only_alerts_that_have_ended_are_forgotten() {
+        let ids = |ids: std::ops::Range<usize>| ids.map(|id| id.to_string());
+        let active: BTreeSet<_> = ids(0..150).collect();
+        let mut settings = Settings {
+            notified_alerts: Some(ids(0..150).collect()),
+            ..Settings::default()
+        };
+
+        settings.record_notified(ids(150..300).collect(), &active);
+
+        let kept: Vec<_> = ids(0..150).chain(ids(250..300)).collect();
+
+        assert_eq!(settings.notified_alerts, Some(kept));
     }
 }

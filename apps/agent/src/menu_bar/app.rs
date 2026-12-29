@@ -141,7 +141,10 @@ define_class!(
             done: &DynBlock<dyn Fn()>,
         ) {
             if let Some(opened) = notifications::read(&response.notification()) {
-                open_page(&opened.address);
+                if let Some(address) = &opened.address {
+                    open_page(address);
+                }
+
                 send(Event::OpenedAlerts(opened.alerts));
             }
 
@@ -506,10 +509,6 @@ impl Controller {
 }
 
 fn show_blocked() {
-    if !application::is_application() {
-        return;
-    }
-
     notifications::read_blocked(|blocked| {
         DispatchQueue::main().exec_async(move || {
             with_controller(|controller| {
@@ -619,12 +618,9 @@ fn start(ready: impl FnOnce()) -> ExitCode {
     app.setMainMenu(Some(&window_shortcuts(mtm)));
     CONTROLLER.with(|controller| controller.get_or_init(|| Controller::new(mtm)).clone());
 
-    if application::is_application() {
-        with_controller(|controller| {
-            notifications::answer_clicks(ProtocolObject::from_ref(controller));
-        });
-    }
-
+    with_controller(|controller| {
+        notifications::answer_clicks(ProtocolObject::from_ref(controller));
+    });
     ready();
     app.run();
     ExitCode::SUCCESS

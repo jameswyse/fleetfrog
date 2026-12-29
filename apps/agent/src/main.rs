@@ -779,7 +779,9 @@ fn main() -> ExitCode {
             service_command(rest, structured)
         }
         #[cfg(target_os = "macos")]
-        "menu-bar" if !json && rest.len() == 1 => menu_bar::run(&rest[0]),
+        "menu-bar" if !json && rest.len() == 1 && menu_bar::is_application() => {
+            menu_bar::run(&rest[0])
+        }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
             if !json

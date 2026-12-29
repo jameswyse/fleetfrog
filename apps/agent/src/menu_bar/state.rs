@@ -222,7 +222,7 @@ impl MenuBar {
 
     pub fn set_notifications(&self, on: bool) {
         self.change_settings(|settings| settings.turn_notifications(on));
-        self.start_notifying();
+        self.0.outdated.notify_one();
     }
 
     fn start_notifying(&self) {
@@ -240,7 +240,9 @@ impl MenuBar {
     }
 
     pub fn record_notified(&self, alerts: Vec<String>) {
-        self.change_settings(|settings| settings.record_notified(alerts));
+        let active = self.0.state.borrow().alert_ids().cloned().collect();
+
+        self.change_settings(|settings| settings.record_notified(alerts, &active));
     }
 
     pub fn see(&self, alerts: Vec<String>) {
@@ -578,7 +580,7 @@ mod tests {
         let new = read(&mut state, &["disk", "offline"]);
 
         assert_eq!(new, ["offline"]);
-        state.settings.record_notified(new);
+        state.settings.record_notified(new, &BTreeSet::new());
         assert!(read(&mut state, &["disk", "offline"]).is_empty());
         assert!(read(&mut state, &[]).is_empty());
         assert!(read(&mut state, &["disk", "offline"]).is_empty());
