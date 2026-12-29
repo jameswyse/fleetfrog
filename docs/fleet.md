@@ -101,9 +101,11 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Run `fleetfrog agent allow containers` on each machine you want to include. The agent needs access to the local Docker socket. On a Mac it can use Docker Desktop or OrbStack. Remote Docker contexts are skipped.
 
-Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It only reads the Compose project and service from labels.
+Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It uses Compose labels to identify projects, services, one-off jobs and dependencies.
 
-Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+To let admins start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
+
+Run `fleetfrog agent deny container-control` to return to read-only access. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 
 ## See cloud sandboxes
 
@@ -137,15 +139,16 @@ FleetFrog recognises a machine by the device its agent reports, not by name, so 
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory is off by default. The other permissions start on.
+You decide what the hub can ask each computer's agent to do. Docker inventory and control are off by default. The other permissions start on.
 
-| Permission   | What it allows                                                                   |
-| ------------ | -------------------------------------------------------------------------------- |
-| `git`        | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`    | Archive, move to the trash and delete                                            |
-| `update`     | Update the agent to the hub's version                                            |
-| `containers` | Read the local Docker inventory                                                  |
-| `sessions`   | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission          | What it allows                                                                   |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `git`               | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`           | Archive, move to the trash and delete                                            |
+| `update`            | Update the agent to the hub's version                                            |
+| `containers`        | Read the local Docker inventory                                                  |
+| `container-control` | Start, stop and restart Docker containers. Requires `containers`.                |
+| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

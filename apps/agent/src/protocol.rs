@@ -22,15 +22,18 @@ pub enum Tier {
     Update,
     Sessions,
     Containers,
+    #[serde(rename = "container-control")]
+    ContainerControl,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 5] = [
+    pub const ALL: [Tier; 6] = [
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
         Tier::Sessions,
         Tier::Containers,
+        Tier::ContainerControl,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -40,6 +43,7 @@ impl Tier {
             Tier::Update => "update",
             Tier::Sessions => "sessions",
             Tier::Containers => "containers",
+            Tier::ContainerControl => "container-control",
         }
     }
 
@@ -53,6 +57,8 @@ impl Tier {
             (Tier::Update, false) => "Agent updates were",
             (Tier::Sessions, true) => "Session collection is",
             (Tier::Sessions, false) => "Session collection was",
+            (Tier::ContainerControl, true) => "Container control is",
+            (Tier::ContainerControl, false) => "Container control was",
             (Tier::Containers, true) => "Container collection is",
             (Tier::Containers, false) => "Container collection was",
         }
@@ -64,7 +70,7 @@ impl Tier {
     pub fn allowed_by_default(self) -> bool {
         match self {
             Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
-            Tier::Containers => false,
+            Tier::Containers | Tier::ContainerControl => false,
         }
     }
 
@@ -369,6 +375,7 @@ pub struct AgentCapabilities {
     pub refreshes_limits: bool,
     pub reports_live_usage: bool,
     pub reports_containers: bool,
+    pub controls_containers: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
@@ -1159,6 +1166,10 @@ pub enum HubCommand {
     CancelAction {
         run_id: String,
     },
+    ControlContainers {
+        request_id: String,
+        change: crate::containers::control::Change,
+    },
     CreateFolder {
         request_id: String,
         path: String,
@@ -1676,6 +1687,10 @@ pub enum AgentRequest {
         ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
+    },
+    ReportContainerControl {
+        request_id: String,
+        result: crate::containers::control::Outcome,
     },
     ReportContainers {
         reading: crate::containers::Reading,

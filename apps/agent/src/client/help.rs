@@ -282,7 +282,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("insights-show", "section") => "Show a dashboard report instead of grouped counts",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
-        ("containers-list", "composeProject") => "Compose project name",
+        ("containers-control", "container") => "Full container ID from containers list",
+        ("containers-control", "action") => "Action to run",
+        ("containers-list" | "containers-control", "composeProject") => "Compose project name",
         ("containers-list", "status") => "Container state, unhealthy, used or unused",
         ("containers-list", "offset") => "Start at this result offset",
         (_, "offset") => "Where to start in a long entry",
@@ -449,7 +451,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers\n\nOnly the sessions tier takes a folder with allow or deny.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control\n\nOnly the sessions tier takes a folder with allow or deny.\n");
                     }
                     if name == "pair" {
                         text.push_str(

@@ -48,6 +48,7 @@ test(
           historyRead: true,
           settingsWrite: false,
           containersRead: false,
+          containerControl: false,
           fleetActions: false,
           signedIn: null,
           lastUsedAt: null,

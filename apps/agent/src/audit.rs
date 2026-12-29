@@ -37,6 +37,10 @@ pub enum AuditEntry {
     FolderCreated {
         path: String,
     },
+    ContainerControl {
+        id: String,
+        action: crate::containers::control::Action,
+    },
     PolicyChanged {
         allowed_tiers: Vec<Tier>,
     },

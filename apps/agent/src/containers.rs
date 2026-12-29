@@ -7,13 +7,15 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::config::load_policy;
 use crate::hub::rpc::HubClient;
 use crate::process::run_tool;
 use crate::protocol::{AgentRequest, Tier};
+
+pub mod control;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
 const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
@@ -28,6 +30,10 @@ struct Compose {
     project: Option<String>,
     #[serde(rename = "com.docker.compose.service")]
     service: Option<String>,
+    #[serde(rename = "com.docker.compose.oneoff")]
+    one_off: Option<String>,
+    #[serde(rename = "com.docker.compose.depends_on")]
+    depends_on: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +64,7 @@ struct PublishedPort {
 struct Summary {
     id: String,
     names: Vec<String>,
+    command: Option<String>,
     image: String,
     #[serde(rename = "ImageID")]
     image_id: String,
@@ -77,6 +84,12 @@ struct Container {
     name: String,
     image: String,
     image_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    protected: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    one_off: bool,
+    #[serde(skip)]
+    dependencies: Vec<String>,
     created: u64,
     state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,6 +137,23 @@ impl From<Summary> for Container {
         volumes.sort();
         volumes.dedup();
         Self {
+            one_off: labels
+                .one_off
+                .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+            dependencies: labels
+                .depends_on
+                .iter()
+                .flat_map(|value| value.split(','))
+                .filter_map(|entry| entry.split(':').next())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            protected: row.command.as_deref().is_some_and(|command| {
+                command.contains("fleetfrog-hub")
+                    || command.contains("fleetfrog agent")
+                    || (command.contains("dist/main.mjs")
+                        && labels.service.as_deref() == Some("hub"))
+            }),
             name: row
                 .names
                 .first()
@@ -266,7 +296,7 @@ pub async fn socket() -> Result<String, Reading> {
         .ok_or(Reading::Remote)
 }
 
-async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result<T, Reading> {
+async fn request(socket: &str, method: &str, path: &str) -> Result<crate::http::Response, Reading> {
     let mut stream = UnixStream::connect(socket).await.map_err(|e| {
         if e.kind() == ErrorKind::PermissionDenied {
             Reading::Denied
@@ -276,14 +306,18 @@ async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result
     })?;
     stream
         .write_all(
-            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 .as_bytes(),
         )
         .await
         .map_err(|_| Reading::Unavailable)?;
-    let response = crate::http::read_response(BufReader::new(stream))
+    crate::http::read_response(BufReader::new(stream))
         .await
-        .map_err(|_| Reading::Unavailable)?;
+        .map_err(|_| Reading::Unavailable)
+}
+
+async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result<T, Reading> {
+    let response = request(socket, "GET", path).await?;
     match response.status {
         200 => serde_json::from_slice(&response.body).map_err(|_| Reading::Unavailable),
         401 | 403 => Err(Reading::Denied),
@@ -291,13 +325,19 @@ async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result
     }
 }
 
-async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
+async fn list(socket: &str) -> Result<Vec<Container>, Reading> {
     let mut containers: Vec<_> = get::<Vec<Summary>>(socket, "/containers/json?all=1")
         .await?
         .into_iter()
         .map(Container::from)
         .collect();
     containers.sort_by(|a, b| a.id.cmp(&b.id));
+    control::mark_protected(&mut containers);
+    Ok(containers)
+}
+
+async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
+    let containers = list(socket).await?;
     if previous.is_some_and(|p| p.containers == containers) {
         return Ok(None);
     }
@@ -318,7 +358,11 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
     }))
 }
 
-pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option<bool>>) {
+pub async fn report(
+    client: Arc<HubClient>,
+    mut watching: watch::Receiver<Option<bool>>,
+    mut refreshes: mpsc::Receiver<oneshot::Sender<()>>,
+) {
     let mut previous = None;
     let mut full = Instant::now();
     let mut next = full;
@@ -334,13 +378,15 @@ pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option
             continue;
         };
         let due = if visible { next.min(full) } else { full };
-        tokio::select! {
-            ()=tokio::time::sleep_until(due)=>{},
+        let refresh = tokio::select! {
+            ()=tokio::time::sleep_until(due)=>None,
+            request=refreshes.recv()=>match request {Some(done)=>Some(done),None=>return},
             changed=watching.changed()=>{
                 if changed.is_err(){return}
+                next=Instant::now();
                 continue;
             },
-        }
+        };
         if !allowed() {
             continue;
         }
@@ -376,6 +422,9 @@ pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option
             {
                 previous = Some(inventory);
             }
+        }
+        if let Some(done) = refresh {
+            let _ = done.send(());
         }
     }
 }

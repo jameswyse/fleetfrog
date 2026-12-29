@@ -15,7 +15,7 @@ const at = "2026-01-01T00:00:00.000Z";
 const version = "1.2.3";
 const url = "https://git.example.invalid/fixture/repo";
 const secondId = "00000000-0000-4000-8000-000000000003";
-const tiers = ["git", "cleanup", "update", "sessions", "containers"];
+const tiers = ["git", "cleanup", "update", "sessions", "containers", "container-control"];
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
 const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
 const worktreeStates = ["Present", "Missing", "Broken"];
@@ -135,6 +135,7 @@ const capabilities = {
   refreshesLimits: true,
   reportsLiveUsage: true,
   reportsContainers: true,
+  controlsContainers: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksGitState: true,
@@ -237,6 +238,16 @@ const stream = [
     guard: { repositoryKey: "remote:git.example.invalid/fixture/repo", branch: null, commit: null },
   }),
   tag("CancelAction", { runId }),
+  ...["start", "stop", "restart"].map((action, i) =>
+    tag("ControlContainers", {
+      requestId,
+      change: {
+        action,
+        project: i === 0 ? null : "photos",
+        members: [{ id: "c", name: "web", state: "running" }],
+      },
+    }),
+  ),
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
@@ -730,6 +741,10 @@ export const wireMessages = {
       },
     },
   ]),
+  ReportContainerControl: rpc([
+    { requestId, result: { changed: ["web"], problem: null } },
+    { requestId, result: { changed: [], problem: "Changed" } },
+  ]),
   ReportContainers: rpc([
     {
       reading: {
@@ -739,8 +754,10 @@ export const wireMessages = {
             {
               id: "c",
               name: "web",
+              oneOff: true,
               image: "example:1",
               imageId: "i",
+              protected: true,
               created: 1,
               state: "running",
               health: "healthy",
@@ -755,6 +772,7 @@ export const wireMessages = {
               name: "solo",
               image: "example:1",
               imageId: "i",
+              protected: true,
               created: 1,
               state: "exited",
               exitCode: 0,

@@ -478,6 +478,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).of({
       ReadActionsUsage: () => Effect.fail(new Denied()),
       ReadContainers: () => Effect.fail(new Denied()),
+      ControlDocker: () => Effect.fail(new Denied()),
       Actions: () => Effect.fail(new Denied()),
       Act: () => Effect.fail(new Denied()),
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),
