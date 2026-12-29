@@ -336,6 +336,24 @@ test("switching branches says what stays, and where commits on no branch go", ()
   assert(!seen(detached, "unpushed commits stay"));
 });
 
+test("declined and expired deletion requests don't claim the item is still in the Library", () => {
+  const item = {
+    ...asked,
+    action: "DeleteLibraryItem",
+    name: "Pump wiring",
+    machine: null,
+  } as const;
+
+  for (const request of [
+    Approval.cases.Declined.make({ ...item, decidedAt: at }),
+    Approval.cases.Expired.make({ ...item, expiresAt: at }),
+  ]) {
+    const scene = open(request);
+    assert(seen(scene, "This request didn't delete the item"));
+    assert(!seen(scene, "still in the Library"));
+  }
+});
+
 test("deleting a Library item lists every version and says it can't be undone", () => {
   const version = {
     kind: "file",

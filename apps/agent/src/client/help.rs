@@ -329,9 +329,7 @@ fn detail(page: &mut Page, command: &Command) {
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."
         }
-        "library-edit" => {
-            "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
-        }
+        "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
         "library-save" => {
             "Give --title for a new item, or --item for a new version of one. For web pages, run fleetfrog guide to check the script setting and what works in the dashboard."
         }
