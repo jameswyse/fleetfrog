@@ -399,13 +399,22 @@ fn is_old(account: &MenuBarAccount, now: Utc) -> bool {
 }
 
 fn account_name(account: &MenuBarAccount, accounts: &[MenuBarAccount]) -> String {
-    let name = agent_name(&account.tool);
     let mut same_tool = accounts.iter().filter(|other| other.tool == account.tool);
     let position = same_tool.position(|other| std::ptr::eq(other, account));
+    let number = match position {
+        Some(0) if same_tool.next().is_none() => None,
+        Some(index) => Some(index + 1),
+        None => None,
+    };
 
-    match position {
-        Some(0) if same_tool.next().is_none() => name.into(),
-        Some(position) => format!("{name} {}", position + 1),
+    provider_name(&account.tool, number)
+}
+
+fn provider_name(tool: &str, number: Option<usize>) -> String {
+    let name = agent_name(tool);
+
+    match number {
+        Some(number) => format!("{name} {number}"),
         None => name.into(),
     }
 }
@@ -575,7 +584,12 @@ pub fn reset_title(reset: &MenuBarReset) -> String {
         (_, false) => "limits have reset!",
     };
 
-    format!("{} {news}", agent_name(&reset.tool))
+    let provider = provider_name(&reset.tool, reset.account_number);
+
+    match reset.account_number {
+        Some(_) => format!("{provider}'s {news}"),
+        None => format!("{provider} {news}"),
+    }
 }
 
 pub fn reset_body(reset: &MenuBarReset, describe_day: &impl Fn(Utc) -> String) -> String {
@@ -829,11 +843,31 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_names_the_numbered_account_as_it_appears_in_the_menu() {
+        let mut reset: MenuBarReset = serde_json::from_value(serde_json::json!({
+            "id": "pond",
+            "tool": "codex",
+            "kind": "scheduled",
+            "limits": ["Week"],
+            "everyLimit": true,
+            "nextResetAt": null
+        }))
+        .unwrap();
+
+        assert_eq!(reset_title(&reset), "Codex limit has reset!");
+        reset.account_number = Some(2);
+        assert_eq!(reset_title(&reset), "Codex 2's limit has reset!");
+        reset.limits.push("Fable".into());
+        assert_eq!(reset_title(&reset), "Codex 2's limits have reset!");
+    }
+
+    #[test]
     fn a_reset_notification_says_what_reset_how_and_when_the_next_one_is() {
         let words = |kind: &str, limits: &[&str], every_limit| {
             let reset = MenuBarReset {
                 id: "pond".into(),
                 tool: "codex".into(),
+                account_number: None,
                 kind: kind.into(),
                 limits: limits.iter().map(|name| (*name).into()).collect(),
                 every_limit,

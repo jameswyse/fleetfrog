@@ -21,6 +21,7 @@ export const MenuBarAlert = ActiveAlert.mapFields(Struct.pick(["id", "title", "d
 export const MenuBarReset = Schema.Struct({
   id: Schema.String,
   tool: LimitTool,
+  accountNumber: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   kind: ResetKind,
   limits: Schema.NonEmptyArray(Schema.String),
   everyLimit: Schema.Boolean,

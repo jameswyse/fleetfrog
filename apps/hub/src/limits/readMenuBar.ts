@@ -8,7 +8,7 @@ import { Alerts } from "../alerts/alerts.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAddresses } from "../dashboard/dashboardAddresses.ts";
 import { readLatestResets } from "./limitResets.ts";
-import { askForLimits, readLimits } from "./machineLimits.ts";
+import { askForLimits, readMenuAccounts } from "./machineLimits.ts";
 
 import type { MenuBarReading } from "@fleetfrog/protocol/agent/menuBar";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -59,33 +59,27 @@ export const readMenuBar = Effect.fnUntraced(
     const alerts = active.map(Struct.pick(["id", "title", "detail", "path"]));
     const at = yield* DateTime.now;
     const now = DateTime.toEpochMillis(at);
-    const resets = yield* readLatestResets(owner, at);
     const asked = refresh ? yield* askForLimits(owner, online) : [];
-    const accounts = yield* readLimits(owner, online);
+    const accounts = yield* readMenuAccounts(owner, online, at);
+    const resets = yield* readLatestResets(owner, at, accounts);
 
-    const limits = accounts.flatMap(
-      ({ tool, plan, readAt, windows, check }): MenuBarReading["limits"][number][] =>
-        Array.isReadonlyArrayNonEmpty(windows)
-          ? [
-              {
-                tool,
-                plan,
-                readAt,
-                checking: check === "reading",
-                windows: Array.map(windows, (window) => ({
-                  minutes: window.minutes,
-                  model: window.name,
-                  usedPercent: window.usedPercent,
-                  resetsAt: window.resetsAt,
-                  pace:
-                    (check === "ready" || check === "reading") &&
-                    !isOldReading({ tool, readAt }, now)
-                      ? paceWhenRead(window, readAt, now)
-                      : null,
-                })),
-              },
-            ]
-          : [],
+    const limits = accounts.map(
+      ({ tool, plan, readAt, windows, check }): MenuBarReading["limits"][number] => ({
+        tool,
+        plan,
+        readAt,
+        checking: check === "reading",
+        windows: Array.map(windows, (window) => ({
+          minutes: window.minutes,
+          model: window.name,
+          usedPercent: window.usedPercent,
+          resetsAt: window.resetsAt,
+          pace:
+            (check === "ready" || check === "reading") && !isOldReading({ tool, readAt }, now)
+              ? paceWhenRead(window, readAt, now)
+              : null,
+        })),
+      }),
     );
 
     return { asked, reading: { dashboard, alerts, resets, limits } };

@@ -372,6 +372,26 @@ function accountKey(owner: UserId, home: AccountHomes[number]) {
     .digest("base64url");
 }
 
+export const readMenuAccounts = Effect.fnUntraced(function* (
+  owner: UserId,
+  online: OnlineMachines,
+  now: DateTime.Utc,
+) {
+  const { accounts } = yield* readAccounts(owner, now);
+
+  return accounts.flatMap((homes) => {
+    const { windows, plan, readAt } = latestReading(homes);
+
+    if (!Array.isReadonlyArrayNonEmpty(windows)) {
+      return [];
+    }
+
+    const [tool, account] = accountOf(homes[0]);
+
+    return [{ tool, account, plan, readAt, windows, check: checkOf(homes, online, now) }];
+  });
+});
+
 export const readLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
   const now = yield* DateTime.now;
   const { accounts } = yield* readAccounts(owner, now);
