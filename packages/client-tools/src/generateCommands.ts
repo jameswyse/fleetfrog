@@ -45,6 +45,7 @@ const usage = {
   "repos-pulls": ["List open pull requests", []],
   "repos-local": ["Find uncommitted or unpushed work", []],
   "containers-logs": ["Read recent container logs", []],
+  "containers-update": ["Ask to update or restore one Compose service", []],
   "containers-cleanup": ["Ask to delete stopped containers or unused Docker resources", []],
   "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
   "containers-check-updates": ["Check Docker images for updates", ["machine"]],

@@ -24,6 +24,7 @@ export const ImageCheck = Schema.Struct({
 export type ImageCheck = typeof ImageCheck.Type;
 
 export const Container = Schema.Struct({
+  replacement: Schema.optionalKey(Schema.Literals(["updating", "previous", "failed", "blocked"])),
   update: Schema.optionalKey(ImageCheck),
   id: Schema.String,
   name: Schema.String,

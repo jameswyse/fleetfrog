@@ -20,6 +20,9 @@ import { makeAgentQueries } from "../agents/makeAgentQueries.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { makeContainerCleanup } from "./containerCleanup.ts";
 import { readContainers, reportsContainers } from "./containers.ts";
+import { makeServiceUpdates } from "./serviceUpdate.ts";
+
+import type { Duration } from "effect";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -30,9 +33,9 @@ export function refused(problem: string): ContainerOutcome {
   return { changed: [], problem };
 }
 
-export const makeControlQueries = () => {
+export const makeControlQueries = (timeout: Duration.Input = "95 seconds") => {
   const queries = makeAgentQueries<ContainerOutcome | null>({
-    timeout: "95 seconds",
+    timeout,
     onTimeout: () => null,
     unanswered: refused,
   });
@@ -59,6 +62,7 @@ type Request = ContainerControl & { readonly expected?: readonly ContainerMember
 export class ContainerControls extends Context.Service<
   ContainerControls,
   {
+    readonly services: Effect.Success<ReturnType<typeof makeServiceUpdates>>;
     readonly cleanup: Effect.Success<ReturnType<typeof makeContainerCleanup>>;
     readonly readings: PubSub.PubSub<void>;
     readonly run: (
@@ -87,6 +91,7 @@ export class ContainerControls extends Context.Service<
       const databaseHost = database ? URL.parse(Redacted.value(database))?.hostname : undefined;
 
       const queries = makeControlQueries();
+      const services = makeControlQueries("12 minutes");
 
       const run = Effect.fn("ContainerControls.run")(function* (
         { machine: id, action, container, composeProject, expected }: Request,
@@ -155,6 +160,10 @@ export class ContainerControls extends Context.Service<
           return refused("FleetFrog needs this container. Manage it on the machine.");
         }
 
+        if (selected.some((c) => c.replacement)) {
+          return refused("Finish the service update before changing this container.");
+        }
+
         if (!members.some((m) => affected(action, m))) {
           return refused("No containers are in the right state for this action.");
         }
@@ -189,7 +198,11 @@ export class ContainerControls extends Context.Service<
       return {
         cleanup: yield* makeContainerCleanup(queries, databaseHost),
         run,
-        answer: queries.answer,
+        services: yield* makeServiceUpdates(services, databaseHost),
+        answer: Effect.fn("ContainerControls.answer")(
+          (input: Parameters<typeof queries.answer>[0]) =>
+            queries.answer(input).pipe(Effect.andThen(services.answer(input))),
+        ),
         readings: yield* PubSub.sliding<void>(1),
       };
     }),

@@ -68,6 +68,7 @@ export const ApprovalAction = Schema.Literals([
   "Trash",
   "ClearRebuildable",
   "RemoveWorktree",
+  "UpdateService",
   "CleanContainers",
   "EmptyTrash",
   "EmptyTrashAutomatically",
@@ -84,6 +85,12 @@ export const HubEvent = Schema.TaggedUnion({
     machineId: MachineId,
     machineName: Schema.String,
     container: Schema.String,
+  },
+  ServiceUpdateRequested: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    target: Schema.String,
+    restore: Schema.Boolean,
   },
   ContainerCleanupRequested: {
     machineId: MachineId,
@@ -301,6 +308,7 @@ const eventRules = {
   CancellationRequested: { kind: "Machines", audience: "Owner" },
   MachinePaired: { kind: "Machines", audience: "Everyone" },
   ContainerLogsOpened: { kind: "Machines", audience: "Admins" },
+  ServiceUpdateRequested: { kind: "Machines", audience: "Admins" },
   ContainerCleanupRequested: { kind: "Machines", audience: "Admins" },
   ContainerControlRequested: { kind: "Machines", audience: "Admins" },
   MachineRemoved: { kind: "Machines", audience: "Everyone" },

@@ -12,6 +12,7 @@ import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachinePurpose } from "../domain/machineFeature.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
+import { ServiceChange } from "../domain/serviceUpdate.ts";
 import { RemoteCheck } from "../domain/trash.ts";
 import { LibraryKindName } from "../library/libraryItem.ts";
 import { Id } from "../projects/projectFields.ts";
@@ -121,6 +122,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     locked: Schema.NullOr(Schema.String),
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
+  UpdateService: ServiceChange.fields,
   CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   EmptyTrash: {
     items: Schema.Array(TrashedItem),

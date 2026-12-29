@@ -104,6 +104,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     controlsContainers: true,
     cleansContainers: true,
     readsContainerLogs: true,
+    updatesServices: true,
     checksContainerUpdates: true,
     ...(machine.spec.key !== "dns-backup" && {
       allowedTiers: [
@@ -316,6 +317,65 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
                 running,
                 limited: false,
                 problem: target ? null : "Missing",
+              },
+            }),
+          );
+        }),
+      UpdateService: ({ requestId, request }) =>
+        Effect.gen(function* () {
+          const id = "review" in request ? request.review.id : request.id;
+          const inventory = reading._tag === "Ready" ? reading.inventory : null;
+          const c = inventory?.containers.find((row) => row.id === id);
+
+          if (!inventory || !c) {
+            return yield* send(
+              client.ReportContainerControl({
+                requestId,
+                result: { changed: [], problem: "Check the service again." },
+              }),
+            );
+          }
+
+          const review = {
+            id,
+            name: c.name,
+            tag: c.image,
+            previous: c.imageId,
+            target: "sha256:" + "74d91e36c2bd44ea".repeat(4),
+            digest: "sha256:" + "ab1164e1".repeat(8),
+            settings: id,
+            volumes: c.volumes,
+            files: { count: 1, paths: ["/etc/nginx/conf.d/site.conf"], fingerprint: "demo" },
+            changes: ["Env.NGINX_VERSION", "Env.NJS_VERSION"],
+            shared: inventory.containers
+              .filter((item) => item.image === c.image && item.id !== id)
+              .map((item) => item.name),
+          };
+
+          if ("review" in request) {
+            const checkedAt = yield* DateTime.now;
+
+            const containers = inventory.containers.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    imageId: review.target,
+                    update: { status: "current" as const, managedBy: null, checkedAt },
+                  }
+                : item,
+            );
+
+            reading = { _tag: "Ready", inventory: { ...inventory, containers } };
+            yield* send(client.ReportContainers({ reading }));
+          }
+
+          return yield* send(
+            client.ReportContainerControl({
+              requestId,
+              result: {
+                problem: null,
+                changed: "review" in request ? [c.name] : [],
+                ...(request.action === "review" && { review }),
               },
             }),
           );

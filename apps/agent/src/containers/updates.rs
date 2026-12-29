@@ -70,6 +70,34 @@ struct Batch {
 }
 
 impl Batch {
+    async fn digests<'a>(
+        &mut self,
+        path: &str,
+        local: &'a LocalImage,
+        repo: &str,
+    ) -> Result<Vec<&'a str>, Status> {
+        let mut digests: Vec<_> = local
+            .repo_digests
+            .iter()
+            .flatten()
+            .filter_map(|entry| entry.rsplit_once('@'))
+            .filter(|(r, d)| repository(r) == repo && valid_digest(d))
+            .map(|(_, d)| d)
+            .collect();
+        self.verify_source(path, local, repo).await?;
+        if digests.is_empty()
+            && local.identity.is_some()
+            && let Some(descriptor) = &local.descriptor
+            && valid_digest(&descriptor.digest)
+        {
+            digests.push(&descriptor.digest);
+        }
+        if digests.is_empty() {
+            return Err(Status::Unverified);
+        }
+        Ok(digests)
+    }
+
     async fn verify_source(
         &mut self,
         path: &str,
@@ -126,7 +154,7 @@ struct Descriptor {
     digest: String,
 }
 
-fn valid_digest(value: &str) -> bool {
+pub(super) fn valid_digest(value: &str) -> bool {
     value
         .strip_prefix("sha256:")
         .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -231,6 +259,55 @@ struct Inspection {
 #[serde(rename_all = "PascalCase")]
 struct Config {
     image: String,
+    labels: Option<super::Compose>,
+}
+
+fn original_tag<'a>(image: &'a str, id: &str, labels: Option<&'a super::Compose>) -> &'a str {
+    if image == id
+        && let Some(labels) = labels
+        && labels.project.is_some()
+        && labels.service.is_some()
+        && let Some(source) = labels.source.as_deref()
+    {
+        return source;
+    }
+    image
+}
+
+pub(super) fn service_tag(image: &str) -> Result<(String, String), &'static str> {
+    tag(image).map_err(|_| "This image has no tag to update.")
+}
+
+pub(super) async fn source(
+    path: &str,
+    image: &serde_json::Value,
+    repo: &str,
+) -> Result<(), &'static str> {
+    let local = serde_json::from_value(image.clone())
+        .map_err(|_| "Docker couldn't read the image origin.")?;
+    Batch::default()
+        .digests(path, &local, repo)
+        .await
+        .map(|_| ())
+        .map_err(|_| "Docker can't confirm where this image came from.")
+}
+
+pub(super) fn latest(repository: &str, reference: &str, id: &str) -> Result<String, &'static str> {
+    let checks = Checks::load(&state_path());
+    let registry = repository.split('/').next().unwrap_or_default();
+    if checks
+        .limited
+        .get(registry)
+        .is_some_and(|until| *until > Utc::now())
+    {
+        return Err("The registry has paused image checks. Try again later.");
+    }
+    checks
+        .targets
+        .into_iter()
+        .find(|(image, tag, digest)| image.id == id && tag == reference && valid_digest(digest))
+        .map(|(_, _, digest)| digest)
+        .ok_or("Check for image updates again before reviewing this service.")
 }
 
 impl Image {
@@ -247,7 +324,11 @@ impl Image {
         let inspection: Inspection = get(path, &format!("/containers/{container}/json"))
             .await
             .map_err(|_| Status::Unavailable)?;
-        tag(&inspection.config.image)
+        tag(original_tag(
+            &inspection.config.image,
+            &self.id,
+            inspection.config.labels.as_ref(),
+        ))
     }
 }
 
@@ -262,6 +343,8 @@ pub fn clear() {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Checks {
     results: Vec<(Image, Status, Utc)>,
+    #[serde(default)]
+    targets: Vec<(Image, String, String)>,
     limited: BTreeMap<String, Utc>,
     last_lookup: Option<Utc>,
     #[serde(skip)]
@@ -320,12 +403,16 @@ impl Checks {
     }
 
     fn record(&mut self, image: Image, status: Status) {
+        if status != Status::Available {
+            self.targets.retain(|(key, _, _)| key != &image);
+        }
         self.results.retain(|(key, _, _)| key != &image);
         self.results.push((image, status, Utc::now()));
     }
 
     fn pending(&mut self, inventory: &mut Inventory, requested: bool, now: Utc) -> Vec<Image> {
         let mut images: BTreeSet<_> = inventory.containers.iter().map(Image::from).collect();
+        self.targets.retain(|(image, _, _)| images.contains(image));
         self.results.retain(|(image, _, _)| images.contains(image));
         self.limited.retain(|_, until| *until > now);
         let mut results = BTreeMap::new();
@@ -436,57 +523,36 @@ impl Checks {
         let local: LocalImage = get(path, &format!("/images/{id}/json"))
             .await
             .map_err(|_| Status::Unavailable)?;
-        let mut digests: Vec<_> = local
-            .repo_digests
-            .iter()
-            .flatten()
-            .filter_map(|entry| entry.rsplit_once('@'))
-            .filter(|(r, d)| repository(r) == repo && valid_digest(d))
-            .map(|(_, d)| d)
-            .collect();
-        batch.verify_source(path, &local, &repo).await?;
-        if digests.is_empty()
-            && local.identity.is_some()
-            && let Some(descriptor) = &local.descriptor
-            && valid_digest(&descriptor.digest)
-        {
-            digests.push(&descriptor.digest);
+        let digests = batch.digests(path, &local, &repo).await?;
+        if !batch.tags.contains_key(&reference) {
+            let registry = repo.split('/').next().unwrap();
+            if self
+                .limited
+                .get(registry)
+                .is_some_and(|until| *until > Utc::now())
+            {
+                return Err(Status::RateLimited);
+            }
+            batch.looked_up = true;
+            self.last_lookup = Some(Utc::now());
+            if !reserve(self) {
+                return Err(Status::Unavailable);
+            }
+            let digest = remote_digest(path, &reference).await;
+            if digest == Err(Status::RateLimited) {
+                self.limited.insert(
+                    registry.to_owned(),
+                    Utc::from_millis(Utc::now().millis() + HOUR),
+                );
+            }
+            batch.tags.insert(reference.clone(), digest);
         }
-        if digests.is_empty() {
-            return Err(Status::Unverified);
+        let remote = batch.tags[&reference].as_ref().map_err(|s| *s)?;
+        self.targets.retain(|(key, _, _)| key != image);
+        if !digests.contains(&remote.as_str()) {
+            self.targets
+                .push((image.clone(), reference, remote.clone()));
         }
-        if let Some(digest) = batch.tags.get(&reference) {
-            return digest
-                .as_ref()
-                .map(|remote| !digests.contains(&remote.as_str()))
-                .map_err(|s| *s);
-        }
-        let registry = repo.split('/').next().unwrap();
-        if self
-            .limited
-            .get(registry)
-            .is_some_and(|until| *until > Utc::now())
-        {
-            return Err(Status::RateLimited);
-        }
-        batch.looked_up = true;
-        self.last_lookup = Some(Utc::now());
-        if !reserve(self) {
-            return Err(Status::Unavailable);
-        }
-        let digest = remote_digest(path, &reference).await;
-        if digest == Err(Status::RateLimited) {
-            self.limited.insert(
-                registry.to_owned(),
-                Utc::from_millis(Utc::now().millis() + HOUR),
-            );
-        }
-        let remote = batch
-            .tags
-            .entry(reference)
-            .or_insert(digest)
-            .as_ref()
-            .map_err(|s| *s)?;
         Ok(!digests.contains(&remote.as_str()))
     }
 }
@@ -785,6 +851,14 @@ mod tests {
                 }
             }
             assert_eq!(checks.results[0].1, Status::Available);
+            assert_eq!(
+                checks.targets,
+                [(
+                    image.clone(),
+                    "docker.io/library/app:latest".into(),
+                    digest("b")
+                )]
+            );
         };
         let result = tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(client, server)

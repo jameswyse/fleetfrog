@@ -4,6 +4,7 @@ import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
 import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
+import { serviceWarning } from "../containers/ServiceUpdate.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { copiesGoing, emptyingNote } from "./automaticEmptying.ts";
 import { removalNote } from "./machineRemoval.ts";
@@ -60,6 +61,16 @@ const titles = {
 
 export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
   const { deletes, discards, removes, switches, end } = titles[phase];
+
+  if (asked.action === "UpdateService") {
+    const restore = findings?._tag === "UpdateService" && findings.action === "restore";
+
+    const verb = { Done: "Changed", Running: "Changing", Waiting: restore ? "Restore" : "Update" }[
+      phase
+    ];
+
+    return verb + " " + asked.name + onMachine(asked) + end;
+  }
 
   if (asked.action === "ChangeSettings") {
     return phase === "Waiting" ? asked.name + "?" : `Approved "${asked.name}"`;
@@ -147,6 +158,10 @@ function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   if (findings._tag === "Trash") {
     return "Cache folders to delete permanently";
+  }
+
+  if (findings._tag === "UpdateService") {
+    return findings.action === "restore" ? "Previous version" : "Service update";
   }
 
   if (findings._tag === "CleanContainers") {
@@ -273,6 +288,10 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
         : `FleetFrog deletes ${target} after ${plural(emptyTrashDays, "day")}.`;
 
     return `${copy} to the Trash. ${deadline} You can't restore anything in the cache folders.`;
+  }
+
+  if (findings._tag === "UpdateService") {
+    return serviceWarning(findings.action);
   }
 
   if (findings._tag === "CleanContainers") {
@@ -416,6 +435,7 @@ export const succeeded = ({ outcome }: Finished) =>
   outcome === null || outcome._tag === "Succeeded";
 
 const nothingTitles = {
+  UpdateService: "The service did not change",
   CleanContainers: "Nothing was deleted",
   Discard: "Nothing was discarded",
   DeleteLibraryItem: "Nothing was deleted",
@@ -434,6 +454,7 @@ const nothingTitles = {
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
+  UpdateService: "Check the service in Containers.",
   CleanContainers: "Some items may already be gone.",
   Discard: "Some changes may already be in the Trash.",
   DeleteLibraryItem: "Some versions may already be gone.",
@@ -484,6 +505,10 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
 }
 
 function describeSaved(action: Asked["action"]) {
+  if (action === "UpdateService") {
+    return "Docker kept the mounted data.";
+  }
+
   if (action === "CleanContainers") {
     return "The selected items were permanently deleted.";
   }
@@ -530,6 +555,10 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
       text: describeSaved(action),
       trash: false,
     };
+  }
+
+  if (action === "UpdateService" && outcome._tag === "Failed") {
+    return { title: "Check the service", lead: approved, text: outcome.message, trash: false };
   }
 
   if (action === "CleanContainers" && outcome._tag === "Failed") {
@@ -620,6 +649,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 }
 
 const untouched = {
+  UpdateService: () => "This request left the service unchanged",
   CleanContainers: () => "This request deleted nothing from Docker",
   DeleteProject: () => "This request didn't delete the project",
   DeleteRecord: () => "This request didn't delete the record",

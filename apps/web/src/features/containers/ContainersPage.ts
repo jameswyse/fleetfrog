@@ -1,7 +1,7 @@
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import {
   ArrowLeft,
   Box,
@@ -33,6 +33,7 @@ import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { cleanupCandidates, cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
+import { ServiceSelection, serviceProblem } from "@fleetfrog/protocol/domain/serviceUpdate";
 
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
@@ -52,6 +53,7 @@ import {
   statuses,
   type Host,
 } from "./inventory.ts";
+import { ChangeService, ReviewService } from "./ServiceUpdate.ts";
 
 const actionResult = { subject: Schema.String, ...controlResult };
 
@@ -60,11 +62,14 @@ const Message = UiSchema.TaggedEnum({
   Filtered: {},
   UpdatesFiltered: {},
   More: {},
+  ChangingService: { selection: ServiceSelection, subject: Schema.String },
   Submitted: { request: Request, subject: Schema.String },
+  ServiceFinished: actionResult,
   Finished: actionResult,
   Dismissed: {},
 });
 type H = Html.H<typeof Message.Type>;
+const resultRef = Html.ref("Container action result", "div");
 const inputRef = Html.ref("Container search", "input");
 const icons = { containers: Box, images: Layers, volumes: HardDrive, networks: Network };
 const link = "inline-flex min-h-8 items-center gap-1.5 text-accent-text hover:underline";
@@ -181,6 +186,17 @@ function hostNote(h: H, host: Host, view: "list" | "detail") {
 }
 
 function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
+  if (c.replacement) {
+    return h.p.class("text-ink-muted").children(
+      {
+        previous: "Update failed. Check the shared data before restoring this version.",
+        failed: "Update failed. Open the previous container to review recovery.",
+        updating: "Service update in progress.",
+        blocked: "Check the service update on the machine.",
+      }[c.replacement],
+    );
+  }
+
   if (host.protectedIds.has(c.id)) {
     return h.p
       .class("text-ink-muted")
@@ -249,6 +265,16 @@ function detail(
     ["ID", item.id],
   ];
 
+  const updating =
+    c &&
+    admin &&
+    host.controls &&
+    host.updatesServices &&
+    !host.protectedIds.has(c.id) &&
+    (c.replacement === "previous" ||
+      (!c.replacement && c.update?.status === "available" && !c.update.managedBy));
+
+  const reason = c && updating ? serviceProblem(c, host.inventory?.containers ?? []) : null;
   const links = related(host, kind, item);
 
   return h.div.class("space-y-4 p-4").children(
@@ -272,6 +298,7 @@ function detail(
         ),
     c &&
       admin &&
+      !c.replacement &&
       host.checksUpdates &&
       ImageUpdates(h, {
         key: host.id,
@@ -282,6 +309,26 @@ function detail(
           checking: host.inventory?.checkingUpdates === true,
         },
       }),
+    c &&
+      updating &&
+      (reason
+        ? h.p.class("text-ink-muted").children(reason)
+        : ReviewService(h, {
+            key: JSON.stringify([host.id, c.id, c.replacement]),
+            props: {
+              machine: host.id,
+              id: c.id,
+              restore: c.replacement === "previous",
+              pending: h.isRunning(ChangeService, { machine: host.id }),
+            },
+            onEmit: {
+              Submitted: ({ selection }) =>
+                Message.ChangingService({
+                  selection,
+                  subject: selection.request.review.name + " on " + host.name,
+                }),
+            },
+          })),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
       .children(
@@ -460,9 +507,27 @@ export const ContainersPage = Html.component({
       Filtered: ($) => $.evolve({ problems: !$.model.problems, updates: false, limit: 100 }),
       UpdatesFiltered: ($) => $.evolve({ updates: !$.model.updates, problems: false, limit: 100 }),
       More: ($) => $.evolve({ limit: $.model.limit + 100 }),
+      ChangingService: ($, { selection, subject }) =>
+        $.evolve({ result: null }).run(
+          Command.map(ChangeService.make(selection), (result) =>
+            Message.ServiceFinished({
+              subject,
+              status: result.changed.length
+                ? selection.request.action === "restore"
+                  ? "Restored the previous version."
+                  : "Updated the service."
+                : "",
+              problem: result.problem,
+            }),
+          ),
+        ),
       Submitted: ($, { request, subject }) =>
         $.run(
           Command.map(Control.make(request), (result) => Message.Finished({ subject, ...result })),
+        ),
+      ServiceFinished: ($, { subject, status, problem: failure }) =>
+        $.evolve({ result: { subject, status, problem: failure } }).run(
+          HtmlCommand.focus(resultRef, () => Component.noop),
         ),
       Finished: ($, { subject, status, problem: failure }) =>
         $.evolve({ result: { subject, status, problem: failure } }),
@@ -507,7 +572,11 @@ export const ContainersPage = Html.component({
         h.props.admin &&
         outcome &&
         h.div
-          .class("flex items-start gap-3 rounded-lg border border-line bg-surface px-3 py-2")
+          .ref(resultRef)
+          .attr("tabindex", "-1")
+          .class(
+            "flex scroll-mt-20 items-start gap-3 rounded-lg border border-line bg-surface px-3 py-2 outline-none",
+          )
           .children(
             h.div
               .attr("role", "status")
@@ -702,6 +771,7 @@ export const ContainersPage = Html.component({
                       host.controls &&
                       project &&
                       first &&
+                      ![first, ...others].some((c) => c.replacement) &&
                       !host.protectedIds.has(first.id)
                         ? ContainerControls(h, {
                             key: "control-" + groupKey,
@@ -787,34 +857,37 @@ export const ContainersPage = Html.component({
                                   on === host.id && item === r.id && "bg-accent-soft",
                                 )
                                 .children(
-                                  h.span
-                                    .class("flex min-w-0 flex-1 items-center gap-2")
-                                    .children(
-                                      r.container?.update?.status === "available"
-                                        ? h.span
-                                            .class("text-accent-text")
-                                            .attr("title", "Update available")
-                                            .children(Icon(h, CircleArrowUp))
-                                        : Icon(h, icons[kind], "text-ink-muted"),
+                                  h.span.class("flex min-w-0 flex-1 items-center gap-2").children(
+                                    r.container?.update?.status === "available"
+                                      ? h.span
+                                          .class("text-accent-text")
+                                          .attr("title", "Update available")
+                                          .children(Icon(h, CircleArrowUp))
+                                      : Icon(h, icons[kind], "text-ink-muted"),
+                                    h.span.class("min-w-0").children(
                                       h.span
-                                        .class("min-w-0")
+                                        .class("block truncate font-medium")
                                         .children(
-                                          h.span
-                                            .class("block truncate font-medium")
-                                            .children(
-                                              r.name,
-                                              r.container?.update?.status === "available" &&
-                                                h.span
-                                                  .class("sr-only")
-                                                  .children(" Update available"),
-                                            ),
-                                          h.span
-                                            .class(
-                                              "block truncate text-xs text-ink-muted md:hidden",
-                                            )
-                                            .children(info),
+                                          r.name,
+                                          r.container?.update?.status === "available" &&
+                                            h.span.class("sr-only").children(" Update available"),
                                         ),
+                                      r.container?.replacement &&
+                                        h.span
+                                          .class("block text-xs font-medium text-ink-muted")
+                                          .children(
+                                            {
+                                              previous: "Update failed · Previous version",
+                                              failed: "Update failed · New version",
+                                              updating: "Updating service",
+                                              blocked: "Check service on machine",
+                                            }[r.container.replacement],
+                                          ),
+                                      h.span
+                                        .class("block truncate text-xs text-ink-muted md:hidden")
+                                        .children(info),
                                     ),
+                                  ),
                                   h.span
                                     .class(
                                       "w-2/5 truncate font-mono text-[0.8125rem] text-ink-muted max-md:hidden",
@@ -930,4 +1003,4 @@ export const ContainersPage = Html.component({
         );
     },
   })
-  .pipe(Component.provide([Inventories.layer, Now.layer, Control.layer]));
+  .pipe(Component.provide([Inventories.layer, Now.layer, Control.layer, ChangeService.layer]));

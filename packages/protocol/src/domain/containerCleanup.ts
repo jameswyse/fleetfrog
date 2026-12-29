@@ -51,7 +51,7 @@ export function cleanupCandidates(
   const { containers, images, volumes, networks } = inventory;
 
   for (const c of containers) {
-    if (c.state === "exited" && !protectedIds.has(c.id)) {
+    if (c.state === "exited" && !c.replacement && !protectedIds.has(c.id)) {
       items.push({
         kind: "containers",
         id: c.id,

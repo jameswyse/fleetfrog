@@ -109,6 +109,9 @@ async fn endpoint(path: &str, item: &Item) -> Result<String, &'static str> {
     match item.kind {
         Kind::Containers => {
             let c = containers.iter().find(|c| c.id == *id).ok_or(CHANGED)?;
+            if c.replacement.is_some() {
+                return Err(super::service::BUSY);
+            }
             if c.protected {
                 return Err(PROTECTED);
             }

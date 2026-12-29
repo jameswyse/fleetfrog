@@ -107,6 +107,12 @@ To let admins read logs and start, stop and restart containers, also run `fleetf
 
 With collection and control enabled, Docker checks daily for updates with the registry each image was pulled from. Automatic checks are spread through the day because Docker Hub counts them as pulls. You can also check a machine from any container's details. A manual check reuses results less than ten minutes old. Checks never pull images or restart containers. FleetFrog skips local builds, images pinned by digest and tags whose origin Docker can't confirm. It can't check images that require registry sign-in.
 
+With control you can also update a Compose service that has one running container. FleetFrog uses Docker's current settings and leaves the Compose file alone. Review pulls the image without stopping the service. Docker can't tell whether you set a value that matches an image default. Check the listed settings before updating, because they will follow the new defaults.
+
+If Compose copies configuration files or secrets into the container, update the service with Compose. FleetFrog checks for files that predate the last start and lists up to ten paths for review. It cannot tell which files Compose added or copy them into the replacement.
+
+Back up the service's data first. The replacement uses the same mounts. Files stored only in the container disappear when Docker removes it. If the update stops before the new version starts, FleetFrog can bring back the previous version. Once the new version might have written to shared data, FleetFrog keeps both containers stopped if startup fails. Check the data and any database migrations before restoring the previous version. Restoring the container won't undo those writes.
+
 If FleetFrog loses contact with the machine during an action, Docker may still finish it. Check the containers before trying again.
 
 Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. If a machine disconnects, the page keeps the lines you were reading and resumes live output when it reconnects. Paused logs stay paused. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
@@ -197,7 +203,7 @@ You decide what the hub can ask each computer's agent to do. Docker inventory, c
 | `cleanup`           | Archive, move to the trash and delete                                            |
 | `update`            | Update the agent to the hub's version                                            |
 | `containers`        | Read the local Docker inventory                                                  |
-| `container-control` | Control containers, read logs and check images. Requires `containers`.           |
+| `container-control` | Control containers, read logs and update services. Requires `containers`.        |
 | `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.    |
 | `send`              | Send files from locally allowed folders to a machine in the transfer group       |
 | `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |

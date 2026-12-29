@@ -6,6 +6,7 @@ import { ContainerControl } from "@fleetfrog/protocol/domain/containerControl";
 import { LogQuery, logProblems } from "@fleetfrog/protocol/domain/containerLogs";
 import { ContainerPage, ContainerQuery } from "@fleetfrog/protocol/domain/containers";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { ServiceQuery } from "@fleetfrog/protocol/domain/serviceUpdate";
 
 import { ContainerControlFailed, ContainerLogsFailed } from "./clientFailure.ts";
 import { operation, requestResult } from "./operation.ts";
@@ -55,6 +56,15 @@ export const containersControl = operation(
           }),
       ),
     ),
+);
+
+export const containersUpdate = operation(
+  "containers-update",
+  "destructive",
+  [],
+  "Ask your person to update one Compose service or restore the previous container after a failed update. Requires admin container control. Choose the full container ID showing an available update. To request recovery, set restore to true and use the ID marked replacement previous. The update review pulls the image. Share the approval link. Replacing a container deletes files outside its mounts. Restoring it cannot undo changes to shared data.",
+  ServiceQuery,
+  (client, input) => client("RequestServiceUpdate", input).pipe(requestResult),
 );
 
 export const containersCleanup = operation(

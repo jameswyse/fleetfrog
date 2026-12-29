@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
+import { ServiceReview } from "./serviceUpdate.ts";
 
 import type { Container } from "./containers.ts";
 
@@ -31,6 +32,7 @@ export const ContainerChange = Schema.Struct({
 export type ContainerChange = typeof ContainerChange.Type;
 
 export const ContainerOutcome = Schema.Struct({
+  review: Schema.optionalKey(ServiceReview),
   changed: Schema.Array(Schema.String),
   unconfirmed: Schema.optionalKey(Count),
   problem: Schema.NullOr(Schema.String),

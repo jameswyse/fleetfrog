@@ -37,6 +37,7 @@ struct Item {
 #[derive(Deserialize)]
 struct Container {
     update: Option<Update>,
+    replacement: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -77,7 +78,18 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         for item in rows {
             page.prose(2, Tone::Plain, &one_line(&item.name), None);
             page.facts(4, &[&one_line(&item.status)], Some(&one_line(&item.id)));
-            if let Some(update) = item.container.as_ref().and_then(|c| c.update.as_ref()) {
+            if let Some(state) = item
+                .container
+                .as_ref()
+                .and_then(|c| c.replacement.as_deref())
+            {
+                page.facts(4,&[match state{
+                    "previous"=>"Previous version. Review recovery with containers update --restore.",
+                    "failed"=>"Failed update. Check shared data before restoring the previous version.",
+                    "updating"=>"Service update in progress",
+                    _=>"Check the service on the machine",
+                }],None);
+            } else if let Some(update) = item.container.as_ref().and_then(|c| c.update.as_ref()) {
                 let status = match update.status.as_str() {
                     "available" => "Update available",
                     "current" => "Up to date",

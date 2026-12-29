@@ -18,6 +18,7 @@ import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { ServiceCommand } from "../domain/serviceUpdate.ts";
 import { SharedRecord, SharedInspection } from "../domain/sharedArchive.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
@@ -85,6 +86,7 @@ export const HubCommand = Schema.TaggedUnion({
   CancelAction: { runId: RunId },
   ReadContainerLogs: { requestId: Schema.String, window: LogWindow },
   CancelContainerLogs: { requestId: Schema.String },
+  UpdateService: { requestId: Schema.String, request: ServiceCommand },
   CleanContainers: { requestId: Schema.String, items: Schema.NonEmptyArray(CleanupItem) },
   CheckContainerUpdates: {},
   ControlContainers: { requestId: Schema.String, change: ContainerChange },

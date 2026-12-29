@@ -80,6 +80,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         cleans_containers: true,
         reads_container_logs: true,
         checks_container_updates: true,
+        updates_services: true,
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
@@ -328,9 +329,8 @@ impl Session {
         operation: crate::containers::control::Operation,
     ) {
         let session = self.clone();
-        let mut tasks = self.container_changes.lock().unwrap();
-        tasks.retain(|task| !task.is_finished());
-        tasks.push(tokio::spawn(async move {
+        let preparing = operation.preparing();
+        let task = tokio::spawn(async move {
             let result = crate::containers::control::run(operation).await;
             let (done, reported) = oneshot::channel();
             if session.refresh_containers.try_send(done).is_ok() {
@@ -343,7 +343,14 @@ impl Session {
             {
                 log::warning("Could not report container control", error);
             }
-        }));
+        });
+        if preparing {
+            self.track(task);
+        } else {
+            let mut tasks = self.container_changes.lock().unwrap();
+            tasks.retain(|task| !task.is_finished());
+            tasks.push(task);
+        }
     }
 
     async fn handle(self: &Arc<Self>, received: Value) {
@@ -467,6 +474,13 @@ impl Session {
                     task.abort()
                 }
             }
+            HubCommand::UpdateService {
+                request_id,
+                request,
+            } => self.change_containers(
+                request_id,
+                crate::containers::control::Operation::Service(request),
+            ),
             HubCommand::ControlContainers { request_id, change } => self.change_containers(
                 request_id,
                 crate::containers::control::Operation::Control(change),
@@ -1004,6 +1018,8 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
         Ok(_) => {}
         Err(error) => log::warning("Could not record the policy's defaults", error.message),
     }
+
+    crate::containers::service::recover().await;
 
     if let Err(error) = crate::store::list_trash(&default_trash_directory()) {
         log::warning("Could not prepare the trash", error);
