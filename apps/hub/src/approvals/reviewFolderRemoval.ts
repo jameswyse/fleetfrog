@@ -38,6 +38,7 @@ export const FolderRemoval = Schema.Struct({
   repositoryKey: RepositoryKey,
   pairedAt: Schema.DateTimeUtcFromMillis,
   fingerprint: Schema.String,
+  cacheDeletionFingerprint: Schema.optionalKey(Schema.String),
   changes: Schema.optionalKey(Schema.Literals(["Stash", "Discard"])),
 });
 type FolderRemoval = typeof FolderRemoval.Type;
@@ -163,6 +164,10 @@ export function removalRequest(
         repositoryKey,
         pairedAt,
         fingerprint: inspection.fingerprint,
+        ...(action === "Trash" &&
+          "cacheDeletionFingerprint" in inspection && {
+            cacheDeletionFingerprint: inspection.cacheDeletionFingerprint,
+          }),
         ...(changes && { changes }),
       }),
     ),
@@ -256,7 +261,11 @@ export function findFolderRemoval(
     machine: showUnseen(current.machine),
     repositoryKey,
     path: showUnseen(homeRelative(path, machine.info.homeDirectory) ?? path),
-    changedSinceAsked: inspection.fingerprint !== removal.fingerprint,
+    changedSinceAsked:
+      inspection.fingerprint !== removal.fingerprint ||
+      (removal.cacheDeletionFingerprint !== undefined &&
+        result._tag === "Inspected" &&
+        result.inspection.cacheDeletionFingerprint !== removal.cacheDeletionFingerprint),
   };
 
   const caches = cachesIn(inspection, action === "Trash" ? maximumReportedItems : mostCaches);
