@@ -7,7 +7,7 @@ import { LimitResetKind, LimitTool, LimitWindow } from "@fleetfrog/protocol/doma
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
 import { JsonColumn } from "../persistence/database.ts";
-import { ComparedReading, noticeResets } from "./noticeResets.ts";
+import { ComparedReading, lastsADay, noticeResets } from "./noticeResets.ts";
 import { planName } from "./planName.ts";
 
 import type { MenuBarReading } from "@fleetfrog/protocol/agent/menuBar";
@@ -98,11 +98,7 @@ export const readResets = Effect.fnUntraced(function* (owner: UserId) {
   );
 });
 
-const day = 24 * 60;
-
 type LimitName = Pick<LimitWindow, "name" | "minutes">;
-
-const isLong = ({ minutes }: LimitName) => minutes === null || minutes >= day;
 
 const isSameLimit = (left: LimitName, right: LimitName) =>
   left.name === right.name && left.minutes === right.minutes;
@@ -126,13 +122,13 @@ export const readLatestResets = Effect.fnUntraced(function* (owner: UserId, now:
     where owner=${owner} and noticed_at>${DateTime.formatIso(since)}
     order by noticed_at,id`.pipe(Effect.flatMap(decodeLatest));
 
-  const together = Array.groupBy(latest.filter(isLong), ({ tool, account, noticedAt }) =>
+  const together = Array.groupBy(latest.filter(lastsADay), ({ tool, account, noticedAt }) =>
     JSON.stringify([tool, account, noticedAt]),
   );
 
   return Object.values(together).map((resets): MenuBarReading["resets"][number] => {
     const [{ id, tool, kind, reading }] = resets;
-    const limits = reading.windows.filter(isLong);
+    const limits = reading.windows.filter(lastsADay);
     const isReset = (limit: LimitName) => resets.some((reset) => isSameLimit(reset, limit));
 
     const upcoming = limits
