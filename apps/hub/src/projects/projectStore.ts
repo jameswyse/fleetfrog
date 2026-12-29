@@ -143,6 +143,7 @@ export class ProjectStore extends Context.Service<
   {
     readonly requireReady: Effect.Effect<void, ProjectsUnavailable>;
     readonly available: Effect.Effect<void, ProjectsUnavailable>;
+    readonly directoryChanged: (owner: UserId) => Effect.Effect<void>;
     readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ReadFailure>;
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ReadFailure>;
     readonly removing: ReadonlyMap<UserId, string | null>;
@@ -577,6 +578,9 @@ export const domainStore = Layer.effect(ProjectStore)(
           }),
           () => Effect.sync(() => removing.delete(owner)),
         ),
+      ),
+      directoryChanged: Effect.fn("ProjectStore.directoryChanged")((owner: UserId) =>
+        Effect.asVoid(PubSub.publish(updates, { owner, uncertain: false })),
       ),
       watch: (owner) =>
         Stream.unwrap(

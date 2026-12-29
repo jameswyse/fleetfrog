@@ -152,6 +152,49 @@ test(
 );
 
 test(
+  "an editor can read earlier decisions, correct a problem and request its dismissal from the CLI",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn } = yield* installation;
+      const { env, client } = yield* grant(yield* signIn("gardener", "user"), "edit");
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const run = (...args: string[]) => spawner.string(cliProcess(args, { env }));
+      const projectId = randomUUID();
+      yield* client("Create", { projectId, name: "Orchard", commandId: randomUUID() });
+
+      const decide = (title: string, replaces?: string) =>
+        client("Record", {
+          projectId,
+          kind: "decision",
+          title,
+          commandId: randomUUID(),
+          ...(replaces && { replaces }),
+        });
+
+      const first = yield* decide("Use copper");
+      yield* decide("Use brass", first.recordId);
+      assert.notContains(yield* run("projects", "show", "Orchard"), "Use copper");
+      assert.contains(yield* run("projects", "show", "Orchard", "--earlier"), "Use copper");
+
+      const { recordId } = yield* client("ReportProblem", {
+        projectId,
+        commandId: randomUUID(),
+        title: "Leak",
+      });
+
+      const edit = (...args: string[]) =>
+        run("settings", "set", "problem", "--target", recordId, ...args, "--yes");
+
+      yield* edit("title=Hose leaks", "workaround=null");
+      assert.match(yield* client("ReadProblems", { projectId }), [
+        { title: "Hose leaks", reports: 1 },
+      ]);
+      assert.contains(yield* edit("dismiss=true"), "/approve/");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "CLI rescans and Git actions reach the selected machine through the general actions pair",
   liveEffect(() =>
     Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -109,6 +110,13 @@ function records<M>(
   );
 }
 
+const reviewLink =
+  <M>(h: Html.H<M>, phase: Phase) =>
+  (href: string, label: Child<M>) =>
+    phase === "Waiting"
+      ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
+      : label;
+
 function details<M>(
   h: Html.H<M>,
   findings: ApprovalFindings,
@@ -120,24 +128,29 @@ function details<M>(
     case "ChangeSettings": {
       const { rows, warnings } = settingDetails(findings);
 
-      const values = rows.map(
-        ([label, value, tone, detail]) =>
-          [
-            label,
-            findings.change._tag === "UnlinkGithub" ||
-            label === "Email" ||
-            label === "Name" ||
-            label === "Tailscale login"
-              ? h.span.attr("data-personal", "").children(value)
-              : detail
-                ? h.div.children(
-                    h.span.children(value),
-                    h.p.class("text-ink-muted font-normal").children(detail),
-                  )
-                : value,
-            tone,
-          ] as const,
-      );
+      const link = reviewLink(h, phase);
+
+      const values = rows.map(([label, value, tone, detail]) => {
+        if (!Predicate.isString(value)) {
+          return [label, link(value.href, value.text), tone] as const;
+        }
+
+        return [
+          label,
+          findings.change._tag === "UnlinkGithub" ||
+          label === "Email" ||
+          label === "Name" ||
+          label === "Tailscale login"
+            ? h.span.attr("data-personal", "").children(value)
+            : detail
+              ? h.div.children(
+                  h.span.children(value),
+                  h.p.class("text-ink-muted font-normal").children(detail),
+                )
+              : value,
+          tone,
+        ] as const;
+      });
 
       return [
         facts(h, [...values, ["Asked by", askedBy]]),
@@ -298,10 +311,7 @@ export function whereItIs<M>(
   phase: Phase,
   { machines, projects }: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
 ): ReadonlyArray<readonly [string, Child<M>]> {
-  const link = (href: string, label: Child<M>) =>
-    phase === "Waiting"
-      ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
-      : label;
+  const link = reviewLink(h, phase);
 
   if (findings._tag === "ChangeSettings") {
     return [];

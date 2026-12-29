@@ -202,6 +202,8 @@ test(
       assert(refused._tag === "InvalidAction" && refused.reason.includes("library-search"));
       assert.deepEqual((yield* stranger.client("Actions", {})).areas, [
         "confirm-result",
+        "problem",
+        "project-groups",
         "library-item",
         "delete-project",
         "delete-record",

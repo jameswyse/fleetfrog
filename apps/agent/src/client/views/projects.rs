@@ -256,19 +256,19 @@ fn details(page: &mut Page, project: &Project) {
         ],
         None,
     );
-    let current: Vec<_> = project
-        .records
-        .iter()
-        .filter(|record| record.replaced_by.is_none())
-        .collect();
-    if !current.is_empty() {
+    let records = &project.records;
+    if !records.is_empty() {
         page.heading("Decisions and results");
-        let rows: Vec<Vec<Cell>> = current
+        let rows: Vec<Vec<Cell>> = records
             .iter()
             .take(RECORDS)
             .map(|record| {
                 vec![
-                    cell(&record.title),
+                    cell(if record.replaced_by.is_some() {
+                        format!("Earlier: {}", record.title)
+                    } else {
+                        record.title.clone()
+                    }),
                     cell(&record.kind).quiet(),
                     cell(when(page, record.recorded_at)).quiet(),
                 ]
@@ -283,7 +283,7 @@ fn details(page: &mut Page, project: &Project) {
             ],
             &rows,
         );
-        let older = current.len().saturating_sub(RECORDS);
+        let older = records.len().saturating_sub(RECORDS);
         page.line(
             2,
             &[cell(if older > 0 {

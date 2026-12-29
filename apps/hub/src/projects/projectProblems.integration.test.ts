@@ -509,7 +509,7 @@ test(
   "only owners can merge closed problems and a second merge keeps every earlier ID working",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, project: projectId, owner, url, create } = yield* setup;
+      const { editor, reader, project: projectId, owner, url, create } = yield* setup;
       const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
 
       const report = (title: string, project = projectId) =>
@@ -541,7 +541,8 @@ test(
         { status: "dismissed", reports: 2 },
         { status: "open", reports: 1 },
       ]);
-      assert.equal((yield* Effect.flip(editor.client("SeparateProblem", pair)))._tag, "Denied");
+      assert.equal((yield* Effect.flip(reader.client("SeparateProblem", pair)))._tag, "Denied");
+      assert.equal((yield* Effect.flip(editor.client("SeparateProblem", pair)))._tag, "Conflict");
       yield* dashboard("MergeProblems", { projectId, problem: second, into: third });
       yield* editor.client("ReportProblem", again(projectId, first));
       assert.match(yield* dashboard("RankedProblems", { limit: 1 }), {

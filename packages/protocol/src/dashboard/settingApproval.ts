@@ -1,6 +1,7 @@
 import { Schema, SchemaTransformation, Struct } from "effect";
 
 import { BackupPolicy, BackupVolume, BackupSummary } from "../domain/backup.ts";
+import { SessionId } from "../domain/history.ts";
 import { PreferencesPatch } from "../domain/preferences.ts";
 import { SandboxProvider } from "../domain/sandbox.ts";
 import { Id } from "../projects/projectFields.ts";
@@ -28,7 +29,18 @@ const access = {
   fleetActions: Schema.Boolean,
 };
 
+export const projectSettings = {
+  DismissProblem: { input: Schema.Struct({ problem: Id, dismiss: yes }) },
+  ReopenProblem: { input: Schema.Struct({ problem: Id, reopen: yes }) },
+  DeleteProjectGroup: { input: Schema.Struct({ deleteGroup: Id }) },
+  MoveSession: { input: Schema.Struct({ session: SessionId, project: Id }) },
+};
+
+export const ProjectSetting = Schema.TaggedUnion(projectSettings);
+export type ProjectSetting = typeof ProjectSetting.Type;
+
 export const personalSettings = {
+  ...projectSettings,
   CreateToken: { input: Schema.Struct(access) },
   UpdateClient: {
     input: Schema.Struct({
@@ -126,6 +138,28 @@ export const SettingReview = {
   client: Schema.optionalKey(ClientAccess),
   projectNames: Schema.optionalKey(Schema.Record(Id, Schema.String)),
   result: Schema.optionalKey(ResultClaim),
+  problemReview: Schema.optionalKey(
+    Schema.Struct({
+      projectId: Id,
+      project: Schema.String,
+      title: Schema.String,
+      reports: Schema.Int,
+      closing: Schema.NullOr(Id),
+      note: Schema.NullOr(Schema.String),
+    }),
+  ),
+  groupReview: Schema.optionalKey(Schema.Struct({ name: Schema.String, members: Schema.Int })),
+  moveReview: Schema.optionalKey(
+    Schema.Struct({
+      title: Schema.String,
+      earlier: Schema.Boolean,
+      from: Schema.NullOr(Id),
+      source: Schema.NullOr(Schema.String),
+      destination: Schema.String,
+      copies: Schema.Int,
+      subagents: Schema.Int,
+    }),
+  ),
   changedSinceAsked: Schema.Boolean,
 };
 
