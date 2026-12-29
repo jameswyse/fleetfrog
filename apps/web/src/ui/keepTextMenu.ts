@@ -23,7 +23,34 @@ export const keepTextMenu = Mount.make("KeepTextMenu", {}, (area: HTMLElement) =
     Effect.sync(() => {
       const listening = new AbortController();
       const options = { capture: true, signal: listening.signal };
+
+      const editing = (event: Event) =>
+        event.target instanceof HTMLTextAreaElement && area.contains(event.target);
+
       let onText = false;
+
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          if (
+            (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) &&
+            editing(event)
+          ) {
+            event.stopImmediatePropagation();
+          }
+        },
+        options,
+      );
+
+      area.addEventListener(
+        "touchstart",
+        (event) => {
+          if (editing(event)) {
+            event.stopPropagation();
+          }
+        },
+        options,
+      );
 
       window.addEventListener(
         "pointerdown",
@@ -39,7 +66,7 @@ export const keepTextMenu = Mount.make("KeepTextMenu", {}, (area: HTMLElement) =
       window.addEventListener(
         "contextmenu",
         (event) => {
-          if (onText) {
+          if (onText || editing(event)) {
             event.stopImmediatePropagation();
           }
         },

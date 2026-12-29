@@ -897,3 +897,93 @@ pub fn started(page: &mut Page, applied: &str, answer: &Value, input: &Value) ->
     }
     Some(())
 }
+
+pub fn shared(page: &mut Page, current: &Value, selection: Option<&Value>) -> Option<String> {
+    for copy in current.as_array()? {
+        if let Some(id) = copy["id"].as_str() {
+            if selection.is_some_and(|change| change["id"] != id) {
+                continue;
+            }
+            page.heading(format!(
+                "{} on {}",
+                one_line(copy["originalPath"].as_str()?),
+                one_line(copy["sourceMachine"].as_str()?)
+            ));
+            page.prose(
+                2,
+                Tone::Plain,
+                &format!(
+                    "{} · {}",
+                    when(page, read(&copy["archivedAt"])),
+                    bytes(copy["storedBytes"].as_f64()?)
+                ),
+                None,
+            );
+            if let Some(path) = selection
+                .and_then(|s| s["path"].as_str())
+                .or_else(|| copy["path"].as_str())
+            {
+                page.prose(
+                    2,
+                    Tone::Plain,
+                    &format!("Restore to {}", one_line(path)),
+                    None,
+                );
+                if selection.is_none() {
+                    page.hint(
+                        "Restore with",
+                        format!(
+                            "fleetfrog actions run restore-archive --target {} id={id}",
+                            copy["machineId"].as_str()?
+                        ),
+                    );
+                }
+            }
+        } else if let Some(inspection) = copy["inspectionId"].as_str() {
+            page.heading(one_line(copy["path"].as_str()?));
+            page.prose(
+                2,
+                Tone::Plain,
+                &format!(
+                    "{} before, {} in {} to keep, plus a Git bundle.",
+                    bytes(copy["beforeBytes"].as_f64()?),
+                    bytes(copy["keptBytes"].as_f64()?),
+                    counted(copy["files"].as_u64()?, "file", "files")
+                ),
+                None,
+            );
+            for (field, label) in [("excluded", "Leave out"), ("kept", "Local files to keep")] {
+                let paths = copy[field].as_array()?;
+                if !paths.is_empty() {
+                    page.heading(label);
+                }
+                for path in paths {
+                    page.line(2, &[cell(one_line(path.as_str()?))]);
+                }
+            }
+            page.prose(0,Tone::Warning,"Anyone with access to the share can read the files. The original moves to Trash after verification.",None);
+            if selection.is_none() {
+                page.hint(
+                    "Archive with",
+                    format!(
+                        "fleetfrog actions run share-archive --target {}",
+                        shell_word(inspection)
+                    ),
+                );
+            }
+        } else {
+            page.line(
+                0,
+                &[
+                    cell(copy["name"].as_str()?),
+                    cell(copy["machineId"].as_str()?),
+                ],
+            );
+        }
+    }
+    Some(if current[0]["id"].is_string() {
+        "Restore a new copy and keep the archive?".into()
+    } else {
+        "Save to the shared archive and move the original to Trash?".into()
+    })
+}

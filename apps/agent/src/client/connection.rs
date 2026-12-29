@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::time::Duration;
 use std::{env, fs};
 use url::Url;
 
@@ -135,6 +136,47 @@ fn refused(message: &Value, reason: &str, detail: &str) -> Result<Option<Value>,
     ))
 }
 
+fn response_timeout(message: &Value) -> Option<Duration> {
+    let params = &message["params"];
+    let input = &params["arguments"];
+    match params["name"].as_str()? {
+        "containers-control" => Some(Duration::from_secs(110)),
+        "actions-list"
+            if input["target"].is_string()
+                && matches!(
+                    input["area"].as_str(),
+                    Some("share-archive" | "restore-archive")
+                ) =>
+        {
+            Some(Duration::from_secs(190))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
+    let timeout = |name: &str, arguments: Value| {
+        response_timeout(
+            &json!({"method": "tools/call", "params": {"name": name, "arguments": arguments}}),
+        )
+    };
+    assert_eq!(
+        timeout("containers-control", json!({})),
+        Some(Duration::from_secs(110))
+    );
+    assert_eq!(
+        timeout("actions-list", json!({"area":"archive","target":"copy"})),
+        None
+    );
+    for area in ["share-archive", "restore-archive"] {
+        let input = json!({"area":area, "target":"copy"});
+        assert_eq!(timeout("actions-list", json!({"area":area})), None);
+        assert_eq!(timeout("actions-run", input.clone()), None);
+        assert!(timeout("actions-list", input).is_some_and(|window| window.as_secs() > 180));
+    }
+}
+
 impl Account {
     async fn rpc(
         &self,
@@ -184,13 +226,13 @@ impl Account {
                 headers.push(("Mcp-Name", name));
             }
         }
-        let response = send(
-            &url,
-            "POST",
-            &headers,
-            &serde_json::to_vec(message).unwrap(),
-        )
-        .await?;
+        let body = serde_json::to_vec(message).unwrap();
+        let pending = send(&url, "POST", &headers, &body);
+        let response = if let Some(timeout) = response_timeout(message) {
+            http::RESPONSE_TIMEOUT.scope(timeout, pending).await?
+        } else {
+            pending.await?
+        };
         if let Some(handle) = response.session.filter(|s| safe_header(s)) {
             *session = Some(handle);
         }
@@ -234,6 +276,7 @@ impl Account {
             || matches!(
                 tool,
                 "actions-run"
+                    | "containers-control"
                     | "library-save"
                     | "library-archive"
                     | "library-restore"

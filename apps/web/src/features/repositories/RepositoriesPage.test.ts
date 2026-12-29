@@ -487,6 +487,14 @@ test(
 
       for (const { hub, viewer, count } of [
         { hub: withArchive, viewer: signedIn("admin"), count: 1 },
+        {
+          hub: {
+            ...live,
+            snapshot: { ...live.snapshot, fleet: { ...fleet, sharedArchiveCount: 2 } },
+          },
+          viewer: signedIn("admin"),
+          count: 1,
+        },
         { hub: withArchive, viewer: signedIn("user"), count: 0 },
         { hub: live, viewer: signedIn("admin"), count: 0 },
       ]) {

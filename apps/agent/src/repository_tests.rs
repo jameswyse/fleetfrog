@@ -1403,7 +1403,7 @@ async fn trash_keeps_a_clone_in_a_cache_even_when_emptying_the_trash() {
     let path = crate::store::item_checkout_path(&trash, &item.id);
     let file = format!("{path}/node_modules/inner/precious");
     assert_eq!(fs::read_to_string(&file).unwrap(), "uncommitted");
-    let result = trash::purge_checkout(&trash, &item.id, &context)
+    let result = trash::purge_checkout(&trash, &trash, &item.id, &context)
         .await
         .unwrap();
     assert_eq!(fs::read_to_string(file).unwrap(), "uncommitted");
@@ -1583,7 +1583,7 @@ async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
     fs::rename(path, home.path("rescued")).unwrap();
     git(&home.path(""), &["init", "-q", path]).await;
     for result in [
-        trash::purge_checkout(&trash, &item.id, &context)
+        trash::purge_checkout(&trash, &trash, &item.id, &context)
             .await
             .unwrap(),
         trash::restore_checkout(&trash, &item.id, &context)
@@ -1895,7 +1895,7 @@ async fn a_worktree_left_outside_trash_keeps_its_commits() {
     git(&outside, &["worktree", "lock", &outside]).await;
     let disconnected = home.path("disconnected");
     fs::rename(&parent, &disconnected).unwrap();
-    let offline = trash::purge_checkout(&trash, &item.id, &context)
+    let offline = trash::purge_checkout(&trash, &trash, &item.id, &context)
         .await
         .unwrap();
     fs::rename(&disconnected, &parent).unwrap();
@@ -1903,7 +1903,7 @@ async fn a_worktree_left_outside_trash_keeps_its_commits() {
         matches!(offline, crate::protocol::ActionOutcome::Failed { .. }),
         "{offline:?}"
     );
-    let purge = trash::purge_checkout(&trash, &item.id, &context)
+    let purge = trash::purge_checkout(&trash, &trash, &item.id, &context)
         .await
         .unwrap();
     assert!(
@@ -2098,7 +2098,7 @@ async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge()
                 .await
                 .unwrap();
             let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
-            let outcome = trash::purge_checkout(&trash, &item.id, &context)
+            let outcome = trash::purge_checkout(&trash, &trash, &item.id, &context)
                 .await
                 .unwrap();
             assert!(
@@ -2187,7 +2187,7 @@ async fn trash_distinguishes_a_disconnected_worktree_from_one_removed_by_git() {
             if restore {
                 trash::restore_checkout(&trash, &item.id, &context).await
             } else {
-                trash::purge_checkout(&trash, &item.id, &context).await
+                trash::purge_checkout(&trash, &trash, &item.id, &context).await
             }
             .unwrap()
         };
@@ -2243,7 +2243,7 @@ async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
         let result = if restore {
             trash::restore_checkout(&trash, &item.id, &context).await
         } else {
-            trash::purge_checkout(&trash, &item.id, &context).await
+            trash::purge_checkout(&trash, &trash, &item.id, &context).await
         }
         .unwrap();
         assert!(
@@ -2402,7 +2402,7 @@ async fn emptying_the_trash_removes_finder_metadata_even_after_an_interruption()
             fs::remove_dir_all(format!("{folder}/worktrees")).unwrap();
             fs::create_dir(&metadata).unwrap();
             assert!(!matches!(
-                trash::purge_checkout(&trash, &item.id, &context).await,
+                trash::purge_checkout(&trash, &trash, &item.id, &context).await,
                 Ok(ActionOutcome::Succeeded { .. })
             ));
             assert!(crate::store::read_trash_item(&trash, &item.id).is_some());
@@ -2410,7 +2410,7 @@ async fn emptying_the_trash_removes_finder_metadata_even_after_an_interruption()
         }
         fs::write(metadata, "Finder metadata").unwrap();
 
-        let result = trash::purge_checkout(&trash, &item.id, &context).await;
+        let result = trash::purge_checkout(&trash, &trash, &item.id, &context).await;
         assert!(
             matches!(result, Ok(ActionOutcome::Succeeded { .. })),
             "{result:?}"
@@ -2438,7 +2438,7 @@ async fn emptying_the_trash_can_finish_when_only_the_record_remains() {
     let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
     let folder = crate::store::item_directory(&trash, &item.id);
     fs::remove_dir_all(crate::store::item_checkout_path(&trash, &item.id)).unwrap();
-    let purge = || trash::purge_checkout(&trash, &item.id, &context);
+    let purge = || trash::purge_checkout(&trash, &trash, &item.id, &context);
     assert!(!matches!(
         purge().await,
         Ok(ActionOutcome::Succeeded { .. })
@@ -2505,7 +2505,7 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
         };
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
 
-        let stopped = trash::purge_checkout(&trash, &item.id, &context)
+        let stopped = trash::purge_checkout(&trash, &trash, &item.id, &context)
             .await
             .unwrap();
         assert!(
@@ -2525,7 +2525,7 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
             "{restored:?}"
         );
 
-        let purged = trash::purge_checkout(&trash, &item.id, &context).await;
+        let purged = trash::purge_checkout(&trash, &trash, &item.id, &context).await;
         assert!(
             matches!(purged, Ok(ActionOutcome::Succeeded { .. })),
             "{purged:?}"

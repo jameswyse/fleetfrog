@@ -194,6 +194,14 @@ function details<M>(
               ),
             ),
           ]),
+        findings.updateTexts &&
+          scrollingList(h, "Updates to delete", revision, [
+            h.ul.children(
+              findings.updateTexts.map((text) =>
+                listRow(h, { name: h.bdi.children(text), note: "Update" }),
+              ),
+            ),
+          ]),
         findings.previous !== null &&
           h.p.children(
             h.bdi.children("“" + findings.previous + "”"),

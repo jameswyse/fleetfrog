@@ -65,14 +65,7 @@ fn digest(file: &mut File) -> io::Result<(u64, String)> {
         size += n as u64;
         hash.update(&buffer[..n]);
     }
-    Ok((
-        size,
-        hash.finish()
-            .as_ref()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-    ))
+    Ok((size, crate::hex(hash.finish().as_ref()).collect()))
 }
 
 pub fn checksum(path: &str) -> Result<String, String> {

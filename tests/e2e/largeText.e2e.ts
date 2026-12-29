@@ -92,6 +92,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       },
       { address: `${hub.url}/projects`, shows: "Projects" },
       { address: project, shows: "Lilypad" },
+      { address: `${project}?tab=records`, shows: "Lilypad" },
       { address: `${project}?tab=resources`, shows: "Lilypad" },
       { address: repo, shows: "web" },
       { address: `${hub.url}/repos/local-work`, shows: "Repos" },
@@ -119,6 +120,37 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
+
+        if (address.endsWith("?tab=records") && width === 320) {
+          const first = screen.getByRole("button", { name: /^Failed deliveries can be resent/ });
+          const next = screen.getByRole("button", { name: /^Stop retrying webhooks/ });
+          await first.click();
+          await next.click();
+          await expect(next).toHaveAttribute("aria-expanded", "true");
+          await expect(next).toBeInViewport();
+          await expect.poll(sidewaysScroll).toBe(0);
+          await next.press("Shift+F10");
+          const edit = screen.getByRole("menuitem", { name: "Edit", exact: true });
+          await expect(edit).toBeInViewport({ ratio: 1 });
+          await edit.press("Escape");
+        }
+
+        if (address.endsWith("?tab=resources") && width === 320) {
+          await screen.getByRole("button", { name: /^Edit Lilypad · Jira/ }).click();
+          await screen.getByRole("button", { name: "Remove reference" }).click();
+          const keep = screen.getByRole("button", { name: "Keep link" });
+          await expect(keep).toBeAttached();
+          await expect
+            .poll(() =>
+              browser.evaluate<boolean>(`(() => {
+            const dialog = document.querySelector('[role="dialog"]');
+            return dialog && dialog.scrollWidth <= dialog.clientWidth;
+          })()`),
+            )
+            .toBe(true);
+          await keep.click();
+          await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+        }
 
         if (shows === "Fleet") {
           await expect.poll(overflowingStats).toEqual([]);
@@ -236,6 +268,36 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await expect(screen.getByRole("button", { name: "Project" })).toBeFocused();
       await expect(screen.getByRole("button", { name: "Project" })).toBeInViewport();
     }
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] the Repos summary fits machine and repo names on a narrow phone", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  const clipped = () =>
+    browser.evaluate<ReadonlyArray<string>>(`(() => {
+      const rows = document.querySelectorAll('#repository-panel :is(h3, a[href^="/fleet/"], [data-summary-selection])');
+      return [...rows].flatMap(row => [row, ...row.querySelectorAll("span:not(.sr-only)")])
+        .filter(item => item.scrollWidth > item.clientWidth)
+        .map(item => item.textContent);
+    })()`);
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.goto(`${hub.url}/repos/grid`);
+    await screen.getByRole("button", { name: "Summary", exact: true }).click();
+    await expect(screen.getByRole("link", { name: /^MacBook Pro/ })).toBeVisible();
+    await expect(
+      screen.getByRole("button", { name: /^excalidraw.*Mac Studio/ }).first(),
+    ).toBeVisible();
+    await expect.poll(clipped).toEqual([]);
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await expect.poll(clipped).toEqual([]);
   } finally {
     await hub.close();
   }

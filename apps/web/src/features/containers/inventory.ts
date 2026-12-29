@@ -3,6 +3,7 @@ import { Query } from "effect/ui";
 
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
+import { protectedContainers } from "@fleetfrog/protocol/domain/containerControl";
 import {
   ContainerSnapshot,
   inventoryStatus,
@@ -81,8 +82,28 @@ export function machineInventory(
   const status = inventoryStatus(machine, snapshot, now);
   const inventory = status === "Disabled" || status === "Update" ? null : snapshot?.inventory;
 
+  const capabilities =
+    machine.connection._tag === "Online" ? machine.connection.capabilities : null;
+
+  const protectedIds = protectedContainers(inventory?.containers ?? []);
+
+  const projects = Map.groupBy(
+    inventory?.containers.filter((c) => !c.oneOff) ?? [],
+    (c) => c.project,
+  );
+
   return {
     machine,
+    projects,
+    protectedIds,
+    controls:
+      status === "Ready" &&
+      capabilities?.controlsContainers === true &&
+      capabilities.allowedTiers.includes("container-control"),
+    readsLogs:
+      capabilities?.readsContainerLogs === true &&
+      capabilities.allowedTiers.includes("container-control"),
+    supportsControl: capabilities?.controlsContainers === true,
     allowed:
       status === "Offline"
         ? snapshot !== undefined && snapshot.status !== "Disabled"

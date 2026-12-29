@@ -1095,6 +1095,13 @@ async fn a_switch_that_fails_says_where_the_changes_went() {
             matches!(&outcome, Ok(ActionOutcome::Failed { message }) if message.contains(place) && message.contains("untracked")),
             "{outcome:?}"
         );
+        assert_eq!(git(&main.path, &["branch", "--show-current"]).await, "main");
+        if !discard {
+            assert_eq!(
+                git(&main.path, &["show", "stash@{0}:tracked"]).await,
+                "changed"
+            );
+        }
     }
 }
 

@@ -135,6 +135,15 @@ testOwner(
     const search = screen.getByRole("searchbox", { name: "Search repositories" });
     await repos.click();
     await search.fill("clone");
+
+    if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
+      const actions = button(screen, "Actions");
+      await actions.click();
+      await expect(button(screen, "Fetch 1 repo")).toBeVisible();
+      await button(screen, "Pull 1 repo…").press("Escape");
+      await expect(actions).toBeFocused();
+    }
+
     await button(screen, "Edit clone-project").click();
     await expect(screen.getByRole("combobox", { name: "Repo" })).toBeFocused();
     await screen.getByRole("textbox", { name: /Title/ }).fill("clone-project");

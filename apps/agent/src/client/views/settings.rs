@@ -871,6 +871,7 @@ pub fn review(
             cleanup::place_question(&mut page, &chosen_copies(current, change), area)
         }
         "clear-build-files" => cleanup::build_question(&mut page, current, change),
+        "share-archive" | "restore-archive" => cleanup::shared(&mut page, current, Some(change)),
         "trash" => cleanup::trash_question(&mut page, current, change),
         "delete-copy" => cleanup::delete_copy_question(&mut page, current),
         "restore" => cleanup::restore_question(&mut page, current, change),

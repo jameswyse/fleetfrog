@@ -7,6 +7,7 @@ import {
   FiberMap,
   Latch,
   PubSub,
+  Redacted,
   Schedule,
   Schema,
   Semaphore,
@@ -17,15 +18,17 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { affected } from "@fleetfrog/protocol/domain/containerControl";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-import { createFolder, inspect, planAction } from "./demoActions.ts";
+import { createFolder, inspect, inspectArchive, planAction } from "./demoActions.ts";
 import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
 import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
+import { demoTransfers } from "./demoTransfers.ts";
 import {
   machineInfo,
   renderCheckouts,
@@ -58,6 +61,7 @@ const capabilities: AgentCapabilities = {
   measuresDiskUse: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  sharedArchive: true,
   checksGitState: true,
   checksDiscard: true,
   fastForwardsBranches: true,
@@ -80,6 +84,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   readonly worldChanged: PubSub.PubSub<void>;
 }) {
   const { client, world, machine } = options;
+  const transfer = demoTransfers();
   const headers = { authorization: `Bearer ${options.token}` };
   const runs = yield* FiberMap.make<RunId>();
   const diskMeasuring = yield* FiberHandle.make();
@@ -90,11 +95,21 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   let statusSeconds = 30;
   const liveUsageSeconds = yield* SubscriptionRef.make<number | null>(null);
 
+  const started = yield* DateTime.now;
+  let reading = demoContainers(machine.spec.key, started);
+
   const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
     ...capabilities,
     reportsContainers: true,
+    controlsContainers: true,
+    readsContainerLogs: true,
     ...(machine.spec.key !== "dns-backup" && {
-      allowedTiers: [...capabilities.allowedTiers, "containers"],
+      allowedTiers: [
+        ...capabilities.allowedTiers,
+        "containers",
+        "container-control",
+        ...(["macbook", "studio"].includes(machine.spec.key) ? (["send", "receive"] as const) : []),
+      ],
     }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
@@ -142,6 +157,26 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       yield* Effect.sleep(pause);
 
       const plan = planAction({ world, machine, request, now: yield* DateTime.now });
+
+      if (plan.outcome._tag === "Succeeded" && plan.outcome.result._tag === "SharedArchived") {
+        const confirmed = yield* send(
+          client.RegisterArchive({ runId, record: plan.outcome.result.record }),
+        );
+
+        if (!confirmed) {
+          yield* update(
+            runId,
+            ActionUpdate.cases.Finished.make({
+              outcome: ActionOutcome.cases.Failed.make({
+                message: "The hub couldn't confirm the archive.",
+              }),
+              output: [],
+            }),
+          );
+
+          return;
+        }
+      }
 
       plan.apply();
       yield* update(
@@ -209,11 +244,96 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       RunCleanup: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
+      CancelContainerLogs: () => Effect.void,
+      ReadContainerLogs: ({ requestId, window }) =>
+        Effect.gen(function* () {
+          const target =
+            reading._tag === "Ready"
+              ? reading.inventory.containers.find((c) => c.id === window.container)
+              : undefined;
+
+          const running = target?.state === "running";
+          const now = DateTime.toEpochMillis(yield* DateTime.now);
+
+          const end = Math.floor(
+            Math.min(
+              window.until ? Date.parse(window.until) - 1 : now,
+              running ? now : DateTime.toEpochMillis(started) - 3600000,
+            ) / 1000,
+          );
+
+          const entries = Array.from({ length: window.lines }, (_, i) => end - window.lines + 1 + i)
+            .filter(
+              (second) => target && (!window.since || second * 1000 > Date.parse(window.since)),
+            )
+            .map((second) => {
+              const stderr = second % 9 === 0;
+
+              const text = stderr
+                ? "Retrying connection to cache in 2s"
+                : ([
+                    "GET /api/health 200 3ms",
+                    "GET /api/projects 200 18ms",
+                    "Saved 24 records",
+                    "Finished syncing projects",
+                    "GET /api/users 200 8ms",
+                    "Connected to cache",
+                    "GET /api/health 200 2ms",
+                  ][second % 7] ?? "Ready");
+
+              return { at: new Date(second * 1000).toISOString(), stderr, text };
+            });
+
+          yield* send(
+            client.ReportContainerLogs({
+              requestId,
+              page: {
+                entries: Redacted.make(entries),
+                running,
+                limited: false,
+                problem: target ? null : "Missing",
+              },
+            }),
+          );
+        }),
+      ControlContainers: ({ requestId, change }) =>
+        Effect.gen(function* () {
+          const changed: string[] = [];
+
+          if (reading._tag === "Ready") {
+            const containers = reading.inventory.containers.map((c) => {
+              if (!change.members.some((m) => m.id === c.id) || !affected(change.action, c)) {
+                return c;
+              }
+
+              changed.push(c.name);
+              const { exitCode: _, ...existing } = c;
+
+              return change.action === "stop"
+                ? { ...existing, state: "exited", health: null, exitCode: 0 }
+                : { ...existing, state: "running", health: null };
+            });
+
+            reading = { _tag: "Ready", inventory: { ...reading.inventory, containers } };
+            yield* send(client.ReportContainers({ reading }));
+          }
+
+          yield* send(
+            client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
+          );
+        }),
+      Transfer: ({ requestId, request }) =>
+        send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
-      Inspect: ({ requestId, path, worktree }) =>
+      Inspect: ({ requestId, path, worktree, sharedArchive }) =>
         send(
-          client.ReportInspection({ requestId, result: inspect(machine, { path, worktree }) }),
+          client.ReportInspection({
+            requestId,
+            result: sharedArchive
+              ? inspectArchive(machine, path)
+              : inspect(machine, { path, worktree }),
+          }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
       MeasureDiskUse: ({ requestId }) =>
         DateTime.now.pipe(
@@ -278,10 +398,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   );
 
   if (machine.spec.key !== "dns-backup") {
-    const reading = demoContainers(machine.spec.key, yield* DateTime.now);
     yield* configured
       .whenOpen(
-        send(client.ReportContainers({ reading })).pipe(
+        Effect.suspend(() => send(client.ReportContainers({ reading }))).pipe(
           Effect.repeat(Schedule.spaced("5 minutes")),
         ),
       )

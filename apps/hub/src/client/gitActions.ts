@@ -19,6 +19,7 @@ import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEl
 import {
   branchesInOtherWorktrees,
   switchBlocker,
+  untrackedReplacements,
 } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import { revisionOf } from "./settingActions.ts";
@@ -258,6 +259,8 @@ export function checkoutPage(
           ? { changed: git.changed.items, untracked: git.untracked.items }
           : undefined;
 
+      const replacements = action === "Switch" && git && !blocked ? untrackedReplacements(git) : [];
+
       const current = {
         machineId,
         path,
@@ -266,6 +269,7 @@ export function checkoutPage(
         ...(git && { head: git.head, commit: git.lastCommit?.sha ?? null }),
         ...(branches && { branches }),
         ...(changes && { changes }),
+        ...(replacements.length > 0 && { untrackedReplacements: replacements }),
       };
 
       const guard: GitGuard | undefined =
@@ -456,7 +460,7 @@ export function readGit(
     FastForward:
       "Give the machineId, main checkout path and one listed branch to fast-forward to its recorded upstream. Fetch first to refresh remote branches.",
     Switch:
-      "Give machineId, path and a listed local branch. Set stashChanges to true to stash tracked changes before switching. Untracked files stay in place. If the switch fails after stashing, look for Stashed from FleetFrog before switching in that copy’s stash list.",
+      "Give machineId, path and a listed local branch. Set stashChanges to true to stash tracked changes before switching. Git also stashes and replaces files listed in untrackedReplacements. Other untracked files stay in place.",
     Stash:
       "Give the machineId and path. Stash includes untracked files and leaves ignored files in place.",
     Discard:

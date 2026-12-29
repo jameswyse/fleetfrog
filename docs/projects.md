@@ -34,7 +34,7 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 
 ## Work in a project
 
-In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
+In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. On a phone, open **Actions** to fetch or pull. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
 
@@ -49,7 +49,7 @@ Either can link to a version in the [Library](library.md), which shows it on tha
 
 You can add records yourself, here or [from a message in a session](sessions.md#read-a-session), and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
 
-When something changes, a new record replaces the old one. The earlier versions stay available.
+When something changes, a new record replaces the old one. The earlier versions stay available. On a phone, tap a record to see its source and earlier versions, confirm a result or edit the record.
 
 ## Problems
 
@@ -63,7 +63,9 @@ Name the symptom in a short title (up to 80 characters). Use the optional descri
 
 Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title, description or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
 
-When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
+Add an update when you have something the next person can act on, such as a proposed fix to test. An update can have up to 500 characters. It leaves the report count and status alone. You can edit or delete updates you wrote. Each connected client can change only its own updates.
+
+When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Updates appear together in the order they were posted. If you separate the problems, each gets its original updates back. New reports and updates made after the merge stay with the problem you kept.
 
 ## How agents use projects
 

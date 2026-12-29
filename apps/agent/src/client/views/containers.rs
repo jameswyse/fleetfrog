@@ -61,3 +61,46 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     }
     Some(())
 }
+
+pub fn control(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let changed: Vec<String> = read(&answer["changed"])?;
+    for name in changed {
+        page.prose(0, Tone::Plain, &one_line(&name), None);
+    }
+    if let Some(problem) = answer["problem"].as_str() {
+        page.note(one_line(problem));
+    }
+    Some(())
+}
+
+pub fn logs(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    if let Some(problem) = answer["problem"].as_str() {
+        page.note(one_line(problem));
+        return Some(());
+    }
+    if answer["limited"].as_bool()? {
+        page.note("Docker output was shortened.");
+    }
+    let entries = answer["entries"].as_array()?;
+    if entries.is_empty() {
+        page.note("No log lines in this period.");
+    }
+    for line in entries {
+        let stderr = if line["stderr"].as_bool()? {
+            "stderr "
+        } else {
+            ""
+        };
+        page.prose(
+            0,
+            Tone::Plain,
+            &one_line(&format!(
+                "{} {stderr}{}",
+                line["at"].as_str()?,
+                line["text"].as_str()?
+            )),
+            None,
+        );
+    }
+    Some(())
+}

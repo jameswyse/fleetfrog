@@ -279,7 +279,7 @@ export const CloudSandboxes = Html.component({
                       .attr("data-personal", "")
                       .class("tabular-nums")
                       .children(
-                        `${money(actionsCost.dollars)} for GitHub Actions in ${month.format(DateTime.toDate(actionsCost.since))} after discounts${actionsCost.partial ? " (some accounts unavailable)" : ""}`,
+                        `${money(actionsCost.dollars)} for GitHub Actions in ${month.format(DateTime.toDate(actionsCost.since))} after discounts, including storage${actionsCost.partial ? " (some accounts unavailable)" : ""}`,
                       ),
                   answered.map(({ provider }) =>
                     externalLink(h, `Open ${sandboxProviderNames[provider]}`, dashboards[provider]),

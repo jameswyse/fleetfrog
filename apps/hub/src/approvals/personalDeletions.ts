@@ -144,7 +144,7 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
         title,
         "DeleteRecord",
         { recordId: target, title, project, kind, reports },
-        "Ask to permanently delete this record. Deleting a problem deletes every report of it.",
+        "Ask to permanently delete this record. Deleting a problem deletes all its reports and updates.",
         found,
       );
     }

@@ -5,9 +5,19 @@ import { Count } from "./count.ts";
 import { BuildFolder } from "./diskUse.ts";
 import { maximumReportedItems, ReportedList, ReportedText } from "./reported.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
+import { SharedRecord } from "./sharedArchive.ts";
 import { TrashId } from "./trash.ts";
 
-export const Tier = Schema.Literals(["git", "cleanup", "update", "sessions", "containers"]);
+export const Tier = Schema.Literals([
+  "git",
+  "cleanup",
+  "update",
+  "sessions",
+  "containers",
+  "container-control",
+  "send",
+  "receive",
+]);
 export type Tier = typeof Tier.Type;
 
 const RefName = Schema.String.check(
@@ -61,6 +71,8 @@ export const ActionRequest = Schema.TaggedUnion({
       Schema.isMaxLength(maximumListedItems),
     ),
   },
+  ShareArchive: { path: Schema.NonEmptyString, fingerprint: Schema.NonEmptyString },
+  RestoreArchive: { path: Schema.NonEmptyString, record: SharedRecord },
   Archive: { path: Schema.String },
   Unarchive: { path: Schema.String },
   ClearRebuildable: {
@@ -89,6 +101,8 @@ export const ActionKind = Schema.Literals([
   "DeleteBranches",
   "RemoveWorktree",
   "DropStashes",
+  "ShareArchive",
+  "RestoreArchive",
   "Archive",
   "Unarchive",
   "ClearRebuildable",
@@ -110,6 +124,8 @@ export const actionTiers = {
   DeleteBranches: "cleanup",
   RemoveWorktree: "cleanup",
   DropStashes: "cleanup",
+  ShareArchive: "cleanup",
+  RestoreArchive: "cleanup",
   Archive: "cleanup",
   Unarchive: "cleanup",
   ClearRebuildable: "cleanup",
@@ -133,6 +149,8 @@ export const TargetedRequest = Schema.Union([
   ActionRequest.cases.DeleteBranches,
   ActionRequest.cases.RemoveWorktree,
   ActionRequest.cases.DropStashes,
+  ActionRequest.cases.ShareArchive,
+  ActionRequest.cases.RestoreArchive,
   ActionRequest.cases.Archive,
   ActionRequest.cases.Unarchive,
   ActionRequest.cases.Trash,
@@ -149,12 +167,15 @@ export const AgentCapabilities = Schema.Struct({
   updatesItself: Schema.Boolean,
   refreshesLimits: Schema.optionalKey(Schema.Boolean),
   reportsContainers: Schema.optionalKey(Schema.Boolean),
+  controlsContainers: Schema.optionalKey(Schema.Boolean),
+  readsContainerLogs: Schema.optionalKey(Schema.Boolean),
   reportsLiveUsage: Schema.optionalKey(Schema.Boolean),
   pacesGitStatus: Schema.optionalKey(Schema.Boolean),
   measuresDiskUse: Schema.optionalKey(Schema.Boolean),
   checksGitState: Schema.optionalKey(Schema.Boolean),
   checksDiscard: Schema.optionalKey(Schema.Boolean),
   fastForwardsBranches: Schema.optionalKey(Schema.Boolean),
+  sharedArchive: Schema.optionalKey(Schema.Boolean),
   clearsRebuildable: Schema.optionalKey(Schema.Boolean),
   checksCleanup: Schema.optionalKey(Schema.Boolean),
   menuBarVisible: Schema.optionalKey(Schema.Boolean),
@@ -219,6 +240,7 @@ export const ActionResult = Schema.TaggedUnion({
     branches: Count,
     skipped: ReportedList(Schema.Struct({ branch: ReportedText, reason: SkipReason })),
   },
+  SharedArchived: { record: SharedRecord },
   Archived: {
     path: ReportedText,
     worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),

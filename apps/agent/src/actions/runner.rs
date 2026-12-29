@@ -68,6 +68,8 @@ enum Work {
     PurgeBranch(CheckoutLocation, String),
     RestoreStash(CheckoutLocation, String),
     PurgeStash(CheckoutLocation, String),
+    ShareArchive(CheckoutLocation, String),
+    RestoreArchive(String, Box<super::shared::Record>),
     Archive(CheckoutLocation),
     Unarchive(CheckoutLocation),
     RemoveWorktree {
@@ -414,6 +416,16 @@ impl ActionRunner {
                     },
                 },
             },
+            ActionRequest::ShareArchive { path, fingerprint } => {
+                with_location(path, true, &|location| {
+                    Work::ShareArchive(location, fingerprint.clone())
+                })
+            }
+            ActionRequest::RestoreArchive { path, record } => Plan::Ready {
+                lock_key: format!("clone:{path}"),
+                network: true,
+                work: Work::RestoreArchive(path.clone(), record.clone()),
+            },
             ActionRequest::Archive { path } | ActionRequest::Unarchive { path } => {
                 let archiving = matches!(request, ActionRequest::Archive { .. });
 
@@ -519,6 +531,7 @@ impl ActionRunner {
     /// started, so its `cancel` is never cancelled.
     async fn perform(
         &self,
+        run_id: &str,
         work: &Work,
         context: &Context<'_>,
     ) -> Result<ActionOutcome, Interrupted> {
@@ -604,6 +617,34 @@ impl ActionRunner {
             Work::PurgeBranch(location, name) => purge_branch(location, name, context).await,
             Work::RestoreStash(location, name) => restore_stash(location, name, context).await,
             Work::PurgeStash(location, name) => purge_stash(location, name, context).await,
+            Work::ShareArchive(location, fingerprint) => {
+                super::shared::archive(
+                    location,
+                    shared.home.clone(),
+                    fingerprint.clone(),
+                    shared.trash_directory.clone(),
+                    async |record| {
+                        self.0
+                            .client
+                            .call(AgentRequest::RegisterArchive {
+                                run_id: run_id.into(),
+                                record: Box::new(record),
+                            })
+                            .await
+                            .is_ok_and(|reply| reply.as_bool() == Some(true))
+                    },
+                )
+                .await
+            }
+            Work::RestoreArchive(path, record) => {
+                super::shared::restore(
+                    shared.home.clone(),
+                    folders(),
+                    path.clone(),
+                    *record.clone(),
+                )
+                .await
+            }
             Work::Archive(location) => archive_checkout(location, &folders(), context).await,
             Work::Unarchive(location) => unarchive_checkout(location, &folders(), context).await,
             Work::RemoveWorktree {
@@ -655,7 +696,9 @@ impl ActionRunner {
             Work::RestoreCheckout(id) => {
                 restore_checkout(&shared.trash_directory, id, context).await
             }
-            Work::PurgeCheckout(id) => purge_checkout(&shared.trash_directory, id, context).await,
+            Work::PurgeCheckout(id) => {
+                purge_checkout(&shared.home, &shared.trash_directory, id, context).await
+            }
             Work::Clone { url, path, root } => {
                 let archive = folders().resolve().await.archive;
 
@@ -685,7 +728,9 @@ impl ActionRunner {
                 }
                 _ => scanner.rescan_repository(&location.common_directory).await,
             },
-            Work::Trash { location, .. } | Work::Delete { location, .. } => match result {
+            Work::ShareArchive(location, _)
+            | Work::Trash { location, .. }
+            | Work::Delete { location, .. } => match result {
                 Some(_) => {
                     scanner
                         .follow_repository(Some(&location.common_directory), None)
@@ -716,7 +761,12 @@ impl ActionRunner {
 
                 scanner.report_trash().await
             }
-            // Only a clone this agent made is added, so a refused one can't point it elsewhere.
+            Work::RestoreArchive(..) => match result {
+                Some(ActionResult::Unarchived { path, .. }) => {
+                    scanner.follow_repository(None, Some(path)).await
+                }
+                _ => Ok(()),
+            },
             Work::Clone { path, .. } => match result {
                 Some(_) => scanner.follow_repository(None, Some(path)).await,
                 None => Ok(()),
@@ -842,8 +892,9 @@ impl ActionRunner {
         }
 
         let available = match &work {
-            Work::Clone { .. } => true,
-            Work::ClearRebuildable(location, _)
+            Work::RestoreArchive(..) | Work::Clone { .. } => true,
+            Work::ShareArchive(location, _)
+            | Work::ClearRebuildable(location, _)
             | Work::Fetch(location)
             | Work::Pull(location, _)
             | Work::FastForward(location, ..)
@@ -897,7 +948,7 @@ impl ActionRunner {
             cancel: if atomic { &never } else { cancel },
         };
         let performed = tokio::select! {
-            performed = self.perform(&work, &context) => performed,
+            performed = self.perform(run_id,&work, &context) => performed,
             _ = self.report_progress(run_id, &output) => unreachable!("progress reports never end"),
         };
 
@@ -993,7 +1044,25 @@ impl ActionRunner {
         path: &str,
         worktree: Option<&str>,
         local_only: bool,
+        shared_archive: bool,
     ) -> InspectionResult {
+        if shared_archive {
+            if policy_refusal(Tier::Cleanup).is_some() {
+                return InspectionResult::Failed {
+                    message: "Allow cleanup actions on this machine first.".into(),
+                };
+            }
+            let source = if path.is_empty() {
+                None
+            } else if let Some(location) = self.0.scanner.locate(path) {
+                Some(location)
+            } else {
+                return InspectionResult::Failed {
+                    message: "Rescan this machine and choose a checkout.".into(),
+                };
+            };
+            return super::shared::inspect(self.0.home.clone(), source).await;
+        }
         match AssertUnwindSafe(self.inspect_now(path, worktree, local_only))
             .catch_unwind()
             .await

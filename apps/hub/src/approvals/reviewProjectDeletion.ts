@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
-import { recordLimits } from "@fleetfrog/protocol/projects";
+import { recordLimits, UpdateVersion } from "@fleetfrog/protocol/projects";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -45,7 +45,8 @@ export const findProject = Effect.fnUntraced(function* (
       (select count(*)::integer from problems where status<>'open') as "closedProblems",
       (select count(*)::integer from library_items where owner=${owner} and project_id=${projectId}
         and last_version>0) as items,
-      array(select record_id::text || ':' || (confirmed_at is not null)::text from project_records
+      array(select record_id::text || ':' || (confirmed_at is not null)::text ||
+        case when kind='update' then ':' || update_version else '' end from project_records
         where owner=${owner} and project_id=${projectId} and title is not null order by sequence) as changes
     from projects where owner=${owner} and project_id=${projectId} and saved is not null`.pipe(
     Effect.flatMap(decodeProjects),
@@ -85,6 +86,7 @@ const decodeRecords = Schema.decodeUnknownEffect(
     Schema.Struct({
       ...ApprovalFindings.cases.DeleteRecord.fields,
       title: Schema.String,
+      updates: Schema.Array(Schema.Struct({ ...UpdateVersion.fields, text: Schema.String })),
       merged: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
       changes: Schema.Array(Schema.String),
     }),
@@ -136,6 +138,9 @@ export const findRecord = Effect.fnUntraced(function* (
         and n.series=r.series and n.sequence>r.sequence and n.title is not null)
         then (select title from project_records e where e.owner=r.owner and e.series=r.series
           and e.sequence<r.sequence and e.title is not null order by e.sequence desc limit 1) end as previous,
+      array(select json_build_object('updateId',u.record_id,'version',u.update_version,'text',u.title)
+        from project_records u where u.owner=r.owner and u.project_id=r.project_id
+          and coalesce(u.merged_into,u.series)=r.series and u.kind='update' and u.title is not null order by u.sequence) as updates,
       array(select json_build_object('id',d.problem,'title',d.title) from individual d where d.project_id=r.project_id and d.merged_into=r.series order by d.problem) as merged,
       array(select e.record_id::text from project_records e where e.owner=r.owner and coalesce(e.merged_into,e.series)=r.series
         and e.title is not null order by e.sequence) as changes
@@ -164,6 +169,9 @@ export const findRecord = Effect.fnUntraced(function* (
             reports: found.reports,
             ...(found.merged.length > 0 && {
               mergedTitles: found.merged.map(({ title }) => showUnseen(title)),
+            }),
+            ...(found.updates.length > 0 && {
+              updateTexts: found.updates.map(({ text }) => showUnseen(text)),
             }),
             previous: found.previous && showUnseen(found.previous),
             recordedAt: found.recordedAt,

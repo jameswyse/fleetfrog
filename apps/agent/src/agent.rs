@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::actions::archive::Folders;
@@ -76,6 +76,8 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         refreshes_limits: true,
         reports_live_usage: true,
         reports_containers: true,
+        controls_containers: true,
+        reads_container_logs: true,
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
@@ -83,6 +85,11 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        shared_archive: std::fs::read_dir(crate::paths::home()).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.file_name() == "FleetFrog Archive")
+        }),
         menu_bar_visible: menu_bar.visible(),
     }
 }
@@ -160,6 +167,9 @@ struct Session {
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
     watching_containers: watch::Sender<Option<bool>>,
+    refresh_containers: mpsc::Sender<oneshot::Sender<()>>,
+    container_changes: Mutex<Vec<JoinHandle<()>>>,
+    log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
@@ -410,6 +420,60 @@ impl Session {
                 target,
             } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::ReadContainerLogs { request_id, window } => {
+                let mut reads = self.log_reads.lock().unwrap();
+                reads.retain(|_, task| !task.is_finished());
+                let client = self.client.clone();
+                let id = request_id.clone();
+                let task = self.track(tokio::spawn(async move {
+                    let page = crate::containers::logs::read(window).await;
+                    let _ = client
+                        .call(AgentRequest::ReportContainerLogs { request_id, page })
+                        .await;
+                }));
+                if let Some(old) = reads.insert(id, task.abort_handle()) {
+                    old.abort()
+                }
+            }
+            HubCommand::CancelContainerLogs { request_id } => {
+                if let Some(task) = self.log_reads.lock().unwrap().remove(&request_id) {
+                    task.abort()
+                }
+            }
+            HubCommand::ControlContainers { request_id, change } => {
+                let session = self.clone();
+                let mut tasks = self.container_changes.lock().unwrap();
+                tasks.retain(|task| !task.is_finished());
+                tasks.push(tokio::spawn(async move {
+                    let result = crate::containers::control::run(change).await;
+                    let (done, reported) = oneshot::channel();
+                    if session.refresh_containers.try_send(done).is_ok() {
+                        let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+                    }
+                    if let Err(error) = session
+                        .client
+                        .call(AgentRequest::ReportContainerControl { request_id, result })
+                        .await
+                    {
+                        log::warning("Could not report container control", error);
+                    }
+                }));
+            }
+            HubCommand::Transfer {
+                request_id,
+                request,
+            } => {
+                let client = self.client.clone();
+                self.track(tokio::spawn(async move {
+                    let reply = crate::transfer::answer(request).await;
+                    if let Err(error) = client
+                        .call(AgentRequest::ReportTransfer { request_id, reply })
+                        .await
+                    {
+                        log::warning("Could not report a transfer", error);
+                    }
+                }));
+            }
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
                 let home = self.home.clone();
@@ -455,6 +519,7 @@ impl Session {
                 path,
                 worktree,
                 local_only,
+                shared_archive,
             } => {
                 let session = self.clone();
 
@@ -464,7 +529,12 @@ impl Session {
                 inspections.push(tokio::spawn(async move {
                     let result = session
                         .runner
-                        .inspect(&path, worktree.as_deref(), local_only.unwrap_or(false))
+                        .inspect(
+                            &path,
+                            worktree.as_deref(),
+                            local_only.unwrap_or(false),
+                            shared_archive.unwrap_or(false),
+                        )
                         .await;
 
                     if let Err(error) = session
@@ -593,6 +663,10 @@ impl Session {
         // Stopping the runner stops the actions that can stop, and any fetch an inspection is
         // running, then waits for the rest.
         self.runner.shut_down().await;
+        let changes = std::mem::take(&mut *self.container_changes.lock().unwrap());
+        for task in changes {
+            let _ = task.await;
+        }
 
         let inspections = std::mem::take(&mut *self.inspections.lock().unwrap());
 
@@ -666,6 +740,7 @@ async fn run_session(
         pending.reports.clone(),
         pending.menu_bar.clone(),
     );
+    let (refresh_containers, refreshes) = mpsc::channel(1);
     let session = Arc::new(Session {
         client: client.clone(),
         scanner,
@@ -687,6 +762,9 @@ async fn run_session(
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
         watching_containers: watch::channel(None).0,
+        refresh_containers,
+        container_changes: Mutex::default(),
+        log_reads: Mutex::default(),
         reads_t3_threads: watch::channel(false).0,
         saves_session_titles: watch::channel(false).0,
         records_coding_agents: watch::channel(false).0,
@@ -716,6 +794,7 @@ async fn run_session(
     session.track(tokio::spawn(crate::containers::report(
         client.clone(),
         session.watching_containers.subscribe(),
+        refreshes,
     )));
     session.track(tokio::spawn(live_usage::report(
         client.clone(),

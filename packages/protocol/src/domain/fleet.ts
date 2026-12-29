@@ -156,6 +156,7 @@ export const Fleet = Schema.Struct({
   groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
+  sharedArchiveCount: Schema.optionalKey(Schema.Int),
   polling: PollingSettings,
   cleanup: CleanupSettings,
   automation: AutomationSettings,

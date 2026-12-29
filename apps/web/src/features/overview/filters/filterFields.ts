@@ -107,6 +107,7 @@ export const FilterOption = Schema.Struct({
   ...Named.fields,
   count: Counted,
   symbol: Schema.optional(StateSymbol),
+  isDefault: Schema.optionalKey(Schema.Boolean),
 });
 export type FilterOption = typeof FilterOption.Type;
 

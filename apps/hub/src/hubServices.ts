@@ -5,8 +5,10 @@ import { ActivityFeed } from "./activity/activityFeed.ts";
 import { ActivityStore } from "./activity/activityStore.ts";
 import { AgentSessions } from "./agents/agentSessions.ts";
 import { AgentUpdates } from "./agents/agentUpdates.ts";
+import { FileTransfers } from "./agents/fileTransfers.ts";
 import { FolderRequests } from "./agents/folderRequests.ts";
 import { InspectionRequests } from "./agents/inspectionRequests.ts";
+import { TransferRelay } from "./agents/transferRelay.ts";
 import { Alerts } from "./alerts/alerts.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardSessions } from "./auth/dashboardSessions.ts";
@@ -22,6 +24,7 @@ import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardAddresses } from "./dashboard/dashboardAddresses.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { ActionsUsageReader } from "./github/actionsUsage.ts";
 import { GithubBilling } from "./github/githubBilling.ts";
 import { GithubJobs } from "./github/githubJobs.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
@@ -36,6 +39,8 @@ import { VisitorAddress } from "./http/visitorAddress.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { ContainerControls } from "./machines/containerControl.ts";
+import { ContainerLogs } from "./machines/containerLogs.ts";
 import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
@@ -107,6 +112,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 );
 
 const Requests = Layer.mergeAll(
+  ActionsUsageReader.layer,
   HistoryIngest.layer,
   TranscriptReplacer.layer,
   SessionDescriber.layer,
@@ -115,7 +121,10 @@ const Requests = Layer.mergeAll(
   SaveWriters.layer,
   UsageCounter.layer,
   ActionDispatcher.layer,
+  ContainerControls.layer,
+  ContainerLogs.layer,
   FolderRequests.layer,
+  FileTransfers.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
 );
@@ -123,6 +132,7 @@ const Requests = Layer.mergeAll(
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
 
 export const StoredServices = Requests.pipe(
+  Layer.provideMerge(TransferRelay.layer),
   Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Files),

@@ -1,7 +1,7 @@
 import { Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -20,6 +20,7 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Project } from "@fleetfrog/protocol/projects";
 
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { SavePreference } from "../../preferences/SavePreference.ts";
@@ -54,6 +55,7 @@ import type { RepositoryFilter } from "../../repositories/repositoryFilter.ts";
 const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   Opened: { page: Page },
   Searched: { query: Schema.String },
   ClearedSearch: {},
@@ -92,6 +94,7 @@ export const ProjectRepositories = Html.component({
     blocked: Schema.Boolean,
   }),
   model: Schema.Struct({
+    phone: Schema.Boolean,
     viewing: viewDraft(RepositoryView),
     menu: Schema.NullOr(OpenContextMenu),
   }),
@@ -105,7 +108,10 @@ export const ProjectRepositories = Html.component({
   },
 })
   .make({
-    init: () => ({ viewing: null, menu: null }),
+    init: () => ({ phone: false, viewing: null, menu: null }),
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+    ],
     onPropsChange: ({ route }, previous) => {
       const { repo: repository, machine = null } = previous.route.search;
 
@@ -114,6 +120,7 @@ export const ProjectRepositories = Html.component({
         : undefined;
     },
     update: {
+      Resized: ($, { phone }) => $.evolve({ phone }),
       Opened: ($, { page }) => $.emit(Events.Opened({ page })),
       Searched: ($, { query }) =>
         $.run(
@@ -175,7 +182,7 @@ export const ProjectRepositories = Html.component({
           HtmlCommand.focus(repositoryLink.at(repository), () => Component.noop),
         ),
     },
-    view: (h, { viewing, menu }) => {
+    view: (h, { phone, viewing, menu }) => {
       const { project, route, blocked } = h.props;
       const { projectId, links, name } = project;
 
@@ -320,10 +327,13 @@ export const ProjectRepositories = Html.component({
           ]
         : [];
 
-      return h.section.class("@container space-y-3").children(
+      const compactSearch = query === "" && chosen === "all" && "max-md:[--filter-search-min:5rem]";
+
+      return h.section.class("@container space-y-3", compactSearch).children(
         heading,
         repositoryBar(h, {
           states: repositoryStates,
+          inlineStates: !phone,
           query,
           filter: chosen,
           shown: true,
@@ -347,6 +357,7 @@ export const ProjectRepositories = Html.component({
               key: "actions",
               props: {
                 fleet,
+                phone,
                 live: AsyncResult.isSuccess(hub) && hub.value.status === "Live",
                 title: name,
                 repositories: shown.flatMap(({ repository }) => repository ?? []),

@@ -287,14 +287,14 @@ test(
   "switch stashes tracked changes only when requested and guards the reviewed paths",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, copy, machineId, review, target, run, next } = yield* setup;
+      const { hub, copy, machineId, target, run, next, grant } = yield* setup;
       const input = { target, machineId, path: copy.path, branch: "feature" };
-      const file = { path: "lid.ts", originalPath: null, staged: ".", unstaged: "M" } as const;
+      const file = { path: "lid.ts", originalPath: null, staged: "D", unstaged: "." } as const;
 
       const status = {
         ...git,
         changed: { items: [file], total: 1 },
-        untracked: { items: ["notes"], total: 1 },
+        untracked: { items: ["lid.ts", "notes"], total: 2 },
       };
 
       yield* hub.checkouts.apply({
@@ -303,12 +303,31 @@ test(
         removedPaths: [],
       });
       yield* hub.feed.invalidate;
-      const revision = yield* review("switch", target);
+      const { revision, current } = yield* grant.client("Actions", { area: "switch", target });
+      assert(revision);
+      assert.match(current, [{ untrackedReplacements: ["lid.ts"] }]);
       assert.match(yield* Effect.flip(run("Switch", revision, input)), { unavailable: true });
-      yield* run("Switch", revision, { ...input, stashChanges: true });
+      const { batchId } = yield* run("Switch", revision, { ...input, stashChanges: true });
+      assert(batchId);
       const sent = yield* next;
       assert.match(sent.request, { _tag: "Switch", stashChanges: true, discardChanges: false });
-      assert.deepEqual(sent.guard?.changes, { changed: [file], untracked: ["notes"] });
+      assert.deepEqual(sent.guard?.changes, { changed: [file], untracked: ["lid.ts", "notes"] });
+      yield* hub.agent.ReportAction(
+        {
+          runId: sent.runId,
+          update: {
+            _tag: "Finished",
+            outcome: { _tag: "Failed", message: "Git created a new stash. Private Git error" },
+            output: ["Private Git output"],
+          },
+        },
+        hub.asMachine,
+      );
+      const detail = yield* grant.client("Actions", { area: "batch", target: batchId });
+      assert.match(detail.current, {
+        recovery: /git stash list.*Stashed from FleetFrog before switching/,
+      });
+      assert(!JSON.stringify(detail).includes("Private Git"));
     }),
   ),
 );

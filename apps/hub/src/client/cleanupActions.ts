@@ -1,4 +1,14 @@
-import { Array as Arr, Deferred, Effect, Equal, Option, Order, Schema, Struct } from "effect";
+import {
+  Array as Arr,
+  Cache,
+  Deferred,
+  Effect,
+  Equal,
+  Option,
+  Order,
+  Schema,
+  Struct,
+} from "effect";
 
 import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
@@ -11,6 +21,7 @@ import {
 } from "@fleetfrog/protocol/domain/archivePlan";
 import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
+import { checkCloneDestination, expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { trashEntries, type TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
@@ -42,8 +53,10 @@ import {
 import type { BatchRequest, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { SharedArchivePage, SharedRecord } from "@fleetfrog/protocol/domain/sharedArchive";
 import type { Inspection, InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
+import type { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import type { Grant } from "../approvals/approvalRequests.ts";
 import type { Identities, Reviewed } from "./gitActions.ts";
 
@@ -55,6 +68,7 @@ const Copies = Schema.Struct({
 });
 
 const inspectionId = Schema.NonEmptyString;
+const Inspected = Schema.Struct({ inspectionId });
 
 const asking = { reason: Schema.optionalKey(AskingReason) };
 
@@ -66,6 +80,14 @@ const trashItems = {
 };
 
 export const cleanupInputs = {
+  ShareArchive: { input: Inspected },
+  RestoreArchive: {
+    input: Schema.Struct({
+      target: MachineId,
+      id: Schema.NonEmptyString,
+      path: Schema.optionalKey(Schema.NonEmptyString),
+    }),
+  },
   Archive: { input: Copies },
   Unarchive: { input: Copies },
   Trash: {
@@ -105,6 +127,8 @@ type CleanupAction = typeof CleanupAction.Type;
 export const isCleanupAction = Schema.is(CleanupAction);
 
 export const cleanupAreas = {
+  "share-archive": "ShareArchive",
+  "restore-archive": "RestoreArchive",
   archive: "Archive",
   unarchive: "Unarchive",
   trash: "Trash",
@@ -122,6 +146,10 @@ type CleanupArea = keyof typeof cleanupAreas;
 const invalid = (reason: string) => new InvalidAction({ reason });
 
 function runKeys(machineId: MachineId, request: ActionRequest) {
+  if (request._tag === "RestoreArchive") {
+    return [request.record.id];
+  }
+
   if (request._tag === "Restore" || request._tag === "Purge") {
     return [itemKey(machineId, request.target)];
   }
@@ -408,6 +436,9 @@ const putBack =
   "To put one back, list the restore area with its machine ID. It stays in the Trash until someone empties it.";
 
 const resultHelp = {
+  ShareArchive:
+    "Check the restore-archive area on any connected machine. The original stays in Trash until it is emptied.",
+  RestoreArchive: "The shared archive stays in place.",
   Archive: "To put a copy back, list the unarchive area with its machine ID.",
   Unarchive: "Each run that worked gives the copy's new path.",
   Trash:
@@ -466,7 +497,87 @@ function targetPage(fleet: Fleet, area: keyof typeof choose, target: string) {
     : placePage(fleet, cleanupAreas[area], target);
 }
 
-export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInspections>, "find">) {
+type Available = Extract<SharedArchivePage, { _tag: "Available" }>;
+
+function sharePage(fleet: Fleet, held: HeldInspection, page: Available) {
+  const { machineId, path } = held.copy;
+  const machine = fleet.machines.find((m) => m.id === machineId);
+
+  if (!machine || !page.review || !findInspected(fleet, held)) {
+    return undefined;
+  }
+
+  return pageOf(
+    "ShareArchive",
+    held.id,
+    "Give inspectionId to save the files and a separate Git bundle. Anyone with share access can read them. The original, including excluded files, moves to Trash. " +
+      trashDeadline(fleet),
+    [
+      {
+        key: location(machineId, path),
+        current: {
+          ...held.copy,
+          ...page.review,
+          blocked: machineProblem(machine),
+          inspectionId: held.id,
+        },
+        identity: [page.share, page.review, held.pairedAt, fleet.automation.emptyTrashDays],
+      },
+    ],
+  );
+}
+
+function archivePath(machine: Machine, record: SharedRecord) {
+  const root = machine.discoveryRoots[0];
+
+  return root
+    ? expandHome(root.path, machine.info.homeDirectory).replace(/\/$/, "") +
+        "/" +
+        record.originalPath.slice(record.originalPath.lastIndexOf("/") + 1)
+    : null;
+}
+
+function restorePage(fleet: Fleet, machineId: MachineId, page: Available) {
+  const machine = fleet.machines.find((m) => m.id === machineId);
+
+  if (!machine) {
+    return undefined;
+  }
+
+  return pageOf(
+    "RestoreArchive",
+    machineId,
+    "Give target and id to restore a new copy. To change the destination, give path directly inside a repo folder. Existing folders are never replaced. The archive stays on the share.",
+    page.entries.map(({ record, sourceName }) => {
+      const path = archivePath(machine, record);
+
+      return {
+        key: record.id,
+        current: {
+          id: record.id,
+          machineId,
+          machine: machineLabel(machine),
+          originalPath: record.originalPath,
+          sourceMachine: sourceName,
+          archivedAt: record.archivedAt.toJSON(),
+          storedBytes: record.storedBytes,
+          path,
+          blocked: path ? machineProblem(machine) : "Add a repository folder first.",
+        },
+        identity: [record, machine.pairedAt, path],
+      };
+    }),
+  );
+}
+
+export function cleanupActions(
+  { find }: Pick<Effect.Success<typeof checkoutInspections>, "find">,
+  shared: Effect.Success<typeof inspectSharedArchive>,
+  reviews: Cache.Cache<string, Available, ActionChanged>,
+) {
+  const reviewKey = (caller: Grant, area: string, target: string) =>
+    JSON.stringify([caller.owner, caller.id, area, target]);
+
   const inspected = Effect.fnUntraced(function* (caller: Grant, target: string | undefined) {
     if (target === undefined) {
       return yield* invalid("Inspect the copy first, then give its inspection ID as target.");
@@ -517,6 +628,47 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
     area: CleanupArea,
     target: string | undefined,
   ) {
+    if (area === "share-archive" || area === "restore-archive") {
+      if (target === undefined) {
+        return {
+          current: fleet.machines
+            .filter(
+              (m) => m.connection._tag === "Online" && m.connection.capabilities.sharedArchive,
+            )
+            .map((m) => ({ machineId: m.id, name: machineLabel(m) })),
+          help:
+            area === "share-archive"
+              ? "Inspect the main copy and give the inspection ID as target."
+              : "Give the destination machine ID as target.",
+        };
+      }
+
+      const held = area === "share-archive" ? (yield* inspectedCopy(caller, target)).held : null;
+      const machineId = held?.copy.machineId ?? fleet.machines.find((m) => m.id === target)?.id;
+      const machine = fleet.machines.find((m) => m.id === machineId);
+
+      if (
+        !machine ||
+        machine.connection._tag !== "Online" ||
+        !machine.connection.capabilities.sharedArchive
+      ) {
+        return yield* invalid("Choose a connected machine with a shared archive.");
+      }
+
+      const page = yield* shared({ machineId: machine.id, path: held?.copy.path ?? "" });
+
+      if (page._tag === "Failed") {
+        return yield* invalid(page.message);
+      }
+
+      yield* Cache.set(reviews, reviewKey(caller, area, target), page);
+      const result = held ? sharePage(fleet, held, page) : restorePage(fleet, machine.id, page);
+
+      return (
+        result ?? (yield* invalid(held ? replaced : "No copies have been saved to this share."))
+      );
+    }
+
     if (area === "trash") {
       const { held, inspection } = yield* inspectedCopy(caller, target);
       const page = trashPage(fleet, held, inspection);
@@ -555,7 +707,67 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
     return targetPage(fleet, area, target) ?? (yield* invalid(nothing[area]));
   });
 
-  const selection = Effect.fnUntraced(function* (caller: Grant, action: CleanupAction) {
+  const selection = Effect.fnUntraced(function* (
+    caller: Grant,
+    action: CleanupAction,
+    current: Fleet,
+  ) {
+    if (action._tag === "ShareArchive") {
+      const { held } = yield* inspectedCopy(caller, action.input.inspectionId);
+      const page = yield* Cache.get(reviews, reviewKey(caller, "share-archive", held.id));
+
+      if (!page.review) {
+        return yield* new ActionChanged();
+      }
+
+      return {
+        runs: Arr.of<TargetedRun>({
+          machineId: held.copy.machineId,
+          request: {
+            _tag: "ShareArchive",
+            path: held.copy.path,
+            fingerprint: page.review.fingerprint,
+          },
+        }),
+        pageIn: (fleet: Fleet) => sharePage(fleet, held, page),
+      };
+    }
+
+    if (action._tag === "RestoreArchive") {
+      const { target, id } = action.input;
+      const page = yield* Cache.get(reviews, reviewKey(caller, "restore-archive", target));
+      const record = page.entries.find((entry) => entry.record.id === id)?.record;
+      const machine = current.machines.find((m) => m.id === target);
+      const path = action.input.path ?? (record && machine && archivePath(machine, record));
+
+      if (!record || !path || !machine) {
+        return yield* new ActionChanged();
+      }
+
+      const check = checkCloneDestination({
+        destination: path,
+        home: machine.info.homeDirectory,
+        roots: machine.discoveryRoots.map((root) => root.path),
+        archive: machine.archiveFolder,
+      });
+
+      if (
+        check._tag !== "Valid" ||
+        check.path.split("/").slice(0, -1).join("/") !==
+          expandHome(check.root, machine.info.homeDirectory).replace(/\/$/, "")
+      ) {
+        return yield* invalid("Choose a new folder directly inside a repo folder.");
+      }
+
+      return {
+        runs: Arr.of<TargetedRun>({
+          machineId: target,
+          request: { _tag: "RestoreArchive", path: check.path, record },
+        }),
+        pageIn: (fleet: Fleet) => restorePage(fleet, target, page),
+      };
+    }
+
     if (action._tag === "Trash") {
       const { held, inspection } = yield* inspectedCopy(caller, action.input.inspectionId);
       const { machineId, path } = held.copy;
@@ -706,7 +918,7 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
     action: CleanupAction,
     review: Reviewed,
   ) {
-    const { runs, pageIn, ask } = yield* selection(caller, action);
+    const { runs, pageIn, ask } = yield* selection(caller, action, fleet);
     const page = pageIn(fleet);
 
     if (!page) {

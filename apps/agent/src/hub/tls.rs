@@ -20,12 +20,15 @@ fn provider() -> Arc<CryptoProvider> {
 
 /// A certificate's SHA-256 fingerprint in Node's `AB:CD:…` form, as pairing strings carry it.
 pub fn fingerprint(der: &[u8]) -> String {
-    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, der)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02X}"))
-        .collect::<Vec<_>>()
-        .join(":")
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, der);
+    let mut text = String::with_capacity(32 * 3 - 1);
+    for (index, digit) in crate::hex(digest.as_ref()).enumerate() {
+        if index > 0 && index % 2 == 0 {
+            text.push(':');
+        }
+        text.push(digit.to_ascii_uppercase());
+    }
+    text
 }
 
 pub fn to_pem(der: &[u8]) -> String {
@@ -255,8 +258,10 @@ PvfWkd/efW73hQ==
         let der = vec![1u8, 2, 3, 250];
 
         assert_eq!(from_pem(&to_pem(&der)), Some(der));
-        assert_eq!(fingerprint(b"").len(), 32 * 3 - 1);
-        assert!(fingerprint(b"").starts_with("E3:B0:C4:42"));
+        assert_eq!(
+            fingerprint(b""),
+            "E3:B0:C4:42:98:FC:1C:14:9A:FB:F4:C8:99:6F:B9:24:27:AE:41:E4:64:9B:93:4C:A4:95:99:1B:78:52:B8:55"
+        );
     }
 
     #[test]

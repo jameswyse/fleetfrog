@@ -1,5 +1,19 @@
 {
   "events": [
+    {
+      "_tag": "FileTransfer",
+      "files": 1,
+      "replacements": 0,
+      "state": "Sent",
+      "machineId": "00000000-0000-4000-8000-000000000001",
+      "destinationId": "00000000-0000-4000-8000-000000000002",
+      "from": "Builder",
+      "to": "Tester",
+      "source": "/out",
+      "destination": "/in",
+      "names": ["build.zip"],
+      "bytes": 32
+    },
     { "_tag": "ClientSettingChanged", "setting": "preferences" },
     { "_tag": "ClientSettingChanged", "setting": "gravatar" },
     { "_tag": "ClientSettingChanged", "setting": "providerIcon" },
@@ -19,6 +33,19 @@
       "_tag": "MachinePaired",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
       "machineName": "Studio"
+    },
+    {
+      "_tag": "ContainerLogsOpened",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "container": "web"
+    },
+    {
+      "_tag": "ContainerControlRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "action": "restart",
+      "target": "web"
     },
     {
       "_tag": "MachineRemoved",
@@ -522,6 +549,7 @@
     { "_tag": "ActionDeclined", "action": "DeleteLibraryVersion" }
   ],
   "details": [
+    { "containerControlAccess": true },
     { "containersAccess": true },
     { "fleetAccess": true },
     { "settingsAccess": true },
@@ -602,6 +630,18 @@
     {
       "name": "Garden",
       "change": "ProblemEdited"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdatePosted"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdateEdited"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdateDeleted"
     },
     {
       "name": "Garden",

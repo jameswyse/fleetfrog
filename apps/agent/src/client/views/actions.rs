@@ -36,6 +36,8 @@ fn about(area: &str) -> &'static str {
         "folders" => "Where FleetFrog looks for repos on a machine",
         "archive" => "Move a copy to its machine's Archive folder",
         "unarchive" => "Move an archived copy back",
+        "share-archive" => "Save an inspected copy to the shared archive",
+        "restore-archive" => "Restore a shared copy on a machine",
         "trash" => "Move a copy you inspected to the Trash",
         "delete-copy" => "Ask to delete a copy you inspected for good",
         "delete-branches" => "Move local branches to the Trash",
@@ -104,6 +106,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "disk-use-copies" => disk_use::copies(page, current, input),
             "update-agent" => agent_updates::list(page, current, input),
             "folders" => folders::list(page, current),
+            "share-archive" | "restore-archive" => cleanup::shared(page, current, None).map(|_| ()),
             "archive" | "unarchive" => cleanup::places(page, current, area, input),
             "clear-build-files" => cleanup::build_files(page, current, input),
             "trash" => cleanup::trash(page, current, input),
@@ -122,6 +125,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         };
     }
     match area {
+        "share-archive" | "restore-archive" => cleanup::shared(page, current, None).map(|_| ()),
         "activity" => activity(page, current),
         "requests" => requests(page, current),
         "fetch" | "pull" | "clone" | "fast-forward" | "switch" | "stash" | "discard"
@@ -208,6 +212,8 @@ struct Copy {
     head: Option<Head>,
     changes: Option<Changes>,
     branches: Option<Vec<Branch>>,
+    #[serde(default)]
+    untracked_replacements: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -372,6 +378,23 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
         columns.pop();
         columns.push(column("WHY").shrinks_to(14));
         page.table(0, &columns, cannot);
+    }
+    for copy in &copies {
+        if !copy.untracked_replacements.is_empty() {
+            page.prose(
+                0,
+                Tone::Warning,
+                &format!(
+                    "Git will also stash and replace these untracked files in {} on {}.",
+                    one_line(&copy.path),
+                    one_line(machine(input, &copy.machine_id))
+                ),
+                None,
+            );
+            for path in &copy.untracked_replacements {
+                page.prose(2, Tone::Plain, &one_line(path), None);
+            }
+        }
     }
     let mut reasons: Vec<&str> = Vec::new();
     for reason in copies
@@ -668,7 +691,7 @@ fn delete_record(page: &mut Page, current: &Value) -> Option<()> {
     );
     page.note(ASKS);
     if kind == "problem" {
-        page.note("Deleting a problem deletes every report of it.");
+        page.note("Deleting a problem deletes all its reports and updates.");
     }
     Some(())
 }
@@ -680,7 +703,7 @@ pub fn delete_record_question(current: &Value) -> Option<String> {
     let reports = current["reports"].as_u64().unwrap_or(0);
     let reports = if kind == "problem" && reports > 0 {
         format!(
-            " It has {}. Deleting a problem deletes every report of it.",
+            " It has {}. Deleting a problem deletes all its reports and updates.",
             counted(reports, "report", "reports")
         )
     } else {
@@ -1369,6 +1392,14 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
         ],
         &rows,
     );
+    if let (Some(recovery), [run]) = (current["recovery"].as_str(), runs.as_slice()) {
+        page.note(format!(
+            "{} on {}. {}",
+            one_line(&run.path),
+            one_line(&run.machine_name),
+            one_line(recovery)
+        ));
+    }
     if runs.iter().any(|run| run.can_cancel) {
         page.hint(
             "Stop the rest with",

@@ -22,6 +22,8 @@ import {
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
+import { ContainerControl, ContainerOutcome, ContainerMember } from "../domain/containerControl.ts";
+import { LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerSnapshot } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -49,6 +51,7 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { SharedArchivePage } from "../domain/sharedArchive.ts";
 import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
@@ -414,6 +417,15 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("ArrangeMachineGroups", { payload: machineInputs.ArrangeMachineGroups }),
   Rpc.make("DeleteMachineGroup", { payload: machineInputs.DeleteMachineGroup }),
+  Rpc.make("WatchContainerLogs", {
+    payload: { ...LogQuery.fields, until: Schema.optionalKey(Schema.NonEmptyString) },
+    success: LogPage,
+    stream: true,
+  }),
+  Rpc.make("ControlContainers", {
+    payload: { ...ContainerControl.fields, expected: Schema.Array(ContainerMember) },
+    success: ContainerOutcome,
+  }),
   Rpc.make("WatchContainers", { success: Schema.Array(ContainerSnapshot), stream: true }),
   Rpc.make("WatchLiveReadings", { success: LiveReadings, stream: true }).annotate(Access, "user"),
   Rpc.make("ReadMachineReadings", {
@@ -457,6 +469,11 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("CheckForUpdates", {
     success: Schema.Struct({ newerVersion: Schema.NullOr(Schema.String) }),
     error: UpdateCheckFailed,
+  }),
+  Rpc.make("ReviewSharedArchive", {
+    payload: { machineId: MachineId, path: Schema.String },
+    success: SharedArchivePage,
+    error: MachineNotFound,
   }),
   Rpc.make("InspectCheckout", {
     payload: {

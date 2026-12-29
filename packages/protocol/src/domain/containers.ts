@@ -12,6 +12,8 @@ export const Container = Schema.Struct({
   name: Schema.String,
   image: Schema.String,
   imageId: Schema.String,
+  protected: Schema.optionalKey(Schema.Boolean),
+  oneOff: Schema.optionalKey(Schema.Boolean),
   created: Count,
   state: Schema.String,
   exitCode: Schema.optionalKey(Count),

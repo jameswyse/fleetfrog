@@ -15,7 +15,18 @@ const at = "2026-01-01T00:00:00.000Z";
 const version = "1.2.3";
 const url = "https://git.example.invalid/fixture/repo";
 const secondId = "00000000-0000-4000-8000-000000000003";
-const tiers = ["git", "cleanup", "update", "sessions", "containers"];
+
+const tiers = [
+  "git",
+  "cleanup",
+  "update",
+  "sessions",
+  "containers",
+  "container-control",
+  "send",
+  "receive",
+];
+
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
 const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
 const worktreeStates = ["Present", "Missing", "Broken"];
@@ -28,6 +39,13 @@ const rpc = (
   success: readonly unknown[] = [null],
   error: readonly unknown[] = [tag("Unauthorised")],
 ) => ({ payload, success, error: [...error, tag("StorageUnavailable")] });
+
+const transfer = {
+  id,
+  source: path,
+  destination: "/inbox",
+  files: [{ path: "tool", size: 16, modified: "123", executable: true }],
+};
 
 const machine = {
   hostname: "fixture.invalid",
@@ -77,10 +95,32 @@ const targets = [
 const rebuildableFolders = [{ path: "node_modules", stamp: "measured" }];
 const clear = tag("ClearRebuildable", { path, folders: rebuildableFolders });
 
+const sharedReview = {
+  beforeBytes: 100,
+  keptBytes: 80,
+  files: 5,
+  excluded: ["node_modules"],
+  kept: [".env"],
+  fingerprint: "a".repeat(64),
+};
+
+const sharedRecord = {
+  id,
+  share: secondId,
+  originalPath: path,
+  archivedAt: at,
+  review: sharedReview,
+  filesHash: "b".repeat(64),
+  bundleHash: "c".repeat(64),
+  storedBytes: 150,
+};
+
 const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
     clear,
+    tag("ShareArchive", { path, fingerprint: sharedReview.fingerprint }),
+    tag("RestoreArchive", { path, record: sharedRecord }),
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("FastForward", {
       path,
@@ -135,6 +175,8 @@ const capabilities = {
   refreshesLimits: true,
   reportsLiveUsage: true,
   reportsContainers: true,
+  controlsContainers: true,
+  readsContainerLogs: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksGitState: true,
@@ -142,6 +184,7 @@ const capabilities = {
   fastForwardsBranches: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  sharedArchive: true,
   menuBarVisible: true,
 };
 
@@ -237,10 +280,38 @@ const stream = [
     guard: { repositoryKey: "remote:git.example.invalid/fixture/repo", branch: null, commit: null },
   }),
   tag("CancelAction", { runId }),
+  tag("ReadContainerLogs", {
+    requestId,
+    window: { container: "c", lines: 500, since: null, until: null },
+  }),
+  tag("ReadContainerLogs", {
+    requestId,
+    window: { container: "c", lines: 500, since: at, until: at },
+  }),
+  tag("CancelContainerLogs", { requestId }),
+  ...["start", "stop", "restart"].map((action, i) =>
+    tag("ControlContainers", {
+      requestId,
+      change: {
+        action,
+        project: i === 0 ? null : "photos",
+        members: [{ id: "c", name: "web", state: "running" }],
+      },
+    }),
+  ),
+  ...[
+    tag("List", { receive: false, folder: path }),
+    tag("Offer", { id, peer: secondId, folder: path, names: ["tool"], destination: "/inbox" }),
+    tag("Check", { peer: secondId, manifest: transfer }),
+    tag("Start", { id, replace: false }),
+    tag("Poll", { id }),
+    tag("Cancel", { id }),
+  ].map((request) => tag("Transfer", { requestId, request })),
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
+  tag("Inspect", { requestId, path, worktree: null, sharedArchive: true }),
   tag("MeasureDiskUse", { requestId }),
   tag("MeasureDiskUse", { requestId, repositoriesOnly: true }),
   tag("StopMeasuringDiskUse"),
@@ -483,6 +554,7 @@ const results = [
     branches: 1,
     skipped: reasons.map((reason) => ({ branch, reason })),
   }),
+  tag("SharedArchived", { record: sharedRecord }),
   tag("Archived", { path, worktrees: moved }),
   tag("Unarchived", { path, worktrees: moved }),
   tag("WorktreeRemoved", { ...counts, deletedIgnored: 1, branchDeleted: true }),
@@ -687,7 +759,31 @@ export const wireMessages = {
   Connect,
   Report,
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
+  RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
+  ReportTransfer: rpc(
+    [
+      tag("Listed", {
+        roots: [path],
+        folder: path,
+        entries: [
+          { name: "tool", size: 16 },
+          { name: "sub", size: null },
+        ],
+      }),
+      tag("Offered", { manifest: transfer }),
+      tag("Offered", {
+        manifest: transfer,
+        omitted: { count: 1, items: [{ path: "bundle/.env", reason: "hidden" }] },
+      }),
+      tag("Checked", { folder: path, previous: [null, 8] }),
+      tag("Running", { bytes: 8 }),
+      tag("Reconnecting", { bytes: 0 }),
+      tag("Complete"),
+      tag("Cancelled"),
+      tag("Failed", { message }),
+    ].map((reply) => ({ requestId, reply })),
+  ),
   ReportFolder: rpc(
     [tag("Created"), tag("AlreadyThere"), tag("Failed", { message })].map((outcome) => ({
       requestId,
@@ -731,6 +827,25 @@ export const wireMessages = {
       },
     },
   ]),
+  ReportContainerLogs: rpc([
+    {
+      requestId,
+      page: {
+        entries: [{ at, stderr: false, text: "hello" }],
+        limited: false,
+        running: true,
+        problem: null,
+      },
+    },
+    ...["Denied", "Missing", "Unavailable", "Busy", "Timeout", "Invalid"].map((problem) => ({
+      requestId,
+      page: { entries: [], limited: false, running: false, problem },
+    })),
+  ]),
+  ReportContainerControl: rpc([
+    { requestId, result: { changed: ["web"], problem: null } },
+    { requestId, result: { changed: [], problem: "Changed" } },
+  ]),
   ReportContainers: rpc([
     {
       reading: {
@@ -740,8 +855,10 @@ export const wireMessages = {
             {
               id: "c",
               name: "web",
+              oneOff: true,
               image: "example:1",
               imageId: "i",
+              protected: true,
               created: 1,
               state: "running",
               health: "healthy",
@@ -756,6 +873,7 @@ export const wireMessages = {
               name: "solo",
               image: "example:1",
               imageId: "i",
+              protected: true,
               created: 1,
               state: "exited",
               exitCode: 0,
@@ -800,6 +918,8 @@ export const wireMessages = {
     { requestId, result: tag("Failed", { message }) },
   ]),
   ReportInspection: rpc([
+    { requestId, result: tag("SharedArchive", { share: secondId, review: sharedReview }) },
+    { requestId, result: tag("SharedArchive", { share: secondId, review: null }) },
     ...inspectionCases.map((fields) => ({
       requestId,
       result: tag("Inspected", { inspection: { ...inspection, ...fields } }),

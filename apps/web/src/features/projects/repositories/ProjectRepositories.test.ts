@@ -1,5 +1,5 @@
 import { Effect, Layer, Option, Queue, Stream, SubscriptionRef } from "effect";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { HtmlLocator, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -15,6 +15,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, fleet, machine, mainGit } from "../../actions/testActionTargets.ts";
 import { testPreferences } from "../../fleet/testFleet.ts";
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import {
   CurrentLayout,
   RepositoryLayoutService,
@@ -183,6 +184,59 @@ test(
         gridColumns: { hiddenColumns: [studio.id] },
       });
     }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "phone Filters counts every state and All clears the active badge",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+
+      const { play } = yield* openRepositories({});
+      yield* play.click(button("Filters"));
+      const all = button(/^All\s*2$/);
+      const changes = button(/^Has changes\s*1$/);
+      yield* play.expect(button(/^Out of sync\s*0$/)).toExist();
+      assert.equal(play.root.get(all).attrs?.["aria-pressed"], "true");
+      yield* play.click(changes);
+      yield* TestHost.settle;
+      yield* play.expect(button("Filters, 1 active")).toExist();
+      yield* play.expect(link("clean")).toBeAbsent();
+      yield* play.click(all);
+      yield* TestHost.settle;
+      yield* play.expect(button("Filters")).toExist();
+      yield* play.expect(link("clean")).toExist();
+      assert.equal(play.root.get(all).attrs?.["aria-pressed"], "true");
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+test(
+  "phone Actions offers Fetch and Pull for the filtered project repos and closes after Fetch",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+
+      const { play, requests } = yield* openRepositories({ search: { filter: "changes" } });
+      yield* play.expect(button("Fetch 1 repo")).toBeAbsent();
+      yield* play.expect(button("Pull 1 repo…")).toBeAbsent();
+      yield* play.click(button("Actions"));
+      yield* play.expect(button("Pull 1 repo…")).toExist();
+      yield* play.click(button("Fetch 1 repo"));
+      const { payload } = yield* Queue.take(requests);
+      assert.match(payload, {
+        request: {
+          _tag: "Fetch",
+          scope: { _tag: "Repositories", groupName: "Orchard", repositoryKeys: [edited.key] },
+        },
+      });
+      yield* play.expect(button("Fetch 1 repo")).toBeAbsent();
+      yield* TestMediaQueries.set(phoneWidth, false);
+      yield* TestHost.settle;
+      yield* play.expect(button("Pull 1 repo…")).toExist();
+      yield* play.expect(button("Actions")).toBeAbsent();
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );
 

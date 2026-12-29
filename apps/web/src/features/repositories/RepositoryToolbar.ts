@@ -60,6 +60,7 @@ export function repositoryBar<M, R, State extends string>(
     readonly filter: State | "all";
     readonly count: (value: State | "all") => number;
     readonly shown: boolean;
+    readonly inlineStates: boolean;
     readonly shortcut: boolean;
     readonly onFilter: (filter: State | "all") => M;
     readonly onSearch: (query: string) => M;
@@ -92,12 +93,17 @@ export function repositoryBar<M, R, State extends string>(
       searching: false,
     },
     filters: [
-      singleFilter({
+      singleFilter<M, State | "all">({
         id: "state",
-        options: states.map((state) => ({ ...state, count: count(state.value) })),
+        options: [
+          ...(options.inlineStates
+            ? []
+            : [{ value: "all" as const, label: "All", count: count("all"), isDefault: true }]),
+          ...states.map((state) => ({ ...state, count: count(state.value) })),
+        ],
         active: filter === "all" ? undefined : filter,
         label: (value) => states.find((state) => state.value === value)?.label ?? value,
-        shortcuts: { allCount: count("all") },
+        ...(options.inlineStates && { shortcuts: { allCount: count("all") } }),
         onChange: (next) => onFilter(next ?? "all"),
       }),
     ],
@@ -163,6 +169,7 @@ export const RepositoryToolbar = Html.component({
     return h.div.class("@container min-[80rem]:[--filter-search-min:7rem]").children(
       repositoryBar(h, {
         states: gridStates,
+        inlineStates: true,
         filter,
         query,
         count,
@@ -208,7 +215,10 @@ export const RepositoryToolbar = Html.component({
                 h.a
                   .key("archive")
                   .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
-                  .class(toolClass(false) + " px-2.5 @max-[44rem]:hidden")
+                  .class(
+                    toolClass(false) +
+                      " px-2.5 @max-[44rem]:hidden min-[80rem]:@max-[52rem]:hidden",
+                  )
                   .children(
                     Icon(h, Archive),
                     h.span.class("sr-only").children("Archived"),

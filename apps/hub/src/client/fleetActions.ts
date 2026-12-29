@@ -31,6 +31,7 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import { askForApproval, lockRequests, type Grant } from "../approvals/approvalRequests.ts";
 import { ClearRebuildable, buildClearance } from "../approvals/reviewBuildFiles.ts";
 import { findDiscard } from "../approvals/reviewDiscard.ts";
@@ -72,6 +73,7 @@ import type { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
+import type { SharedArchivePage } from "@fleetfrog/protocol/domain/sharedArchive";
 
 type FleetArea = (typeof fleetAreas)[number];
 
@@ -86,6 +88,8 @@ const adminAreas = [
   "folders",
   "archive",
   "unarchive",
+  "share-archive",
+  "restore-archive",
   "trash",
   "delete-copy",
   "delete-branches",
@@ -159,6 +163,8 @@ const descriptions = {
   ChangeFolder:
     "Add, create or remove a repo folder, or make it the default. No files are deleted.",
   Archive: "Move one or more copies to the Archive folder on their machine.",
+  ShareArchive: "Save an inspected copy to the shared archive and move the original to Trash.",
+  RestoreArchive: "Restore a verified shared archive to a new folder on a machine.",
   Unarchive: "Move one or more archived copies back.",
   Trash: "Move an inspected copy to the Trash. Deleting its caches needs approval.",
   DeleteCopy:
@@ -332,8 +338,20 @@ function settledHelp({ batch, runs }: BatchDetail) {
 }
 
 function batchPage({ batch, runs }: BatchDetail) {
+  const checkStash = runs.some(
+    ({ run: { request, state } }) =>
+      request._tag === "Switch" &&
+      request.stashChanges &&
+      state._tag === "Finished" &&
+      (state.outcome._tag === "Failed" || state.outcome._tag === "Interrupted"),
+  );
+
   const current = {
     batch: Schema.encodeSync(Schema.toCodecJson(ActionBatch))(batch),
+    ...(checkStash && {
+      recovery:
+        'If Git stashed your tracked changes, run git stash list in the original checkout. Look for "Stashed from FleetFrog before switching".',
+    }),
     runs: runs.map(({ run }) => {
       const { id, machineId, machineName, repositoryKey, path, request, state } = run;
 
@@ -392,7 +410,19 @@ export const fleetActions = Effect.gen(function* () {
   const folders = yield* folderActions;
   const forgetting = yield* forgetCopyActions;
   const machineRemoval = yield* machineRemovalActions;
-  const cleanup = cleanupActions(inspections);
+  const shared = yield* inspectSharedArchive;
+
+  const archiveReviews = yield* Cache.make<
+    string,
+    Extract<SharedArchivePage, { _tag: "Available" }>,
+    ActionChanged
+  >({
+    capacity: 32,
+    timeToLive: "15 minutes",
+    lookup: () => Effect.fail(new ActionChanged()),
+  });
+
+  const cleanup = cleanupActions(inspections, shared, archiveReviews);
   const builds = yield* buildClearance;
 
   const reviews = yield* Cache.make<string, Identities, ActionChanged>({
