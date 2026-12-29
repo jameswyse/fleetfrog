@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { FileText } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import {
@@ -99,6 +100,7 @@ export const ProjectRecords = Html.component({
   }),
   message: Message,
   queries: {
+    icons: { query: MachineIcons, args: () => ({}) },
     records: {
       query: ReadRecords,
       args: ({ props: { owner, projectId } }) => ({ owner, projectId }),
@@ -210,7 +212,15 @@ export const ProjectRecords = Html.component({
         const at = instant(recordedAt);
 
         return [
-          ...recordOrigin(h, { source, client: recordedBy, clients, machines, project }),
+          ...recordOrigin(h, {
+            key: recordId,
+            icons: loadedValue(h.queries.icons) ?? [],
+            source,
+            client: recordedBy,
+            clients,
+            machines,
+            project,
+          }),
           at && RelativeTime(h, { key: recordId, props: { at } }),
         ];
       };

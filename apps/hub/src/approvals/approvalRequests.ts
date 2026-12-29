@@ -293,7 +293,10 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
         when 'EmptyTrashAutomatically' then g.settings_write
-        when 'ChangeSettings' then case when r.input_json::json->'change'->>'_tag'='ConfirmResult' then g.access='edit' else g.settings_write end
+        when 'ChangeSettings' then case
+          when r.input_json::json->'change'->>'_tag'='MoveSession' then g.access='edit' and g.history_read
+          when r.input_json::json->'change'->>'_tag' in ('ConfirmResult','DismissProblem','ReopenProblem','DeleteProjectGroup') then g.access='edit'
+          else g.settings_write end
         else g.fleet_actions end as permitted
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner

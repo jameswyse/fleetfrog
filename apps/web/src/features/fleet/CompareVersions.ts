@@ -7,8 +7,8 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Chip } from "#/ui/Chip.ts";
 import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { comparedToolNames, compareTools, listAgents } from "./toolVersions.ts";
 
@@ -23,14 +23,14 @@ const mostNamed = 8;
 const Message = UiSchema.TaggedEnum({ Closed: {} });
 type Message = typeof Message.Type;
 
-const nameList = (h: Html.H<Message>, machines: ReadonlyArray<Machine>) =>
+const nameList = (h: Html.H<Message>, key: string, machines: ReadonlyArray<Machine>) =>
   h.ul.class("flex flex-wrap gap-x-1.5").children(
     machines.map((machine, index) =>
       h.li
         .key(machine.id)
         .class("min-w-0 wrap-anywhere")
         .children(
-          machineLabel(machine),
+          MachineLabel(h, { key: key + machine.id, machine }),
           machine.connection._tag === "Offline" &&
             h.span.class("text-ink-muted").children(" (offline)"),
           index < machines.length - 1 && ",",
@@ -38,20 +38,20 @@ const nameList = (h: Html.H<Message>, machines: ReadonlyArray<Machine>) =>
     ),
   );
 
-function machineNames(h: Html.H<Message>, machines: ReadonlyArray<Machine>) {
+function machineNames(h: Html.H<Message>, key: string, machines: ReadonlyArray<Machine>) {
   const named = machines.length <= mostNamed + 1 ? machines : machines.slice(0, mostNamed);
   const rest = machines.slice(named.length);
 
   return h.div
     .class("min-w-0")
     .children(
-      nameList(h, named),
+      nameList(h, key, named),
       rest.length > 0 &&
         h.details.children(
           h.summary
             .class("w-fit cursor-pointer rounded py-1 font-medium text-accent-text hover:underline")
             .children(`${rest.length} more`),
-          nameList(h, rest),
+          nameList(h, key, rest),
         ),
     );
 }
@@ -73,7 +73,7 @@ function versionRow(
     .class("grid grid-cols-[11rem_minmax(0,1fr)] gap-x-4 py-2 max-sm:grid-cols-1")
     .children(
       h.dt.class("min-w-0").children(label),
-      h.dd.class("min-w-0").children(machineNames(h, machines)),
+      h.dd.class("min-w-0").children(machineNames(h, key, machines)),
     );
 }
 
@@ -179,7 +179,7 @@ export const CompareVersions = Html.component({
                   .children(
                     "The FleetFrog agent on these machines needs an update, or hasn’t finished its first check.",
                   ),
-                machineNames(h, unreported),
+                machineNames(h, "unreported", unreported),
               ),
         ];
       };

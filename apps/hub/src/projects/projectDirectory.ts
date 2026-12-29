@@ -25,13 +25,13 @@ export const readDirectory = Effect.fn("Directory.read")(function* (owner: UserI
         ) from directory_groups where owner=${owner}), '[]') as groups,
       coalesce((select json_agg(a) from
         (select project_id as "projectId", group_id as "groupId",icon,revision
-         from project_appearance where owner=${owner}) a), '[]') as appearances
+         from project_appearance where owner=${owner} order by project_id) a), '[]') as appearances
     from users where id=${owner}`;
 
   return row ? yield* Schema.decodeUnknownEffect(ProjectDirectory)(row) : null;
 });
 
-const changeDirectory = Effect.fn("Directory.change")(function* (
+export const changeDirectory = Effect.fn("Directory.change")(function* (
   owner: UserId,
   input: DirectoryChange,
 ) {

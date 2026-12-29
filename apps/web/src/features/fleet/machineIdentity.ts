@@ -14,10 +14,16 @@ const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-
 export function machineIdentity<M>(
   h: Html.H<M>,
   { machine, name, hardware, online, agentUpdate: update }: DescribedMachine,
-  { compact, marksStatus }: { compact: boolean; marksStatus: boolean },
+  { compact, marksStatus, row = false }: { compact: boolean; marksStatus: boolean; row?: boolean },
 ) {
   const { connection } = machine;
   const saysOffline = marksStatus && connection._tag === "Offline" && update?.state !== "missing";
+  const besideName = row && compact && !saysOffline && update === null;
+
+  const hardwareClass = besideName
+    ? "truncate text-[0.8125rem] leading-snug text-ink-muted"
+    : detailNote(compact);
+
   const shownNote = "block truncate text-[0.8125rem] leading-snug font-medium ";
 
   return h.span
@@ -45,24 +51,31 @@ export function machineIdentity<M>(
       h.span
         .class(
           "min-w-0 max-w-full " +
-            (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
+            (besideName
+              ? "flex items-baseline gap-2"
+              : compact
+                ? "@machines:flex @machines:items-baseline @machines:gap-3"
+                : ""),
         )
         .children(
           h.span
             .onMount(sharedElement({ name: "machine-name-" + machine.id }))
             .class(
               "shared-element block w-fit max-w-full truncate leading-snug font-semibold group-hover:text-accent-text " +
+                (besideName ? "shrink-0 " : "") +
                 (compact ? "text-[0.9375rem] " : "text-base ") +
                 (online ? "text-ink" : "text-ink-muted"),
             )
+            .attr("title", name)
             .children(name),
           h.span
             .attr("id", "machine-note-" + machine.id)
+            .attr("title", besideName ? (hardware ?? undefined) : undefined)
             .class(
               saysOffline
                 ? shownNote + "text-ink-muted"
                 : update === null
-                  ? detailNote(compact)
+                  ? hardwareClass
                   : shownNote + updateTones[update.tone],
             )
             .children(

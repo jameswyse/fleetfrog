@@ -44,7 +44,12 @@ const tree: Choice = {
 const main = { ...tree, id: "main", path: tree.main, saving: 0 };
 
 test("only inspected worktrees can be submitted and a lost reply leaves an audit link", () => {
-  const scene = HtmlScene.start(ReviewRemoval, { builds: false, items: [tree, main] });
+  const scene = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [tree, main],
+  });
+
   const result = { _tag: "WorktreeInspected", inspection: inspected } as const;
   assert.equal(scene.get(button("Checking 0 of 2…")).attrs?.disabled, "");
   scene.resolve(CheckFolders, [
@@ -76,7 +81,13 @@ test("the confirmation counts each action and excludes folders that must be kept
   const kept = { ...tree, id: "kept", path: "/src/kept" };
   const inspectedMain = { _tag: "Inspected", inspection: clean } as const;
   const failed = { _tag: "Failed", message: "Folder changed" } as const;
-  const mixed = HtmlScene.start(ReviewRemoval, { builds: false, items: [tree, main, kept] });
+
+  const mixed = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [tree, main, kept],
+  });
+
   mixed.resolve(CheckFolders, [
     { _tag: "WorktreeInspected", inspection: inspected },
     inspectedMain,
@@ -85,7 +96,12 @@ test("the confirmation counts each action and excludes folders that must be kept
   assert(mixed.query(button("Delete 1 and move 1 to Trash")));
   assert(mixed.query(Locator.text("Folder changed")));
 
-  const trash = HtmlScene.start(ReviewRemoval, { builds: false, items: [main, kept] });
+  const trash = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [main, kept],
+  });
+
   trash.resolve(CheckFolders, [inspectedMain, failed]);
   assert(trash.query(button("Move 1 main copy to Trash")));
 });
@@ -103,7 +119,7 @@ test("reviewing 120 copies across three machines shows the last path and clears 
     ] as const,
   }));
 
-  const scene = HtmlScene.start(ReviewRemoval, { builds: true, items });
+  const scene = HtmlScene.start(ReviewRemoval, { machines: [machine], builds: true, items });
   const last = items[119];
   assert(last);
   assert(scene.query(Locator.text(last.path)));
@@ -178,7 +194,13 @@ test("a worktree warning covers all ignored files and only authorises the review
   const old = { _tag: "WorktreeInspected", inspection: { ...inspected, ignored } } as const;
   assert.equal(reviewRun(tree, old), "Update the agent to review ignored files");
   const result = { ...old, inspection: { ...old.inspection, ignoredStamp: "snapshot" } };
-  const scene = HtmlScene.start(ReviewRemoval, { builds: false, items: [tree] });
+
+  const scene = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [tree],
+  });
+
   scene.resolve(CheckFolders, [result]);
   assert(
     scene.query(Locator.text("Also deletes 107 ignored files, including .env, local, secrets.")),

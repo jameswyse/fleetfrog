@@ -111,6 +111,7 @@ test(
           values: [{ latest: diskUse, measurement: { _tag: "Idle" } }],
         });
         yield* TestHost.settle;
+        yield* play.expect(HtmlLocator.role("heading", { name: /^Breakdown for /u })).toExist();
 
         assert.deepEqual(
           play.root
@@ -193,6 +194,7 @@ test(
 
         yield* show("Idle");
         yield* play.expect(HtmlLocator.role("link", { name: "Clean up" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Disk breakdown" })).toExist();
         yield* play.click(button("Measure disk"));
         const started = yield* Queue.take(sent);
         assert.deepEqual(

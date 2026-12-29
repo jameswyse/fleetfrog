@@ -6,6 +6,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
@@ -41,7 +42,7 @@ import { ProblemForm } from "./ProblemForm.ts";
 import { recordActions } from "./recordActions.ts";
 import { recordChoices } from "./recordChoices.ts";
 import { describeLoadFailure, refused } from "./recordFields.ts";
-import { recorderName, recordOrigin } from "./recordOrigin.ts";
+import { recorderName, recordOrigin, type RecorderNames } from "./recordOrigin.ts";
 import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -193,9 +194,7 @@ const showList = (route: ProjectRoute, list: List) =>
     { history: "push" },
   ).pipe(Command.asNoop);
 
-interface RowState {
-  readonly machines: ReadonlyMap<string, string>;
-  readonly clients: ClientNames;
+interface RowState extends RecorderNames {
   readonly project: typeof ProjectId.Type;
   readonly saving: boolean;
   readonly amongClosed: boolean;
@@ -365,6 +364,8 @@ function problemRow(
                       duplicate.cost &&
                         h.span.attr("dir", "auto").children(`Cost: ${duplicate.cost}`),
                       recordOrigin(h, {
+                        key: duplicate.problemId,
+                        icons: state.icons,
                         source: duplicate.source,
                         client: duplicate.reportedBy,
                         clients,
@@ -383,6 +384,8 @@ function problemRow(
               .children(
                 cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
                 recordOrigin(h, {
+                  key: problemId,
+                  icons: state.icons,
                   source: origin.source,
                   client: origin.reportedBy,
                   clients,
@@ -526,6 +529,7 @@ export const ProjectProblems = Html.component({
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
+    icons: { query: MachineIcons, args: () => ({}) },
     problems: {
       query: ReadProblems,
       onChange: (result) => (AsyncResult.isSuccess(result) ? Message.Refreshed() : undefined),
@@ -767,6 +771,7 @@ export const ProjectProblems = Html.component({
                           h,
                           problem,
                           {
+                            icons: loadedValue(h.queries.icons) ?? [],
                             machines,
                             clients,
                             project: h.props.route.params.projectId,

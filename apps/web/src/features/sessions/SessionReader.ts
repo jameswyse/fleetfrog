@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { backToList } from "#/ui/backToList.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -15,8 +16,10 @@ import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -75,7 +78,7 @@ import {
   Today,
   TypedText,
 } from "./sessionQueries.ts";
-import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
+import { incompleteNote, placeOf } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
 import { sessionSaves } from "./SessionSaves.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
@@ -436,6 +439,7 @@ export const SessionReader = Html.component({
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
+    icons: { query: MachineIcons, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
@@ -933,7 +937,7 @@ export const SessionReader = Html.component({
       const promptAt = new Map(listedPrompts.map((prompt) => [prompt.ordinal, prompt]));
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
 
-      const project = projectLabel(h, "project", projectOf(places, session.project));
+      const project = ProjectLabel(h, "project", projectOf(places, session.project));
 
       const facts = [
         from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
@@ -1050,7 +1054,12 @@ export const SessionReader = Html.component({
                           .class("min-w-0")
                           .children(
                             providersOn(h, session, {
-                              machine: machineName(places, session.machine),
+                              machine: MachineLabel(h, {
+                                key: id,
+                                id: session.machine,
+                                name: machineName(places, session.machine),
+                                machines: loadedValue(h.queries.icons) ?? [],
+                              }),
                             }),
                           ),
                         facts.map((fact) => h.span.key(fact).children(fact)),
