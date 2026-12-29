@@ -30,6 +30,7 @@ import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { checkForAlerts } from "../alerts/keepAlertsCurrent.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
@@ -352,6 +353,7 @@ function* serveInstallation(
     usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
     agents: Context.get(context, AgentSessions),
+    updates: Context.get(context, AgentUpdates),
     checkouts: Context.get(context, CheckoutStore),
     sandboxes: Context.get(context, SandboxConnections),
   };

@@ -214,14 +214,28 @@ pub async fn execute(job: Job, config: AgentConfig, run: &Running) -> Reply {
         .cancel
         .unless_cancelled(retry(&job, &config, run, &mut done))
         .await;
-    finish(result, job.tier, done, job.plan.manifest.files.len())
+    finish(
+        result,
+        &run.cancel,
+        job.tier,
+        done,
+        job.plan.manifest.files.len(),
+    )
 }
 
-fn finish(result: Option<Reply>, tier: Tier, done: usize, total: usize) -> Reply {
-    if tier == Tier::Receive && done == total {
+fn finish(
+    result: Option<Reply>,
+    cancel: &crate::process::Cancel,
+    tier: Tier,
+    done: usize,
+    total: usize,
+) -> Reply {
+    if matches!(result, Some(Reply::Complete)) || (tier == Tier::Receive && done == total) {
         return Reply::Complete;
     }
-    result.unwrap_or(Reply::Cancelled)
+    result
+        .filter(|_| !cancel.is_cancelled())
+        .unwrap_or(Reply::Cancelled)
 }
 
 async fn retry(job: &Job, config: &AgentConfig, run: &Running, done: &mut usize) -> Reply {
@@ -273,6 +287,27 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn transfer_cancel_during_a_buffered_copy_keeps_the_last_commit() {
+        for done in [1, 2] {
+            let cancel = crate::process::Cancel::new();
+            let result = cancel
+                .unless_cancelled(async {
+                    cancel.cancel();
+                    Reply::Failed {
+                        message: CHANGED.into(),
+                    }
+                })
+                .await;
+            let reply = finish(result, &cancel, Tier::Receive, done, 2);
+            if done == 2 {
+                assert!(matches!(reply, Reply::Complete));
+            } else {
+                assert!(matches!(reply, Reply::Cancelled));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn cancelling_while_waiting_for_the_sender_to_close_cannot_undo_the_last_commit() {
         let cancel = crate::process::Cancel::new();
         let mut done = 0;
@@ -284,11 +319,11 @@ mod tests {
             })
             .await;
         assert!(matches!(
-            finish(result, Tier::Receive, done, 1),
+            finish(result, &cancel, Tier::Receive, done, 1),
             Reply::Complete
         ));
         assert!(matches!(
-            finish(None, Tier::Receive, done, 2),
+            finish(None, &cancel, Tier::Receive, done, 2),
             Reply::Cancelled
         ));
     }

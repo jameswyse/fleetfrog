@@ -12,6 +12,7 @@ import { ActivityStore } from "../activity/activityStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
+import { FileTransfers } from "./fileTransfers.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
@@ -20,6 +21,7 @@ import type { MachineInfo } from "@fleetfrog/protocol/domain/machine";
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
 const TestUpdates = AgentUpdates.layer.pipe(
+  Layer.provideMerge(Layer.mock(FileTransfers, { busy: Effect.sync(() => new Set<MachineId>()) })),
   Layer.provideMerge(ActivityStore.layer),
   Layer.provideMerge(TestAgentSessions),
 );

@@ -97,6 +97,8 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
+  Layer.provideMerge(FileTransfers.layer),
+  Layer.provideMerge(TransferRelay.layer),
   Layer.provideMerge(ReleaseCheck.layer),
   Layer.provideMerge(
     Layer.mergeAll(
@@ -122,7 +124,6 @@ const Requests = Layer.mergeAll(
   ActionDispatcher.layer,
   ContainerControls.layer,
   FolderRequests.layer,
-  FileTransfers.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
 );
@@ -130,7 +131,6 @@ const Requests = Layer.mergeAll(
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
 
 export const StoredServices = Requests.pipe(
-  Layer.provideMerge(TransferRelay.layer),
   Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Files),

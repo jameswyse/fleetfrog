@@ -153,7 +153,7 @@ fleetfrog agent files --join --receive
 
 Receiving creates **FleetFrog Inbox** in your home folder. Give a different existing folder after `--receive` to use it instead. Only allow folders where you trust the other machines to put files. Avoid folders where programs run files automatically.
 
-Open **Fleet**, choose the sending machine and select **Files**. An administrator can send files and folders or approve a client's replacements. Replacing a file is permanent. A review lasts ten minutes. [The CLI](cli.md#send-files) and [MCP](mcp.md#send-files) can also start transfers.
+Sign in as an administrator, open **Fleet**, choose the sending machine and select **Files**. You can send files and folders or approve a client's replacements. Replacing a file is permanent. A review lasts ten minutes. [The CLI](cli.md#send-files) and [MCP](mcp.md#send-files) can also start transfers.
 
 - You can send up to 20,000 files and folders at once, with up to 2 MiB of path names. A folder must contain files. Empty folders are omitted.
 - Folder transfers leave out hidden items, links, FleetFrog settings and recognised keys and sign-in files. Check the review for the count and the first 100 paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
@@ -161,7 +161,7 @@ Open **Fleet**, choose the sending machine and select **Files**. An administrato
 - Files retain their modification time and whether they're executable. Only the receiving account gets access to new files.
 - If the connection drops, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
 
-To add another allowed folder or withdraw access, run these commands on the machine itself. Omit the path after `deny` to turn off that direction for every folder.
+To add another allowed folder or withdraw access, run these commands on the machine itself. Removing a folder leaves it shared if a parent folder still allows the same direction. The command tells you which parent to remove. Omit the path after `deny` to turn off that direction for every folder.
 
 ```sh
 fleetfrog agent allow send ~/Exports
