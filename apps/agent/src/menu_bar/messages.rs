@@ -12,8 +12,17 @@ pub struct Snapshot {
     pub activity: Option<String>,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
+    pub alerts: Vec<Alert>,
+    pub unseen_alert: bool,
     pub dashboard: Option<String>,
     pub hub_name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Alert {
+    pub title: String,
+    pub detail: String,
+    pub address: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

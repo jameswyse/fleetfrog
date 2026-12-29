@@ -1941,7 +1941,7 @@ fn sandbox_readings_show_their_age_cost_and_stops_without_hiding_failures() {
 #[test]
 fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
     let answer = json!({"alerts": [{
-        "id": "a", "condition": "disk-nearly-full", "level": "critical",
+        "id": "8f0c", "condition": "disk-nearly-full", "level": "critical",
         "title": "Disk nearly full on barn", "detail": "apples is 95% full, 90 GB free",
         "link": "https://hub.example.test/fleet/barn", "machineId": "barn",
         "startedAt": "2026-06-10T01:00:00Z",
@@ -1950,6 +1950,7 @@ fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
     for detail in [
         "Disk nearly full on barn",
         "apples is 95% full, 90 GB free",
+        "8f0c",
         "https://hub.example.test/fleet/barn",
     ] {
         assert!(shown.contains(detail), "{detail:?} missing from {shown}");

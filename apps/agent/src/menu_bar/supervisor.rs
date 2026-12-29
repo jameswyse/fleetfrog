@@ -61,7 +61,7 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
             Err(error) => Err(error),
         };
 
-        menu_bar.update(|state| state.menu_open = false);
+        menu_bar.open_menu(false);
 
         if shown.is_ok() || started.elapsed() >= HEALTHY {
             delay = FIRST_RESTART_DELAY;
@@ -180,8 +180,8 @@ async fn follow_events(menu_bar: &MenuBar, output: ChildStdout) {
 
     while let Ok(Some(line)) = lines.next_line().await {
         match serde_json::from_str(&line) {
-            Ok(Event::Opened) => menu_bar.update(|state| state.menu_open = true),
-            Ok(Event::Closed) => menu_bar.update(|state| state.menu_open = false),
+            Ok(Event::Opened) => menu_bar.open_menu(true),
+            Ok(Event::Closed) => menu_bar.open_menu(false),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
             Err(error) => log::warning("Could not read what the menu bar sent", error),

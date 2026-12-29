@@ -73,6 +73,7 @@ impl MenuBar {
         }
 
         self.update(|state| state.limits = reading.limits);
+        self.show_alerts(reading.alerts);
     }
 }
 
