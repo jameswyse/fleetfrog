@@ -402,6 +402,12 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
     await expect(change).toContainText("Passed");
     await expect(change).toContainText("Ready to merge");
+    const warning = "Local commit differs from GitHub";
+    const title = change.getByRole("link", { name: /Run the hub with a demo fleet/ });
+    await expect(title).toContainText(warning);
+    await expect(
+      list.getByRole("link", { name: /Keep the grid's header in view/ }),
+    ).not.toContainText(warning);
 
     const reviewers = list.getByRole("button", {
       name: "Reviewers, 1 approved, 1 requested changes, 1 awaiting review",
@@ -421,7 +427,8 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await screen.getByRole("button", { name: "Apply" }).click();
     await expect(list.getByRole("link", { name: /Update the webhook guide/ })).toBeVisible();
     await expect(change).toContainText("#47 · jameswyse/fleetfrog · ");
-    await expect(change).toContainText("Local commit differs from GitHub");
+    await expect(title).not.toContainText(warning);
+    await expect(change.getByText(warning, { exact: true })).toHaveCount(1);
     await expect(change.getByRole("link", { name: /Last session in this folder/ })).toBeVisible();
     const copy = change.getByRole("link", { name: /^MacBook Pro/ }).first();
     await copy.click();
