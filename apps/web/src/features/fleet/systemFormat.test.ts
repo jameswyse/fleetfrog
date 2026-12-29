@@ -1,7 +1,6 @@
 import { assert, describe, test } from "ubqtest";
 
 import {
-  compactHardwareName,
   describeReadingAmount,
   formatMemory,
   describeDiskChange,
@@ -11,24 +10,6 @@ import {
   shortProcessorName,
 } from "./systemFormat.ts";
 import { machine } from "./testFleet.ts";
-
-test("compact rows pair the model with the short CPU name without repeating a model in the name", () => {
-  const cpu = { model: "AMD Ryzen 9 9950X 16-Core Processor", cores: 32 };
-  const model = { name: "X870E Taichi", detail: "ASRock" };
-
-  assert.equal(
-    compactHardwareName("workstation", { model, cpu }),
-    "X870E Taichi · AMD Ryzen 9 9950X",
-  );
-  assert.equal(
-    compactHardwareName("Kitchen Mac mini", {
-      model: { name: "Mac Mini", detail: null },
-      cpu: { model: "Apple M4", cores: 10 },
-    }),
-    "Apple M4",
-  );
-  assert.equal(compactHardwareName("workstation", { model: null, cpu }), "AMD Ryzen 9 9950X");
-});
 
 describe("shortProcessorName", () => {
   test("keeps the maker, family and model, dropping marks, clock speed and core count", () => {

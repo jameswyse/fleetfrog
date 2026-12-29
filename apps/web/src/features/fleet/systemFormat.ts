@@ -117,18 +117,6 @@ export function shortHardwareName({ model, cpu }: Pick<SystemInfo, "model" | "cp
     : shortProcessorName(cpu.model);
 }
 
-export function compactHardwareName(
-  name: string,
-  { model, cpu }: Pick<SystemInfo, "model" | "cpu">,
-) {
-  const board = model?.name.replace(boardRevision, "");
-  const processor = shortProcessorName(cpu.model);
-
-  return board && !name.toLowerCase().includes(board.toLowerCase()) && board !== processor
-    ? [board, processor].filter(Boolean).join(" · ")
-    : processor;
-}
-
 export function describeProcessorCount(system: SystemInfo): string {
   const { cores } = system.cpu;
   const unit = system.hypervisor === null ? "core" : "vCPU";

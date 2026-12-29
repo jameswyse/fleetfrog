@@ -314,7 +314,7 @@ test(
     };
 
     return withFleet(
-      ({ play, preferences }) =>
+      ({ play }) =>
         Effect.gen(function* () {
           yield* play.type(searchBox, "cortex");
           yield* play.expect(link("pi")).toExist();
@@ -322,18 +322,6 @@ test(
           yield* play.expect(Locator.text("Raspberry Pi 4 Model B")).toExist();
           yield* play.expect(Locator.text("Rev 1.5")).toBeAbsent();
           assert(!play.root.query(Locator.text("Cortex-A72")));
-
-          yield* SubscriptionRef.update(preferences.state, (saved) => ({
-            ...saved,
-            fleet: { ...saved.fleet, compact: true },
-          }));
-          yield* TestHost.settle;
-
-          const hardware = play.root.get(
-            Locator.attr("title", "Raspberry Pi 4 Model B · Cortex-A72"),
-          );
-
-          assert.contains(Locator.textOf(hardware), "Raspberry Pi 4 Model B · Cortex-A72");
         }),
       { shown: { ...fleet, machines: [pi, { ...machine, id: laptopId, customName: "laptop" }] } },
     );
