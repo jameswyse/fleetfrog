@@ -79,10 +79,10 @@ export const openInNewTab = <M>(h: Html.H<M>, href: string): MenuLink<M> => ({
 
 const itemClass =
   menuItemClass +
-  " cursor-default select-none -outline-offset-2 data-highlighted:bg-surface-raised data-popup-open:bg-surface-raised";
+  " max-md:min-h-11 cursor-default select-none -outline-offset-2 data-highlighted:bg-surface-raised data-popup-open:bg-surface-raised";
 
 const popupClass =
-  "max-h-(--available-height) w-max max-w-[min(20rem,var(--available-width,100vw))] min-w-52 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 text-sm text-ink shadow-xl outline-none";
+  "max-h-(--available-height) w-max max-w-[min(20rem,var(--available-width,100vw))] min-w-[min(13rem,var(--available-width,100vw))] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 text-sm text-ink shadow-xl outline-none";
 
 const positionerClass =
   "w-max max-w-none max-h-none overflow-visible border-0 bg-transparent p-0 text-inherit";
