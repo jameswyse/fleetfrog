@@ -146,7 +146,12 @@ export function summariseInspection(result: InspectionResult) {
     Inspected: ({ inspection }) => ({
       state: "Checked" as const,
       nothingUnique: nothingUnique(inspection),
-      ...Struct.omit(inspection, ["fingerprint", "unpushedBranches", "names"]),
+      ...Struct.omit(inspection, [
+        "fingerprint",
+        "cacheDeletionFingerprint",
+        "unpushedBranches",
+        "names",
+      ]),
       unpushedBranches: inspection.unpushedBranches.length,
       ...countNames(inspection),
     }),
