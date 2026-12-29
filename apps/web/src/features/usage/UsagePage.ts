@@ -231,6 +231,7 @@ export const UsageView = Html.component({
         admin && route._tag === "Usage" ? { owner } : undefined,
     },
     actions: {
+      dropPrevious: true,
       query: ReadActionsUsage,
       args: ({ props: { admin, owner, route } }) => {
         if (!admin || route._tag !== "Usage" || route.search.source !== "actions") {
@@ -462,6 +463,12 @@ export const UsageView = Html.component({
 
     if (requested && AsyncResult.isInitial(h.queries.billing)) {
       return page.children(pageLoadingMark(h, "Hub"));
+    }
+
+    if (requested && billing?.result === "Unavailable" && result !== null) {
+      return page.children(
+        h.p.attr("role", "alert").children("Unable to load usage. Try again later."),
+      );
     }
 
     if (showing && navigation) {

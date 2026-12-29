@@ -49,7 +49,7 @@ Either can link to a version in the [Library](library.md), which shows it on tha
 
 You can add records yourself, here or [from a message in a session](sessions.md#read-a-session), and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
 
-When something changes, a new record replaces the old one. The earlier versions stay available.
+When something changes, a new record replaces the old one. The earlier versions stay available. On a phone, tap a record to see its source and earlier versions, confirm a result or edit the record.
 
 ## Problems
 
