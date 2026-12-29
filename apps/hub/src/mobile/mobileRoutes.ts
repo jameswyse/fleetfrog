@@ -117,6 +117,11 @@ export const MobileRoutes = Layer.mergeAll(
     "/mobile/v1/sessions/:session/:from",
     read(MobileConversationV1, conversation),
   ),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/sessions/:session/ending/:through",
+    read(MobileConversationV1, conversation),
+  ),
   HttpRouter.add("GET", "/mobile/v1/projects", read(MobileProjectsV1, projects)),
   HttpRouter.add("GET", "/mobile/v1/projects/:projectId", read(MobileProblemsV1, problems)),
   HttpRouter.add("GET", "/mobile/v1/pull-requests", read(MobilePullRequestsV1, pullRequests)),

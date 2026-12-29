@@ -12,14 +12,25 @@ private enum Turn: Identifiable {
     }
 }
 
+private func joined(_ earlier: [Turn], _ later: [Turn]) -> [Turn] {
+    guard case .steps(let first) = earlier.last, case .steps(let second) = later.first else {
+        return earlier + later
+    }
+    return Array(earlier.dropLast()) + [.steps(first + second)] + Array(later.dropFirst())
+}
+
 struct SessionScreen: View {
     let hub: Hub
     let session: Recent.Session
     @State private var turns: [Turn] = []
     @State private var next: Int? = 0
+    @State private var previous: Int?
+    @State private var canJump = false
     @State private var loading = false
     @State private var problem: String?
     @State private var request = 0
+    @State private var completed: Int?
+    @State private var jumpError: String?
     @State private var latest = false
     @State private var atEnd = false
     @Environment(\.horizontalSizeClass) private var width
@@ -40,6 +51,11 @@ struct SessionScreen: View {
                                 .foregroundStyle(.secondary).font(.subheadline)
                         }
                     }.accessibilityElement(children: .combine)
+                    if previous != nil {
+                        if let problem { Text(problem) }
+                        if loading { ProgressView() }
+                        else { Button(problem == nil ? "Read earlier" : "Try again") { request += 1 } }
+                    }
                     ForEach(turns) { turn in
                         switch turn {
                         case .message(let message):
@@ -62,8 +78,8 @@ struct SessionScreen: View {
                             }.font(.subheadline).foregroundStyle(Color.pond(0x596662, 0xb9c5be)).disclosureGroupStyle(DetailDisclosure(indent: 25))
                         }
                     }
-                    if let problem { Text(problem) }
-                    if loading {
+                    if previous == nil, let problem { Text(problem) }
+                    if loading && previous == nil {
                         ProgressView()
                     } else if next != nil {
                         Button(problem == nil ? "Read more" : "Try again") { request += 1 }
@@ -72,7 +88,7 @@ struct SessionScreen: View {
                     }
                     Color.clear.frame(height: 56).id("end")
 
-                }.frame(maxWidth: 650).padding(20).padding(.trailing, width == .regular ? 38 : 0).frame(maxWidth: .infinity)
+                }.scrollTargetLayout().frame(maxWidth: 650).padding(20).padding(.trailing, width == .regular ? 38 : 0).frame(maxWidth: .infinity)
             }
             .background(Color.shore)
             .onScrollPhaseChange { _, phase in moving = phase != .idle }
@@ -82,7 +98,7 @@ struct SessionScreen: View {
             .scrollPosition($position)
             .overlay(alignment: .bottomTrailing) {
                 if loading && latest { ProgressView().padding(20) }
-                else if !moving && !loading && !turns.isEmpty && (!atEnd || next != nil) {
+                else if !moving && !loading && !turns.isEmpty && (next == nil ? !atEnd : canJump) {
                     Button {
                         if next != nil {
                             latest = true
@@ -98,9 +114,27 @@ struct SessionScreen: View {
                     }.accessibilityLabel("Jump to latest").padding(12)
                 }
             }
+            .alert("Couldn't jump to latest", isPresented: Binding(
+                get: { jumpError != nil }, set: { if !$0 { jumpError = nil } }
+            )) {
+                Button("Close", role: .cancel) {}
+            } message: {
+                Text(jumpError ?? "")
+            }
             .task(id: request) {
+                guard request != completed else { return }
+                let existing = previous == nil ? 0 : turns.count
                 await load()
-                if latest && problem == nil {
+                guard !Task.isCancelled else { return }
+                completed = request
+                if latest, let problem {
+                    jumpError = problem
+                    self.problem = nil
+                } else if problem == nil, existing > 0, existing <= turns.count {
+                    let boundary = turns[turns.count - existing].id
+                    await Task.yield()
+                    position.scrollTo(id: boundary, anchor: .top)
+                } else if latest {
                     await Task.yield()
                     position.scrollTo(edge: .bottom)
                 }
@@ -159,27 +193,42 @@ struct SessionScreen: View {
     }
 
     private func load() async {
-        guard UUID(uuidString: session.id) != nil else { return }
+        guard UUID(uuidString: session.id) != nil, previous != nil || next != nil else { return }
         loading = true
         problem = nil
         defer { loading = false }
         do {
-            while let from = next {
+            let backwards = latest || previous != nil
+            var cursor = backwards ? previous : next
+            repeat {
                 try Task.checkCancellation()
-                let page = try await hub.read("/sessions/\(session.id)/\(from)", as: Conversation.self)
+                let value = cursor.map(String.init) ?? "latest"
+                let path = backwards ? "ending/" + value : value
+                let page = try await hub.read("/sessions/\(session.id)/\(path)", as: Conversation.self)
                 try Task.checkCancellation()
-                guard page.next.map({ $0 > from }) ?? true else { throw HubError.connection }
+                let following = backwards ? page.previous : page.next
+                if let following, let cursor, backwards ? following >= cursor : following <= cursor {
+                    throw HubError.connection
+                }
+                cursor = following
                 let additions = page.messages.map(Turn.message) + (page.steps ?? []).map { Turn.steps([$0]) }
+                if additions.isEmpty && following != nil { continue }
+                var section: [Turn] = []
                 for turn in additions.sorted(by: { $0.id < $1.id }) {
-                    if case .steps(let new) = turn, case .steps(let old) = turns.last {
-                        turns[turns.count - 1] = .steps(old + new)
+                    if case .steps(let new) = turn, case .steps(let old) = section.last {
+                        section[section.count - 1] = .steps(old + new)
                     } else {
-                        turns.append(turn)
+                        section.append(turn)
                     }
                 }
+                if latest { turns = section }
+                else if backwards { turns = joined(section, turns) }
+                else { turns = joined(turns, section) }
+                canJump = page.canJump == true
                 next = page.next
-                if !latest && !additions.isEmpty { break }
-            }
+                previous = page.previous
+                break
+            } while cursor != nil
         } catch {
             if !Task.isCancelled { problem = error.localizedDescription }
         }

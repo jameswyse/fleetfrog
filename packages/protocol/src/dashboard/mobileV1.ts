@@ -156,6 +156,8 @@ export const MobileConversationV1 = Schema.Struct({
     }),
   ),
   next: Schema.NullOr(Schema.Int),
+  previous: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  canJump: Schema.optionalKey(Schema.Boolean),
 });
 
 export const MobileProjectsV1 = Schema.Struct({

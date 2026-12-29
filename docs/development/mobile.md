@@ -26,6 +26,10 @@ pnpm exec gradle -p apps/mobile/android assembleDebug
 
 Use an emulator with a browser that supports Custom Tabs.
 
+## Conversation pages
+
+The mobile reader starts at `/mobile/v1/sessions/{session}/0` and follows `next` for later messages. When a page offers `canJump`, the app can go straight to `/mobile/v1/sessions/{session}/ending/latest`. Pass the returned `previous` value in place of `latest` to read the preceding page. Both directions return messages in chronological order. The cursor includes the first event to fetch. Setup and tool results don't count towards the page limit.
+
 ## Try the demo
 
 Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.

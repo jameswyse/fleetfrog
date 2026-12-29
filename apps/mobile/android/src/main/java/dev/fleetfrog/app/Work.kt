@@ -224,23 +224,28 @@ class Step(json: JSONObject) : Turn {
 
 class Reading(val session: Session) {
     val scroll = androidx.compose.foundation.lazy.LazyListState()
-    val messages = androidx.compose.runtime.mutableStateListOf<Turn>()
-    var next = androidx.compose.runtime.mutableStateOf<Int?>(0)
+    val messages = androidx.compose.runtime.mutableStateOf(emptyList<Turn>())
+    val next = androidx.compose.runtime.mutableStateOf<Int?>(0)
+    val previous = androidx.compose.runtime.mutableStateOf<Int?>(null)
+    val canJump = androidx.compose.runtime.mutableStateOf(false)
 }
 
 class Conversation(json: JSONObject) {
     val messages = (json.items("messages", ::Message) + if (json.has("steps")) json.items("steps", ::Step) else emptyList()).sortedBy { it.ordinal }
     val next = json.number("next")?.toInt()
+    val previous = json.number("previous")?.toInt()
+    val canJump = json.optBoolean("canJump")
 }
 
-suspend fun Hub.messages(session: Session, start: Int): Conversation {
-    var from = start
+suspend fun Hub.messages(session: Session, start: Int?, backwards: Boolean): Conversation {
+    var cursor = start
     while (true) {
         currentCoroutineContext().ensureActive()
-        val page = Conversation(request("/sessions/" + session.id + "/" + from))
-        val next = page.next ?: return page
-        check(next > from)
+        val path = if (backwards) "ending/" + (cursor ?: "latest") else requireNotNull(cursor).toString()
+        val page = Conversation(request("/sessions/" + session.id + "/" + path))
+        val following = (if (backwards) page.previous else page.next) ?: return page
+        if (cursor != null) check(if (backwards) following < cursor else following > cursor)
         if (page.messages.isNotEmpty()) return page
-        from = next
+        cursor = following
     }
 }

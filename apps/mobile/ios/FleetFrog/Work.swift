@@ -125,7 +125,8 @@ struct Conversation: Decodable {
     }
 
     let messages: [Message]
-    let next: Int?
+    let next, previous: Int?
+    let canJump: Bool?
     struct Block: Decodable {
         let kind: String
         let marker: String?

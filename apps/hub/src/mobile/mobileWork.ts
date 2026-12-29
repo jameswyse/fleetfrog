@@ -176,11 +176,16 @@ function checkoutState(parked: boolean | null | undefined) {
   return parked === false ? "Checked out" : null;
 }
 
+const cursor = Schema.FiniteFromString.pipe(Schema.decodeTo(HistoryRead.Conversation.fields.from));
+
 const conversationPath = HttpRouter.schemaPathParams(
-  Schema.Struct({
-    session: SessionId,
-    from: Schema.FiniteFromString.pipe(Schema.decodeTo(HistoryRead.Conversation.fields.from)),
-  }),
+  Schema.Union([
+    Schema.Struct({ session: SessionId, from: cursor }),
+    Schema.Struct({
+      session: SessionId,
+      through: Schema.Union([Schema.Literal("latest"), cursor]),
+    }),
+  ]),
 );
 
 export const conversation = Effect.gen(function* () {
@@ -261,7 +266,9 @@ export const conversation = Effect.gen(function* () {
         },
       ];
     }),
-    next: page.next,
+    next: "from" in input.value ? page.next : null,
+    previous: "through" in input.value ? page.next : null,
+    canJump: true,
   };
 });
 

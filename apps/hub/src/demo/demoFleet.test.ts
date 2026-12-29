@@ -285,6 +285,12 @@ describe("DemoFleet", () => {
         yield* sql`update history_events set body=${setup} || body
           where owner=${owner} and kind='user' and body not like '%[T3 Code:%'`;
 
+        yield* sql`insert into history_events(owner,session,ordinal,kind,body,details,prompt)
+          select owner,session,ordinal,case when ordinal<=1229 then 'assistant' else 'developer' end,
+            'Delivery ' || ordinal, '{}',false
+          from retained_history_sessions cross join generate_series(1000,2229) as ordinal
+          where owner=${owner} and title like 'Update the webhook guide%'`;
+
         yield* sql`insert into users(id,email,display_name,role,created_at)
           values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
         yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
@@ -430,6 +436,22 @@ describe("DemoFleet", () => {
           assert(filtered.sessions.every((row) => row.tool === "codex"));
           assert.equal((await request("sessions?tool=invalid", { headers })).status, 404);
           assert(prompt.text.includes("webhook"));
+          assert.equal(thread.canJump, true);
+          const ending = "sessions/" + linked.id + "/ending/";
+          assert.equal((await request(ending + "latest", otherAccount)).status, 404);
+          assert.equal((await request(ending + "-1", { headers })).status, 404);
+          const tail = await read(ending + "latest", MobileConversationV1);
+          assert.equal(tail.messages.at(-1)?.text, "Delivery 1229");
+          assert(tail.previous === 1029);
+          assert.equal(tail.next, null);
+          const earlier = await read(ending + String(tail.previous), MobileConversationV1);
+          assert.equal(earlier.previous, null);
+          assert.deepEqual(
+            [...earlier.messages, ...tail.messages].flatMap((item) =>
+              item.ordinal >= 1000 ? [item.ordinal] : [],
+            ),
+            Array.from({ length: 230 }, (_, i) => 1000 + i),
+          );
           assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
           assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);

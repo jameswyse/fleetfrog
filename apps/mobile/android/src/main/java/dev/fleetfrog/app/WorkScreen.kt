@@ -429,6 +429,7 @@ private fun Details(entry: Entry) {
 @Composable
 private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wide: Boolean, nested: Reading?, onScroll: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
+    val errors = remember { SnackbarHostState() }
     var latest by remember { mutableStateOf(false) }
     var scrollAfterLoad by remember { mutableStateOf(false) }
     val reading = remember {
@@ -440,36 +441,44 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
         onScroll(scrolled)
         if (nested == null && !model.expired && model.hubs.firstOrNull() == hub) model.conversation = reading
     }
-    val messages = reading.messages
+    var messages by reading.messages
     var next by reading.next
+    var previous by reading.previous
+    var canJump by reading.canJump
+    val rows = remember(messages) { passages(messages) }
     var request by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(request) {
-        if (request == 0 && messages.isNotEmpty() || next == null) {
+        if (request == 0 && messages.isNotEmpty() || next == null && previous == null) {
             loading = false
             return@LaunchedEffect
         }
-        val from = next ?: return@LaunchedEffect
         loading = true
         problem = null
         try {
-            var cursor: Int? = from
-            while (cursor != null) {
-                val batch = hub.messages(session, cursor)
-                messages.addAll(batch.messages)
-                cursor = batch.next
-                next = cursor
-                if (!latest) break
+            val backwards = latest || previous != null
+            val batch = hub.messages(session, if (backwards) previous else next, backwards)
+            messages = when {
+                latest -> batch.messages
+                backwards -> batch.messages + messages
+                else -> messages + batch.messages
             }
+            next = batch.next
+            previous = batch.previous
+            canJump = batch.canJump
             if (latest) scrollAfterLoad = true
+            else if (backwards) {
+                val boundary = passages(messages).size - rows.size + 1
+                list.requestScrollToItem(boundary, -list.layoutInfo.viewportSize.height / 2)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            problem = failure(error)
+            if (latest) scope.launch { errors.showSnackbar(failure(error)) }
+            else problem = failure(error)
         } finally { loading = false; latest = false }
     }
-    val rows = remember(messages.size) { passages(messages) }
     LaunchedEffect(scrollAfterLoad) {
         if (scrollAfterLoad) {
             list.scrollToItem(rows.size + 1)
@@ -486,10 +495,18 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
                     AgentMark(session.tool)
                     Note(session.agent + " · " + session.machine)
                 }
+                if (previous != null) {
+                    when {
+                        loading -> LinearProgressIndicator()
+                        problem != null -> Retry(problem.orEmpty()) { request++ }
+                        else -> TextButton({ request++ }) { Text("Read earlier") }
+                    }
+                }
             }
             items(rows, key = { it.message?.ordinal ?: it.steps.first().ordinal }) { PassageBody(it) }
             item {
                 when {
+                    previous != null -> Spacer(Modifier.height(1.dp))
                     loading -> LinearProgressIndicator()
                     problem != null -> Retry(problem.orEmpty()) { request++ }
                     next != null -> TextButton({ request++ }) { Text("Read more") }
@@ -498,6 +515,7 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
                 }
             }
         }
+        SnackbarHost(errors, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 68.dp))
         if (loading && latest) CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).padding(12.dp))
         val far by remember {
             derivedStateOf {
@@ -508,7 +526,7 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
                     info.viewportEndOffset > info.viewportSize.height / 2
             }
         }
-        if (!loading && messages.isNotEmpty() && (far || next != null) && !list.isScrollInProgress) {
+        if (!loading && messages.isNotEmpty() && (if (next == null) far else canJump) && !list.isScrollInProgress) {
             SmallFloatingActionButton(containerColor = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = 10.dp), onClick = {
                 if (next == null) scope.launch { list.animateScrollToItem(rows.size + 1) }
                 else { latest = true; request++ }
