@@ -6,6 +6,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, currentSnapshot, fleetQuery, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -116,6 +117,21 @@ export const MachinePage = Html.component({
         MachineNotices(h, described, { diskUnavailable: requested === "disk" }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
         MachineDisks(h, { key: "disks", props: { machine } }),
+        machine.connection._tag === "Online" &&
+          machine.connection.capabilities.policyReadable &&
+          machine.connection.capabilities.allowedTiers.includes("containers") &&
+          h.div
+            .class(
+              "flex flex-wrap items-center gap-x-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm max-xs:px-2",
+            )
+            .children(
+              h.h2.class("font-semibold").children("Docker"),
+              forwardLink(
+                h,
+                AppRoute.Containers.href({ search: { machine: machineId } }),
+                "Open Containers",
+              ),
+            ),
         owner !== null &&
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),

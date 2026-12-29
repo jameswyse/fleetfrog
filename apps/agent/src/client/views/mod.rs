@@ -3,6 +3,7 @@ pub(super) use actions::detail as action_detail;
 mod agent_updates;
 mod alerts;
 mod cleanup;
+mod containers;
 mod disk_use;
 mod folders;
 mod insights;
@@ -124,6 +125,7 @@ fn view(command: &str) -> Option<View> {
         "repos-local" => repos::local,
         "repos-pulls" => repos::pulls,
         "machines-list" => machines::list,
+        "containers-list" => containers::list,
         "alerts-list" => alerts::list,
         "machines-show" => machines::show,
         "sessions-list" => sessions::list,

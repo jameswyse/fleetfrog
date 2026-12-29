@@ -247,6 +247,7 @@ export const OwnerDetail = Schema.Struct({
   pinned: Schema.optionalKey(Schema.Boolean),
   sessionAccess: Schema.optionalKey(Schema.Boolean),
   settingsAccess: Schema.optionalKey(Schema.Boolean),
+  containersAccess: Schema.optionalKey(Schema.Boolean),
   fleetAccess: Schema.optionalKey(Schema.Boolean),
   viaClient: Schema.optionalKey(Schema.String),
   askedBy: Schema.optionalKey(Schema.String),

@@ -513,6 +513,7 @@
     { "_tag": "ActionDeclined", "action": "DeleteLibraryVersion" }
   ],
   "details": [
+    { "containersAccess": true },
     { "fleetAccess": true },
     { "settingsAccess": true },
     {},

@@ -58,6 +58,15 @@ Use `fleetfrog insights --section overview` to compare the last 30 days with the
 
 `fleetfrog limits refresh` asks online machines for new readings. Check `fleetfrog limits` afterwards. Both need session access across all projects.
 
+## Find Docker containers
+
+After signing in, an admin can open **Settings > Clients**, edit the CLI's access and allow Docker with **All projects**. [Allow Docker on each machine](fleet.md#see-docker-containers) too.
+
+```sh
+fleetfrog containers list --compose-project photos
+fleetfrog containers list --kind images --status unused
+```
+
 ## Make changes
 
 ```sh

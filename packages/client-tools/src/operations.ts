@@ -1,5 +1,6 @@
 import { activityOperations } from "./activityOperations.ts";
 import { alertsList } from "./alertOperations.ts";
+import { containersList } from "./containerOperations.ts";
 import { dashboardOperations } from "./dashboardOperations.ts";
 import { guide } from "./guideOperation.ts";
 import { libraryOperations } from "./libraryOperations.ts";
@@ -39,6 +40,7 @@ export const operations = [
   projectsList,
   reposLocal,
   machinesList,
+  containersList,
   alertsList,
   projectsFind,
   projectsRecord,
@@ -94,6 +96,7 @@ export const previousToolNames = {
   "problems-fix": "fix-problem",
   "repos-local": "repos",
   "machines-list": "machines",
+  "containers-list": "containers-list",
   "alerts-list": "alerts-list",
   "limits-show": "plan-limits",
   "limits-refresh": "limits-refresh",

@@ -21,6 +21,10 @@ const ArchivePage = Component.lazy("ArchivePage", () =>
   import("#/features/archive/ArchivePage.ts").then((module) => module.ArchivePage),
 );
 
+const ContainersPage = Component.lazy("ContainersPage", () =>
+  import("#/features/containers/ContainersPage.ts").then((m) => m.ContainersPage),
+);
+
 const AlertsPage = Component.lazy("AlertsPage", () =>
   import("#/features/alerts/AlertsPage.ts").then((module) => module.AlertsPage),
 );
@@ -199,6 +203,12 @@ export function page<M>(
       : LibraryPage(h, { fallback, key: `${revision}:library`, props: { owner, route } });
 
   return AppRoute.match(current, {
+    Containers: (route) =>
+      ContainersPage(h, {
+        fallback,
+        key: `${revision}:containers:${route.search.kind ?? "containers"}`,
+        props: { route },
+      }),
     Repositories: (route) =>
       RepositoriesPage(h, {
         fallback,
@@ -231,7 +241,9 @@ export function page<M>(
     ExeDevSettings: () => ExeDevPage(h, { fallback, key, props: {} }),
     FlySettings: () => FlyPage(h, { fallback, key, props: {} }),
     TailscaleSettings: () => TailscalePage(h, { fallback, key, props: {} }),
-    ClientSettings: () => owner && h.div(ClientSettings(h, { fallback, key, props: { owner } })),
+    ClientSettings: () =>
+      owner &&
+      h.div(ClientSettings(h, { fallback, key, props: { owner, admin: user?.role === "admin" } })),
     Authentication: (route) => AuthenticationSettings(h, { fallback, key, props: { route } }),
     Users: (route) => UsersSettings(h, { fallback, key, props: { route } }),
     Oidc: (route) => OidcSettings(h, { fallback, key, props: { route } }),

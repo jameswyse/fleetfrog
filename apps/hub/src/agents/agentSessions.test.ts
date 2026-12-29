@@ -176,6 +176,46 @@ describe("AgentSessions", () => {
   );
 
   test(
+    "asks an agent for frequent Docker readings only while a page shows it, and only when it can report it",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sessions = yield* AgentSessions;
+        const live = (yield* DashboardPresence).containers;
+        yield* pairStudio;
+
+        const askedOf = Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities>) {
+          const commands = yield* sessions.connect({
+            machineId: studio,
+            capabilities: {
+              allowedTiers: [],
+              policyReadable: true,
+              updatesItself: false,
+              ...capabilities,
+            },
+          });
+
+          const page = yield* Effect.forkChild(Stream.runDrain(live.watch));
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.interrupt(page);
+          yield* TestClock.adjust("1 minute");
+          yield* sessions.disconnect(studio);
+
+          return (yield* Stream.runCollect(commands)).map((command) =>
+            command._tag === "Configure" ? command.watchingContainers : command,
+          );
+        });
+
+        assert.deepEqual(
+          yield* askedOf({ reportsContainers: true, allowedTiers: ["containers"] }),
+          [false, true, false],
+        );
+        assert.deepEqual(yield* askedOf({ reportsContainers: true }), [undefined]);
+        assert.deepEqual(yield* askedOf({}), [undefined]);
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
     "asks an agent for Git status sooner than every 30 seconds only when it limits its own cost",
     testEffect(() =>
       Effect.gen(function* () {

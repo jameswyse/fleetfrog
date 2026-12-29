@@ -392,7 +392,11 @@ pub async fn request(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> Result<Response, String> {
-    let mut reader = send(url, tls, method, headers, body).await?;
+    let reader = send(url, tls, method, headers, body).await?;
+    read_response(reader).await
+}
+
+pub async fn read_response(mut reader: impl AsyncBufRead + Unpin) -> Result<Response, String> {
     let head = read_head(&mut reader).await?;
     let body = read_body(&mut reader, &head).await?;
 
