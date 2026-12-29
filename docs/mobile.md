@@ -14,4 +14,4 @@ The Weekly limits widget shows up to three plans, starting with the least remain
 
 In a pull request, open a session under Local work to read where the agent left off. On wide screens you can keep the list open beside the conversation.
 
-Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.
+To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.

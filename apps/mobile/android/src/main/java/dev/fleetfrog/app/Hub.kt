@@ -93,7 +93,8 @@ class SignIn(input: String) {
             callback.path != "/connected" || value("state") != state || value("iss") != hub.origin ||
             value("code").isNullOrEmpty()
         ) throw HubProblem("Couldn't verify the sign-in. Start again from this device.")
-        val body = JSONObject().put("code", value("code")).put("verifier", verifier)
+        val model = android.os.Build.MODEL.filterNot { it.isISOControl() }.trim().take(100).ifEmpty { "Android" }
+        val body = JSONObject().put("code", value("code")).put("verifier", verifier).put("device", model)
         return Hub(hub.origin, hub.request("/token", body).getString("token"))
     }
 }

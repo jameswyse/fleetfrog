@@ -463,7 +463,7 @@ struct MachineScreen: View {
     }
 
     private func bytes(_ value: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: UInt64(exactly: value) ?? 0), countStyle: .binary)
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: UInt64(exactly: value) ?? 0), countStyle: .decimal)
     }
 
     private func meter(_ name: String, share: Double, detail: String? = nil) -> some View {

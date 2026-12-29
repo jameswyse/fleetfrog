@@ -2,6 +2,7 @@ import AuthenticationServices
 import CryptoKit
 import Foundation
 import Security
+import UIKit
 
 struct Hub: Codable, Identifiable, Hashable {
     let origin: String
@@ -145,7 +146,8 @@ struct SignIn {
         guard url.scheme == "dev.fleetfrog.app", url.host == nil, url.path == "/connected",
               value("state") == state, value("iss") == hub.origin, let code = value("code")
         else { throw HubError.signIn }
-        let data = try await hub.request("/token", body: ["code": code, "verifier": verifier])
+        let device = await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+        let data = try await hub.request("/token", body: ["code": code, "verifier": verifier, "device": device])
         let access = try JSONDecoder().decode(Access.self, from: data)
         return Hub(origin: hub.origin, token: access.token)
     }

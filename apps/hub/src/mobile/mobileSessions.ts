@@ -4,8 +4,10 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
+import { ClientLabel } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
+import { shownClient } from "../approvals/untrustedText.ts";
 import { DashboardSessions, hashSessionToken } from "../auth/dashboardSessions.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
@@ -19,7 +21,12 @@ const consent = Schema.Struct({
   scope: Schema.Literal("mobile-read"),
 });
 
-const exchange = Schema.Struct({ code: nonce, verifier: nonce });
+const exchange = Schema.Struct({
+  code: nonce,
+  verifier: nonce,
+  device: Schema.optionalKey(ClientLabel),
+});
+
 const token = () => randomBytes(32).toString("base64url");
 
 const codeKey = (origin: string, code: string, challenge: string) =>
@@ -90,14 +97,16 @@ export const exchangeMobileCode = Effect.gen(function* () {
     return invalid;
   }
 
-  const { code, verifier } = input.value;
+  const { code, verifier, device } = input.value;
+  const label = shownClient(device ?? null) ?? "FleetFrog app";
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const secret = token();
   const now = yield* DateTime.now;
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql`update dashboard_sessions
-    set token_hash = ${mobileSessionHash(origin, secret)}, expires_at = ${DateTime.formatIso(DateTime.add(now, { days: 30 }))}
+    set device_id = gen_random_uuid(), device_label = ${label}, created_at = ${DateTime.formatIso(now)},
+    token_hash = ${mobileSessionHash(origin, secret)}, expires_at = ${DateTime.formatIso(DateTime.add(now, { days: 30 }))}
     where token_hash = ${codeKey(origin, code, challenge)} and expires_at > ${DateTime.formatIso(now)}
     returning user_id`;
 

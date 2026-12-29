@@ -107,7 +107,7 @@ private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
     WaterBackdrop()
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Pond(Modifier.widthIn(max = 520.dp).fillMaxWidth())
+        Pond(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 4.dp))
         Image(painterResource(if (isSystemInDarkTheme()) R.drawable.wordmark_night else R.drawable.wordmark_day),
             "FleetFrog", Modifier.width(208.dp).padding(top = 8.dp, bottom = 38.dp))
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(horizontal = 22.dp),
@@ -376,9 +376,12 @@ fun SectionTitle(title: String) {
 }
 
 private fun bytes(n: Double): String {
-    val unit = if (n >= 1099511627776.0) "TB" else "GB"
-    val count = n / if (unit == "TB") 1099511627776.0 else 1073741824.0
-    return NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(count) + " " + unit
+    val (unit, count) = when {
+        n < 1e9 -> "MB" to n / 1e6
+        n < 1e12 -> "GB" to n / 1e9
+        else -> "TB" to n / 1e12
+    }
+    return NumberFormat.getNumberInstance().apply { maximumFractionDigits = if (unit == "TB") 1 else 0 }.format(count) + " " + unit
 }
 
 private fun percent(value: Double) = NumberFormat.getPercentInstance().format(value)

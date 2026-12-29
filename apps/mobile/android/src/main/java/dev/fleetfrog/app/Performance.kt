@@ -45,7 +45,7 @@ fun Performance(hub: Hub, machine: Machine) {
     var range by rememberSaveable { mutableStateOf("Day") }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var until by remember(machine.id, range) { mutableLongStateOf(System.currentTimeMillis()) }
-    var stale by remember(machine.id, range) { mutableStateOf(false) }
+    var failed by remember(machine.id, range) { mutableStateOf(false) }
     var waiting by remember(machine.id, range) { mutableStateOf(true) }
     var history by remember(machine.id, range) { mutableStateOf(emptyList<Sample>()) }
     var selected by remember(machine.id, range) { mutableStateOf<Int?>(null) }
@@ -64,9 +64,9 @@ fun Performance(hub: Hub, machine: Machine) {
                 if (selected != null) continue
                 history = report.items("readings", ::Sample)
                 until = Instant.parse(report.getString("until")).toEpochMilli()
-                stale = false
+                failed = false
             } catch (error: CancellationException) { throw error }
-            catch (_: Exception) { stale = history.isNotEmpty() }
+            catch (_: Exception) { failed = true }
             waiting = false
             delay(60000)
         }
@@ -79,7 +79,7 @@ fun Performance(hub: Hub, machine: Machine) {
                     shape = SegmentedButtonDefaults.itemShape(index, ranges.size)) { Text(period) }
             }
         }
-        if (stale) Text("Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        if (failed) Text(if (history.isEmpty()) "Couldn't load history" else "Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         val span = when (range) { "Hour" -> 3600000L; "Day" -> 86400000L; else -> 604800000L }
         val memory = machine.memory?.takeIf { it > 0 }?.let { machine.usedMemory?.div(it) }
         val gap = when (range) { "Hour" -> 150000L; "Day" -> 1500000L; else -> 9000000L }

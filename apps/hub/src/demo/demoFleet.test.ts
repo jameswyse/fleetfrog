@@ -315,14 +315,19 @@ describe("DemoFleet", () => {
           assert.equal(callback.searchParams.get("iss"), url);
           assert.equal(callback.searchParams.get("state"), state);
 
-          const exchange = (proof: string) =>
+          const exchange = (proof: string, device?: string) =>
             request("token", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ code: callback.searchParams.get("code"), verifier: proof }),
+              body: JSON.stringify({
+                code: callback.searchParams.get("code"),
+                verifier: proof,
+                device,
+              }),
             });
 
           assert.equal((await exchange(state)).status, 400);
+          assert.equal((await exchange(verifier, "x".repeat(101))).status, 400);
           const replies = await Promise.all([exchange(verifier), exchange(verifier)]);
           assert.deepEqual(
             replies.map((r) => r.status).toSorted((a, b) => a - b),
