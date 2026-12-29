@@ -23,6 +23,7 @@ enum Work {
     Update {
         version: String,
     },
+    Measure,
     Action {
         verb: &'static str,
         checkout: Option<String>,
@@ -33,6 +34,7 @@ enum Work {
 pub struct State {
     pub settings: Settings,
     pub menu_open: bool,
+    pub wants_refresh: bool,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
     pub alerts: Option<Vec<MenuBarAlert>>,
@@ -61,6 +63,8 @@ impl State {
             activity: describe_work(&self.work),
             machine: self.machine.clone(),
             limits: self.limits.clone(),
+            refreshing: self.hub() == HubState::Connected
+                && (self.wants_refresh || self.limits.iter().any(|account| account.checking)),
             alerts: self.alerts.as_ref().map(|alerts| {
                 alerts
                     .iter()
@@ -210,8 +214,30 @@ impl MenuBar {
     }
 
     pub fn open_menu(&self, open: bool) {
-        self.update(|state| state.menu_open = open);
+        self.update(|state| {
+            state.menu_open = open;
+            state.wants_refresh |= open;
+        });
         self.see_alerts();
+    }
+
+    pub fn refresh_limits(&self) {
+        self.update(|state| state.wants_refresh = true);
+    }
+
+    pub fn finish_reading(&self, refreshed: bool, limits: Option<&[MenuBarAccount]>) {
+        self.update(|state| {
+            state.wants_refresh &= !refreshed;
+
+            match limits {
+                Some(limits) => state.limits = limits.to_vec(),
+                None => {
+                    for account in &mut state.limits {
+                        account.checking = false;
+                    }
+                }
+            }
+        });
     }
 
     pub fn show_alerts(&self, alerts: Vec<MenuBarAlert>) {
@@ -326,6 +352,10 @@ impl MenuBar {
         })
     }
 
+    pub fn show_measuring(&self) -> ShownWork {
+        self.show(Work::Measure)
+    }
+
     fn show(&self, work: Work) -> ShownWork {
         let id = self.0.next_work.fetch_add(1, Ordering::Relaxed);
 
@@ -358,6 +388,7 @@ fn verb(request: &ActionRequest) -> &'static str {
         ActionRequest::Clone { .. } => "Cloning",
         ActionRequest::Archive { .. } => "Archiving",
         ActionRequest::Unarchive { .. } => "Unarchiving",
+        ActionRequest::ClearRebuildable { .. } => "Clearing build files from",
         _ => ANY_ACTION,
     }
 }
@@ -389,10 +420,12 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
     let mut verbs = BTreeSet::new();
     let mut checkouts = BTreeSet::new();
     let mut unnamed = 0;
+    let mut measuring = false;
 
     for (_, work) in work {
         match work {
             Work::Update { version } => return Some(format!("Updating to {version}")),
+            Work::Measure => measuring = true,
             Work::Action { verb, checkout } => {
                 verbs.insert(*verb);
 
@@ -407,7 +440,7 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
     }
 
     let verb = match verbs.len() {
-        0 => return None,
+        0 => return measuring.then(|| "Measuring disk use".into()),
         1 => verbs.first()?,
         _ => ANY_ACTION,
     };
@@ -426,6 +459,16 @@ mod tests {
         state.snapshot().alerts.unwrap().remove(0)
     }
 
+    fn account(checking: bool) -> MenuBarAccount {
+        MenuBarAccount {
+            tool: "codex".into(),
+            plan: None,
+            read_at: Utc::now(),
+            checking,
+            windows: Vec::new(),
+        }
+    }
+
     fn activity(menu_bar: &MenuBar) -> Option<String> {
         menu_bar.0.state.borrow().snapshot().activity
     }
@@ -437,6 +480,21 @@ mod tests {
     #[test]
     fn the_status_names_the_work_until_it_ends() {
         let menu_bar = MenuBar::default();
+        let measuring = menu_bar.show_measuring();
+
+        assert_eq!(activity(&menu_bar).as_deref(), Some("Measuring disk use"));
+
+        let clearing = menu_bar.show_action(&ActionRequest::ClearRebuildable {
+            path: "/code/orchard".into(),
+            folders: Vec::new(),
+        });
+
+        assert_eq!(
+            activity(&menu_bar).as_deref(),
+            Some("Clearing build files from 1 repository")
+        );
+        drop((clearing, measuring));
+
         let orchard = menu_bar.show_action(&fetch("/code/orchard"));
         let nursery = menu_bar.show_action(&fetch("/code/nursery"));
 
@@ -516,6 +574,43 @@ mod tests {
             Some("https://frogs.example.test/alerts?alert=disk")
         );
         assert!(!state.snapshot().unseen_alert);
+    }
+
+    #[test]
+    fn limits_are_refreshing_until_every_machine_has_answered() {
+        let menu_bar = MenuBar::default();
+        let refreshing = || menu_bar.0.state.borrow().snapshot().refreshing;
+        let answer = |checking| menu_bar.finish_reading(true, Some(&[account(checking)]));
+
+        menu_bar.open_menu(true);
+        assert!(!refreshing());
+        menu_bar.heard_from_hub();
+        assert!(refreshing());
+        answer(true);
+        assert!(refreshing());
+        answer(false);
+        assert!(!refreshing());
+        menu_bar.refresh_limits();
+        assert!(refreshing());
+        menu_bar.open_menu(false);
+        assert!(refreshing());
+        menu_bar.lost_hub();
+        assert!(!refreshing());
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_limits_and_stops_showing_a_refresh() {
+        let menu_bar = MenuBar::default();
+
+        menu_bar.heard_from_hub();
+        menu_bar.finish_reading(false, Some(&[account(true)]));
+        assert!(menu_bar.0.state.borrow().snapshot().refreshing);
+        menu_bar.finish_reading(false, None);
+
+        let snapshot = menu_bar.0.state.borrow().snapshot();
+
+        assert_eq!(snapshot.limits.len(), 1);
+        assert!(!snapshot.refreshing);
     }
 
     #[test]

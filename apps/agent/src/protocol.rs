@@ -1735,7 +1735,6 @@ pub enum AgentRequest {
 #[serde(rename_all = "camelCase")]
 pub struct MenuBarPace {
     pub passed: f64,
-    pub difference: i32,
     pub runs_out_at: Option<Utc>,
 }
 
@@ -1743,7 +1742,8 @@ pub struct MenuBarPace {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuBarWindow {
-    pub name: String,
+    pub minutes: Option<u32>,
+    pub model: Option<String>,
     pub used_percent: f64,
     pub resets_at: Option<Utc>,
     pub pace: Option<MenuBarPace>,
@@ -1756,6 +1756,7 @@ pub struct MenuBarAccount {
     pub tool: String,
     pub plan: Option<String>,
     pub read_at: Utc,
+    pub checking: bool,
     pub windows: Vec<MenuBarWindow>,
 }
 
