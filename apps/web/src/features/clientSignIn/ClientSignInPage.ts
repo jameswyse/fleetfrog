@@ -273,7 +273,7 @@ export const ClientSignInPage = Html.component({
                 .attr("id", "history-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
                 .children(
-                  "Includes prompts, tool results, usage, and your plan limits, credits and spending.",
+                  "Includes prompts, tool results, usage, and your plan limits, credits and spending. The client can also refresh your plan limits.",
                 ),
               h.label.class(`${choice} mt-2 font-medium`).children(
                 h.input
