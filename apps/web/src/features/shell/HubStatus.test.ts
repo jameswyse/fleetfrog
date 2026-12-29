@@ -1,6 +1,7 @@
 import { DateTime, Effect, Layer, Predicate, Queue, Stream, SubscriptionRef } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
@@ -49,7 +50,7 @@ const status = (shown: Partial<Fleet>) =>
 const button = (name: string) => HtmlLocator.role("button", { name });
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
 
-const nothing = "Connected";
+const alertsButton = button("Alerts");
 
 const failedUpdate = {
   _tag: "Failed",
@@ -103,7 +104,8 @@ test(
 
       yield* Effect.gen(function* () {
         const play = yield* status({ machines: [] });
-        yield* play.expect(button("Connecting…")).toExist();
+        yield* play.click(alertsButton);
+        yield* play.expect(Locator.text("Checking alerts…")).toExist();
 
         yield* SubscriptionRef.set(reported, [testAlert(1)]);
         yield* TestHost.settle;
@@ -111,7 +113,8 @@ test(
 
         yield* SubscriptionRef.set(reported, []);
         yield* TestHost.settle;
-        assert(play.root.query(button(nothing)));
+        yield* play.expect(alertsButton).toExist();
+        assert(play.root.query(Locator.text("Nothing needs attention.")));
       }).pipe(Effect.provide(reporting(reports)));
     }),
   ),
@@ -139,8 +142,8 @@ test(
         ],
       });
 
-      yield* play.click(button(nothing));
-      yield* play.expect(HtmlLocator.role("dialog", { name: nothing })).toExist();
+      yield* play.click(alertsButton);
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Alerts" })).toExist();
       assert.equal(play.root.query(HtmlLocator.role("listitem")), undefined);
     }).pipe(Effect.provide(quiet)),
   ),
@@ -155,7 +158,7 @@ test(
         machines: [named(1, "Waiting", outdated)],
       });
 
-      assert(play.root.query(button(nothing)));
+      assert(play.root.query(alertsButton));
     }).pipe(Effect.provide(quiet)),
   ),
 );
@@ -201,5 +204,103 @@ test(
         assert.equal(yield* Queue.size(sent), 0);
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const live = {
+  status: "Live",
+  stale: null,
+  fleet: { ...fleet, machines: [] },
+  admin: true,
+} as const;
+
+const offline = { ...live, status: "Reconnecting", stale: start } as const;
+const announcement = HtmlLocator.role("status");
+
+test(
+  "a brief drop changes neither the open menu nor the connection announcement",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* status({ machines: [] });
+      yield* play.click(alertsButton);
+      play.root.setProps(offline);
+      yield* TestHost.settle;
+      yield* TestClock.adjust("2 seconds");
+      yield* play.expect(link(/^All alerts/)).toExist();
+      yield* play.expect(alertsButton).toExist();
+      assert.equal(Locator.textOf(play.root.get(announcement)), "");
+      play.root.setProps(live);
+      yield* TestHost.settle;
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(Locator.textOf(play.root.get(announcement)), "");
+    }).pipe(Effect.provide(quiet)),
+  ),
+);
+
+test(
+  "losing the hub keeps the last alerts, announces the outage and restores the links on recovery",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* status({ machines: [] });
+      play.root.setProps(offline);
+      yield* TestHost.settle;
+      yield* TestClock.adjust("3 seconds");
+      yield* play.expect(announcement).toHaveText(/Lost connection to the hub.*out of date/u);
+      yield* play.click(button("Offline, 1 alert"));
+      const dialog = HtmlLocator.role("dialog");
+      yield* play
+        .expect(dialog)
+        .toHaveText(/Can't reach the hub. Reconnecting….*Disk nearly full/u);
+      yield* TestClock.adjust("56 seconds");
+      assert.notContains(Locator.textOf(play.root.get(dialog)), "Last updated");
+      yield* TestClock.adjust("4 seconds");
+      yield* play.expect(dialog).toHaveText(/Last updated 1 minute ago/u);
+      yield* play.expect(HtmlLocator.role("link")).toBeAbsent();
+      play.root.setProps(live);
+      yield* TestHost.settle;
+      assert.equal(Locator.textOf(play.root.get(announcement)), "Hub connection restored.");
+      yield* play.expect(button("1 alert")).toExist();
+      yield* play.expect(link(/^Disk nearly full/)).toExist();
+    }).pipe(Effect.provide(reporting(Stream.make([testAlert(1)])))),
+  ),
+);
+
+test(
+  "a non-admin gets the restart notice without an alerts menu",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const reader = { ...live, admin: false, fleet: null };
+      const play = yield* HtmlPlay.make(HubStatus, reader);
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("button")).toBeAbsent();
+      play.root.setProps({ ...reader, status: "Restarting" });
+      yield* TestHost.settle;
+      yield* TestClock.adjust("3 seconds");
+      yield* play.click(button("Restarting"));
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/hub is restarting/u);
+      yield* play.expect(HtmlLocator.role("list")).toBeAbsent();
+      play.root.setProps(reader);
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("button")).toBeAbsent();
+      assert.equal(Locator.textOf(play.root.get(announcement)), "Hub connection restored.");
+    }).pipe(Effect.provide(reporting(Stream.make([testAlert(1)])))),
+  ),
+);
+
+test(
+  "available updates keep their links without adding to the alert count",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* status({ machines: [], newerVersion: "1.2.0" });
+      const updates = button("Alerts, Update available");
+      assert.equal(Locator.textOf(play.root.get(updates)), "");
+      yield* play.click(updates);
+      yield* play.expect(link(/^How to update/)).toExist();
+      play.root.setProps({ ...offline, fleet: { ...live.fleet, newerVersion: "1.2.0" } });
+      yield* TestHost.settle;
+      yield* TestClock.adjust("3 seconds");
+      assert(play.root.query(Locator.text("Update available")));
+      yield* play.expect(link(/^How to update/)).toBeAbsent();
+    }).pipe(Effect.provide(quiet)),
   ),
 );

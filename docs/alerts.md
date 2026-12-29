@@ -2,6 +2,8 @@
 
 The hub checks your machines, integrations and backups even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose one to open the **Alerts** page, which lists active alerts and the past year's. Choose an alert there to open the place to fix it. Admins also see alerts in a Mac's [menu bar](fleet.md#see-fleetfrog-in-a-macs-menu-bar), which can notify them about new ones.
 
+The bell counts active alerts. An available update on its own gets a dot. If the dashboard loses its connection to the hub, open the bell to check when the readings and alerts last updated. The dashboard reconnects automatically.
+
 An alert ends by itself once its cause clears. To stop seeing one before then, choose **Dismiss** in its menu. That hides it from everyone, though it stays on the Alerts page, where you can restore it. If the cause clears and comes back, that starts a new alert.
 
 To stop an alert for good, choose **Turn off for this disk** in its menu, or for whatever it's about, or **Turn off everywhere**. Past alerts have the same menu. **Settings › Alerts** shows what's off, and lets you turn it on again.
