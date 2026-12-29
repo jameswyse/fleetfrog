@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Gpu, Pause } from "lucide";
+import { Pause } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -20,7 +20,7 @@ import { ChartedMetric, chartedMetrics } from "@fleetfrog/protocol/domain/prefer
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
-import { currentUsage, currentValues } from "./fleetView.ts";
+import { currentValues } from "./fleetView.ts";
 import { liveReadingOf, WatchedReadings, withLiveReading } from "./liveReadings.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
 import { notUpdating } from "./ReadingCell.ts";
@@ -28,13 +28,7 @@ import { formatTime, ReadingChart } from "./ReadingChart.ts";
 import { linePaints, networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
 import { readingFormat, type ReadingFormat } from "./readingScale.ts";
 import { defaultReadingRange, pointNear, readingSeries, valuesByLine } from "./readingSeries.ts";
-import {
-  describeReadingAmount,
-  formatLoad,
-  formatSpeed,
-  freeMemory,
-  percent,
-} from "./systemFormat.ts";
+import { describeReadingAmount, formatLoad, formatSpeed, freeMemory } from "./systemFormat.ts";
 
 import type { SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import type { MachineView } from "@fleetfrog/protocol/domain/preferences";
@@ -64,9 +58,13 @@ const peakLabels = {
   week: "Peak hourly average",
 } satisfies Record<ReadingRange, string>;
 
-function shownMetrics({ usage }: Machine) {
+function shownMetrics({ usage }: Machine, current: Machine, history: MachineHistory | null) {
   return chartedMetrics.filter(
     (metric) =>
+      (metric !== "gpu" ||
+        usage?.gpuUsedShare !== undefined ||
+        current.usage?.gpuUsedShare !== undefined ||
+        history?.readings.some(({ gpu }) => gpu !== null)) &&
       (metric !== "network" || usage?.networkSpeed !== undefined) &&
       (metric !== "temperature" || usage?.cpuCelsius !== undefined),
   );
@@ -96,14 +94,23 @@ function currentFigure(h: Html.H<Message>, format: ReadingFormat, values: Readon
   return format.metric === "network" ? networkFigures(h, values) : format.value(value);
 }
 
-function spokenFigure(stored: Machine, format: ReadingFormat, stopped: boolean) {
+function spokenFigure(
+  stored: Machine,
+  format: ReadingFormat,
+  stopped: boolean,
+  hasCurrent: boolean,
+) {
   const { metric } = format;
   const values = currentValues(stored, metric);
   const isShare = metric === "cpu" || metric === "memory";
   const amount = isShare ? describeReadingAmount(stored, metric) : null;
 
   return [
-    values.length === 0 ? "No reading" : format.describe(values),
+    values.length > 0
+      ? format.describe(values)
+      : metric === "gpu" && hasCurrent
+        ? "No saved reading"
+        : "No reading",
     ...(amount === null ? [] : [amount]),
     ...(stopped ? [notUpdating.toLowerCase()] : []),
   ].join(", ");
@@ -136,7 +143,9 @@ function metricButton(
             .attr("aria-hidden", "true")
             .class("min-w-0 truncate text-[0.8125rem] text-ink-muted tabular-nums")
             .children(stopped ? notUpdating : describeReadingAmount(machine, metric)),
-        h.span.class("sr-only").children(` ${spokenFigure(stored, format, stopped)}`),
+        h.span
+          .class("sr-only")
+          .children(` ${spokenFigure(stored, format, stopped, values.length > 0)}`),
         h.span
           .attr("aria-hidden", "true")
           .class(
@@ -149,7 +158,7 @@ function metricButton(
             currentFigure(h, format, values),
           ),
       ),
-      isShare &&
+      (isShare || metric === "gpu") &&
         Gauge(h, {
           share: values[0] ?? 0,
           problem: false,
@@ -275,6 +284,7 @@ function footnote(
       return free !== null && h.span.children(figure(h, free), " free");
     case "network":
       return networkLegend(h, shown.history, shown.cursor);
+    case "gpu":
     case "temperature":
       return null;
 
@@ -351,14 +361,13 @@ export const MachinePerformance = Html.component({
       const stopped = live?.stopped ?? false;
       const machine = withLiveReading(h.props.machine, live);
       const { range = defaultReadingRange } = route.search;
-      const metrics = shownMetrics(h.props.machine);
-      const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const result = h.queries.history;
       const history = loadedValue(result);
+      const metrics = shownMetrics(h.props.machine, machine, history);
+      const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const label = readingLabels[metric];
       const fahrenheit = loadedValue(h.queries.preferences)?.fahrenheit ?? false;
       const format = readingFormat(metric, { fahrenheit });
-      const gpu = currentUsage(machine)?.gpuUsedShare;
 
       return h.section
         .attr("aria-label", "Performance")
@@ -366,43 +375,22 @@ export const MachinePerformance = Html.component({
           "grid gap-x-7 gap-y-3 rounded-xl border border-line bg-surface p-2 sm:p-3.5 @min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]",
         )
         .children(
-          h.div.class("grid content-start gap-1").children(
-            h.div
-              .attrs({ role: "group", "aria-label": "Show in chart" })
-              .class("grid content-start gap-1 max-xs:grid-cols-1")
-              .children(
-                metrics.map((item) =>
-                  metricButton(
-                    h,
-                    { stored: h.props.machine, machine },
-                    {
-                      format: readingFormat(item, { fahrenheit }),
-                      chosen: item === metric,
-                      stopped,
-                    },
-                  ),
+          h.div
+            .attrs({ role: "group", "aria-label": "Show in chart" })
+            .class("grid content-start gap-1 max-xs:grid-cols-1")
+            .children(
+              metrics.map((item) =>
+                metricButton(
+                  h,
+                  { stored: h.props.machine, machine },
+                  {
+                    format: readingFormat(item, { fahrenheit }),
+                    chosen: item === metric,
+                    stopped,
+                  },
                 ),
               ),
-            gpu !== undefined &&
-              h.p
-                .class(
-                  "flex items-center gap-2.5 px-3 py-2.5 text-[0.9375rem] font-semibold max-xs:px-1.5",
-                )
-                .children(
-                  Icon(h, Gpu, "text-ink-muted"),
-                  "GPU use",
-                  h.span
-                    .class(
-                      "ms-auto flex items-center gap-1 tabular-nums " +
-                        (stopped ? "text-ink-muted" : ""),
-                    )
-                    .children(
-                      stopped && Icon(h, Pause, "size-3.5"),
-                      stopped && h.span.class("sr-only").children(notUpdating),
-                      percent.format(gpu),
-                    ),
-                ),
-          ),
+            ),
           h.div.class("flex min-w-0 flex-col gap-4 px-2 py-1.5 sm:ps-0 sm:pe-3").children(
             h.div
               .class(

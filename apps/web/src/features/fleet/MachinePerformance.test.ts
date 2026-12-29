@@ -77,7 +77,16 @@ test(
               ? Exit.die("no answer")
               : Exit.succeed({
                   until: minute(0),
-                  readings: [{ at: minute(0), cpu: null, memory, network: null, cpuCelsius: null }],
+                  readings: [
+                    {
+                      at: minute(0),
+                      cpu: null,
+                      memory,
+                      gpu: null,
+                      network: null,
+                      cpuCelsius: null,
+                    },
+                  ],
                 }),
         });
         yield* TestHost.settle;
@@ -178,20 +187,20 @@ const openPanel = Effect.fnUntraced(function* (
 });
 
 test(
-  "network speed and temperature show only on a machine that reports them",
+  "GPU, network speed and temperature show only on a machine that reports them",
   testEffect(() =>
     Effect.gen(function* () {
-      const rows = HtmlLocator.role("button", { name: /^(?:CPU|Memory|Network)/ });
+      const rows = HtmlLocator.role("button", { name: /^(?:CPU|Memory|GPU|Network)/ });
       const { play: full } = yield* openPanel(reportsEverything, {}, []);
 
       assert.deepEqual(full.root.all(rows).map(Locator.textOf), [
         "CPU 42%42%",
         "Memory No reading–",
+        "GPU 32%32%",
         "Network 2.4 MB/s received, 48 KB/s sent2.4 MB/s48 KB/s",
         "CPU temperature 52°C52°C",
       ]);
 
-      assert.contains(Locator.textOf(full.root.get(HtmlLocator.role("region"))), "GPU use32%");
       const { play: older } = yield* openPanel(measured(0), { metric: "temperature" }, []);
 
       assert.deepEqual(older.root.all(rows).map(Locator.textOf), [
@@ -210,7 +219,84 @@ test(
         [],
       );
 
-      assert(!Locator.textOf(offline.root.get(HtmlLocator.role("region"))).includes("GPU"));
+      yield* offline.expect(button("GPU No reading")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a saved GPU choice falls back to CPU on a 1.0 agent or any machine without GPU readings",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const agentVersion of ["1.0.0", "1.5.0"]) {
+        const { play } = yield* openPanel(
+          { ...measured(0), info: { ...machine.info, agentVersion } },
+          { metric: "gpu" },
+          [{ at: minute(-1), cpu: 0.5, memory: 0.25, gpu: null, network: null, cpuCelsius: null }],
+        );
+
+        assert.equal(play.root.query(button(/^GPU/)), undefined);
+        yield* play.expect(pressed(/^CPU/)).toExist();
+        yield* play.expect(Locator.text("Peak minute 50%")).toExist();
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "GPU history stays available between reports and live updates keep a stable spoken label",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, report } = yield* openPanel(measured(0), { metric: "gpu" }, [
+        { at: minute(-1), cpu: null, memory: null, gpu: 0.5, network: null, cpuCelsius: null },
+      ]);
+
+      yield* play.expect(pressed(/^GPU No reading/)).toExist();
+      yield* play.expect(Locator.text("Peak minute 50%")).toExist();
+      yield* report({
+        machineId: machine.id,
+        usage: { ...measured(0).usage, gpuUsedShare: 0 },
+        stopped: false,
+      });
+      yield* play.expect(pressed(/^GPU No saved reading/)).toExist();
+      yield* report({
+        machineId: machine.id,
+        usage: { ...measured(0).usage, gpuUsedShare: 0.75 },
+        stopped: false,
+      });
+      yield* play.expect(pressed(/^GPU No saved reading/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the GPU button charts stored readings, including zero, and skips missing samples",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPanel(
+        reportsEverything,
+        {},
+        [0, 0.25, null, null, 0.5, 0.75].map((gpu, index) => ({
+          at: minute(index - 6),
+          cpu: null,
+          memory: null,
+          gpu,
+          network: null,
+          cpuCelsius: null,
+        })),
+      );
+
+      yield* play.click(button("GPU 32%"));
+      yield* play.expect(pressed(/^GPU/)).toExist();
+      yield* play.expect(Locator.text("Peak minute 75%")).toExist();
+      const chart = HtmlLocator.role("img", { name: /lowest 0%.*latest 75%/ });
+      yield* play.expect(chart).toExist();
+
+      const line = play.root.get(
+        Locator.attr("stroke-linecap", "round").pipe(Locator.inside(chart)),
+      );
+
+      assert.equal(String(line.attrs?.d).match(/M/g)?.length, 2);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -222,7 +308,7 @@ test(
       const { play, preferences, report } = yield* openPanel(
         reportsEverything,
         { metric: "temperature" },
-        [{ at: minute(-1), cpu: null, memory: null, network: null, cpuCelsius: 50 }],
+        [{ at: minute(-1), cpu: null, memory: null, gpu: null, network: null, cpuCelsius: 50 }],
       );
 
       yield* report({
@@ -237,7 +323,7 @@ test(
       assert.contains(Locator.textOf(temperature()), "125°F140°F");
       assert.equal(HtmlLocator.nameOf(play.root.container, temperature()), "CPU temperature 125°F");
       const text = Locator.textOf(play.root.get(HtmlLocator.role("region")));
-      assert.contains(text, "GPU use0%");
+      assert.contains(text, "GPU 32%0%");
       assert.contains(text, "122°F");
       assert(!text.includes("°C"));
       yield* play.expect(HtmlLocator.role("img", { name: /lowest 122°F.*latest 122°F/ })).toExist();
@@ -253,6 +339,7 @@ test(
         at: minute(offset),
         cpu: null,
         memory: null,
+        gpu: null,
         network: { receivedBytesPerSecond: received, sentBytesPerSecond: sent },
         cpuCelsius: null,
       });
@@ -309,6 +396,7 @@ test(
           at: minute(-1),
           cpu: null,
           memory: null,
+          gpu: null,
           network: { receivedBytesPerSecond: 1_000_000, sentBytesPerSecond: 20_000 },
           cpuCelsius: null,
         },
