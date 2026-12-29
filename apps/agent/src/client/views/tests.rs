@@ -77,8 +77,44 @@ Greenhouse
     1 report · 1h ago
     no workaround yet
 
-See one project's problems in full with fleetfrog problems list Orchard
+See all statuses for one project with fleetfrog problems list Orchard
 "
+    );
+}
+
+#[test]
+fn problem_updates_show_the_writer_and_linked_session_in_order() {
+    let mut answer = problems();
+    answer["problems"][0]["updates"] = json!([
+        {"text": "Check the valve.", "author": null, "createdAt": "2026-06-10T01:00:00Z"},
+        {"text": "See kit 42.", "author": "abc", "createdAt": "2026-06-10T02:00:00Z", "source":{"session":"session-7"}}
+    ]);
+    answer["problems"][0]["updateCount"] = json!(2);
+    for input in [json!({}), json!({"project":"Orchard"})] {
+        let shown = at(80, "problems-list", &answer, input);
+        assert!(shown.contains("Owner"), "{shown}");
+        assert!(shown.contains("Client abc"), "{shown}");
+        assert!(shown.contains("session-7"), "{shown}");
+        assert!(shown.find("Check the valve.").unwrap() < shown.find("See kit 42.").unwrap());
+    }
+}
+
+#[test]
+fn problem_filters_show_closed_status_and_whether_more_updates_exist() {
+    let input = json!({"problem": "id"});
+    let mut answer = problems();
+    answer["problems"][0]["updates"] = json!([
+        {"text":"Check #41.", "author":null, "createdAt":"2026-06-10T02:00:00Z"}
+    ]);
+    answer["problems"][0]["updateCount"] = json!(3);
+    answer["problems"][0]["status"] = json!("fixed");
+    let shown = at(80, "problems-list", &answer, input.clone());
+    assert!(shown.contains("fixed problem"), "{shown}");
+    assert!(shown.contains("Latest of 3 updates"), "{shown}");
+    let empty = json!({"problems":[],"more":0});
+    assert_eq!(
+        at(80, "problems-list", &empty, input),
+        "No matching problems.\n"
     );
 }
 
@@ -1916,7 +1952,7 @@ fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
         "The pear press needs a warm start",
         "problem in Orchard · 3 reports",
         "Ask to delete it for good with fleetfrog actions run delete-record --target r-1",
-        "Deleting a problem deletes every report of it.",
+        "Deleting a problem deletes all its reports and updates.",
         "Nothing is deleted until you approve it.",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
@@ -1930,7 +1966,7 @@ fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
     );
     assert!(
         shown.ends_with(
-            "Ask to permanently delete the problem record The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes every report of it. Nothing is deleted until you approve it.\n"
+            "Ask to permanently delete the problem record The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes all its reports and updates. Nothing is deleted until you approve it.\n"
         ),
         "{shown}"
     );

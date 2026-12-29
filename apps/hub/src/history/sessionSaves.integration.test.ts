@@ -265,3 +265,47 @@ test(
     }),
   ),
 );
+
+test(
+  "a problem update links back to the problem from the writing session and disappears when deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, shown, upload, saves, editor, project: projectId } = yield* outcomes;
+
+      const report = yield* editor.client("ReportProblem", {
+        projectId,
+        commandId: randomUUID(),
+        title: "The slicer needs a spool",
+      });
+
+      const problem = report.recordId;
+      const text = "Test the spool sensor in #41.";
+
+      const receipt = yield* editor.client("PostProblemUpdate", {
+        projectId,
+        problem,
+        commandId: randomUUID(),
+        text,
+      });
+
+      const session = yield* upload([start, shown(-2, report), shown(-1, receipt)]);
+
+      assert.match(yield* saves(session), [
+        { kind: "problem", problem, source: { session, from: 1 } },
+        {
+          kind: "update",
+          record: receipt.recordId,
+          problem,
+          title: text,
+          source: { session, from: 2 },
+        },
+      ]);
+      yield* editor.client("DeleteProblemUpdate", {
+        projectId,
+        updateId: receipt.recordId,
+        version: 1,
+      });
+      assert.match(yield* saves(session), [{ kind: "problem", problem }]);
+    }),
+  ),
+);

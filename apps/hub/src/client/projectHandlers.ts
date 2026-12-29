@@ -23,6 +23,8 @@ import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import {
   changeProblemMerge,
+  changeProblemUpdate,
+  postProblemUpdate,
   closeProblem,
   countOpenProblems,
   readRankedProblems,
@@ -149,6 +151,9 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadRecords: (input) => readRecords(input),
       ConfirmRecord: (input) => manageRecord("confirm", input),
       DeleteRecord: (input) => manageRecord("delete", input),
+      PostProblemUpdate: (input) => postProblemUpdate(input),
+      EditProblemUpdate: (input) => changeProblemUpdate(input, input.text),
+      DeleteProblemUpdate: (input) => changeProblemUpdate(input, null),
       ReportProblem: (input) => reportProblem(input),
       MergeProblems: (input) => changeProblemMerge(input, "merge"),
       SeparateProblem: (input) => changeProblemMerge(input, "separate"),

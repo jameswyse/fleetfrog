@@ -254,6 +254,21 @@ test(
         problem: seed,
       });
 
+      const posted = yield* run(["problems", "update", seed, "Check #41", "--project", orchard]);
+      const { recordId: updateId } = yield* Schema.decodeUnknownEffect(RecordReceipt)(posted);
+      const options = ["--project", orchard, "--version"];
+      yield* run(["problems", "edit-update", updateId, "Check #42", ...options, "1"]);
+      assert.match(yield* run(["problems", orchard, "--problem", seed]), {
+        problems: [{ problemId: seed, reports: 3, updates: [{ text: "Check #42", version: 2 }] }],
+      });
+      yield* run(["problems", "delete-update", updateId, ...options, "2"]);
+      assert.match(yield* run(["problems", orchard, "--problem", seed]), {
+        problems: [{ problemId: seed, reports: 3, updates: [] }],
+      });
+
+      assert.match(yield* run(["problems", "--problem", guide]), {
+        problems: [{ projectId: pond, problemId: guide, status: "fixed" }],
+      });
       const everywhere = yield* run(["problems"]);
       assert.match(everywhere, {
         problems: [

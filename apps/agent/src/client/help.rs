@@ -213,6 +213,10 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("actions-list", "repositoryKeys") => "Comma-separated repo keys",
         ("actions-list", "outcomes") => "Comma-separated run outcomes",
         (_, "before" | "after") => "Continue from an earlier page",
+        ("problems-list", "problem") => "Show all updates for this problem",
+        ("problems-edit-update" | "problems-delete-update", "version") => {
+            "Current update version from problems --json"
+        }
         ("problems-list", "status") => "Show only problems with this status",
         ("problems-list", "search") => "Search project names, titles, descriptions and workarounds",
         ("problems-list", "sort") => "Order by report count or last report",
@@ -332,6 +336,9 @@ fn detail(page: &mut Page, command: &Command) {
         "projects-show" => "Leave out the project to use the one for this folder.",
         "repos-show" => "Leave out the repo to use the one in this folder.",
         "problems-report" => "Leave out --project to use the one for this folder.",
+        "problems-update" => {
+            "Only post what the next agent can act on. Never post progress logs. Use problems report for a repeat."
+        }
         "problems-fix" => "Give the problem's title or ID.",
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."

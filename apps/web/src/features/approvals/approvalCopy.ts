@@ -170,7 +170,16 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "DeleteRecord") {
     return findings.kind === "problem"
-      ? lostForGood(["The problem", plural(findings.reports, "report")], phase)
+      ? lostForGood(
+          [
+            "The problem",
+            plural(findings.reports, "report"),
+            ...(findings.updateTexts?.length
+              ? [plural(findings.updateTexts.length, "update")]
+              : []),
+          ],
+          phase,
+        )
       : `This ${findings.confirmed ? "confirmed " : ""}${findings.kind} ${verbs[phase].one} lost for good`;
   }
 

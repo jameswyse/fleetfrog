@@ -29,7 +29,7 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 Choose **Hide** to leave a repo out of your **Local work** and **Grid** lists and their counts. Its files, pins and groups stay where they are. Search and **Clean up** still find it, and other people and agents still see it. To bring it back, filter the grid by **Hidden** and choose **Unhide**.
 
-On a wide screen, **Summary** opens beside the grid if all the machines fit. Show or hide it to remember your choice in this browser.
+Choose **Summary** to check when each machine last scanned its repos and which copies need attention. On a wide screen, **Summary** opens beside the grid if all the machines fit. Show or hide it to remember your choice in this browser.
 
 Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one. **Home** jumps to the repo name and **End** to the last visible machine.
 
@@ -102,7 +102,7 @@ Finish or abort a paused Git operation before removing a worktree. If only that 
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
-To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View options** on a smaller screen.
+To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** in the toolbar or under **View options**.
 
 If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
 
