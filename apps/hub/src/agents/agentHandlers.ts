@@ -15,6 +15,7 @@ import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 import { readMenuBar } from "../limits/readMenuBar.ts";
 import { ContainerControls } from "../machines/containerControl.ts";
+import { ContainerLogs } from "../machines/containerLogs.ts";
 import { clearDisabledInventory, recordContainers } from "../machines/containers.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -35,6 +36,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const machines = yield* MachineStore;
     const checkouts = yield* CheckoutStore;
     const controls = yield* ContainerControls;
+    const logs = yield* ContainerLogs;
     const feed = yield* FleetFeed;
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
@@ -195,6 +197,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
             .advertise({ machineId: id, capabilities })
             .pipe(Effect.andThen(clearDisabledInventory(sql, id, capabilities)), rpcStorage),
         ),
+      ReportContainerLogs: ({ requestId, page }) =>
+        CurrentMachine.use(({ id }) => logs.answer({ machineId: id, requestId, value: page })),
       ReportContainerControl: ({ requestId, result }) =>
         CurrentMachine.use(({ id }) =>
           controls.answer({ machineId: id, requestId, value: result }),

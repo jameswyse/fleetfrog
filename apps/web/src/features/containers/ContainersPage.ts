@@ -36,6 +36,7 @@ import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
 import { ContainerControls } from "./ContainerControls.ts";
+import { ContainerLogs } from "./ContainerLogs.ts";
 import {
   Inventories,
   groupedResources,
@@ -183,16 +184,23 @@ function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
     ? h.p
         .class("text-ink-muted wrap-anywhere")
         .children(
-          "To control containers on ",
+          "To control containers and read logs on ",
           host.name,
           ", run ",
           h.code.class("select-all").children("fleetfrog agent allow container-control"),
           ".",
         )
-    : h.p.class("text-ink-muted").children("Update the agent to control containers.");
+    : h.p.class("text-ink-muted").children("Update the agent to control containers and read logs.");
 }
 
-function detail(h: H, host: Host, kind: ResourceKind, item: Resource, admin: boolean) {
+function detail(
+  h: H,
+  host: Host,
+  kind: ResourceKind,
+  item: Resource,
+  admin: boolean,
+  logsHref: string,
+) {
   const c = item.container;
   const created = c?.created ?? item.created;
 
@@ -224,6 +232,18 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource, admin: boo
     host.status !== "Ready" && hostNote(h, host, "detail"),
     state(h, host, item),
     c && admin && host.status === "Ready" && controls(h, host, c),
+    c &&
+      admin &&
+      host.readsLogs &&
+      h.div
+        .class("flex items-center gap-5 border-b border-line")
+        .children(
+          h.span
+            .class("border-b-2 border-accent py-2 font-semibold text-accent-text")
+            .attr("aria-current", "page")
+            .children("Details"),
+          h.a.class("py-2 hover:underline").attr("href", logsHref).children("Logs"),
+        ),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
       .children(
@@ -433,6 +453,21 @@ export const ContainersPage = Html.component({
 
       const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus, "list") : null;
 
+      const logs = kind === "containers" && h.props.admin ? h.props.route.search.logs : undefined;
+      const full = logs === "full";
+
+      const logsHref = (mode: "panel" | "full", id = item) =>
+        href({ search: { ...base, kind, ...(on && { on }), ...(id && { item: id }), logs: mode } });
+
+      const viewing = logs && item && selected && selected.readsLogs;
+
+      const sidePanel = () =>
+        item
+          ? current && selected
+            ? detail(h, selected, kind, current, h.props.admin, logsHref("panel"))
+            : h.p.class("p-4").children("No longer listed.")
+          : summary(h, hosts, kind);
+
       let remaining = limit;
 
       return h.div
@@ -440,7 +475,10 @@ export const ContainersPage = Html.component({
         .onMount(focusSelection({ item: item ?? null }))
         .children(
           h.div
-            .class("min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-6", panel && "max-lg:hidden")
+            .class(
+              "min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-6",
+              full ? "hidden" : panel && "max-lg:hidden",
+            )
             .children(
               h.h1.class("sr-only").children("Containers"),
               h.div.class("flex flex-wrap items-center gap-2").children(
@@ -657,6 +695,8 @@ export const ContainersPage = Html.component({
             .class(
               "min-w-0 max-lg:min-h-[calc(100dvh-var(--app-header-height))] border-line bg-surface lg:sticky lg:top-(--app-header-height) lg:h-[calc(100dvh-var(--app-header-height))] lg:w-1/3 lg:min-w-84 lg:overflow-auto lg:border-s",
               !panel && "max-lg:hidden",
+              viewing && "flex h-[calc(100dvh-var(--app-header-height))] flex-col",
+              full && "lg:!w-full lg:!border-s-0",
             )
             .children(
               h.div
@@ -678,11 +718,40 @@ export const ContainersPage = Html.component({
                       })
                       .children(Icon(h, X)),
                 ),
-              item
-                ? current && selected
-                  ? detail(h, selected, kind, current, h.props.admin)
-                  : h.p.class("p-4").children("No longer listed.")
-                : summary(h, hosts, kind),
+              viewing && item
+                ? h.div.class("flex min-h-0 flex-1 flex-col gap-2 p-4 pb-1").children(
+                    h.h2
+                      .class("flex items-center gap-2 text-lg font-semibold wrap-anywhere")
+                      .children(Icon(h, Box), current?.name ?? "Container logs"),
+                    h.div
+                      .class("flex flex-wrap items-center gap-2 text-ink-muted")
+                      .children(selected.name, current && state(h, selected, current)),
+                    !full &&
+                      current?.container &&
+                      selected.status === "Ready" &&
+                      h.div
+                        .class("[@media(max-height:620px)]:hidden")
+                        .children(controls(h, selected, current.container)),
+                    ContainerLogs(h, {
+                      key: JSON.stringify([selected.id, item]),
+                      props: {
+                        machine: selected.id,
+                        container: item,
+                        name: current?.name ?? "",
+                        available: Boolean(current),
+                        full,
+                        details: href({ search: { ...base, kind, on: selected.id, item } }),
+                        expand: logsHref(full ? "panel" : "full"),
+                        replacements: current
+                          ? []
+                          : (selected.inventory?.containers ?? []).map((c) => ({
+                              name: c.name,
+                              href: logsHref(logs, c.id),
+                            })),
+                      },
+                    }),
+                  )
+                : sidePanel(),
             ),
         );
     },

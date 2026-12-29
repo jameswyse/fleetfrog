@@ -16,6 +16,7 @@ use crate::process::run_tool;
 use crate::protocol::{AgentRequest, Tier};
 
 pub mod control;
+pub mod logs;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
 const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
@@ -297,6 +298,13 @@ pub async fn socket() -> Result<String, Reading> {
 }
 
 async fn request(socket: &str, method: &str, path: &str) -> Result<crate::http::Response, Reading> {
+    let stream = open(socket, method, path).await?;
+    crate::http::read_response(stream)
+        .await
+        .map_err(|_| Reading::Unavailable)
+}
+
+async fn open(socket: &str, method: &str, path: &str) -> Result<BufReader<UnixStream>, Reading> {
     let mut stream = UnixStream::connect(socket).await.map_err(|e| {
         if e.kind() == ErrorKind::PermissionDenied {
             Reading::Denied
@@ -311,9 +319,7 @@ async fn request(socket: &str, method: &str, path: &str) -> Result<crate::http::
         )
         .await
         .map_err(|_| Reading::Unavailable)?;
-    crate::http::read_response(BufReader::new(stream))
-        .await
-        .map_err(|_| Reading::Unavailable)
+    Ok(BufReader::new(stream))
 }
 
 async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result<T, Reading> {

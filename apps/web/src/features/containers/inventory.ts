@@ -100,6 +100,9 @@ export function machineInventory(
       status === "Ready" &&
       capabilities?.controlsContainers === true &&
       capabilities.allowedTiers.includes("container-control"),
+    readsLogs:
+      capabilities?.readsContainerLogs === true &&
+      capabilities.allowedTiers.includes("container-control"),
     supportsControl: capabilities?.controlsContainers === true,
     allowed:
       status === "Offline"

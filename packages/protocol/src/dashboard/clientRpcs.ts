@@ -9,6 +9,7 @@ import {
 } from "../domain/activityReport.ts";
 import { ActiveAlert, PastAlerts, PastAlertsQuery } from "../domain/alert.ts";
 import { ContainerControl, ContainerOutcome } from "../domain/containerControl.ts";
+import { LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerPage, ContainerQuery } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import {
@@ -279,6 +280,7 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
+  Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
   Rpc.make("ControlDocker", { payload: ContainerControl.fields, success: ContainerOutcome }),
   Rpc.make("ReadContainers", { payload: ContainerQuery.fields, success: ContainerPage }),
   Rpc.make("ReadMachines", {

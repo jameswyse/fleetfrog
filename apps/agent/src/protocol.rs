@@ -376,6 +376,7 @@ pub struct AgentCapabilities {
     pub reports_live_usage: bool,
     pub reports_containers: bool,
     pub controls_containers: bool,
+    pub reads_container_logs: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
@@ -1166,6 +1167,13 @@ pub enum HubCommand {
     CancelAction {
         run_id: String,
     },
+    ReadContainerLogs {
+        request_id: String,
+        window: crate::containers::logs::Window,
+    },
+    CancelContainerLogs {
+        request_id: String,
+    },
     ControlContainers {
         request_id: String,
         change: crate::containers::control::Change,
@@ -1687,6 +1695,10 @@ pub enum AgentRequest {
         ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
+    },
+    ReportContainerLogs {
+        request_id: String,
+        page: crate::containers::logs::Page,
     },
     ReportContainerControl {
         request_id: String,

@@ -124,7 +124,13 @@ export class ContainerControlFailed extends Schema.TaggedError<
   problem: Schema.String,
 }) {}
 
+export class ContainerLogsFailed extends Schema.TaggedError<
+  ContainerLogsFailed,
+  { readonly brand: unique symbol }
+>()("ContainerLogsFailed", { problem: Schema.String }) {}
+
 export type ClientFailure =
+  | ContainerLogsFailed
   | ContainerControlFailed
   | Invalid
   | ActionChanged
@@ -244,6 +250,10 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     );
 
     return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
+
+  if (reason._tag === "ContainerLogsFailed") {
+    return { reason: reason._tag, message: reason.problem };
   }
 
   if (reason._tag === "ContainerControlFailed") {

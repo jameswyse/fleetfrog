@@ -7,6 +7,7 @@ import {
   FiberMap,
   Latch,
   PubSub,
+  Redacted,
   Schedule,
   Schema,
   Semaphore,
@@ -91,12 +92,14 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   let statusSeconds = 30;
   const liveUsageSeconds = yield* SubscriptionRef.make<number | null>(null);
 
-  let reading = demoContainers(machine.spec.key, yield* DateTime.now);
+  const started = yield* DateTime.now;
+  let reading = demoContainers(machine.spec.key, started);
 
   const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
     ...capabilities,
     reportsContainers: true,
     controlsContainers: true,
+    readsContainerLogs: true,
     ...(machine.spec.key !== "dns-backup" && {
       allowedTiers: [...capabilities.allowedTiers, "containers", "container-control"],
     }),
@@ -213,6 +216,58 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       RunCleanup: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
+      CancelContainerLogs: () => Effect.void,
+      ReadContainerLogs: ({ requestId, window }) =>
+        Effect.gen(function* () {
+          const target =
+            reading._tag === "Ready"
+              ? reading.inventory.containers.find((c) => c.id === window.container)
+              : undefined;
+
+          const running = target?.state === "running";
+          const now = DateTime.toEpochMillis(yield* DateTime.now);
+
+          const end = Math.floor(
+            Math.min(
+              window.until ? Date.parse(window.until) - 1 : now,
+              running ? now : DateTime.toEpochMillis(started) - 3600000,
+            ) / 1000,
+          );
+
+          const entries = Array.from({ length: window.lines }, (_, i) => end - window.lines + 1 + i)
+            .filter(
+              (second) => target && (!window.since || second * 1000 > Date.parse(window.since)),
+            )
+            .map((second) => {
+              const stderr = second % 9 === 0;
+
+              const text = stderr
+                ? "Retrying connection to cache in 2s"
+                : ([
+                    "GET /api/health 200 3ms",
+                    "GET /api/projects 200 18ms",
+                    "Saved 24 records",
+                    "Finished syncing projects",
+                    "GET /api/users 200 8ms",
+                    "Connected to cache",
+                    "GET /api/health 200 2ms",
+                  ][second % 7] ?? "Ready");
+
+              return { at: new Date(second * 1000).toISOString(), stderr, text };
+            });
+
+          yield* send(
+            client.ReportContainerLogs({
+              requestId,
+              page: {
+                entries: Redacted.make(entries),
+                running,
+                limited: false,
+                problem: target ? null : "Missing",
+              },
+            }),
+          );
+        }),
       ControlContainers: ({ requestId, change }) =>
         Effect.gen(function* () {
           const changed: string[] = [];

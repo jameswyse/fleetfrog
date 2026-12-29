@@ -136,6 +136,7 @@ const capabilities = {
   reportsLiveUsage: true,
   reportsContainers: true,
   controlsContainers: true,
+  readsContainerLogs: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksGitState: true,
@@ -238,6 +239,15 @@ const stream = [
     guard: { repositoryKey: "remote:git.example.invalid/fixture/repo", branch: null, commit: null },
   }),
   tag("CancelAction", { runId }),
+  tag("ReadContainerLogs", {
+    requestId,
+    window: { container: "c", lines: 500, since: null, until: null },
+  }),
+  tag("ReadContainerLogs", {
+    requestId,
+    window: { container: "c", lines: 500, since: at, until: at },
+  }),
+  tag("CancelContainerLogs", { requestId }),
   ...["start", "stop", "restart"].map((action, i) =>
     tag("ControlContainers", {
       requestId,
@@ -740,6 +750,21 @@ export const wireMessages = {
         sampledAt: at,
       },
     },
+  ]),
+  ReportContainerLogs: rpc([
+    {
+      requestId,
+      page: {
+        entries: [{ at, stderr: false, text: "hello" }],
+        limited: false,
+        running: true,
+        problem: null,
+      },
+    },
+    ...["Denied", "Missing", "Unavailable", "Busy", "Timeout", "Invalid"].map((problem) => ({
+      requestId,
+      page: { entries: [], limited: false, running: false, problem },
+    })),
   ]),
   ReportContainerControl: rpc([
     { requestId, result: { changed: ["web"], problem: null } },

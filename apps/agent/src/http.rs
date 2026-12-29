@@ -25,6 +25,7 @@ tokio::task_local! {
 }
 const MAXIMUM_HEAD: usize = 64 * 1024;
 /// Well above any release asset, so a runaway response can't use up the machine's memory.
+pub const RESPONSE_TOO_LARGE: &str = "The response is too large";
 const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
 /// GitHub sends a release download through one redirect, to its storage host.
 const MAXIMUM_REDIRECTS: usize = 5;
@@ -303,7 +304,7 @@ async fn read_exactly(
     limit: &mut u64,
 ) -> Result<(), String> {
     if length > *limit {
-        return Err("The response is too large".into());
+        return Err(RESPONSE_TOO_LARGE.into());
     }
     *limit -= length;
     while length > 0 {
@@ -379,7 +380,7 @@ async fn copy_body(
         }
 
         if available.len() as u64 > limit {
-            return Err("The response is too large".into());
+            return Err(RESPONSE_TOO_LARGE.into());
         }
 
         let taken = available.len();
@@ -404,9 +405,17 @@ pub async fn request(
     read_response(reader).await
 }
 
-pub async fn read_response(mut reader: impl AsyncBufRead + Unpin) -> Result<Response, String> {
+pub async fn read_response(reader: impl AsyncBufRead + Unpin) -> Result<Response, String> {
+    read_limited_response(reader, MAXIMUM_BODY).await
+}
+
+pub async fn read_limited_response(
+    mut reader: impl AsyncBufRead + Unpin,
+    limit: usize,
+) -> Result<Response, String> {
     let head = read_head(&mut reader).await?;
-    let body = read_body(&mut reader, &head).await?;
+    let mut body = Vec::new();
+    copy_body(&mut reader, &head, &mut body, limit as u64).await?;
 
     Ok(Response {
         session: head.header("mcp-session-id").map(str::to_owned),

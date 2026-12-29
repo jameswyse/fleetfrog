@@ -16,7 +16,11 @@ export function makeAgentQueries<Answer>(options: {
   >();
 
   return {
-    ask: (machineId: MachineId, send: (requestId: string) => Effect.Effect<string | null>) =>
+    ask: (
+      machineId: MachineId,
+      send: (requestId: string) => Effect.Effect<string | null>,
+      cancel?: (requestId: string) => Effect.Effect<unknown>,
+    ) =>
       Effect.gen(function* () {
         const requestId = randomUUID();
         const answer = yield* Deferred.make<Answer>();
@@ -41,7 +45,11 @@ export function makeAgentQueries<Answer>(options: {
                   }),
                 ),
           ),
-          Effect.ensuring(Effect.sync(() => pending.delete(requestId))),
+          Effect.ensuring(
+            Effect.suspend(() =>
+              pending.delete(requestId) && cancel ? cancel(requestId) : Effect.void,
+            ),
+          ),
         );
       }),
     answer: (answer: {

@@ -201,6 +201,7 @@ export const AppRoute = Route.union({
       kind: Schema.optionalKey(ResourceKind),
       on: Schema.optionalKey(MachineId),
       item: Schema.optionalKey(Schema.String),
+      logs: Schema.optionalKey(Schema.Literals(["panel", "full"])),
       summary: Schema.optionalKey(Schema.Literal(true)),
     },
   }),

@@ -5447,3 +5447,65 @@ async fn zcode_counts_cached_input_once_when_a_request_has_no_message() {
         .collect::<Vec<_>>();
     assert_eq!(counts, [(70, 7), (100, 8), (0, 0)]);
 }
+
+#[tokio::test]
+async fn uploaded_sessions_remove_secrets_from_cli_and_mcp_container_logs() {
+    let mut world = World::new().await;
+    let entries = [
+        "KEY=orchard_sample_27",
+        "KEY=\"orchard_sample_31\"",
+        "KEY=abc123.orchard_sample_32",
+        "KEY=hunter2",
+        "SIGNING_KEY=orchard_sample_33",
+        "API_KEY=orchard_sample_28",
+        "Authorization: Bearer orchard_sample_29",
+        "https://user:orchard_sample_30@example.test/path",
+    ]
+    .map(|text| json!({"at":"2026-01-01T00:00:00.000000001Z","stderr":false,"text":text}));
+    let reply = json!({"entries":entries,"running":true,"limited":false,"problem":null});
+    let mcp = json!({"isError":false,"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply});
+    for (id, tool, arguments, output) in [
+        (
+            ONE,
+            "exec_command",
+            json!({"cmd":"fleetfrog containers logs --machine studio --container web --json"}),
+            reply,
+        ),
+        (
+            TWO,
+            "mcp__fleetfrog__containers-logs",
+            json!({"machine":"studio","container":"web"}),
+            mcp,
+        ),
+    ] {
+        let log = codex(id)
+            .lines()
+            .map(|line| {
+                let mut row: Value = serde_json::from_str(line).unwrap();
+                let payload = &mut row["payload"];
+                match payload["type"].as_str() {
+                    Some("function_call") => {
+                        payload["name"] = json!(tool);
+                        payload["arguments"] = json!(arguments.to_string());
+                    }
+                    Some("function_call_output") => payload["output"] = json!(output.to_string()),
+                    _ => {}
+                }
+                format!("{row}\n")
+            })
+            .collect::<String>();
+        world.write(&format!(".codex/sessions/{}", codex_name(id)), log, 1);
+    }
+    world.start();
+    let keys = [key("codex", ONE, None), key("codex", TWO, None)];
+    world.until_collected(&keys).await;
+    for key in keys {
+        let stored = world.stored(&key);
+        assert!(stored.text.contains("example.test/path"));
+        assert!(!stored.text.contains("orchard_sample_"));
+        assert!(!stored.text.contains("hunter2"));
+        assert!(stored.text.contains("KEY=[redacted]"));
+        assert!(stored.text.contains("Bearer [redacted]"));
+        assert!(stored.text.contains("user:[redacted]@example.test"));
+    }
+}

@@ -226,7 +226,7 @@ function describeClientChange({
   if (containerControlAccess !== undefined) {
     changes.push((client) =>
       containerControlAccess
-        ? `Allowed ${client} to control containers`
+        ? `Allowed ${client} to control containers and read logs`
         : `Stopped ${client} from controlling containers`,
     );
   }
@@ -278,6 +278,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     CancellationRequested: ({ runId }) =>
       runId ? "Asked to cancel a run" : "Asked to cancel the rest of a batch",
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
+    ContainerLogsOpened: ({ machineName, container }) =>
+      "Opened logs for " + container + " on " + machineName,
     ContainerControlRequested: ({ machineName, action, target }) =>
       `Requested to ${action} ${target} on ${machineName}`,
     MachineRemoved: ({ machineName }) => `Removed ${machineName}`,

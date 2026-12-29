@@ -250,7 +250,11 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "startedBy") => "Only sessions this one started",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
-        ("containers-control", "container") => "Full container ID from containers list",
+        ("containers-logs", "lines") => "Number of recent lines, from 1 to 500",
+        ("containers-logs", "since") => "Show lines after this ISO 8601 timestamp",
+        ("containers-control" | "containers-logs", "container") => {
+            "Full container ID from containers list"
+        }
         ("containers-control", "action") => "Action to run",
         ("containers-list" | "containers-control", "composeProject") => "Compose project name",
         ("containers-list", "status") => "Container state, unhealthy, used or unused",
