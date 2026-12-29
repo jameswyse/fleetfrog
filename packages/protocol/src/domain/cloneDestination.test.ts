@@ -42,6 +42,7 @@ function machine(options: {
     lastStatusAt: null,
     pairedAt: now,
     usage: null,
+    includeInFleetStats: true,
     diskFigure: { _tag: "AllDisks" },
     archiveFolder: null,
     archiveFolderStatus: null,

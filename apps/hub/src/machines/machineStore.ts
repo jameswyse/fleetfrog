@@ -49,6 +49,7 @@ const MachineRow = Schema.Struct({
   info_json: JsonColumn(MachineInfo),
   custom_name: Schema.NullOr(Schema.String),
   ssh_name: Schema.NullOr(SshName),
+  include_in_fleet_stats: Schema.Boolean,
   custom_icon_json: Schema.NullOr(JsonColumn(MachineIcon)),
   group_id: Schema.NullOr(MachineGroupId),
   discovery_roots_json: JsonColumn(Schema.Array(Schema.String)),
@@ -77,6 +78,7 @@ export interface MachineRecord {
   readonly info: MachineInfo;
   readonly customName: string | null;
   readonly sshName: string | null;
+  readonly includeInFleetStats: boolean;
   readonly customIcon: MachineIcon | null;
   readonly groupId: MachineGroupId | null;
   readonly purpose: MachinePurpose | null;
@@ -245,6 +247,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly sshName: string | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setFleetStats: (update: {
+      readonly machineId: MachineId;
+      readonly includeInFleetStats: boolean;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly setLinks: (update: {
       readonly machineId: MachineId;
       readonly links: MachineLinks;
@@ -308,6 +314,7 @@ export class MachineStore extends Context.Service<
               info: row.info_json,
               customName: row.custom_name,
               sshName: row.ssh_name,
+              includeInFleetStats: row.include_in_fleet_stats,
               customIcon: row.custom_icon_json,
               groupId: row.group_id,
               purpose: row.purpose,
@@ -549,6 +556,13 @@ export class MachineStore extends Context.Service<
             machineId,
             sql`update machines set ssh_name = ${sshName} where id = ${machineId} returning id`,
           ),
+        ),
+        setFleetStats: Effect.fn("MachineStore.setFleetStats")(
+          ({ machineId, includeInFleetStats }) =>
+            updateOne(
+              machineId,
+              sql`update machines set include_in_fleet_stats = ${includeInFleetStats} where id = ${machineId} returning id`,
+            ),
         ),
         setLinks: Effect.fn("MachineStore.setLinks")(({ machineId, links }) =>
           updateOne(

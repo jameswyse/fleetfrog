@@ -175,6 +175,64 @@ const withFleet = <A, E, R>(
   }).pipe(Effect.provide(TestHost.layer()));
 
 test(
+  "the Stats button and View options save the same preference",
+  testEffect(() =>
+    withFleet(({ play, preferences: { saves } }) =>
+      Effect.gen(function* () {
+        const stats = button("Stats");
+        const panel = Locator.text("CPU cores");
+        yield* play.expect(panel).toBeAbsent();
+        yield* play.expect(stats).toHaveAttribute("aria-expanded", "false");
+        yield* play.click(stats);
+        assert.deepEqual(yield* Queue.take(saves), { fleet: { showStats: true } });
+        yield* play.expect(stats).toBeFocused();
+        yield* play.expect(stats).toHaveAttribute("aria-expanded", "true");
+        yield* play.expect(panel).toExist();
+        yield* play.click(button("View options"));
+        const toggle = HtmlLocator.role("switch", { name: "Show fleet stats" });
+        yield* play.expect(toggle).toHaveAttribute("aria-checked", "true");
+        yield* play.click(toggle);
+        yield* play.click(button("Apply"));
+        assert.deepEqual(yield* Queue.take(saves), { fleet: { showStats: false } });
+        yield* play.expect(panel).toBeAbsent();
+      }),
+    ),
+  ),
+);
+
+test(
+  "returning from a machine keeps the totals without replaying the pond entrance",
+  testEffect(() =>
+    withFleet(({ play, history, router }) =>
+      Effect.gen(function* () {
+        const entrance = Locator.className("pond-entrance");
+        yield* play.click(button("Stats"));
+        assert(play.root.query(entrance));
+        yield* router.navigate(AppRoute.Machine.href({ params: { machineId: machine.id } }));
+        yield* TestHost.settle;
+        history.go(-1);
+        yield* TestHost.settle;
+        assert(!play.root.query(entrance));
+        yield* play.expect(Locator.text("CPU cores")).toExist();
+      }),
+    ),
+  ),
+);
+
+test(
+  "reports missing from all three figures leave the included machine count intact",
+  testEffect(() =>
+    withFleet(({ play }) =>
+      Effect.gen(function* () {
+        yield* play.click(button("Stats"));
+        yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+        assert.equal(play.root.all(Locator.text("0 of 2", { exact: true })).length, 3);
+      }),
+    ),
+  ),
+);
+
+test(
   "changing row height saves only that preference and leaves focus on the chosen button",
   testEffect(() =>
     withFleet(({ play, preferences: { saves } }) =>
