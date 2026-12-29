@@ -4,9 +4,47 @@ import path from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+import { startDemoHub } from "../../tools/demo/demoHub.ts";
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
 import { actionResult, fleetSnapshot } from "./testFleet.ts";
+
+test("[deterministic] phone Clean up keeps the step and review visible at 200% text", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  const checkStep = async (name: string) => {
+    await expect(screen.getByRole("heading", { name: "Clean up · " + name })).toBeFocused();
+    expect(
+      await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"),
+    ).toBe(0);
+  };
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.goto(hub.url + "/repos/clean-up");
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await checkStep("Measure Step 1 of 3");
+    await screen.getByRole("checkbox", { name: /^MacBook Pro/ }).check();
+    await screen.getByRole("button", { name: "Measure 1 machine" }).click();
+    await checkStep("Choose Step 2 of 3");
+    await screen.getByRole("button", { name: /Select .* finished worktrees/ }).click();
+    await screen.getByRole("searchbox", { name: "Search repos and folders" }).click();
+    const review = screen.getByRole("button", { name: /Review .* folders/ });
+    await expect(review).toBeInViewport({ ratio: 1 });
+    await review.click();
+    await checkStep("Review Step 3 of 3");
+    await expect(screen.getByText(/Deletes .* worktrees permanently/)).toBeVisible();
+    await expect(screen.getByText("/Users/kit/Projects/fleetfrog-sticky-header")).toBeVisible();
+    await screen.getByRole("button", { name: "Back", exact: true }).click();
+    await screen.getByRole("button", { name: "Back to Measure" }).click();
+    await checkStep("Measure Step 1 of 3");
+  } finally {
+    await hub.close();
+  }
+});
 
 test("[deterministic] clean up worktrees created after the daily disk measurement", async ({
   app,

@@ -13,6 +13,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { fileSize } from "../folderSize.ts";
 import { Completed } from "./selection.ts";
+import { stepLabel } from "./stepCount.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -178,7 +179,11 @@ export function pickMachines<M>(
     h.div
       .class("space-y-1")
       .children(
-        h.h2.class("text-xl font-semibold").children("Measure repo folders"),
+        h.h2
+          .class(
+            "text-xl font-semibold max-md:flex max-md:flex-wrap max-md:items-center max-md:justify-between max-md:gap-x-2",
+          )
+          .children("Measure repo folders", stepLabel(h, 1)),
         h.p
           .class("text-sm text-ink-muted")
           .children(
@@ -205,7 +210,7 @@ export function pickMachines<M>(
           return h.label
             .key(machine.id)
             .class(
-              "flex items-center gap-3 px-4 py-4 text-sm",
+              "flex items-center gap-3 px-4 py-4 text-sm max-xs:gap-1 max-xs:px-1.5 max-xs:wrap-anywhere",
               !reason && "cursor-pointer hover:bg-fill-hover",
             )
             .children(

@@ -1,7 +1,7 @@
 import { Predicate, Schema, Stream } from "effect";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Check } from "lucide";
+import { ArrowLeft, Check } from "lucide";
 
 import { AppRoute, CopyAge, CopySort, CopyState } from "#/app/routes.ts";
 import { currentSnapshot, currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -34,6 +34,7 @@ import {
 } from "./measureCopies.ts";
 import { FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
 import { Choice, Completed, choice } from "./selection.ts";
+import { stepCount, stepLabel } from "./stepCount.ts";
 
 const Message = UiSchema.TaggedEnum({
   Archiving: { open: Schema.Boolean },
@@ -291,9 +292,15 @@ export const CleanUpPage = Html.component({
 
       const names = ["Measure", "Choose", "Review"];
 
+      const backToMeasure = () =>
+        h.button
+          .attrs({ type: "button", "aria-label": "Back to Measure" })
+          .class("inline-flex min-h-11 items-center gap-1.5 text-accent-text hover:text-ink")
+          .on("click", Message.Back());
+
       const steps = h.ol
         .attr("aria-label", "Clean up")
-        .class("flex items-center gap-2 py-2 text-sm sm:gap-4")
+        .class("flex items-center gap-4 py-2 text-sm max-md:hidden")
         .children(
           names.map((name, index) => {
             const active = step === index + 1;
@@ -322,27 +329,29 @@ export const CleanUpPage = Html.component({
               )
               .children(
                 step === 2 && index === 0
-                  ? h.button
-                      .attrs({ type: "button", "aria-label": "Back to Measure" })
-                      .class(
-                        "inline-flex min-h-11 items-center gap-1.5 text-accent-text hover:text-ink",
-                      )
-                      .on("click", () => Message.Back())
-                      .children(number, h.span.class("underline underline-offset-4").children(name))
+                  ? backToMeasure().children(
+                      number,
+                      h.span.class("underline underline-offset-4").children(name),
+                    )
                   : [number, name],
               );
           }),
         );
 
-      const page = h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-6 sm:px-6");
+      const page = h.div.class(
+        "group/cleanup flex min-w-0 flex-col gap-3 px-4 pt-3 pb-6 sm:px-6 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11 max-md:[&_input[type=search]]:scroll-mb-40",
+      );
 
       const heading = h.h1
         .ref(headingRef)
         .attrs({ tabindex: "-1", autofocus: "" })
         .class("sr-only scroll-mt-24")
-        .children("Clean up · ", names[step - 1]);
+        .children("Clean up · ", names[step - 1], " ", stepCount(step));
 
-      const navigation = repositoryViews(h, "clean-up", { admin: true });
+      const navigation = repositoryViews(h, "clean-up", { admin: true }).class(
+        "max-md:w-full max-md:[&_a]:min-h-[44px] max-md:[&_a]:min-w-[44px] max-md:[&_a]:flex-auto max-md:[&_a]:justify-center max-md:[&_a]:px-0.5",
+        "max-xs:grid max-xs:grid-cols-2 max-xs:text-center max-xs:wrap-anywhere max-xs:[&_a]:whitespace-normal",
+      );
 
       if (!scans.length) {
         return page.children(
@@ -468,31 +477,48 @@ export const CleanUpPage = Html.component({
         heading,
         navigation,
         steps,
-        h.div
-          .class("flex flex-wrap items-center justify-between gap-3")
-          .children(
-            h.div
-              .class("flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm")
-              .children(
-                h.h2.class("text-xl font-semibold").children("Choose folders"),
-                summariseMachines
-                  ? h.details.children(
-                      h.summary
-                        .class("cursor-pointer py-2 text-ink-muted underline underline-offset-4")
-                        .children(
-                          plural(copies.length, "folder"),
-                          " on ",
-                          plural(scans.length, "machine"),
-                        ),
-                      statuses,
-                    )
-                  : h.div.class("flex flex-wrap items-center gap-x-4").children(statuses),
-              ),
-            h.div
-              .attrs({ role: "group", "aria-label": "What to clear" })
-              .class("flex items-center rounded-lg bg-fill-hover p-1 max-md:w-full max-md:*:grow")
-              .children(mode(false, "Remove folders"), mode(true, "Clear build files")),
-          ),
+        h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+          h.div
+            .class(
+              "flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm max-md:w-full max-md:items-start max-md:justify-between max-md:gap-x-2 max-md:gap-y-0",
+            )
+            .children(
+              h.h2
+                .class(
+                  "text-xl font-semibold max-md:flex max-md:w-full max-md:flex-wrap max-md:items-center max-md:justify-between max-md:gap-x-2",
+                )
+                .children("Choose folders", stepLabel(h, 2)),
+              summariseMachines &&
+                h.details
+                  .class("max-md:min-w-0 max-md:flex-1 max-xs:basis-full")
+                  .children(
+                    h.summary
+                      .class(
+                        "cursor-pointer py-2 text-ink-muted underline underline-offset-4 max-md:py-3",
+                      )
+                      .children(
+                        plural(copies.length, "folder"),
+                        " on ",
+                        plural(scans.length, "machine"),
+                      ),
+                    statuses,
+                  ),
+              backToMeasure()
+                .class("ms-auto md:hidden")
+                .children(
+                  Icon(h, ArrowLeft, "size-4"),
+                  h.span.class("underline underline-offset-4").children("Measure"),
+                ),
+              !summariseMachines &&
+                h.div.class("flex flex-wrap items-center gap-x-4").children(statuses),
+            ),
+          h.div
+            .attrs({ role: "group", "aria-label": "What to clear" })
+            .class(
+              "flex items-center rounded-lg bg-fill-hover p-1 max-md:w-full max-md:*:grow max-xs:flex-col max-xs:*:w-full",
+            )
+            .children(mode(false, "Remove folders"), mode(true, "Clear build files")),
+        ),
         FilterBar(h, {
           key: "filters",
           shown: true,
@@ -575,38 +601,44 @@ export const CleanUpPage = Html.component({
             }),
           ],
         }),
-        groups.length > 1 &&
-          Button(h, {
-            tone: "quiet",
-            size: "compact",
-            className: "self-end max-sm:hidden!",
-            onPress: Message.Expanded({
-              keys: allOpen ? [] : groups.map((group) => group.key),
-            }),
-          }).children(allOpen ? "Collapse all" : "Expand all"),
-        search.show === "finished" &&
-          h.p
-            .class("text-sm text-ink-muted")
-            .children(
-              "Finished folders have no edits and are merged or unchanged for at least seven days.",
+        h.div
+          .class(
+            "contents max-md:flex max-md:flex-wrap max-md:items-center max-md:justify-between max-md:gap-x-1",
+          )
+          .children(
+            groups.length > 1 &&
+              Button(h, {
+                tone: "quiet",
+                size: "compact",
+                className: "self-end max-md:px-1",
+                onPress: Message.Expanded({
+                  keys: allOpen ? [] : groups.map((group) => group.key),
+                }),
+              }).children(allOpen ? "Collapse all" : "Expand all"),
+            search.show === "finished" &&
+              h.p
+                .class("text-sm text-ink-muted")
+                .children(
+                  "Finished folders have no edits and are merged or unchanged for at least seven days.",
+                ),
+            h.div.class("flex flex-wrap items-center gap-x-5 gap-y-2 text-sm").children(
+              !count &&
+                suggestedCount > 0 &&
+                Button(h, {
+                  tone: "quiet",
+                  size: "compact",
+                  className: "max-md:px-1 md:ms-auto",
+                  onPress: Message.Selected({
+                    ids: suggested.slice(0, maximumBatchRuns),
+                    open: openKeys,
+                  }),
+                }).children(
+                  builds
+                    ? "Select " + String(suggestedCount) + " with files"
+                    : "Select " + plural(suggestedCount, "finished worktree"),
+                ),
             ),
-        h.div.class("flex flex-wrap items-center gap-x-5 gap-y-2 text-sm").children(
-          !count &&
-            suggestedCount > 0 &&
-            Button(h, {
-              tone: "quiet",
-              size: "compact",
-              className: "md:ms-auto",
-              onPress: Message.Selected({
-                ids: suggested.slice(0, maximumBatchRuns),
-                open: openKeys,
-              }),
-            }).children(
-              builds
-                ? "Select " + String(suggestedCount) + " with files"
-                : "Select " + plural(suggestedCount, "finished worktree"),
-            ),
-        ),
+          ),
         copies.length > 0 &&
           folderList(h, search, groups, {
             builds,
@@ -623,7 +655,7 @@ export const CleanUpPage = Html.component({
         count > 0 &&
           h.div
             .class(
-              "sticky bottom-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg",
+              "sticky bottom-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:group-has-[:focus-visible:not([type=search])]/cleanup:static max-xs:contents",
             )
             .children(
               h.p
@@ -666,6 +698,8 @@ export const CleanUpPage = Html.component({
                 }),
               Button(h, {
                 tone: "primary",
+                className:
+                  "max-xs:sticky max-xs:bottom-2 max-xs:shadow-lg max-xs:group-has-[:focus-visible:not([type=search])]/cleanup:static",
                 disabled: count > maximumBatchRuns,
                 onPress: Message.Reviewed({ items: selectedItems, open: openKeys }),
               }).children("Review " + plural(count, "folder")),

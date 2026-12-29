@@ -84,6 +84,8 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. Each machine has up to an hour to finish its scan. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
+To change which machines you measure, go back to **Measure**. This clears the folder selections and stops any scans still running.
+
 **Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
 Searches and filters keep your selections. Review every path before confirming, including folders the filters hid. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
