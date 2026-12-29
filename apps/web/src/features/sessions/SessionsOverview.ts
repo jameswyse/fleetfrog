@@ -365,6 +365,7 @@ export const SessionsOverview = Html.component({
       );
 
       const filters = sessionFilters({
+        icons: loadedValue(h.queries.icons) ?? [],
         search,
         counts:
           searchable && /\s/u.test(typed)

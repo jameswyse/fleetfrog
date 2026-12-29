@@ -9,6 +9,7 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { actionButton, menuButton } from "#/ui/MenuItem.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -147,6 +148,11 @@ export const FleetActions = Html.component({
           : heading !== undefined
             ? [
                 dot.class("compact-connection"),
+                h.span
+                  .class("compact-machine-icon")
+                  .children(
+                    MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
+                  ),
                 !online && Icon(h, CloudOff, "compact-offline hidden size-3.5"),
                 h.span
                   .attr("title", label)
@@ -183,7 +189,9 @@ export const FleetActions = Html.component({
           trigger: triggerContent,
           content: [
             machine !== null &&
-              h.p.class("px-3 py-2 text-sm font-semibold wrap-anywhere").children(menuLabel),
+              h.p
+                .class("px-3 py-2 text-sm font-semibold wrap-anywhere")
+                .children(MachineLabel(h, { key: "menu", machine }), status),
             actionButton(h, fetch, { busy, progress: fetching ? "Starting…" : null }),
             actionButton(h, pull, { busy }),
             machine === null &&

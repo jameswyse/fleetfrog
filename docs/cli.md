@@ -71,6 +71,10 @@ With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog s
 
 Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. To pair a new machine, give both choices explicitly, such as `fleetfrog settings set pairing purpose=null 'features={"repositories":true,"sessions":false}'`. Use `machines` with the machine ID to reconnect it or change session collection.
 
+Use `fleetfrog projects show <project> --earlier` to include replaced decisions and results. To link a decision to a message, pass `--message '{"session":"<id>","ordinal":3,"numbering":0}'` to `fleetfrog projects record` with the values from `fleetfrog sessions show <session> --json`.
+
+Run `fleetfrog settings problem --target <problem-id>` to see how to edit a problem, separate a duplicate or request approval to dismiss or reopen it. Use `fleetfrog settings project-groups` for groups and icons, and `fleetfrog settings move-session --target <session-id>` to see how to request a move.
+
 A project editor can ask you to confirm a result with `fleetfrog settings set confirm-result --target <record-id>`.
 
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.

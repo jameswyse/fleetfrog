@@ -15,12 +15,13 @@ import {
 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
-import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { Select } from "#/ui/Select.ts";
@@ -151,6 +152,7 @@ function toolbar(h: Html.H<Message>, names: ReadonlyMap<string, string>, route: 
 function mergeChoices(
   h: Html.H<Message>,
   row: Problem,
+  project: { readonly name: string; readonly icon: string | null },
   others: ReadonlyArray<ProjectProblem> | undefined,
   failure: string | null,
   term: string,
@@ -172,7 +174,12 @@ function mergeChoices(
     : "No other open problems in this project.";
 
   return h.fieldset.class("mt-3 min-w-0 max-w-2xl space-y-2").children(
-    h.legend.class("font-medium").children("Choose the problem to keep in ", row.projectName),
+    h.legend
+      .class("font-medium")
+      .children(
+        "Choose the problem to keep in ",
+        ProjectLabel(h, "merge-" + row.problemId, project),
+      ),
     SearchBox(h, {
       inputRef: mergeSearch,
       className: "w-full h-11 md:h-9",
@@ -282,6 +289,7 @@ export const ProblemsOverview = Html.component({
           ? { owner, projectId: model.expanded.projectId }
           : undefined,
     },
+    icons: { query: MachineIcons, args: ({ model }) => (model.expanded ? {} : undefined) },
     clients: {
       query: ReadClients,
       args: ({ props: { owner }, model }) => (model.expanded ? { owner } : undefined),
@@ -415,6 +423,11 @@ export const ProblemsOverview = Html.component({
           projectName,
         } = problem;
 
+        const rowProject = {
+          name: names.get(projectId) ?? projectName,
+          icon: appearances.get(projectId) ?? null,
+        };
+
         const expanded =
           model.expanded?.problemId === problemId && model.expanded.projectId === projectId;
 
@@ -482,13 +495,9 @@ export const ProblemsOverview = Html.component({
                   "flex min-w-0 items-center gap-2 hover:text-accent-text hover:underline max-lg:col-span-2 max-lg:row-start-2 max-lg:text-[0.8125rem] max-lg:text-ink-muted",
                 )
                 .children(
-                  PickedIcon(h, {
-                    key: projectId + problemId,
-                    icon: appearances.get(projectId) ?? null,
-                    fallback: "project",
-                    className: "size-4",
-                  }),
-                  h.span.class("truncate").children(names.get(projectId) ?? projectName),
+                  h.span
+                    .class("truncate")
+                    .children(ProjectLabel(h, projectId + problemId, rowProject)),
                   h.span
                     .class("shrink-0 text-ink-muted lg:hidden")
                     .children("· ", plural(reports, "report"), " · ", last),
@@ -538,6 +547,8 @@ export const ProblemsOverview = Html.component({
                   .class("flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted")
                   .children(
                     recordOrigin(h, {
+                      key: projectId + problemId,
+                      icons: loadedValue(h.queries.icons) ?? [],
                       source: problem.source,
                       client: problem.reportedBy,
                       project: projectId,
@@ -552,6 +563,7 @@ export const ProblemsOverview = Html.component({
                   ? mergeChoices(
                       h,
                       problem,
+                      rowProject,
                       related,
                       describeLoadFailure(failureOf(h.queries.related), "problems"),
                       model.term,

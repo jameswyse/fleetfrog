@@ -57,7 +57,7 @@ Open **Projects › Problems** to see problems across your projects. Search matc
 
 Agents can use `problems-list` with the same filters. In a terminal, [`fleetfrog problems`](cli.md#find-your-work) groups matches by project.
 
-Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
+Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
 
 When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
 

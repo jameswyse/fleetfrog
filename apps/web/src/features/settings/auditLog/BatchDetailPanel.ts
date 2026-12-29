@@ -4,9 +4,11 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
   BatchId,
@@ -21,6 +23,8 @@ import { showsResult } from "../../actions/shownResult.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { describeRequester } from "./eventCopy.ts";
 import { LiveBatch } from "./liveActivity.ts";
+
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 
 const statusOrder = {
   Failed: 0,
@@ -37,28 +41,32 @@ function rank(run: ActionRun) {
   return statusOrder[run.state._tag === "Finished" ? run.state.outcome._tag : run.state._tag];
 }
 
-function runItem<M>(h: Html.H<M>, { run, output }: RunDetail, subject: string) {
+function runItem<M>(
+  h: Html.H<M>,
+  { run, output }: RunDetail,
+  subject: string,
+  machines: readonly PicturedMachine[],
+) {
   return h.li
     .key(run.id)
     .class("border-t border-line py-3 first:border-t-0 first:pt-0")
     .children(
-      h.div
-        .class("flex flex-wrap items-start justify-between gap-x-4 gap-y-1")
-        .children(
-          h.div
-            .class("min-w-0")
-            .children(
-              h.p
-                .class("font-medium")
-                .children(
-                  run.repositoryName,
-                  h.span.class("font-normal text-ink-muted").children(" on "),
-                  run.machineName,
-                ),
-              h.p.class("font-mono text-[0.8125rem] break-all text-ink-muted").children(run.path),
-            ),
-          RunCancellation(h, run, subject),
+      h.div.class("flex flex-wrap items-start justify-between gap-x-4 gap-y-1").children(
+        h.div.class("min-w-0").children(
+          h.p.class("font-medium").children(
+            run.repositoryName,
+            h.span.class("font-normal text-ink-muted").children(" on "),
+            MachineLabel(h, {
+              key: run.id,
+              id: run.machineId,
+              name: run.machineName,
+              machines,
+            }),
+          ),
+          h.p.class("font-mono text-[0.8125rem] break-all text-ink-muted").children(run.path),
         ),
+        RunCancellation(h, run, subject),
+      ),
       h.p.class("mt-1 text-sm").children(RunStateText(h, { run })),
       output.length > 0 &&
         h.details
@@ -75,7 +83,11 @@ function runItem<M>(h: Html.H<M>, { run, output }: RunDetail, subject: string) {
     );
 }
 
-export function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
+export function batchDetails<M>(
+  h: Html.H<M>,
+  { batch, runs }: BatchDetail,
+  machines: readonly PicturedMachine[],
+) {
   const actions = runs.map(({ run }) => run);
   const labelFor = runLabels(actions);
 
@@ -100,7 +112,7 @@ export function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
       h.ul.children(
         runs
           .toSorted((a, b) => rank(a.run) - rank(b.run))
-          .map((detail) => runItem(h, detail, labelFor(detail.run).subject)),
+          .map((detail) => runItem(h, detail, labelFor(detail.run).subject, machines)),
       ),
     );
 }
@@ -116,10 +128,16 @@ const Message = UiSchema.TaggedEnum({ Closed: {} });
 
 const Panel = Html.component({
   name: "BatchDetailPanel",
-  props: Schema.Struct({ route: AppRoute.subset(["AuditLog", "Running"]), batchId: BatchId }),
+  props: Schema.Struct({
+    route: AppRoute.subset(["AuditLog", "Running"]),
+    batchId: BatchId,
+    machines: MachineIcons.success,
+  }),
   model: Schema.Null,
   message: Message,
-  queries: { detail: { query: LiveBatch, args: ({ props }) => ({ batchId: props.batchId }) } },
+  queries: {
+    detail: { query: LiveBatch, args: ({ props }) => ({ batchId: props.batchId }) },
+  },
 })
   .make({
     init: () => null,
@@ -146,7 +164,7 @@ const Panel = Html.component({
             ? PanelLoading(h, "Loading this action…")
             : state._tag === "Failed"
               ? h.p.attr("role", "alert").class("text-sm text-danger").children(state.message)
-              : batchDetails(h, state.value),
+              : batchDetails(h, state.value, h.props.machines),
         ],
       });
     },
@@ -156,8 +174,9 @@ const Panel = Html.component({
 export function BatchDetailPanel<M>(
   h: Html.H<M>,
   route: Extract<AppRoute, { _tag: "AuditLog" | "Running" }>,
+  machines: readonly PicturedMachine[],
 ) {
   const batchId = route.search.batch;
 
-  return batchId !== undefined && Panel(h, { key: batchId, props: { route, batchId } });
+  return batchId !== undefined && Panel(h, { key: batchId, props: { route, batchId, machines } });
 }

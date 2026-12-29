@@ -18,9 +18,12 @@ import { BackupStore } from "../backups/backupStore.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
 import { changeBackups } from "../backups/changeBackups.ts";
 import { saveGrant, updateGrant, revokeGrant } from "../client/clientGrants.ts";
+import { saveDirectoryChange } from "../client/projectActions.ts";
 import { changeConnections } from "../connections/changeConnections.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { readAccount } from "../github/githubApi.ts";
+import { moveSession } from "../history/manageHistory.ts";
+import { closeProblem } from "../projects/projectProblems.ts";
 import { manageRecord } from "../projects/projectRecords.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { prepareAdminSetting } from "./prepareAdminSetting.ts";
@@ -136,6 +139,53 @@ export const prepareSetting = Effect.gen(function* () {
 
       case "UnlinkGithub":
         return { save: users.linkGithub(owner, null) };
+
+      case "DismissProblem": {
+        const found = findings.problemReview;
+
+        if (!found) {
+          return yield* rejectSetting("Choose an open problem.");
+        }
+
+        return {
+          save: closeProblem({
+            projectId: found.projectId,
+            problem: change.input.problem,
+            as: "dismissed",
+            commandId: randomUUID(),
+          }),
+        };
+      }
+
+      case "ReopenProblem": {
+        const found = findings.problemReview;
+
+        if (!found?.closing) {
+          return yield* rejectSetting("Choose a closed problem.");
+        }
+
+        return {
+          save: manageRecord("delete", { projectId: found.projectId, recordId: found.closing }),
+        };
+      }
+
+      case "MoveSession": {
+        const found = findings.moveReview;
+
+        if (!found) {
+          return yield* rejectSetting("Choose a session and a project.");
+        }
+
+        return { save: moveSession(owner, { ...change.input, from: found.from }) };
+      }
+
+      case "DeleteProjectGroup":
+        return {
+          save: saveDirectoryChange(owner, {
+            _tag: "DeleteGroup",
+            groupId: change.input.deleteGroup,
+          }),
+        };
 
       case "ConfirmResult": {
         const result = findings.result;

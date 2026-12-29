@@ -6,9 +6,10 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { CircleCheck, CircleDashed, CircleX, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
+import { MachineIcons, Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 import {
   type ActionBatch,
@@ -217,7 +218,7 @@ export const focusProgress = HtmlCommand.focus(reviewHeading, () => Component.no
 
 export const ReviewRemoval = Html.component({
   name: "ReviewRemoval",
-  props: Schema.Struct({ items: choices, builds: Schema.Boolean }),
+  props: Schema.Struct({ items: choices, builds: Schema.Boolean, machines: MachineIcons.success }),
   model: Model,
   message: Message,
   events: Events,
@@ -552,9 +553,14 @@ export const ReviewRemoval = Html.component({
                             )
                             .children(reason),
                       ),
-                      h.span
-                        .class("text-ink-muted max-md:col-start-1 max-md:row-start-2")
-                        .children(item.machine),
+                      h.span.class("text-ink-muted max-md:col-start-1 max-md:row-start-2").children(
+                        MachineLabel(h, {
+                          key: item.id,
+                          id: item.machineId,
+                          machines: h.props.machines,
+                          name: item.machine,
+                        }),
+                      ),
                       !started &&
                         h.span
                           .class(

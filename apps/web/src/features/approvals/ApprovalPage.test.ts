@@ -1416,3 +1416,53 @@ test("one approval names each build folder, the estimated space and the permanen
     assert(seen(uncertain, reason));
   }
 });
+
+test("a session move names the projects clients need and omits empty counts", () => {
+  const move = (source: string | null, earlier = false, copies = 0) =>
+    reviewSettings(
+      { _tag: "MoveSession", input: { session: SessionId.make(id), project: id } },
+      {
+        moveReview: {
+          title: "Water the lawn",
+          source,
+          from: source ? id : null,
+          earlier,
+          destination: "Garden",
+          copies,
+          subagents: 0,
+        },
+      },
+      "Move a session",
+    );
+
+  assert(
+    seen(
+      move("Orchard", false, 1),
+      "Clients with session access to Garden can read each copy if they also have access to its previous projects.",
+    ),
+  );
+  const unassigned = move(null);
+  assert(
+    seen(
+      unassigned,
+      "Clients with session access to Garden will be able to read this conversation.",
+    ),
+  );
+
+  for (const hidden of ["Other copies", "Subagents", "Session ID", "Project ID"]) {
+    assert(!seen(unassigned, hidden));
+  }
+
+  assert(
+    seen(
+      move("Orchard"),
+      "Only clients with session access to both Orchard and Garden will be able to read this conversation.",
+    ),
+  );
+  assert(
+    seen(
+      move("Orchard", true),
+      "Only clients with session access to Garden and all previous projects will be able to read this conversation.",
+    ),
+  );
+});

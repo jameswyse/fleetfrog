@@ -159,7 +159,7 @@ export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRec
       ? yield* messageOf({ projectId, recordId: replaces })
       : undefined;
 
-  if (input.message) {
+  if (input.message && kind !== "decision") {
     yield* requireOwner;
   }
 
@@ -184,7 +184,11 @@ export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRec
   }
 
   if (!existing && input.message) {
-    yield* requireMessage(caller, input.message);
+    const header = yield* requireMessage(caller, input.message);
+
+    if (caller._tag === "Grant" && input.message.numbering !== header.numbering) {
+      return yield* new Conflict();
+    }
   }
 
   const [saved] = existing

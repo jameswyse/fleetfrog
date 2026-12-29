@@ -83,9 +83,15 @@ function scoreWord(word: string, { own, joined, related }: Text) {
   return related.some((name) => isMistyped(name, word)) ? scores.relatedTypo : null;
 }
 
-function scorePlace({ name, within, words }: Place, typed: ReadonlyArray<string>) {
+function scorePlace({ name, within, project, words }: Place, typed: ReadonlyArray<string>) {
   const own = wordsIn(name);
-  const text = { own, joined: squash(own), related: wordsIn(`${within} ${words}`) };
+
+  const text = {
+    own,
+    joined: squash(own),
+    related: wordsIn(`${within} ${project?.name ?? ""} ${words}`),
+  };
+
   let total = 0;
 
   for (const word of typed) {

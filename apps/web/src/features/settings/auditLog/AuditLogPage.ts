@@ -8,6 +8,7 @@ import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { nextFrame } from "#/ui/nextFrame.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -32,6 +33,7 @@ import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
 import type { Hub, LiveRuns } from "#/rpc/Hub.ts";
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 
 const cellClass = "px-4 py-3 align-top @max-4xl:px-3";
 const actionClass = `${cellClass} text-start wrap-anywhere`;
@@ -129,8 +131,14 @@ function batchRow(
     );
 }
 
-function eventRow<M>(h: Html.H<M>, entry: Extract<ActivityEntry, { _tag: "Event" }>, key: string) {
+function eventRow<M>(
+  h: Html.H<M>,
+  entry: Extract<ActivityEntry, { _tag: "Event" }>,
+  key: string,
+  machines: readonly PicturedMachine[],
+) {
   const actor = describeActor(entry);
+  const name = eventMachine(entry.event);
 
   return h.tr
     .key(key)
@@ -147,9 +155,16 @@ function eventRow<M>(h: Html.H<M>, entry: Extract<ActivityEntry, { _tag: "Event"
           describeEvent(entry),
           actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
         ),
-      h.td
-        .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
-        .children(eventMachine(entry.event)),
+      h.td.class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`).children(
+        "machineId" in entry.event && name
+          ? MachineLabel(h, {
+              key,
+              id: entry.event.machineId,
+              machines,
+              name,
+            })
+          : name,
+      ),
       h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
       h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
     );
@@ -158,6 +173,7 @@ function eventRow<M>(h: Html.H<M>, entry: Extract<ActivityEntry, { _tag: "Event"
 function entryRows(
   h: Html.H<Message>,
   entries: ReadonlyArray<ActivityEntry>,
+  machines: readonly PicturedMachine[],
   route: Extract<AppRoute, { _tag: "AuditLog" }>,
 ) {
   const seen = new Map<string, number>();
@@ -171,7 +187,7 @@ function entryRows(
     const count = seen.get(event) ?? 0;
     seen.set(event, count + 1);
 
-    return eventRow(h, entry, `${event}:${count}`);
+    return eventRow(h, entry, `${event}:${count}`, machines);
   });
 }
 
@@ -331,7 +347,14 @@ export const AuditLogPage = Html.component({
                           ),
                         h.tbody
                           .class("divide-y divide-line")
-                          .children(entryRows(h, state.value.entries, route)),
+                          .children(
+                            entryRows(
+                              h,
+                              state.value.entries,
+                              currentFleet(h.queries.fleet)?.machines ?? [],
+                              route,
+                            ),
+                          ),
                       ),
                   ),
                 state.value.hasMore &&
@@ -352,7 +375,7 @@ export const AuditLogPage = Html.component({
                           .children("Show older entries"),
                   ),
               ),
-          BatchDetailPanel(h, route),
+          BatchDetailPanel(h, route, currentFleet(h.queries.fleet)?.machines ?? []),
         ],
       });
     },

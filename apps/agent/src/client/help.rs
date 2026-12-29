@@ -158,9 +158,7 @@ fn placeholder(command: &Command, field: &Field) -> String {
         (_, "from" | "to") => " <date>".into(),
         (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
         (_, "project") if field.generate => " <id>".into(),
-        (_, "target") if command.name.starts_with("settings-") => {
-            " <machine, model or result>".into()
-        }
+        (_, "target") if command.name.starts_with("settings-") => " <name or ID>".into(),
         (_, "sha256") => " <path>".into(),
         (
             _,
@@ -186,7 +184,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("projects-find", "only") => "Show only project names",
         ("library-show", "only") => "Leave out the contents",
         ("actions-list" | "actions-run", "target") => "Repo, machine, ID or all",
-        ("settings-list" | "settings-set", "target") => "Which machine, model or result to change",
+        ("settings-list" | "settings-set", "target") => {
+            "Machine, model, result, problem or session"
+        }
         ("projects-add-reference" | "projects-edit-reference", "target") => {
             "Where it is, such as {\"_tag\":\"JiraProject\",\"site\":\"acme.atlassian.net\",\"key\":\"SHOP\"}"
         }
@@ -228,6 +228,8 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "repository" | "repo") => "Name or key",
         (_, "input") => "Fields as JSON, instead of field=value",
         (_, "explanation") => "Why it matters",
+        ("projects-show", "earlier") => "Include earlier decisions and results",
+        ("projects-record", "message") => "Session, ordinal and numbering as JSON",
         (_, "replaces") => "ID of the record this one replaces",
         (_, "library") => "Saved item it's about, as {\"item\":\"<id>\",\"version\":1}",
         (_, "confirmed") => "Find items with a confirmed result",

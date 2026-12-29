@@ -62,6 +62,8 @@ test(
       assert(!tools.some(({ name }) => name === "actions-run"));
       assert.deepEqual((yield* editor.client("Actions", { area: "requests" })).areas, [
         "confirm-result",
+        "problem",
+        "project-groups",
         "library-item",
         "delete-project",
         "delete-record",

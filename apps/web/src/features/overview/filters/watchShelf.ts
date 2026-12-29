@@ -17,6 +17,7 @@ export const watchShelf = Mount.make("WatchShelf", {}, (shelf: HTMLElement) =>
 
       const measure = () => {
         const start = Math.abs(rail.scrollLeft);
+        rail.style.setProperty("--overflow", `${rail.scrollWidth - rail.clientWidth}px`);
         shelf.toggleAttribute("data-before", start > 1);
         shelf.toggleAttribute("data-after", start + rail.clientWidth < rail.scrollWidth - 1);
       };
