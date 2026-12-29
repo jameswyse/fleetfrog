@@ -13,6 +13,7 @@ import { Id } from "./projectFields.ts";
 export const VisibleMachine = Schema.Struct({
   machineId: Id,
   label: Schema.String,
+  includeInFleetStats: Schema.optionalKey(Schema.Boolean),
   sshName: Schema.optionalKey(SshName),
   purpose: Schema.NullOr(replyName(MachinePurpose)),
   links: MachineLinks,

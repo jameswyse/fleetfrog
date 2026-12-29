@@ -130,6 +130,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     sshName: Schema.NullOr(SshName),
   },
+  MachineFleetStatsChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    includeInFleetStats: Schema.Boolean,
+  },
   MachineLinksChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -269,6 +274,7 @@ const eventRules = {
   MachinePurposeChanged: { kind: "Machines", audience: "Everyone" },
   MachineLinksChanged: { kind: "Machines", audience: "Everyone" },
   MachineSshNameChanged: { kind: "Machines", audience: "Everyone" },
+  MachineFleetStatsChanged: { kind: "Machines", audience: "Everyone" },
   RepositoryFolderCreated: { kind: "Machines", audience: "Everyone" },
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },

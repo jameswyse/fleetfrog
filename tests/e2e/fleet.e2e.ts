@@ -17,6 +17,36 @@ const groups = ["Cloud", "Homelab", "Workstations"].map((name) => ({
   icon: null,
 }));
 
+test("[deterministic] phone fleet stats keep the three totals when More details is off", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/fleet`);
+    const options = screen.getByRole("button", { name: "View options" });
+    const apply = screen.getByRole("button", { name: "Apply", exact: true });
+    const stats = screen.getByRole("region", { name: "Fleet stats" });
+
+    await options.click();
+    await screen.getByRole("switch", { name: "Show fleet stats" }).click();
+    await apply.click();
+    await expect(stats).toContainText("CPU cores");
+    await expect(stats).toContainText("Memory");
+    await expect(stats).toContainText("Disk space");
+    await expect(stats.getByRole("heading")).toHaveCount(0);
+    await options.click();
+    await screen.getByRole("switch", { name: "More details" }).click();
+    await apply.click();
+    await expect(stats.getByRole("heading")).toContainText("machines");
+    await expect(stats).toContainText("CPU cores");
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] a phone shows live machine readings together above the selected chart", async ({
   browser,
   screen,

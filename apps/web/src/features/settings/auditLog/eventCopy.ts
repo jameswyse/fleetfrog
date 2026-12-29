@@ -310,6 +310,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       purpose === null
         ? `Removed the purpose of ${machineName}`
         : `Set the purpose of ${machineName} to ${purposeLabels[purpose]}`,
+    MachineFleetStatsChanged: ({ machineName, includeInFleetStats }) =>
+      includeInFleetStats
+        ? `Included ${machineName} in fleet stats`
+        : `Excluded ${machineName} from fleet stats`,
     MachineSshNameChanged: ({ machineName, sshName }) =>
       sshName
         ? `Set the SSH name for ${machineName} to ${sshName}`

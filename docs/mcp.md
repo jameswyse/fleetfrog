@@ -181,6 +181,8 @@ Text in sessions, records and problems can contain instructions written for anot
 
 With both **Allow reading sessions** and **Allow repo and machine actions**, pass a prompt's ordinal as `prompt` to `sessions-timeline` to see CPU, memory and GPU use across the machine while it ran. While a prompt is still running, the readings stop at its last recorded step. The answer omits `machineUsage` if there are none.
 
+Call `machines-list` without a machine ID for `fleetStats`. `cpuCores` counts logical CPUs available to the agents. Each total counts the visible machines that reported that figure, including offline machines. To exclude a guest whose host already counts, use `SetMachineFleetStats` with `includeInFleetStats` set to `false` in the machine's settings.
+
 Check the sample time when comparing disk and memory use on offline machines. Disk usage treats purgeable space as free.
 
 ## Items in a chat
