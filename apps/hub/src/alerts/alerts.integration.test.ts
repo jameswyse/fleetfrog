@@ -327,7 +327,22 @@ test(
       const { alerts: all, hasMore } = yield* alerts.past(admin, everything);
       assert.deepEqual([all.length, hasMore], [3, false]);
 
-      const oldest = all[2];
+      const first = all[0];
+      assert(first);
+      assert.deepEqual(yield* alerts.past(admin, { ...everything, before: first.id }), {
+        alerts: all.slice(1),
+        hasMore: false,
+      });
+      yield* sql`update alerts set ended_at='2026-09-04'`;
+      const tied = yield* alerts.past(admin, everything);
+      const boundary = tied.alerts[0];
+      assert(boundary);
+      assert.deepEqual(
+        (yield* alerts.past(admin, { ...everything, before: boundary.id })).alerts,
+        tied.alerts.slice(1),
+      );
+
+      const oldest = tied.alerts[2];
       assert(oldest);
       assert.equal(oldest.path, `/alerts?alert=${oldest.id}`);
       const reaching = yield* alerts.past(admin, { ...everything, limit: 1, including: oldest.id });

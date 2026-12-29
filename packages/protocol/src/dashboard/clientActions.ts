@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { ActivityFilter, ActivityLimit } from "../domain/activity.ts";
+
 export const fleetCommands = [
   "fetch",
   "pull",
@@ -51,7 +53,18 @@ export const fleetAreas = [
   "disk-use-copies",
 ] as const;
 
+export const activityFields = {
+  kinds: Schema.optionalKey(ActivityFilter.fields.kinds),
+  machineIds: Schema.optionalKey(ActivityFilter.fields.machineIds),
+  repositoryKeys: Schema.optionalKey(ActivityFilter.fields.repositoryKeys),
+  outcomes: Schema.optionalKey(ActivityFilter.fields.outcomes),
+  userIds: Schema.optionalKey(ActivityFilter.fields.userIds),
+  before: Schema.optionalKey(Schema.String),
+  limit: Schema.optionalKey(ActivityLimit),
+};
+
 export const ActionsQuery = Schema.Struct({
+  ...activityFields,
   area: Schema.optionalKey(Schema.String),
   target: Schema.optionalKey(Schema.String),
   cleanOnly: Schema.optionalKey(Schema.Boolean),

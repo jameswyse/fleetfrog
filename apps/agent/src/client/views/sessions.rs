@@ -7,9 +7,6 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const RESULT_LINES: usize = 3;
-const SEARCH_AGAIN: &str =
-    "Try two more short phrases, changing the verb or name. Stop after three in total.";
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Sessions {
@@ -53,6 +50,20 @@ struct Hit {
 
 fn title(title: &Option<String>) -> &str {
     title.as_deref().unwrap_or("Untitled session")
+}
+
+fn suggest_search(page: &mut Page, input: &Value) {
+    if input.as_object().is_some_and(|args| {
+        args.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "text" | "limit" | "before" | "order" | "timeZone" | "counts" | "lastCommand"
+            )
+        })
+    }) {
+        page.note("Try removing filters that could hide a match.");
+    }
+    page.note("Try two more short phrases, changing the verb or name. Stop after three in total.");
 }
 
 fn unfinished(page: &mut Page, before: Option<&str>) {
@@ -103,11 +114,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             unfinished(page, before.as_deref());
         } else if input.as_object().is_some_and(|input| !input.is_empty()) {
             page.title("No sessions match.");
-            page.note(if input.get("text").is_some() {
-                SEARCH_AGAIN
+            if input.get("text").is_some() {
+                suggest_search(page, input);
             } else {
-                "Try fewer filters."
-            });
+                page.note("Try fewer filters.");
+            }
         } else {
             page.title("No sessions yet.");
             page.note("FleetFrog collects them from each machine that sends its sessions.");
@@ -150,7 +161,7 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             return Some(());
         }
         page.title("No conversation mentions that.");
-        page.note(SEARCH_AGAIN);
+        suggest_search(page, input);
         return Some(());
     };
     let text = typed(input, "text");

@@ -146,7 +146,17 @@ impl Account {
         let fleet = command.name.starts_with("actions-");
         let args = &mut request.input;
         let mut query = json!({});
-        for key in ["area", "target"] {
+        for key in [
+            "area",
+            "target",
+            "kinds",
+            "userIds",
+            "machineIds",
+            "repositoryKeys",
+            "outcomes",
+            "limit",
+            "before",
+        ] {
             if let Some(value) = args.get(key) {
                 query[key] = value.clone();
             }

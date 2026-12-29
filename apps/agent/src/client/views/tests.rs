@@ -475,10 +475,33 @@ fn only_a_finished_text_search_suggests_other_phrases() {
 }
 
 #[test]
+fn a_finished_text_search_suggests_removing_filters_only_when_they_could_hide_matches() {
+    for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
+        let answer = json!({list: []});
+        for input in [
+            json!({"text": "pears", "project": "orchard"}),
+            json!({"text": "pears", "from": "2026-09-01"}),
+        ] {
+            let shown = at(80, command, &answer, input);
+            assert!(shown.contains("Try removing filters"), "{shown}");
+            assert!(shown.contains("Try two more short phrases"), "{shown}");
+        }
+        let shown = at(80, command, &answer, json!({"text": "pears", "limit": 10}));
+        assert!(!shown.contains("removing filters"), "{shown}");
+    }
+}
+
+#[test]
 fn a_search_that_paused_does_not_say_nothing_matches() {
     for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
         let answer = json!({list: [], "before": "1/a"});
-        let shown = at(80, command, &answer, json!({"text": "pears"}));
+        let shown = at(
+            80,
+            command,
+            &answer,
+            json!({"text": "pears", "project": "orchard"}),
+        );
+        assert!(!shown.contains("removing filters"), "{shown}");
         assert!(shown.starts_with("Nothing found so far."), "{shown}");
         assert!(!shown.contains("Try two more"), "{shown}");
         assert!(shown.ends_with("with --before 1/a\n"), "{shown}");
@@ -859,6 +882,7 @@ Everything else       200 GB  ████████░░░░░░░░
 
 Measure it again with
   fleetfrog actions run disk-use --target barn change=Start
+Use change=Copies to measure just the repos.
 "
     );
 }
@@ -989,6 +1013,34 @@ fn private_space_is_shown_only_when_the_measurement_identifies_shared_files() {
             && shared.contains("3.0 MB")
             && shared.contains("4.0 MB (0 B private)"),
         "{shared}"
+    );
+}
+
+#[test]
+fn measuring_only_copies_shows_the_result_without_suggesting_a_full_scan_started() {
+    let shown = at(
+        100,
+        "actions-list",
+        &json!({"current":{"incomplete":true,"copies":[{
+            "repositoryKey":"remote:example.test/kit/plum","path":"/work/plum","bytes":8000000,
+            "rebuildableBytes":4000000,"changedAt":null
+        }]}}),
+        json!({"area": "disk-use-copies", "target": "barn"}),
+    );
+    assert!(
+        shown.contains("plum") && shown.contains("8.0 MB") && shown.contains("incomplete"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Started measuring"), "{shown}");
+    let started = at(
+        100,
+        "actions-run",
+        &json!({"applied":"MeasureDiskUse","result":{"state":"MeasuringCopies"}}),
+        json!({"area":"disk-use","target":"barn"}),
+    );
+    assert!(
+        started.contains("fleetfrog actions disk-use-copies --target barn"),
+        "{started}"
     );
 }
 
@@ -1492,6 +1544,47 @@ fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
     let shown = at(40, "library-show", &answer, input);
     assert!(
         shown.contains(&format!("\ntwo  spaces\n\ttab\n{long}\n  end\n")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn switch_review_names_untracked_files_git_will_replace() {
+    let answer = json!({"current": [{
+        "machineId":"lab", "repositoryKey":"orchard", "path":"/work/orchard",
+        "branches":[{"name":"feature"}], "untrackedReplacements":["src/lid.ts"],
+        "changes":{"changed":[{"path":"src/lid.ts"}],"untracked":["src/lid.ts","notes"]}
+    }]});
+    let change =
+        json!({"machineId":"lab", "path":"/work/orchard", "branch":"feature", "stashChanges":true});
+    let shown = settings::review(&plain(80), "switch", &answer, &change, &Value::Null);
+    assert!(
+        shown.contains("replace") && shown.contains("src/lid.ts"),
+        "{shown}"
+    );
+    assert!(!shown.contains("notes"), "{shown}");
+}
+
+#[test]
+fn a_failed_switch_shows_where_to_find_stashed_changes() {
+    let answer = json!({"current": {
+        "batch":{"id":"b","kind":"Switch","scope":{"_tag":"Checkout","repositoryName":"Orchard","machineName":"Lab"},"counts":{"Failed":1},"machineNames":["Lab"]},
+        "runs":[{"machineName":"Lab","path":"/work/copies/orchard","state":{"_tag":"Finished","outcome":{"_tag":"Failed"}}}],
+        "recovery":"Run git stash list in the original checkout."
+    }});
+    let shown = at(
+        40,
+        "actions-list",
+        &answer,
+        json!({"area":"batch","target":"b"}),
+    );
+    assert!(shown.contains("/work/copies/orchard on Lab."), "{shown}");
+    assert!(
+        shown
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("git stash list"),
         "{shown}"
     );
 }
@@ -2261,6 +2354,18 @@ fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
 
     let quiet = at(80, "alerts-list", &json!({"alerts": []}), json!({}));
     assert!(quiet.contains("Nothing needs attention."), "{quiet}");
+}
+
+#[test]
+fn empty_alert_pages_describe_only_the_requested_alerts() {
+    let shown = at(
+        80,
+        "alerts-list",
+        &json!({"alerts":[],"past":[]}),
+        json!({"conditions":["backup-failed"],"before":"id"}),
+    );
+    assert!(shown.contains("No active alerts match."), "{shown}");
+    assert!(shown.contains("No older alerts match."), "{shown}");
 }
 
 #[test]

@@ -19,6 +19,7 @@ import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEl
 import {
   branchesInOtherWorktrees,
   switchBlocker,
+  untrackedReplacements,
 } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import { revisionOf } from "./settingActions.ts";
@@ -51,7 +52,11 @@ export const gitInputs = {
     }),
   },
   Switch: {
-    input: Schema.Struct({ ...checkoutInputs, branch: ActionRequest.cases.Switch.fields.branch }),
+    input: Schema.Struct({
+      ...checkoutInputs,
+      branch: ActionRequest.cases.Switch.fields.branch,
+      stashChanges: Schema.optionalKey(Schema.Boolean),
+    }),
   },
   Stash: { input: Schema.Struct(checkoutInputs) },
   Discard: {
@@ -157,6 +162,12 @@ function discardProblem(git: GitStatus) {
     : "This repo has no commits to go back to.";
 }
 
+function reviewsChanges(action: CheckoutAction, git: GitStatus) {
+  return (
+    action === "Stash" || action === "Discard" || (action === "Switch" && git.changed.total > 0)
+  );
+}
+
 function gitProblem(action: CheckoutAction, git: GitStatus, cleanOnly: boolean) {
   if (action === "Pull") {
     return cleanOnly ? cleanPullBlocker(git) : pullBlocker(git);
@@ -168,22 +179,22 @@ function gitProblem(action: CheckoutAction, git: GitStatus, cleanOnly: boolean) 
       : SkipReason.cases.OperationInProgress.make({ operation: git.operation });
   }
 
-  if (action === "Stash" || action === "Discard") {
+  if (reviewsChanges(action, git)) {
     if (
       git.changed.total !== git.changed.items.length ||
       git.untracked.total !== git.untracked.items.length
     ) {
-      return `The agent reported only some of the files. Review and ${action.toLowerCase()} them on the machine.`;
+      return `The agent reported only some of the files. Review and ${action === "Discard" ? "discard" : "stash"} them on the machine.`;
     }
 
-    return action === "Stash" ? stashBlocker(git) : discardProblem(git);
+    return action === "Discard" ? discardProblem(git) : stashBlocker(git);
   }
 
   if (git.operation !== null) {
     return SkipReason.cases.OperationInProgress.make({ operation: git.operation });
   }
 
-  return git.changed.total ? "Stash the tracked changes before switching branches." : null;
+  return null;
 }
 
 export function checkoutPage(
@@ -244,9 +255,11 @@ export function checkoutPage(
       }
 
       const changes =
-        (action === "Stash" || action === "Discard") && git
+        git && reviewsChanges(action, git)
           ? { changed: git.changed.items, untracked: git.untracked.items }
           : undefined;
+
+      const replacements = action === "Switch" && git && !blocked ? untrackedReplacements(git) : [];
 
       const current = {
         machineId,
@@ -256,6 +269,7 @@ export function checkoutPage(
         ...(git && { head: git.head, commit: git.lastCommit?.sha ?? null }),
         ...(branches && { branches }),
         ...(changes && { changes }),
+        ...(replacements.length > 0 && { untrackedReplacements: replacements }),
       };
 
       const guard: GitGuard | undefined =
@@ -446,7 +460,7 @@ export function readGit(
     FastForward:
       "Give the machineId, main checkout path and one listed branch to fast-forward to its recorded upstream. Fetch first to refresh remote branches.",
     Switch:
-      "Give the machineId, path and a listed local branch. Stash tracked changes separately first.",
+      "Give machineId, path and a listed local branch. Set stashChanges to true to stash tracked changes before switching. Git also stashes and replaces files listed in untrackedReplacements. Other untracked files stay in place.",
     Stash:
       "Give the machineId and path. Stash includes untracked files and leaves ignored files in place.",
     Discard:
@@ -643,6 +657,20 @@ export const planGit = Effect.fnUntraced(function* (
       return yield* new ActionChanged();
     }
 
+    if (action._tag === "Switch") {
+      if (copy.current.changes && !action.input.stashChanges) {
+        return yield* blockedAction(
+          "Set stashChanges to true to stash tracked changes before switching.",
+        );
+      }
+
+      if (!copy.current.changes && action.input.stashChanges) {
+        return yield* invalid(
+          "There are no tracked changes to stash. Switch without stashChanges.",
+        );
+      }
+    }
+
     const problem = branchProblem(action._tag, copy.current, branch);
 
     if (problem) {
@@ -719,7 +747,7 @@ export const planGit = Effect.fnUntraced(function* (
           _tag: "Switch",
           path,
           branch,
-          stashChanges: false,
+          stashChanges: action._tag === "Switch" && action.input.stashChanges === true,
           discardChanges: action._tag === "Discard",
         } as const);
 

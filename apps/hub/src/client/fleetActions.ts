@@ -8,16 +8,13 @@ import {
   fleetAreas,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { activityPageSize, type CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
 import {
   ActionBatch,
-  ActivityPage,
   BatchId,
   RunId,
   batchTier,
   canCancel,
-  everyActivity,
 } from "@fleetfrog/protocol/domain/activity";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -41,6 +38,7 @@ import { FleetFeed, type GitFleet } from "../catalogue/fleetFeed.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { UpdateAgent, agentUpdateActions } from "./agentUpdateActions.ts";
+import { readLog, type AuditQuery } from "./auditLog.ts";
 import { Inspect, checkoutInspections } from "./checkoutInspections.ts";
 import {
   cleanupActions,
@@ -70,6 +68,7 @@ import {
 import { machineRemovalActions, RemoveMachine } from "./machineRemovalActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
+import type { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
@@ -155,10 +154,10 @@ const descriptions = {
   Inspect: "Check what only one copy of a repo holds, without changing working files.",
   ClearRebuildable:
     "Ask your person to clear build files and keep the code. Nothing is deleted until they approve.",
-  MeasureDiskUse: "Start or stop measuring what fills a machine's main disk.",
+  MeasureDiskUse: "Measure repo copies or start or stop measuring the main disk.",
   UpdateAgent: "Update the FleetFrog agent on one or more machines. Each agent restarts.",
   ChangeFolder:
-    "Add or remove a folder FleetFrog looks in for repos, or make one the default. No files are deleted.",
+    "Add, create or remove a repo folder, or make it the default. No files are deleted.",
   Archive: "Move one or more copies to the Archive folder on their machine.",
   Unarchive: "Move one or more archived copies back.",
   Trash: "Move an inspected copy to the Trash on its machine. It can be restored.",
@@ -333,8 +332,20 @@ function settledHelp({ batch, runs }: BatchDetail) {
 }
 
 function batchPage({ batch, runs }: BatchDetail) {
+  const checkStash = runs.some(
+    ({ run: { request, state } }) =>
+      request._tag === "Switch" &&
+      request.stashChanges &&
+      state._tag === "Finished" &&
+      (state.outcome._tag === "Failed" || state.outcome._tag === "Interrupted"),
+  );
+
   const current = {
     batch: Schema.encodeSync(Schema.toCodecJson(ActionBatch))(batch),
+    ...(checkStash && {
+      recovery:
+        'If Git stashed your tracked changes, run git stash list in the original checkout. Look for "Stashed from FleetFrog before switching".',
+    }),
     runs: runs.map(({ run }) => {
       const { id, machineId, machineName, repositoryKey, path, request, state } = run;
 
@@ -420,20 +431,48 @@ export const fleetActions = Effect.gen(function* () {
       return prior.value;
     });
 
-  const batch = Effect.fnUntraced(function* (caller: Grant, target?: string) {
+  const batch = Effect.fnUntraced(function* (
+    caller: Grant,
+    target?: string,
+    viewer: Grant["owner"] | null = null,
+  ) {
     const id = yield* Schema.decodeUnknownEffect(BatchId)(target).pipe(
       Effect.mapError(() => invalid("Give a batch ID from activity.")),
     );
 
-    return yield* activity.batch(id, { role: caller.role, userId: caller.owner }, false).pipe(
+    return yield* activity.batch(id, { role: caller.role, userId: viewer }, false).pipe(
       Effect.map(batchPage),
       Effect.catchTag("BatchNotFound", () => Effect.fail(invalid("Choose a batch from activity."))),
     );
   });
 
   const read = Effect.fn("Client.readFleetAction")(
-    function* (caller: Grant, area: FleetArea, target?: string, cleanOnly?: boolean) {
+    function* (
+      caller: Grant,
+      area: FleetArea,
+      {
+        target,
+        cleanOnly,
+        activity: query,
+      }: {
+        target: string | undefined;
+        cleanOnly: boolean | undefined;
+        activity: AuditQuery;
+      },
+    ) {
       yield* caller.fleetActions;
+
+      const allAccess = Effect.all([caller.fleetActions, caller.settings, caller.history]).pipe(
+        sql.withTransaction,
+      );
+
+      const fullLog =
+        (area === "activity" || area === "batch") &&
+        caller.role === "admin" &&
+        (yield* allAccess.pipe(
+          Effect.as(true),
+          Effect.catchTag("Denied", () => Effect.succeed(false)),
+        ));
 
       if (area === "activity") {
         if (target !== undefined) {
@@ -442,20 +481,15 @@ export const fleetActions = Effect.gen(function* () {
           );
         }
 
-        const current = yield* activity.activity({
-          reader: { role: caller.role, userId: caller.owner },
-          filter: { ...everyActivity, kinds: ["Git", "Machines"] },
-          limit: activityPageSize,
-        });
-
-        return {
-          current: yield* Schema.encodeEffect(Schema.toCodecJson(ActivityPage))(current),
-          help: "Recent repo and machine activity. " + checkBatch,
-        };
+        return yield* readLog(activity, caller, query, fullLog, checkBatch).pipe(
+          Effect.tap(() => (fullLog ? Effect.asVoid(allAccess) : Effect.void)),
+        );
       }
 
       if (area === "batch") {
-        return yield* batch(caller, target);
+        return yield* batch(caller, target, fullLog ? caller.owner : null).pipe(
+          Effect.tap(() => (fullLog ? Effect.asVoid(allAccess) : Effect.void)),
+        );
       }
 
       if (

@@ -50,7 +50,7 @@ fn about(area: &str) -> &'static str {
         "day" => "Its readings from the last day",
         "week" => "Its readings from the last week",
         "disks" => "How its disks filled up over the last week",
-        "activity" => "What ran recently",
+        "activity" => "Audit log",
         "batch" => "How one action went on each machine",
         _ => "",
     }
@@ -208,6 +208,8 @@ struct Copy {
     head: Option<Head>,
     changes: Option<Changes>,
     branches: Option<Vec<Branch>>,
+    #[serde(default)]
+    untracked_replacements: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -290,7 +292,12 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
                     if others.is_empty() {
                         "no other branches".into()
                     } else {
-                        others.join(", ")
+                        let names = others.join(", ");
+                        if area == "switch" && copy.changes.is_some() {
+                            format!("{names} (stash-changes=true)")
+                        } else {
+                            names
+                        }
                     }
                 }
                 _ => match upstream {
@@ -367,6 +374,23 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
         columns.pop();
         columns.push(column("WHY").shrinks_to(14));
         page.table(0, &columns, cannot);
+    }
+    for copy in &copies {
+        if !copy.untracked_replacements.is_empty() {
+            page.prose(
+                0,
+                Tone::Warning,
+                &format!(
+                    "Git will also stash and replace these untracked files in {} on {}.",
+                    one_line(&copy.path),
+                    one_line(machine(input, &copy.machine_id))
+                ),
+                None,
+            );
+            for path in &copy.untracked_replacements {
+                page.prose(2, Tone::Plain, &one_line(path), None);
+            }
+        }
     }
     let mut reasons: Vec<&str> = Vec::new();
     for reason in copies
@@ -1206,8 +1230,11 @@ impl Batch {
 
 fn activity(page: &mut Page, current: &Value) -> Option<()> {
     let entries = current["entries"].as_array()?;
+    if current["partial"] == true {
+        page.note("Only Git and machine entries are visible. To see the full log, use an admin's client with access to settings, sessions, repos and machines across all projects.");
+    }
     if entries.is_empty() {
-        page.title("Nothing has run yet.");
+        page.title("No matching entries.");
         return Some(());
     }
     let mut last = None;
@@ -1233,7 +1260,10 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
             last = last.or(Some(batch.id));
         } else {
             let event = &entry["event"];
-            let name = event["machineName"].as_str().unwrap_or_default();
+            let name = event["machineName"]
+                .as_str()
+                .or_else(|| entry["detail"]["name"].as_str())
+                .unwrap_or_default();
             let mut text = words(event["_tag"].as_str()?);
             text[..1].make_ascii_uppercase();
             page.line(0, &[cell(text).strong(), cell(name)]);
@@ -1245,6 +1275,9 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
                 None,
             );
         }
+    }
+    if let Some(next) = current["next"].as_str() {
+        page.hint("For older entries, repeat with", format!("--before {next}"));
     }
     if let Some(id) = last {
         page.hint(
@@ -1354,6 +1387,14 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
         ],
         &rows,
     );
+    if let (Some(recovery), [run]) = (current["recovery"].as_str(), runs.as_slice()) {
+        page.note(format!(
+            "{} on {}. {}",
+            one_line(&run.path),
+            one_line(&run.machine_name),
+            one_line(recovery)
+        ));
+    }
     if runs.iter().any(|run| run.can_cancel) {
         page.hint(
             "Stop the rest with",

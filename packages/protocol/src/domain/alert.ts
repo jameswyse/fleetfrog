@@ -106,6 +106,7 @@ export const PastAlertsQuery = Schema.Struct({
   conditions: Schema.Array(AlertCondition),
   machines: Schema.Array(MachineId),
   including: Schema.NullOr(AlertId),
+  before: Schema.optionalKey(AlertId),
   limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: pastAlertsLimit })),
 });
 export type PastAlertsQuery = typeof PastAlertsQuery.Type;
