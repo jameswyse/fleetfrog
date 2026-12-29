@@ -2,11 +2,14 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
-    NSGraphicsContext, NSImage, NSLineBreakMode, NSLineCapStyle, NSLineJoinStyle,
-    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSStringDrawing,
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBezierPath, NSColor, NSFont,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSGraphicsContext, NSImage,
+    NSLineBreakMode, NSLineCapStyle, NSLineJoinStyle, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSStringDrawing,
 };
-use objc2_foundation::{NSAffineTransform, NSDictionary, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSAffineTransform, NSArray, NSDictionary, NSPoint, NSRect, NSSize, NSString,
+};
 
 const FACE: &str = "M25 53C18 39 23 19 38 14C54 8 68 19 73 33C78 32 84 32 90 34C97 19 108 12 121 15C139 19 144 38 136 55C150 66 153 80 143 94C130 111 104 117 81 117C57 117 31 112 17 98C4 86 9 68 25 53Z";
 const LEFT_EYE: &str = "M39 34L52 44L39 54";
@@ -159,6 +162,14 @@ pub fn mono_icon() -> Retained<NSImage> {
 
     icon.setTemplate(true);
     icon
+}
+
+pub fn is_dark(appearance: &NSAppearance) -> bool {
+    let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+
+    appearance
+        .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[light, dark]))
+        .is_some_and(|name| &*name == dark)
 }
 
 pub fn brand(tool: &str, dark: bool) -> Retained<NSColor> {
