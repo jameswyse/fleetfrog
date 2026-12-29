@@ -747,8 +747,13 @@ test(
       );
       yield* sql`update insight_reports set report='unreadable' where part='tools'`;
       yield* sql`update insight_reports set version='older' where part='overview'`;
+      yield* sql`update insight_reports set report=${JSON.stringify({ filters: { ...filters, obsolete: true } })}
+        where part='filters'`;
       assert.deepEqual(yield* saved, { turns, skills });
-      assert.equal((yield* sql`select 1 from insight_reports where report is null`).length, 2);
+      assert.deepEqual(yield* reader.client("StoredInsights", { ...preset, tab: "skills" }), {
+        skills,
+      });
+      assert.equal((yield* sql`select 1 from insight_reports where report is null`).length, 3);
       yield* reader.client("Insights", { ...preset, section: "tools" });
       assert.deepEqual(yield* saved, { turns, skills, tools });
 

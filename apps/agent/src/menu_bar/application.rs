@@ -6,10 +6,12 @@ use objc2_foundation::NSBundle;
 
 use crate::config::config_directory;
 use crate::instance;
-use crate::machine::agent_build;
+use crate::machine::{AGENT_VERSION, agent_build};
 use crate::process::run_tool;
+use crate::update::{UPDATES_ITSELF, released_file};
 
 const LAUNCH_SERVICES: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+const SIGNED_APPLICATION: &str = "fleetfrog-macos-aarch64-app.zip";
 const ICON: &[u8] = include_bytes!("FleetFrog.icns");
 const MACH_O_64: u32 = 0xfeed_facf;
 const MACH_O_HEADER: usize = 32;
@@ -35,6 +37,10 @@ fn path() -> PathBuf {
     PathBuf::from(config_directory()).join("FleetFrog.app")
 }
 
+fn unfinished() -> PathBuf {
+    path().with_file_name("FleetFrog.next")
+}
+
 pub async fn uninstall() -> std::io::Result<()> {
     let application = path();
 
@@ -47,37 +53,109 @@ pub async fn uninstall() -> std::io::Result<()> {
         .await;
     }
 
+    remove(&unfinished())?;
     remove(&application)
 }
 
 pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
     let application = path();
-    let executable = |application: &Path| application.join("Contents/MacOS/FleetFrog");
-    let mut program = std::fs::read(agent).map_err(|error| error.to_string())?;
-    let properties = properties(take_new_uuid(&mut program)?);
-    let current = std::fs::read(application.join("Contents/Info.plist"));
+    let contents = Contents::of(agent)?;
 
-    if current.is_ok_and(|current| current == properties.as_bytes()) {
+    if contents.are_in(&application) {
         return Ok(application);
     }
 
-    let next = application.with_file_name("FleetFrog.next.app");
-    let write = || {
-        remove(&next)?;
-        DirBuilder::new().mode(0o700).create(&next)?;
+    let folder = unfinished();
+    let next = folder.join("FleetFrog.app");
+
+    remove(&folder)
+        .and_then(|()| DirBuilder::new().mode(0o700).create(&folder))
+        .map_err(|error| error.to_string())?;
+
+    if UPDATES_ITSELF && instance::current().is_none() {
+        let archive = released_file(AGENT_VERSION, SIGNED_APPLICATION).await?;
+
+        unpack(&archive, &folder).await?;
+
+        if !contents.are_in(&next) {
+            return Err(format!("{SIGNED_APPLICATION} doesn't belong to this agent"));
+        }
+    } else {
+        contents.write(&next).map_err(|error| error.to_string())?;
+        sign_on_this_mac(&next).await?;
+    }
+
+    std::fs::set_permissions(&next, PermissionsExt::from_mode(0o700))
+        .and_then(|()| remove(&application))
+        .and_then(|()| std::fs::rename(&next, &application))
+        .and_then(|()| remove(&folder))
+        .map_err(|error| error.to_string())?;
+    Ok(application)
+}
+
+pub fn write_unsigned(application: &Path) -> Result<(), String> {
+    let agent = std::env::current_exe().map_err(|error| error.to_string())?;
+
+    Contents::of(&agent)?
+        .write(application)
+        .map_err(|error| error.to_string())
+}
+
+struct Contents {
+    program: Vec<u8>,
+    properties: String,
+}
+
+impl Contents {
+    fn of(agent: &Path) -> Result<Self, String> {
+        let mut program = std::fs::read(agent).map_err(|error| error.to_string())?;
+        let properties = properties(take_new_uuid(&mut program)?);
+
+        Ok(Self {
+            program,
+            properties,
+        })
+    }
+
+    fn are_in(&self, application: &Path) -> bool {
+        std::fs::read(application.join("Contents/Info.plist"))
+            .is_ok_and(|current| current == self.properties.as_bytes())
+    }
+
+    fn write(&self, application: &Path) -> std::io::Result<()> {
+        let executable = application.join("Contents/MacOS/FleetFrog");
 
         for part in ["Contents/MacOS", "Contents/Resources"] {
-            std::fs::create_dir_all(next.join(part))?;
+            std::fs::create_dir_all(application.join(part))?;
         }
 
-        std::fs::write(next.join("Contents/Info.plist"), &properties)?;
-        std::fs::write(next.join("Contents/Resources/FleetFrog.icns"), ICON)?;
-        std::fs::write(executable(&next), &program)?;
-        std::fs::set_permissions(executable(&next), PermissionsExt::from_mode(0o755))
-    };
+        std::fs::write(application.join("Contents/Info.plist"), &self.properties)?;
+        std::fs::write(application.join("Contents/Resources/FleetFrog.icns"), ICON)?;
+        std::fs::write(&executable, &self.program)?;
+        std::fs::set_permissions(executable, PermissionsExt::from_mode(0o755))
+    }
+}
 
-    write().map_err(|error| error.to_string())?;
+async fn unpack(archive: &[u8], folder: &Path) -> Result<(), String> {
+    let file = folder.join(SIGNED_APPLICATION);
 
+    std::fs::write(&file, archive).map_err(|error| error.to_string())?;
+    run_tool(
+        "/usr/bin/ditto",
+        "/",
+        &[
+            "-x",
+            "-k",
+            &file.to_string_lossy(),
+            &folder.to_string_lossy(),
+        ],
+    )
+    .await
+    .map(drop)
+    .map_err(|error| error.message)
+}
+
+async fn sign_on_this_mac(application: &Path) -> Result<(), String> {
     let requirement = format!("=designated => identifier \"{}\"", identifier());
 
     run_tool(
@@ -89,16 +167,12 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
             "-",
             "--requirements",
             &requirement,
-            &next.to_string_lossy(),
+            &application.to_string_lossy(),
         ],
     )
     .await
-    .map_err(|error| error.message)?;
-
-    remove(&application)
-        .and_then(|()| std::fs::rename(&next, &application))
-        .map_err(|error| error.to_string())?;
-    Ok(application)
+    .map(drop)
+    .map_err(|error| error.message)
 }
 
 fn remove(application: &Path) -> std::io::Result<()> {
@@ -180,6 +254,7 @@ fn take_new_uuid(program: &mut [u8]) -> Result<[u8; UUID_LENGTH], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Sandbox;
 
     #[test]
     fn the_application_never_shares_the_agents_uuid() {
@@ -190,5 +265,49 @@ mod tests {
 
         assert_eq!(changed, 1);
         assert_ne!(take_new_uuid(&mut copy).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn an_unpacked_application_is_recognised_as_this_agents() {
+        let home = Sandbox::new();
+        let agent = std::env::current_exe().unwrap();
+        let built = PathBuf::from(home.path("built/FleetFrog.app"));
+        let archive = home.path("archive.zip");
+        let unpacked = PathBuf::from(home.path("unpacked"));
+        let contents = Contents::of(&agent).unwrap();
+        let other = Contents {
+            program: Vec::new(),
+            properties: properties([0; UUID_LENGTH]),
+        };
+
+        contents.write(&built).unwrap();
+        run_tool(
+            "/usr/bin/ditto",
+            "/",
+            &[
+                "-c",
+                "-k",
+                "--keepParent",
+                &built.to_string_lossy(),
+                &archive,
+            ],
+        )
+        .await
+        .map_err(|error| error.message)
+        .unwrap();
+        std::fs::create_dir(&unpacked).unwrap();
+        unpack(&std::fs::read(archive).unwrap(), &unpacked)
+            .await
+            .unwrap();
+
+        let application = unpacked.join("FleetFrog.app");
+        let program = application.join("Contents/MacOS/FleetFrog");
+
+        assert!(contents.are_in(&application));
+        assert!(!other.are_in(&application));
+        assert_eq!(
+            program.metadata().unwrap().permissions().mode() & 0o777,
+            0o755
+        );
     }
 }
