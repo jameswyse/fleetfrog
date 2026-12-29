@@ -114,7 +114,7 @@ Use a private shared folder outside your repo folders. Anyone with access can re
 
 Choose **Archive** on a main copy and review what will be saved. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
 
-Allow extra space for a separate Git bundle on the share and temporary copies on the original disk. FleetFrog reads both files back and checks them, then moves the entire original to Trash on its own disk. You only recover that space when you empty Trash. Even automatic cleanup checks the archive again before deleting the original. If the share is offline or damaged, the copy stays in Trash.
+The share needs room for the files and a separate Git bundle. For every 1 GB you keep, allow about 3 GB of free space on the original disk to save the archive and 2 GB on the destination disk to restore it. FleetFrog reads both files back and checks them, then moves the entire original to Trash on its own disk. You only recover that space when you empty Trash. Even automatic cleanup checks the archive again before deleting the original. If the share is offline or damaged, the copy stays in Trash.
 
 To restore, open **Archived**, choose a machine with the share mounted and pick a new folder directly inside one of its repo folders. Try a restore on another machine before emptying Trash. Existing folders are never replaced. If the destination can't hold two names that differ only by case, restore on a case-sensitive disk.
 

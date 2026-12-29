@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{archive::Folders, trash::random_uuid};
 use crate::checkout_disks::Mounts;
+use crate::disks::free_bytes_at;
 use crate::git::{self, CheckoutLocation};
 use crate::process::GitError;
 use crate::protocol::{
@@ -120,6 +121,34 @@ async fn supported(location: &CheckoutLocation) -> Result<(), String> {
 struct Stage(PathBuf);
 
 impl Stage {
+    fn prepare(
+        parent: &Path,
+        review: &Review,
+        copies: u64,
+        available: impl FnOnce(&Path) -> Option<u64>,
+    ) -> io::Result<Self> {
+        let free = available(parent).ok_or_else(|| {
+            io::Error::other(format!(
+                "Couldn't check free space on the disk holding {}.",
+                parent.display()
+            ))
+        })?;
+        let overhead = review.files.saturating_mul(4096 + 1024);
+        let needed = review
+            .kept_bytes
+            .saturating_mul(copies)
+            .saturating_add(overhead);
+        if free < needed {
+            return Err(io::Error::other(format!(
+                "The disk holding {} needs {} MB of free space. It has {} MB free.",
+                parent.display(),
+                needed.div_ceil(1_000_000),
+                free / 1_000_000,
+            )));
+        }
+        Self::new(parent)
+    }
+
     fn new(parent: &Path) -> io::Result<Self> {
         let path = parent.join(format!(".fleetfrog-{}", random_uuid()));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
@@ -162,13 +191,14 @@ impl Drop for PendingArchive<'_> {
 }
 
 fn save(home: &str, path: &str, fingerprint: &str) -> io::Result<Record> {
-    save_with(home, path, fingerprint, files::copy)
+    save_with(home, path, fingerprint, free_bytes_at, files::copy)
 }
 
 fn save_with(
     home: &str,
     path: &str,
     fingerprint: &str,
+    available: impl FnOnce(&Path) -> Option<u64>,
     mut copy: impl FnMut(&Path, &Path) -> io::Result<String>,
 ) -> io::Result<Record> {
     let source = Path::new(path);
@@ -178,23 +208,28 @@ fn save_with(
             "Choose a shared archive outside this copy.",
         ));
     }
-    let stage = Stage::new(
-        source
-            .parent()
-            .ok_or_else(|| io::Error::other("Choose a checkout below a repo folder."))?,
-    )?;
+    let parent = source
+        .parent()
+        .ok_or_else(|| io::Error::other("Choose a checkout below a repo folder."))?;
+    let plan = files::pack(source, &marker, io::sink())?;
+    if plan.fingerprint != fingerprint {
+        return Err(io::Error::other(CHANGED));
+    }
+    let stage = Stage::prepare(parent, &plan, 3, available)?;
     let tar = stage.0.join("files.tar");
     let bundle = stage.0.join("history.bundle");
     let mut file = File::create_new(&tar)?;
     let review = files::pack(source, &marker, &mut file)?;
     file.sync_all()?;
+    drop(file);
     if review.fingerprint != fingerprint {
         return Err(io::Error::other(CHANGED));
     }
     let checkout = Stage::new(&stage.0)?;
     files::unpack(&tar, &checkout.0)?;
-    let verification = Stage::new(&stage.0)?;
-    bundle::create(&checkout.0, &bundle, &verification.0)?;
+    let format = bundle::create(&checkout.0, &bundle)?;
+    drop(checkout);
+    bundle::verify(&bundle, &Stage::new(&stage.0)?.0, &format)?;
     let id = random_uuid();
     let directory = root.join(&id);
     if share(home)? != (root.clone(), marker.clone()) {
@@ -209,8 +244,11 @@ fn save_with(
     };
     let packed = directory.join("files.tar");
     let history = directory.join("history.bundle");
+    let stored_bytes = tar.metadata()?.len() + bundle.metadata()?.len();
     let files_hash = copy(&tar, &packed)?;
+    fs::remove_file(tar)?;
     let bundle_hash = copy(&bundle, &history)?;
+    drop(stage);
     if files_hash != review.files_hash
         || files::checksum(&packed)? != files_hash
         || files::checksum(&history)? != bundle_hash
@@ -227,7 +265,7 @@ fn save_with(
         review,
         files_hash,
         bundle_hash,
-        stored_bytes: tar.metadata()?.len() + bundle.metadata()?.len(),
+        stored_bytes,
     };
     if share(home)? != (root, marker.clone())
         || files::pack(source, &marker, io::sink())? != record.review
@@ -369,7 +407,13 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
 }
 
-fn restore_files(home: &str, folders: &Folders, target: &str, record: &Record) -> io::Result<()> {
+fn restore_files(
+    home: &str,
+    folders: &Folders,
+    target: &str,
+    record: &Record,
+    available: impl FnOnce(&Path) -> Option<u64>,
+) -> io::Result<()> {
     let (root, marker) = share(home)?;
     if marker != record.share || !config::is_uuid(&record.id) {
         return Err(io::Error::other(OFFLINE));
@@ -409,7 +453,7 @@ fn restore_files(home: &str, folders: &Folders, target: &str, record: &Record) -
             "Choose a repo folder outside the archive.",
         ));
     }
-    let stage = Stage::new(&parent)?;
+    let stage = Stage::prepare(&parent, &record.review, 2, available)?;
     let source = root.join(&record.id);
     let tar = stage.0.join("files.tar");
     if !files::matches_manifest(&source.join("archive.json"), &serde_json::to_vec(record)?)?
@@ -422,6 +466,7 @@ fn restore_files(home: &str, folders: &Folders, target: &str, record: &Record) -
     }
     let checkout = Stage::new(&stage.0)?;
     let modes = files::unpack(&tar, &checkout.0)?;
+    fs::remove_file(tar)?;
     git(
         &checkout.0,
         &["fsck", "--connectivity-only", "--no-progress"],
@@ -449,8 +494,10 @@ pub async fn restore(
 ) -> Result<ActionOutcome, GitError> {
     let path = target.clone();
     Ok(
-        match tokio::task::spawn_blocking(move || restore_files(&home, &folders, &target, &record))
-            .await
+        match tokio::task::spawn_blocking(move || {
+            restore_files(&home, &folders, &target, &record, free_bytes_at)
+        })
+        .await
         {
             Ok(Ok(())) => succeeded(ActionResult::Unarchived {
                 path,

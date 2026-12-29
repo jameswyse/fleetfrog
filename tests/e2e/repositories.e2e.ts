@@ -466,7 +466,9 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
   await screen
     .getByRole("combobox", { name: "Restore on" })
     .selectOption({ label: "E2E clone machine" });
-  await expect(screen.getByText("shared-copy on E2E machine", { exact: true })).toBeVisible();
+  const archived = screen.getByRole("listitem").filter({ hasText: "shared-copy" });
+  await expect(archived.getByText("E2E machine", { exact: true })).toBeVisible();
+  await expect(archived).toContainText(/Archived .+ · [0-9.,]+ [KMGT]B/);
   await screen.getByRole("button", { name: "Restore…", exact: true }).click();
   await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
   const copy = path.join(fixtures.secondProjects, "shared-copy");

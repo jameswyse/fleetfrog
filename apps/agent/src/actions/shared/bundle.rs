@@ -39,7 +39,7 @@ pub fn git(directory: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     Ok(result.stdout)
 }
 
-pub fn create(checkout: &Path, bundle: &Path, verification: &Path) -> io::Result<()> {
+pub fn create(checkout: &Path, bundle: &Path) -> io::Result<String> {
     let missing = git(
         checkout,
         &[
@@ -80,16 +80,20 @@ pub fn create(checkout: &Path, bundle: &Path, verification: &Path) -> io::Result
         .ok_or_else(|| io::Error::other("Git needs a UTF-8 path."))?;
     git(checkout, &["bundle", "create", path, "--all", "HEAD"])?;
     let format = git(checkout, &["rev-parse", "--show-object-format"])?;
+    Ok(String::from_utf8_lossy(&format).trim().to_owned())
+}
+
+pub fn verify(bundle: &Path, verification: &Path, format: &str) -> io::Result<()> {
+    let path = bundle
+        .to_str()
+        .ok_or_else(|| io::Error::other("Git needs a UTF-8 path."))?;
     git(
         verification,
         &[
             "init",
             "--bare",
             "--template=",
-            &format!(
-                "--object-format={}",
-                String::from_utf8_lossy(&format).trim()
-            ),
+            &format!("--object-format={format}"),
         ],
     )?;
     git(verification, &["bundle", "unbundle", path])?;

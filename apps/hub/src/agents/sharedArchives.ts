@@ -1,12 +1,11 @@
 import { DateTime, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { SharedRecord, type SharedArchivePage } from "@fleetfrog/protocol/domain/sharedArchive";
 
 import { JsonColumn } from "../persistence/database.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
-
-import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const encodeSharedRecord = Schema.encodeSync(Schema.fromJsonString(SharedRecord));
 
@@ -22,8 +21,8 @@ export const registerArchive = Effect.fn("registerArchive")(function* (
       yield* sql`lock table shared_archives in share row exclusive mode`;
 
       const registered =
-        yield* sql`insert into shared_archives (id, run_id, source_machine, share, record_json, archived_at)
-        select ${record.id},${run.runId},machine_name,${record.share},${encoded},${DateTime.formatIso(record.archivedAt)}
+        yield* sql`insert into shared_archives (id, run_id, source_machine_id, source_machine, share, record_json, archived_at)
+        select ${record.id},${run.runId},machine_id,machine_name,${record.share},${encoded},${DateTime.formatIso(record.archivedAt)}
         from action_runs where id = ${run.runId} and machine_id=${run.machineId} and status in ('Queued','Running')
         and request_json::json ->> '_tag' = 'ShareArchive' and path = ${record.originalPath}
         and request_json::json ->> 'fingerprint' = ${record.review.fingerprint}
@@ -37,7 +36,11 @@ export const registerArchive = Effect.fn("registerArchive")(function* (
 
 const records = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ source_machine: Schema.String, record_json: JsonColumn(SharedRecord) }),
+    Schema.Struct({
+      source_machine_id: MachineId,
+      source_machine: Schema.String,
+      record_json: JsonColumn(SharedRecord),
+    }),
   ),
 );
 
@@ -70,7 +73,7 @@ export const inspectSharedArchive = Effect.gen(function* () {
 
     const rows =
       path === ""
-        ? yield* sql`select source_machine,record_json from shared_archives where share = ${result.share} order by archived_at desc`.pipe(
+        ? yield* sql`select source_machine_id,source_machine,record_json from shared_archives where share = ${result.share} order by archived_at desc`.pipe(
             Effect.flatMap(records),
           )
         : [];
@@ -79,8 +82,11 @@ export const inspectSharedArchive = Effect.gen(function* () {
       _tag: "Available",
       share: result.share,
       review: result.review,
-      records: rows.map((row) => row.record_json),
-      sources: Object.fromEntries(rows.map((row) => [row.record_json.id, row.source_machine])),
+      entries: rows.map((row) => ({
+        record: row.record_json,
+        sourceId: row.source_machine_id,
+        sourceName: row.source_machine,
+      })),
     } satisfies SharedArchivePage;
   });
 });

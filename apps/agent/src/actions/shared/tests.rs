@@ -76,7 +76,73 @@ fn restore_to(home: &Sandbox, record: &Record) -> io::Result<()> {
         roots: vec![home.path("")],
         archive_folder: None,
     };
-    restore_files(&home.path(""), &folders, &home.path("restored"), record)
+    restore_files(
+        &home.path(""),
+        &folders,
+        &home.path("restored"),
+        record,
+        free_bytes_at,
+    )
+}
+
+#[tokio::test]
+async fn saving_checks_space_beside_the_original_before_staging() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    fs::write(home.path("repo/big"), vec![0; 2_000_000]).unwrap();
+    let plan = review(&home, &path);
+    let result = save_with(
+        &home.path(""),
+        &path,
+        &plan.fingerprint,
+        |parent| {
+            assert_eq!(parent, Path::new(&path).parent().unwrap());
+            Some(5_000_000)
+        },
+        |_, _| panic!("no copy should start"),
+    );
+    let error = result.unwrap_err().to_string();
+    assert!(
+        error.contains("needs 7 MB") && error.contains("5 MB free"),
+        "{error}"
+    );
+    assert_eq!(
+        fs::metadata(home.path("repo/big")).unwrap().len(),
+        2_000_000
+    );
+    assert_eq!(
+        fs::read_dir(home.path("FleetFrog Archive"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn restoring_checks_space_on_the_destination_disk_before_copying() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    fs::write(home.path("repo/big"), vec![0; 2_000_000]).unwrap();
+    let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let destination = home.path("destination");
+    fs::create_dir(&destination).unwrap();
+    let folders = Folders {
+        roots: vec![destination.clone()],
+        archive_folder: None,
+    };
+    let target = home.path("destination/restored");
+    let error = restore_files(&home.path(""), &folders, &target, &record, |parent| {
+        assert_eq!(parent, fs::canonicalize(&destination).unwrap());
+        Some(3_000_000)
+    })
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("needs 5 MB") && error.contains("3 MB free"),
+        "{error}"
+    );
+    assert_eq!(fs::read_dir(destination).unwrap().count(), 0);
+    restore_to(&home, &record).unwrap();
 }
 
 #[tokio::test]
@@ -441,25 +507,31 @@ async fn failed_writes_readback_and_publication_leave_no_finished_archive() {
     ] {
         let (root, marker) = share(&home.path("")).unwrap();
         let mut share_dir = None;
-        let result = save_with(&home.path(""), &path, &plan.fingerprint, |from, to| {
-            let dir = to.parent().unwrap();
-            share_dir = Some(dir.to_path_buf());
-            if to.file_name().unwrap() == failure {
-                fs::write(to, "partial")?;
-                return Err(io::Error::from_raw_os_error(libc::ENOSPC));
-            }
-            let hash = files::copy(from, to)?;
-            if to.ends_with("history.bundle") {
-                match failure {
-                    "corrupt" => fs::write(dir.join("files.tar"), "truncated")?,
-                    "changed" => fs::write(home.path("repo/new"), "new work")?,
-                    "marker" => fs::write(root.join(".fleetfrog-archive"), random_uuid())?,
-                    "manifest" => fs::create_dir(dir.join("archive.json"))?,
-                    _ => {}
+        let result = save_with(
+            &home.path(""),
+            &path,
+            &plan.fingerprint,
+            free_bytes_at,
+            |from, to| {
+                let dir = to.parent().unwrap();
+                share_dir = Some(dir.to_path_buf());
+                if to.file_name().unwrap() == failure {
+                    fs::write(to, "partial")?;
+                    return Err(io::Error::from_raw_os_error(libc::ENOSPC));
                 }
-            }
-            Ok(hash)
-        });
+                let hash = files::copy(from, to)?;
+                if to.ends_with("history.bundle") {
+                    match failure {
+                        "corrupt" => fs::write(dir.join("files.tar"), "truncated")?,
+                        "changed" => fs::write(home.path("repo/new"), "new work")?,
+                        "marker" => fs::write(root.join(".fleetfrog-archive"), random_uuid())?,
+                        "manifest" => fs::create_dir(dir.join("archive.json"))?,
+                        _ => {}
+                    }
+                }
+                Ok(hash)
+            },
+        );
         assert!(result.is_err(), "{failure}");
         assert!(!share_dir.unwrap().join("archive.json").is_file());
         assert_eq!(
@@ -534,15 +606,21 @@ async fn killing_the_writer_before_publication_leaves_the_checkout_in_place() {
         let fingerprint = files::pack(&repo, &share(&home).unwrap().1, io::sink())
             .unwrap()
             .fingerprint;
-        let _ = save_with(&home, repo.to_str().unwrap(), &fingerprint, |from, to| {
-            let hash = files::copy(from, to)?;
-            if to.ends_with("files.tar") {
-                std::process::Command::new("kill")
-                    .args(["-KILL", &std::process::id().to_string()])
-                    .status()?;
-            }
-            Ok(hash)
-        });
+        let _ = save_with(
+            &home,
+            repo.to_str().unwrap(),
+            &fingerprint,
+            free_bytes_at,
+            |from, to| {
+                let hash = files::copy(from, to)?;
+                if to.ends_with("files.tar") {
+                    std::process::Command::new("kill")
+                        .args(["-KILL", &std::process::id().to_string()])
+                        .status()?;
+                }
+                Ok(hash)
+            },
+        );
         panic!("the writer wasn't interrupted");
     }
     let home = sandbox();

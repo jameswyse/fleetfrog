@@ -542,7 +542,7 @@ function restorePage(fleet: Fleet, machineId: MachineId, page: Available) {
     "RestoreArchive",
     machineId,
     "Give target and id to restore a new copy. To change the destination, give path directly inside a repo folder. Existing folders are never replaced. The archive stays on the share.",
-    page.records.map((record) => {
+    page.entries.map(({ record, sourceName }) => {
       const path = archivePath(machine, record);
 
       return {
@@ -552,7 +552,7 @@ function restorePage(fleet: Fleet, machineId: MachineId, page: Available) {
           machineId,
           machine: machineLabel(machine),
           originalPath: record.originalPath,
-          sourceMachine: page.sources[record.id],
+          sourceMachine: sourceName,
           archivedAt: record.archivedAt.toJSON(),
           storedBytes: record.storedBytes,
           path,
@@ -730,7 +730,7 @@ export function cleanupActions(
     if (action._tag === "RestoreArchive") {
       const { target, id } = action.input;
       const page = yield* Cache.get(reviews, reviewKey(caller, "restore-archive", target));
-      const record = page.records.find((r) => r.id === id);
+      const record = page.entries.find((entry) => entry.record.id === id)?.record;
       const machine = current.machines.find((m) => m.id === target);
       const path = action.input.path ?? (record && machine && archivePath(machine, record));
 

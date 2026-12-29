@@ -1,23 +1,27 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { Archive } from "lucide";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import { expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   SharedArchivePage,
-  SharedRecord,
+  SharedArchiveEntry,
   type ArchiveReview,
 } from "@fleetfrog/protocol/domain/sharedArchive";
 
 import { ActionForm, formMessages, ready, submission } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { ArchiveLabel, archiveRow, archiveDetails } from "./ArchiveLabel.ts";
 
 export function usesSharedArchive(machine: Machine) {
   return (
@@ -113,7 +117,7 @@ const Message = UiSchema.TaggedEnum({
   ...formMessages,
   Selected: { machineId: MachineId },
   Received: { machineId: MachineId, result: SharedArchivePage },
-  Reviewed: { record: SharedRecord },
+  Reviewed: { entry: SharedArchiveEntry },
   Changed: { path: Schema.String },
 });
 
@@ -135,19 +139,19 @@ function archiveStatus(machine: Machine | undefined, result: SharedArchivePage |
     return result.message;
   }
 
-  return result.records.length === 0
+  return result.entries.length === 0
     ? "No copies saved here yet. Choose Archive on a repo to save one."
     : null;
 }
 
 export const SharedArchive = Html.component({
   name: "SharedArchive",
-  props: Schema.Struct({ machines: Schema.NonEmptyArray(Machine) }),
+  props: Schema.Struct({ machines: Schema.NonEmptyArray(Machine), sources: Schema.Array(Machine) }),
   model: Schema.Struct({
     ...submission,
     machineId: MachineId,
     result: Schema.NullOr(SharedArchivePage),
-    record: Schema.NullOr(SharedRecord),
+    entry: Schema.NullOr(SharedArchiveEntry),
     path: Schema.String,
   }),
   message: Message,
@@ -156,22 +160,23 @@ export const SharedArchive = Html.component({
     init: ($) => {
       const machineId = $.props.machines[0].id;
 
-      return $.set({ ...ready, machineId, result: null, record: null, path: "" }).run(
+      return $.set({ ...ready, machineId, result: null, entry: null, path: "" }).run(
         load(machineId),
       );
     },
     update: {
       Selected: ($, { machineId }) =>
-        $.evolve({ ...ready, machineId, record: null, result: null }).run(load(machineId)),
+        $.evolve({ ...ready, machineId, entry: null, result: null }).run(load(machineId)),
       Received: ($, { machineId, result }) =>
         machineId === $.model.machineId ? $.evolve({ result }) : $.model,
-      Reviewed: ($, { record }) => {
+      Reviewed: ($, { entry }) => {
+        const { record } = entry;
         const machine = $.props.machines.find((m) => m.id === $.model.machineId);
         const root = machine?.discoveryRoots[0];
 
         return $.evolve({
           ...ready,
-          record,
+          entry,
           path: root
             ? expandHome(root.path, machine.info.homeDirectory).replace(/\/$/, "") +
               "/" +
@@ -181,26 +186,26 @@ export const SharedArchive = Html.component({
       },
 
       Changed: ($, { path }) => $.evolve({ path }),
-      Closed: ($) => $.evolve({ ...ready, record: null }),
+      Closed: ($) => $.evolve({ ...ready, entry: null }),
       Submitted: ($) => {
-        const { machineId, path, record, pending } = $.model;
+        const { machineId, path, entry, pending } = $.model;
 
-        if (!record || !path || pending) {
+        if (!entry || !path || pending) {
           return $.model;
         }
 
         return $.evolve({ pending: true, error: null }).run(
           startBatch({
             _tag: "Targeted",
-            runs: [{ machineId, request: { _tag: "RestoreArchive", path, record } }],
+            runs: [{ machineId, request: { _tag: "RestoreArchive", path, record: entry.record } }],
           }),
         );
       },
       FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
-      Started: ($) => $.evolve({ ...ready, record: null }),
+      Started: ($) => $.evolve({ ...ready, entry: null }),
     },
     view: (h, model) => {
-      const { machineId, result, record, path } = model;
+      const { machineId, result, entry, path } = model;
       const machine = h.props.machines.find((m) => m.id === machineId);
 
       return h.section.class("mb-6 text-sm").children(
@@ -230,38 +235,46 @@ export const SharedArchive = Html.component({
             .children(archiveStatus(machine, result)),
           machine &&
             result?._tag === "Available" &&
-            result.records.map((item) =>
-              h.div
-                .key(item.id)
-                .class("flex flex-wrap items-center justify-between gap-3 px-4 py-3")
-                .children(
-                  h.div
-                    .class("min-w-0")
-                    .children(
-                      h.p
-                        .class("font-medium [overflow-wrap:anywhere]")
-                        .children(
-                          item.originalPath.split("/").at(-1),
-                          " on ",
-                          result.sources[item.id],
+            result.entries.length > 0 &&
+            h.ul.class("divide-y divide-line").children(
+              result.entries.map((copy) => {
+                const { record: item, sourceName, sourceId } = copy;
+                const origin = h.props.sources.find((candidate) => candidate.id === sourceId);
+
+                return h.li
+                  .key(item.id)
+                  .class(archiveRow)
+                  .children(
+                    Icon(h, Archive, "mt-0.5 text-ink-muted"),
+                    h.div
+                      .class(archiveDetails)
+                      .children(
+                        ArchiveLabel(
+                          h,
+                          item.originalPath.split("/").at(-1) ?? item.originalPath,
+                          item.id,
+                          origin,
+                          sourceName,
                         ),
-                      h.p
-                        .class("font-mono text-xs break-all text-ink-muted")
-                        .children(item.originalPath),
-                      h.p
-                        .class("mt-1 text-xs text-ink-muted")
-                        .children(
-                          new Date(item.archivedAt.epochMilliseconds).toLocaleString(),
-                          " · ",
-                          formatBytes(item.storedBytes),
-                        ),
-                    ),
-                  Button(h, { onPress: Message.Reviewed({ record: item }) }).children("Restore…"),
-                ),
+                        h.p
+                          .class("font-mono text-xs break-all text-ink-muted")
+                          .children(item.originalPath),
+                        h.p
+                          .class("text-xs text-ink-muted")
+                          .children(
+                            "Archived ",
+                            RelativeTime(h, { key: item.id, props: { at: item.archivedAt } }),
+                            " · ",
+                            formatBytes(item.storedBytes),
+                          ),
+                      ),
+                    Button(h, { onPress: Message.Reviewed({ entry: copy }) }).children("Restore…"),
+                  );
+              }),
             ),
         ),
         machine &&
-          record &&
+          entry &&
           ActionForm(h, {
             ...model,
             title: `Restore on ${machineLabel(machine)}?`,
@@ -272,11 +285,7 @@ export const SharedArchive = Html.component({
             body: [
               h.p
                 .class("[overflow-wrap:anywhere]")
-                .children(
-                  "From ",
-                  record.originalPath,
-                  result?._tag === "Available" && ` on ${result.sources[record.id]}`,
-                ),
+                .children("From ", entry.record.originalPath, ` on ${entry.sourceName}`),
               h.label.class("block space-y-2").children(
                 h.span("New folder"),
                 h.input
@@ -287,7 +296,7 @@ export const SharedArchive = Html.component({
               h.p(
                 "Choose a new name directly inside a repo folder. The shared archive stays in place.",
               ),
-              reviewFiles(h, record.review, "restore"),
+              reviewFiles(h, entry.record.review, "restore"),
             ],
           }),
       );

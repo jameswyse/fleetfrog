@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "./count.ts";
+import { MachineId } from "./machine.ts";
 
 const Id = Schema.String.check(Schema.isUUID());
 const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
@@ -33,12 +34,17 @@ export const SharedInspection = Schema.TaggedStruct("SharedArchive", {
 });
 export type SharedInspection = typeof SharedInspection.Type;
 
+export const SharedArchiveEntry = Schema.Struct({
+  record: SharedRecord,
+  sourceId: MachineId,
+  sourceName: Schema.String,
+});
+
 export const SharedArchivePage = Schema.TaggedUnion({
   Available: {
     share: Id,
     review: Schema.NullOr(ArchiveReview),
-    records: Schema.Array(SharedRecord),
-    sources: Schema.Record(Schema.String, Schema.String),
+    entries: Schema.Array(SharedArchiveEntry),
   },
   Failed: { message: Schema.String },
 });
