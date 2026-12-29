@@ -239,6 +239,12 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "past") => "Include alerts that have ended",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
+        ("library-storage", "all") => "Show hub totals (requires admin settings access)",
+        ("library-storage", "missing") => "List missing files in your Library",
+        ("library-cancel", "save") => "ID of the upload to cancel",
+        ("library-restore", "trash") => "Restore an item from the Trash",
+        ("library-restore", "version") => "Restore only this version from the Trash",
+        ("library-trash", "version") => "Move only this version to the Trash",
         (_, "version") => "Which version (default the latest)",
         (_, "revision" | "expectedVersion") => "Stop if it has changed since this version",
         (_, "commandId" | "linkId" | "save") if field.generate => {

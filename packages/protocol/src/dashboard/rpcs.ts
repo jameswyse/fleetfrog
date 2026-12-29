@@ -69,7 +69,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
-import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
@@ -603,10 +603,7 @@ export const AuthenticationRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
-export const LibraryStorageUsage = Schema.Struct({
-  used: Count,
-  storageAllowanceBytes: StorageAllowance,
-});
+export { LibraryStorageUsage };
 
 export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("ReadLibraryStorage", {
