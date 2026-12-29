@@ -83,6 +83,42 @@ See all statuses for one project with fleetfrog problems list Orchard
 }
 
 #[test]
+fn problem_updates_show_the_writer_and_linked_session_in_order() {
+    let mut answer = problems();
+    answer["problems"][0]["updates"] = json!([
+        {"text": "Check the valve.", "author": null, "createdAt": "2026-06-10T01:00:00Z"},
+        {"text": "See kit 42.", "author": "abc", "createdAt": "2026-06-10T02:00:00Z", "source":{"session":"session-7"}}
+    ]);
+    answer["problems"][0]["updateCount"] = json!(2);
+    for input in [json!({}), json!({"project":"Orchard"})] {
+        let shown = at(80, "problems-list", &answer, input);
+        assert!(shown.contains("Owner"), "{shown}");
+        assert!(shown.contains("Client abc"), "{shown}");
+        assert!(shown.contains("session-7"), "{shown}");
+        assert!(shown.find("Check the valve.").unwrap() < shown.find("See kit 42.").unwrap());
+    }
+}
+
+#[test]
+fn problem_filters_show_closed_status_and_whether_more_updates_exist() {
+    let input = json!({"problem": "id"});
+    let mut answer = problems();
+    answer["problems"][0]["updates"] = json!([
+        {"text":"Check #41.", "author":null, "createdAt":"2026-06-10T02:00:00Z"}
+    ]);
+    answer["problems"][0]["updateCount"] = json!(3);
+    answer["problems"][0]["status"] = json!("fixed");
+    let shown = at(80, "problems-list", &answer, input.clone());
+    assert!(shown.contains("fixed problem"), "{shown}");
+    assert!(shown.contains("Latest of 3 updates"), "{shown}");
+    let empty = json!({"problems":[],"more":0});
+    assert_eq!(
+        at(80, "problems-list", &empty, input),
+        "No matching problems.\n"
+    );
+}
+
+#[test]
 fn filtered_problems_name_the_status_and_keep_empty_searches_distinct() {
     let mut fixed = problems();
     for item in fixed["problems"].as_array_mut().unwrap() {
@@ -2323,39 +2359,19 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
 }
 
 #[test]
-fn problem_updates_show_the_writer_and_linked_session_in_order() {
-    let mut answer = problems();
-    answer["problems"][0]["updates"] = json!([
-        {"text": "Check the valve.", "author": null, "createdAt": "2026-06-10T01:00:00Z"},
-        {"text": "See kit 42.", "author": "abc", "createdAt": "2026-06-10T02:00:00Z", "source":{"session":"session-7"}}
-    ]);
-    answer["problems"][0]["updateCount"] = json!(2);
-    for input in [json!({}), json!({"project":"Orchard"})] {
-        let shown = at(80, "problems-list", &answer, input);
-        assert!(shown.contains("Owner"), "{shown}");
-        assert!(shown.contains("Client abc"), "{shown}");
-        assert!(shown.contains("session-7"), "{shown}");
-        assert!(shown.find("Check the valve.").unwrap() < shown.find("See kit 42.").unwrap());
-    }
-}
-
-#[test]
-fn problem_filters_show_closed_status_and_whether_more_updates_exist() {
-    let input = json!({"problem": "id"});
-    let mut answer = problems();
-    answer["problems"][0]["updates"] = json!([
-        {"text":"Check #41.", "author":null, "createdAt":"2026-06-10T02:00:00Z"}
-    ]);
-    answer["problems"][0]["updateCount"] = json!(3);
-    answer["problems"][0]["status"] = json!("fixed");
-    let shown = at(80, "problems-list", &answer, input.clone());
-    assert!(shown.contains("fixed problem"), "{shown}");
-    assert!(shown.contains("Latest of 3 updates"), "{shown}");
-    let empty = json!({"problems":[],"more":0});
-    assert_eq!(
-        at(80, "problems-list", &empty, input),
-        "No matching problems.\n"
-    );
+fn a_transferred_repo_explains_missing_pull_requests_even_on_an_empty_page() {
+    let answer = json!({
+        "total":0, "connected":true, "failed":false, "rows":[], "transferred":["orchard/pump"]
+    });
+    let shown = at(120, "repos-pulls", &answer, json!({}));
+    assert!(shown.contains("orchard/pump changed owners"), "{shown}");
+    assert!(shown.contains("git remote set-url origin"), "{shown}");
+    assert!(shown.contains("No open pull requests to show"), "{shown}");
+    let mut several = answer;
+    several["transferred"] = json!(["orchard/pump", "orchard/well"]);
+    let shown = at(120, "repos-pulls", &several, json!({}));
+    assert!(shown.contains("orchard/pump, orchard/well"), "{shown}");
+    assert_eq!(shown.matches("git remote set-url origin").count(), 1);
 }
 
 #[test]

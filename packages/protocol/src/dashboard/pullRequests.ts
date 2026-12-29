@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { PullRequest } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
+import { GithubPath } from "../domain/github.ts";
 import { MachineId } from "../domain/machine.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { FolderSession, LocalWorkQuery } from "./localWork.ts";
@@ -65,6 +66,7 @@ export type PullRequestRow = typeof PullRequestRow.Type;
 
 export const PullRequestPage = Schema.Struct({
   rows: Schema.Array(PullRequestRow),
+  transferred: Schema.optionalKey(Schema.Array(GithubPath)),
   total: Count,
   personal: Count,
   identified: Schema.Boolean,
