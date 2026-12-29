@@ -92,6 +92,31 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
   }
 });
 
+test("[deterministic] project Usage keeps the period buttons clickable with enlarged text", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 1150, height: 900 });
+    await browser.goto(`${hub.url}/projects`);
+    const project = screen.getByRole("main").getByRole("link", { name: "Lilypad" }).first();
+    await expect(project).toBeVisible();
+    const url = new URL((await project.getAttribute("href")) ?? "", hub.url);
+    url.search = "?tab=usage&by=type&range=week";
+    await browser.goto(url.href);
+    await browser.evaluate('document.documentElement.style.fontSize = "125%"');
+    await expect(screen.getByRole("region", { name: "Usage by type" })).toBeVisible();
+
+    const month = screen.getByRole("button", { name: "30d, Last 30 days" });
+    await month.click();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] Usage keeps the chosen period for the next visit and other browsers", async ({
   browser,
   screen,

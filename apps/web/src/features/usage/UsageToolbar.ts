@@ -133,7 +133,7 @@ export function UsageToolbar<M>(
 ) {
   const { summary, outdated, period, filters, by, view, onGroup, onClear, onOpened } = options;
 
-  return FilterBar(h, {
+  const toolbar = FilterBar(h, {
     key: "toolbar",
     shown: true,
     status: { text: summary, hint: null, note: null, searching: false, outdated },
@@ -154,4 +154,6 @@ export function UsageToolbar<M>(
     onClear,
     onOpened,
   });
+
+  return h.div.class("@container/page").children(toolbar);
 }
