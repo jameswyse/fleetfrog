@@ -55,7 +55,6 @@ const Copies = Schema.Struct({
 });
 
 const inspectionId = Schema.NonEmptyString;
-const Inspected = Schema.Struct({ inspectionId });
 
 const asking = { reason: Schema.optionalKey(AskingReason) };
 
@@ -69,7 +68,13 @@ const trashItems = {
 export const cleanupInputs = {
   Archive: { input: Copies },
   Unarchive: { input: Copies },
-  Trash: { input: Inspected },
+  Trash: {
+    input: Schema.Struct({
+      inspectionId,
+      removeCaches: Schema.optionalKey(Schema.Boolean),
+      ...asking,
+    }),
+  },
   DeleteCopy: { input: Schema.Struct({ inspectionId, ...asking }) },
   DeleteBranches: {
     input: Schema.Struct({
@@ -340,7 +345,7 @@ function trashPage(
   const page = pageOf(
     "Trash",
     id,
-    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Nothing here is deleted, so its caches keep using disk space until the Trash is emptied. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.`,
+    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Caches move with the copy by default. Set removeCaches to true to ask your person to delete them for good when moving it. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.`,
     [
       {
         key: location(machineId, path),
@@ -383,7 +388,7 @@ function deleteCopyPage(fleet: Fleet, held: HeldInspection, inspection: Inspecti
   return pageOf(
     "Delete",
     id,
-    "Give inspectionId to ask your person to delete this copy for good, skipping the Trash. They see what only this copy has on a page and approve it there, and it can't be put back afterwards. To keep it for a while instead, use the trash area, which doesn't need their approval. Give a short reason for them to read, without secrets.",
+    "Give inspectionId to ask your person to delete this copy for good, skipping the Trash. They see what only this copy has on a page and approve it there, and it can't be put back afterwards. To keep it for a while instead, use the trash area without removeCaches. Give a short reason for them to read, without secrets.",
     [
       {
         key: location(copy.machineId, copy.path),
@@ -556,12 +561,32 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
       const { machineId, path } = held.copy;
       const { fingerprint } = inspection;
 
+      const removeCaches = action.input.removeCaches === true;
+
+      if (removeCaches && !inspection.cacheDeletionFingerprint?.startsWith("caches:")) {
+        return yield* invalid(
+          "Update the machine's agent and inspect the copy again before deleting caches.",
+        );
+      }
+
+      if (removeCaches && !inspection.caches.length) {
+        return yield* invalid(
+          "No caches were found. Omit removeCaches to move the copy to the Trash.",
+        );
+      }
+
       return {
         runs: Arr.of<TargetedRun>({
           machineId,
-          request: { _tag: "Trash", path, fingerprint, removeCaches: false },
+          request: { _tag: "Trash", path, fingerprint, removeCaches },
         }),
         pageIn: (fleet: Fleet) => trashPage(fleet, held, inspection),
+        ...(removeCaches && {
+          ask: (fleet: Fleet) => ({
+            action: action._tag,
+            ...removalRequest(fleet, action._tag, held, inspection),
+          }),
+        }),
       };
     }
 

@@ -160,7 +160,7 @@ const descriptions = {
     "Add, create or remove a repo folder, or make it the default. No files are deleted.",
   Archive: "Move one or more copies to the Archive folder on their machine.",
   Unarchive: "Move one or more archived copies back.",
-  Trash: "Move an inspected copy to the Trash on its machine. It can be restored.",
+  Trash: "Move an inspected copy to the Trash. Deleting its caches needs approval.",
   DeleteCopy:
     "Ask your person to approve deleting an inspected copy for good, skipping the Trash. Nothing changes until your person approves.",
   DeleteBranches: "Move one or more local branches to the Trash on their machine.",

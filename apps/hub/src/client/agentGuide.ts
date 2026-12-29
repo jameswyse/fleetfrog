@@ -72,7 +72,7 @@ To free up disk space, run \`disk-use\` on the machine to measure it, which can 
 
 To keep the code, list \`clear-build-files\` with the machine ID as target. Check the build folders, then run \`ClearRebuildable\` with the revision. Set \`input.machineId\` to the machine ID and \`input.paths\` to the absolute paths of the selected copies or worktrees. Give your person the single approval link. Approval permanently deletes everything in the listed build folders.
 
-Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied.
+Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied. Set \`removeCaches\` only if your person wants to delete the caches for good. Give them the approval link.
 
 If \`actions-run\` is missing or refused, tell the person which access it needs. They can allow settings or repo and machine actions in **Settings › Clients**. For project edits, they need to connect again with edit access.
 

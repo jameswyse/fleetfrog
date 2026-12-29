@@ -3,7 +3,9 @@
 use aws_lc_rs::rand::SecureRandom;
 
 use crate::git::{self, CheckoutLocation};
-use crate::inspect::{Fetch, checkout_contents, inspect_checkout, unsaved_files_digest};
+use crate::inspect::{
+    Fetch, cache_deletion_fingerprint, checkout_contents, inspect_checkout, unsaved_files_digest,
+};
 use crate::paths;
 use crate::process::{GitAction, GitError, disk_usage, run_git_action};
 use crate::protocol::{
@@ -49,13 +51,23 @@ async fn size_of(folder: &str) -> u64 {
 
 /// Deletes cache folders inside `folder`, returning the bytes they took up and any that couldn't
 /// be deleted. A symbolic link is removed itself, never what it points at.
-async fn remove_caches(folder: &str, caches: &[String]) -> (u64, Vec<String>) {
+async fn remove_caches(
+    folder: &str,
+    caches: &[String],
+    approved_sizes: Option<&[u64]>,
+) -> (u64, Vec<String>) {
     let inside: Vec<String> = caches
         .iter()
         .filter(|entry| paths::is_within(&paths::resolve(folder, entry), folder))
         .cloned()
         .collect();
     let sizes = disk_usage(folder, &inside).await;
+    if approved_sizes.is_some_and(|approved| approved != sizes || inside != caches) {
+        return (
+            0,
+            vec!["The cache folders changed after approval.".to_owned()],
+        );
+    }
     let mut freed = 0;
     let mut problems = Vec::new();
 
@@ -107,9 +119,18 @@ pub async fn trash_checkout(
     let size_bytes = size_of(&location.path).await;
     let status = git::read_git_status(location).await?;
     let contents = checkout_contents(location, &status.worktrees).await?;
-    if !fingerprint.starts_with(&contents.fingerprint) {
-        return Ok(skipped(SkipReason::ChangedSinceInspection));
-    }
+    let approved_sizes = if remove_cache_folders && fingerprint.starts_with("caches:") {
+        let sizes = disk_usage(&location.path, &contents.ignored.caches).await;
+        if fingerprint != cache_deletion_fingerprint(&contents.fingerprint, &sizes) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+        Some(sizes)
+    } else {
+        if !fingerprint.starts_with(&contents.fingerprint) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+        None
+    };
 
     let id = random_uuid();
     let mut count = 0;
@@ -165,7 +186,7 @@ pub async fn trash_checkout(
     let trashed = &planned.main.to;
     let caches = &contents.ignored.caches;
     let (freed_bytes, problems) = if remove_cache_folders && !caches.is_empty() {
-        remove_caches(trashed, caches).await
+        remove_caches(trashed, caches, approved_sizes.as_deref()).await
     } else {
         (0, Vec::new())
     };

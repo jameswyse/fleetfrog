@@ -95,6 +95,13 @@ export const ApprovalFindings = Schema.TaggedUnion({
       Schema.Struct({ path: Schema.String, bytes: Count, folders: Schema.Array(Schema.String) }),
     ),
   },
+  Trash: {
+    ...folder,
+    caches: FoundItems,
+    linkedWorktrees: Count,
+    emptyTrashDays: Schema.NullOr(Count),
+    changedSinceAsked: Schema.Boolean,
+  },
   DeleteCopy: {
     ...inspectedFolder,
     sizeBytes: Count,

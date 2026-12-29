@@ -543,6 +543,7 @@ const inspection = {
 };
 
 const inspectionCases = [
+  { operation: null, remote: tag("Fetched"), cacheDeletionFingerprint: "caches:" + "1".repeat(64) },
   ...operations.map((operation) => ({ operation, remote: tag("Fetched") })),
   { operation: null, remote: tag("NoRemote") },
   { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },

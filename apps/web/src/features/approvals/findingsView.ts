@@ -11,7 +11,7 @@ import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
 import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
-import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
+import { copyLoss, groups, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
 import { settingDetails } from "./settingDetails.ts";
 
@@ -260,6 +260,8 @@ function details<M>(
           ),
         ),
       ];
+    case "Trash":
+      return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
     case "DeleteCopy":
       return copyLoss(h, findings, revision);
     case "RemoveWorktree":
@@ -430,7 +432,7 @@ export function whereItIs<M>(
     return [...folder, ["Size", formatBytes(findings.sizeBytes)]];
   }
 
-  if (findings._tag === "RemoveWorktree") {
+  if (findings._tag === "RemoveWorktree" || findings._tag === "Trash") {
     return folder;
   }
 

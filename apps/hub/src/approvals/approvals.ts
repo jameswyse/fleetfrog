@@ -134,7 +134,7 @@ export const approvals = Effect.gen(function* () {
     fleet: Fleet,
     { id, action, input_json: input }: RequestRow,
   ) {
-    return action === "DeleteCopy" || action === "RemoveWorktree"
+    return action === "DeleteCopy" || action === "Trash" || action === "RemoveWorktree"
       ? findFolderRemoval(fleet, action, yield* decodeRemoval(input), (scan) =>
           inspections.latest(id, scan),
         )
@@ -169,7 +169,7 @@ export const approvals = Effect.gen(function* () {
 
   const checkFolder = Effect.fnUntraced(function* (
     request: RequestRow | undefined,
-    opened: boolean,
+    opened: boolean | "confirm",
   ) {
     if (
       !request ||
@@ -178,6 +178,7 @@ export const approvals = Effect.gen(function* () {
       !request.permitted ||
       request.role !== "admin" ||
       (request.action !== "DeleteCopy" &&
+        request.action !== "Trash" &&
         request.action !== "RemoveWorktree" &&
         request.action !== "ClearRebuildable")
     ) {
@@ -187,7 +188,13 @@ export const approvals = Effect.gen(function* () {
     const fleet = yield* feed.git(request.role);
 
     if (request.action === "ClearRebuildable") {
-      return yield* builds.review(fleet, request.id, request.input_json, inspections, opened);
+      return yield* builds.review(
+        fleet,
+        request.id,
+        request.input_json,
+        inspections,
+        opened === true,
+      );
     }
 
     const check = removalCheck(fleet, yield* decodeRemoval(request.input_json));
@@ -680,6 +687,11 @@ export const approvals = Effect.gen(function* () {
         const caller = yield* requireOwner;
         const pending = yield* findRequest(caller.owner, id);
 
+        if (pending?.action === "Trash") {
+          yield* caller.write;
+          yield* checkFolder(pending, "confirm");
+        }
+
         const prepareChange = Effect.gen(function* () {
           if (pending?.action !== "ChangeSettings") {
             return null;
@@ -752,6 +764,7 @@ export const approvals = Effect.gen(function* () {
 
               case "ClearRebuildable":
                 return yield* startBuilds(owner, request, "builds" in found ? found.builds : []);
+              case "Trash":
               case "DeleteCopy":
               case "RemoveWorktree":
               case "EmptyTrash":
