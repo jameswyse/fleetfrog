@@ -1,15 +1,15 @@
 import { Schema, Struct } from "effect";
-import { ArrowRight, Download, Settings2 } from "lucide";
+import { ArrowRight, Download } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { Menu, menuItemClass } from "#/ui/Menu.ts";
+import { menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { UsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { ColumnList } from "../overview/ColumnList.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
+import { toolClass } from "../overview/overviewMenus.ts";
 import { editView, ViewDialog, type ViewDraft } from "../overview/ViewDialog.ts";
 import { groupingLabels, extraColumns } from "./usageLabels.ts";
 
@@ -19,7 +19,6 @@ import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { DatesField, FieldId } from "../overview/filters/filterFields.ts";
 import type { PageFilter } from "../overview/filters/pageFilters.ts";
-import type { usageCsv } from "./usageCsv.ts";
 
 export const ColumnArrangement = Schema.Struct(
   Struct.pick(UsageView.fields, ["columns", "columnOrder"]),
@@ -33,7 +32,6 @@ interface ViewOptions<M> {
   readonly onDraft: (draft: ViewDraft<ColumnArrangement>) => M;
   readonly onApply: (arrangement: ColumnArrangement) => M;
   readonly usageHref: string | null;
-  readonly csv: ReturnType<typeof usageCsv> | null;
 }
 
 function groupBy<M>(
@@ -47,7 +45,7 @@ function groupBy<M>(
     .key("grouping")
     .class("flex min-w-0 items-center gap-2 text-sm text-ink-muted max-md:me-auto")
     .children(
-      h.span.class("@max-[22rem]/page:sr-only").children("Group by"),
+      h.span.class("whitespace-nowrap @max-[26rem]/page:sr-only").children("Group by"),
       Select(h, {
         tone: "soft",
         className: "text-ink max-md:[&_select]:min-h-11",
@@ -74,38 +72,15 @@ function viewOptions<M>(h: Html.H<M>, by: UsageGrouping, view: ViewOptions<M>) {
     view.usageHref !== null &&
     h.a
       .key("usage")
-      .attr("href", view.usageHref)
-      .class(menuItemClass)
-      .children(Icon(h, ArrowRight), "Open Usage");
-
-  const download =
-    view.csv !== null &&
-    h.a
-      .key("download")
-      .attrs({
-        href: `data:text/csv;charset=utf-8,${encodeURIComponent(view.csv.text)}`,
-        download: view.csv.name,
-      })
-      .class(menuItemClass)
-      .children(Icon(h, Download), "Download as CSV");
+      .attrs({ href: view.usageHref, title: "Open Usage" })
+      .class(by === "type" ? toolClass(false) : menuItemClass)
+      .children(
+        Icon(h, ArrowRight),
+        h.span.class(by === "type" ? "max-md:sr-only" : "").children("Open Usage"),
+      );
 
   if (by === "type") {
-    return Menu(h, {
-      key: "type-actions",
-      label: "View options",
-      open: view.draft !== null,
-      onOpenChange: (open) => view.onDraft(open ? editView(null, current) : null),
-      triggerClass: toolClass(false),
-      trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
-      content: [
-        openUsage,
-        download ||
-          h.span
-            .attr("aria-disabled", "true")
-            .class(menuItemClass)
-            .children(Icon(h, Download), "Download as CSV"),
-      ],
-    });
+    return openUsage;
   }
 
   const { columns = usageColumns, columnOrder = [] } = view.draft?.view ?? current;
@@ -136,7 +111,6 @@ function viewOptions<M>(h: Html.H<M>, by: UsageGrouping, view: ViewOptions<M>) {
         onOrder: (next) => change({ columnOrder: next }),
       }),
       openUsage,
-      download && h.div.key("csv").class(menuDivider).children(download),
     ],
   });
 }
@@ -152,6 +126,7 @@ export function UsageToolbar<M>(
     readonly hasFast: boolean;
     readonly view: ViewOptions<M>;
     readonly onGroup: (by: UsageGrouping) => M;
+    readonly onExport: (() => M) | null;
     readonly onClear: M;
     readonly onOpened: (field: FieldId | null) => M;
   },
@@ -166,7 +141,16 @@ export function UsageToolbar<M>(
     filters,
     search: null,
     grouping: [groupBy(h, by, onGroup, view.usageHref !== null, options.hasFast)],
-    actions: [viewOptions(h, by, view)],
+    actions: [
+      viewOptions(h, by, view),
+      h.button
+        .key("export")
+        .attrs({ type: "button", title: "Export CSV", "aria-label": "Export CSV" })
+        .class(toolClass(false) + " disabled:opacity-50")
+        .disabled(options.onExport === null)
+        .on("click", () => options.onExport?.())
+        .children(Icon(h, Download), h.span.class("max-md:hidden").children("Export CSV")),
+    ],
     onClear,
     onOpened,
   });

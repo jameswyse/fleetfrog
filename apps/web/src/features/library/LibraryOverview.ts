@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Sortable, ToastProvider } from "effect/ui/kit";
-import { Archive, ChevronDown, LibraryBig, Plus, Trash2 } from "lucide";
+import { Archive, ChevronDown, Grid2x2, Grid3x3, LibraryBig, Plus, Trash2 } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
@@ -42,6 +42,7 @@ import {
 } from "../groups/groupDrag.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
+import { LayoutButtons, rowHeights } from "../overview/LayoutButtons.ts";
 import { LoadFailed } from "../overview/LoadFailed.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import {
@@ -161,9 +162,28 @@ const sectionings = [
 ] as const;
 
 const layouts = [
-  { value: "list", label: "List" },
-  { value: "grid", label: "Grid" },
+  ...rowHeights,
+  { value: "small", label: "Small grid", icon: Grid3x3 },
+  { value: "big", label: "Big grid", icon: Grid2x2 },
 ] as const;
+
+type Layout = (typeof layouts)[number]["value"];
+
+function layoutOf(view: LibraryView): Layout {
+  return view.layout === "grid"
+    ? view.smallTiles
+      ? "small"
+      : "big"
+    : view.compact
+      ? "compact"
+      : "regular";
+}
+
+function withLayout(view: LibraryView, layout: Layout): LibraryView {
+  return layout === "regular" || layout === "compact"
+    ? { ...view, layout: "list", compact: layout === "compact" }
+    : { ...view, layout: "grid", smallTiles: layout === "small" };
+}
 
 export const LibraryOverview = Html.component({
   name: "LibraryOverview",
@@ -710,47 +730,26 @@ export const LibraryOverview = Html.component({
             onClear: Message.ClearedSearch(),
           }),
           actions: [
+            LayoutButtons(h, {
+              label: "Layout",
+              choices: layouts,
+              value: layoutOf(view),
+              onChange: (layout) => changeView(withLayout(view, layout)),
+            }),
             DisplayOptions(h, {
               view,
               defaultView: defaultLibraryView,
-              ...(editing.layout === "grid" && {
-                columnPanel: [
-                  h.div
-                    .attr("aria-hidden", "true")
-                    .class("max-md:hidden")
-                    .children(
-                      h.div.class("py-3 font-semibold").children("Tile preview"),
-                      h.div
-                        .class(
-                          editing.smallTiles ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-4",
-                        )
-                        .children(
-                          Array.from({ length: editing.smallTiles ? 6 : 4 }, (_, index) =>
-                            h.div
-                              .key(String(index))
-                              .class("overflow-hidden rounded-lg border border-line")
-                              .children(
-                                h.div
-                                  .class(
-                                    "grid aspect-5/3 place-items-center bg-accent-soft text-accent-text",
-                                  )
-                                  .children(Icon(h, LibraryBig)),
-                                h.div.class("m-2 h-1.5 w-2/3 rounded bg-line"),
-                              ),
-                          ),
-                        ),
-                    ),
-                ],
-              }),
-              columns: editing.layout === "list" ? libraryTableColumns : null,
+              columns: libraryTableColumns,
+              columnTitle: "List columns",
               offers,
+              layout: menuChoice(h, {
+                legend: "Layout",
+                className: "md:hidden",
+                choices: layouts,
+                value: layoutOf(editing),
+                onChange: (layout) => edit(withLayout(editing, layout)),
+              }),
               order: [
-                menuChoice(h, {
-                  legend: "Layout",
-                  choices: layouts,
-                  value: editing.layout,
-                  onChange: (layout) => edit({ ...editing, layout }),
-                }),
                 typed === "" &&
                   sortControl(h, {
                     sorts: sortable,
@@ -760,16 +759,6 @@ export const LibraryOverview = Html.component({
                   }),
               ],
               grouping: [
-                editing.layout === "grid" &&
-                  menuChoice(h, {
-                    legend: "Tile size",
-                    choices: [
-                      { value: "small", label: "Small" },
-                      { value: "regular", label: "Regular" },
-                    ],
-                    value: editing.smallTiles ? "small" : "regular",
-                    onChange: (size) => edit({ ...editing, smallTiles: size === "small" }),
-                  }),
                 typed === "" &&
                   menuChoice(h, {
                     legend: "Group by",

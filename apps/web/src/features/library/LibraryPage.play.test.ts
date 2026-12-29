@@ -568,9 +568,7 @@ test(
       };
 
       showsLatestOnly();
-      yield* play.click(button("View options"));
-      yield* play.click(Locator.text("Grid"));
-      yield* play.click(button("Apply"));
+      yield* play.click(button("Big grid"));
       yield* TestHost.settle;
       yield* play.expect(HtmlLocator.role("button", { name: /^Sort by/u })).toBeAbsent();
       showsLatestOnly();
@@ -1221,13 +1219,40 @@ test(
 );
 
 test(
+  "layout buttons change the layout and size together without losing other preferences",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(AppRoute.Library());
+      const initial = (yield* SubscriptionRef.get(preferences.state)).library;
+
+      for (const [name, layout, compact, smallTiles] of [
+        ["Small grid", "grid", initial.compact, true],
+        ["Regular", "list", false, true],
+        ["Compact", "list", true, true],
+        ["Big grid", "grid", true, false],
+      ] as const) {
+        yield* play.click(button(name));
+        yield* TestHost.settle;
+        yield* play.expect(button(name)).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+        assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).library, {
+          ...initial,
+          layout,
+          compact,
+          smallTiles,
+        });
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "previewing small tiles leaves the saved list alone until Apply",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, preferences } = yield* openPage(AppRoute.Library());
       yield* play.click(button("View options"));
-      yield* play.click(Locator.text("Grid"));
-      yield* play.click(Locator.text("Small"));
+      yield* play.click(Locator.text("Small grid"));
       yield* play.click(button("Preview"));
       yield* TestHost.settle;
       yield* play.expect(Locator.text("2 files · v2", { exact: true })).toExist();
@@ -1236,8 +1261,7 @@ test(
       yield* play.click(button("Cancel"));
       yield* play.expect(Locator.text("2 files · v2", { exact: true })).toBeAbsent();
       yield* play.click(button("View options"));
-      yield* play.click(Locator.text("Grid"));
-      yield* play.click(Locator.text("Small"));
+      yield* play.click(Locator.text("Small grid"));
       yield* play.click(button("Apply"));
       yield* TestHost.settle;
       assert.equal((yield* SubscriptionRef.get(preferences.state)).library.smallTiles, true);

@@ -2,6 +2,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 import { startDemoHub } from "../../tools/demo/demoHub.ts";
+import { chooseLayout } from "./testOwner.ts";
 
 const screenWidths = [320, 390, 768, 1280];
 
@@ -273,15 +274,10 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
       .getByRole("navigation", { name: "Repos view" })
       .getByRole("link", { name: "Grid" })
       .click();
-    const view = screen.getByRole("button", { name: "View options" });
-    await view.click();
-    await screen.getByRole("radio", { name: "Sessions" }).check();
-    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await chooseLayout(screen, "Sessions");
     const table = screen.getByRole("table");
     await expect(table).toContainText("Update the webhook guide");
-    await view.click();
-    await screen.getByRole("radio", { name: "Git", exact: true }).check();
-    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await chooseLayout(screen, "Git");
     await expect(table).toContainText("fix/webhook-retries");
   } finally {
     await hub.close();

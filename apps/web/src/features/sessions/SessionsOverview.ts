@@ -32,6 +32,7 @@ import {
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
+import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { LoadFailed } from "../overview/LoadFailed.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, DisplayOptions } from "../overview/overviewMenus.ts";
@@ -313,6 +314,10 @@ export const SessionsOverview = Html.component({
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
       const places = loadedPlaces(projects);
       const view = preview(viewing) ?? savedView(preferences);
+
+      const changeView = (next: SessionsView) =>
+        Message.Interaction({ viewing: null, apply: next });
+
       const editing = viewing?.view ?? view;
 
       const edit = (next: SessionsView) =>
@@ -466,6 +471,7 @@ export const SessionsOverview = Html.component({
             onClear: Message.ClearedSearch(),
           }),
           actions: [
+            RowHeightButtons(h, view, changeView),
             DisplayOptions(h, {
               view,
               defaultView: defaultSessionsView,
@@ -492,7 +498,7 @@ export const SessionsOverview = Html.component({
               ],
               draft: viewing,
               onDraft: (draft) => Message.Interaction({ viewing: draft }),
-              onApply: (next) => Message.Interaction({ viewing: null, apply: next }),
+              onApply: changeView,
             }),
           ],
         }),

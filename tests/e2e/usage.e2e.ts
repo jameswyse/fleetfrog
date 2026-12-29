@@ -54,6 +54,8 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await grouping.selectOption("Type");
     await expect(screen.getByRole("region", { name: "Usage by type" })).toBeVisible();
     await expect(extra).toBeHidden();
+    await expect(screen.getByRole("button", { name: "Export CSV" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "View options" })).toBeHidden();
     await enlargeText("125%");
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
@@ -62,6 +64,8 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await enlargeText("200%");
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
+
+    await grouping.selectOption("Model");
 
     for (const [name, opened] of [
       ["Custom", screen.getByRole("form", { name: "Custom dates" })],
@@ -75,7 +79,6 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
       await expect(opened).toBeHidden();
     }
 
-    await screen.getByRole("combobox", { name: "Group by" }).selectOption("Model");
     await screen.getByRole("button", { name: /^Show only accounts\/fireworks/ }).click();
     await expect(screen.getByRole("button", { name: /^Remove filter: accounts/ })).toBeVisible();
     await expect.poll(sidewaysScroll).toBe(0);

@@ -118,6 +118,23 @@ test(
 );
 
 test(
+  "on a phone the session choice in View options waits for Apply",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ViewControls, { ...props, sessions: false });
+
+      yield* play.click(trigger);
+      yield* play.click(HtmlLocator.role("radio", { name: "Sessions" }));
+      assert.deepEqual(play.root.emitted, []);
+      yield* play.click(apply);
+      assert.deepEqual(play.root.emitted, [
+        { _tag: "Applied", sessions: true, columns: defaultGridColumns },
+      ]);
+    }).pipe(Effect.provide(testLayer([]))),
+  ),
+);
+
+test(
   "Preview and Apply keep a newer sort from another tab when only grouping changed",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
