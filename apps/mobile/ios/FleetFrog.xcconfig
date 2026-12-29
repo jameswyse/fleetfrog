@@ -1,0 +1,15 @@
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphonesimulator iphoneos
+TARGETED_DEVICE_FAMILY = 1,2
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app
+PRODUCT_NAME = FleetFrog
+CURRENT_PROJECT_VERSION = 1
+MARKETING_VERSION = 0.1
+SWIFT_VERSION = 6.0
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Connect to your FleetFrog hub on this network.
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+ALWAYS_SEARCH_USER_PATHS = NO

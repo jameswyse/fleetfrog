@@ -4,6 +4,7 @@
 - [Sessions](sessions.md): how sessions are collected, titled and matched
 - [Session formats](session-formats.md): what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk
 - [Usage](usage.md): how tokens, costs and plan limits are worked out
+- [Run the mobile apps](mobile.md)
 - [End-to-end tests](end-to-end-tests.md)
 - [Measure the agent](performance.md)
 - [Trace the hub](tracing.md)

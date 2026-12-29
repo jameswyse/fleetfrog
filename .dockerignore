@@ -20,6 +20,7 @@ data
 !**/.env.example
 
 apps/agent
+apps/mobile
 
 apps/site
 
