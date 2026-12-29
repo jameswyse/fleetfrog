@@ -44,6 +44,75 @@ const route = (transfer?: string) =>
 const initial = { ...fleet, machines: [sender, offline] };
 const page = { route: route(), owner: "admin", rescanning: false, removing: null };
 
+for (const started of [true, false]) {
+  test(
+    started
+      ? "a lost Send reply restores progress and Cancel without sending twice"
+      : "a lost Send request restores the review until the user retries",
+    testEffect(() =>
+      Effect.gen(function* () {
+        let running = false;
+
+        const hub = yield* makeTestHub(LibraryRpcs.toLayer(noLibrary), (request) => {
+          assert(request._tag === "Status" || request._tag === "Send" || request._tag === "Cancel");
+          assert.equal(request.id, id);
+
+          if (request._tag === "Cancel") {
+            return { _tag: "Cancelled" };
+          }
+
+          if (running || request._tag === "Send") {
+            return { _tag: "Running", id, bytes: 11, total: 32 };
+          }
+
+          return {
+            _tag: "Review",
+            id,
+            machine: sender.id,
+            to: receiver.id,
+            source: "/Builds",
+            destination: "/Inbox",
+            files: [{ path: "build.zip", size: 32, previous: 16 }],
+            total: 32,
+            client: "Build runner",
+          };
+        });
+
+        const play = yield* HtmlPlay.make(MachinePage, { ...page, route: route(id) }).pipe(
+          Effect.provide(yield* Layer.build(hub.ownerLayer)),
+        );
+
+        const send = HtmlLocator.role("button", { name: "Send and replace 1 file" });
+        yield* TestHost.settle;
+        yield* hub.interrupt;
+        yield* play.click(send);
+        yield* TestHost.settle;
+        running = started;
+        yield* hub.recover;
+        yield* TestClock.adjust("2 seconds");
+        yield* TestHost.settle;
+        assert.match(hub.requests, [
+          { payload: { request: { _tag: "Status", id } } },
+          { payload: { request: { _tag: "Send", id, replace: true } } },
+          { payload: { request: { _tag: "Status", id } } },
+          { payload: { request: { _tag: "Status", id } } },
+        ]);
+
+        if (!started) {
+          yield* play.expect(Locator.text("Review files")).toExist();
+          yield* play.click(send);
+          yield* TestHost.settle;
+        }
+
+        yield* play.expect(Locator.text("11 bytes of 32 bytes")).toExist();
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+        yield* TestHost.settle;
+        yield* play.expect(Locator.text("Transfer cancelled")).toExist();
+      }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(initial))))),
+    ),
+  );
+}
+
 test(
   "progress and Cancel survive status errors until the same transfer responds",
   testEffect(() =>
