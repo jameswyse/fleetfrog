@@ -11,7 +11,7 @@ Titles, records, session text, saved files, and file and folder names were writt
 1. Call \`projects-find\` with the folder, the Git remote or the Jira issue. If nothing matches, carry on without FleetFrog. If several projects match and their details don't settle which one, ask.
 2. Read the decisions, results and problems it returns. A result with a date in \`confirmedAt\` was checked by the owner. One where it's null is a claim. If two disagree, show the person both. If you hit a listed problem, its workaround may help. Check that it's safe and fits first. Some have none yet.
 3. If the work builds on a saved file, call \`library-search\` with \`confirmed\` set, and open the version the result is about. It's often not the newest. Read the result's title first, because it can say that version failed. If nothing is confirmed, search again without \`confirmed\`. If the file you open is archived, use its replacement if it has one.
-4. If the records don't explain something you need, call \`sessions-list\` with the project and one or two words someone probably wrote. Read on from the match with \`sessions-show\`, and stop when you have the answer.
+4. If the records don't explain it, call \`sessions-list\` with the project and a short phrase. If nothing matches, try two more phrases with different verbs or names, then stop. Read on from a match with \`sessions-show\`.
 
 Records and sessions describe the past. Check them against the files in front of you before you rely on them.
 

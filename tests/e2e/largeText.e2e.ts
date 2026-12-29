@@ -88,7 +88,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       { address: `${project}?tab=resources`, shows: "Lilypad" },
       { address: repo, shows: "web" },
       { address: `${hub.url}/repos/local-work`, shows: "Repos" },
-      { address: `${hub.url}/repos/pull-requests`, shows: "Your review" },
+      { address: `${hub.url}/repos/pull-requests`, shows: /^Your review\b/ },
       { address: `${hub.url}/repos/grid?sessions=true`, shows: "Repos" },
       { address: `${hub.url}/repos/grid`, shows: "Repos" },
       { address: `${hub.url}/library`, shows: "Library" },
@@ -248,13 +248,17 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
 
   try {
+    await browser.setViewport({ width: 1280, height: 844 });
     await browser.goto(`${hub.url}/repos/pull-requests`);
-    await expect(screen.getByRole("heading", { name: "Your review" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: /^Your review\b/ })).toBeVisible();
     await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeHidden();
-    const list = screen.getByRole("list", { name: "Pull requests" });
+    const list = screen.getByRole("region", { name: "Pull requests", exact: true });
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
-    await expect(change).toContainText("Checks passed");
+    await expect(change).toContainText("Passed");
+    await expect(change).toContainText("Ready to merge");
+    await expect(list.getByRole("link", { name: /Update the webhook guide/ })).toBeVisible();
     await expect(change).toContainText("Local commit differs from GitHub");
+    await expect(change.getByRole("link", { name: /Last session in this folder/ })).toBeVisible();
     const copy = change.getByRole("link", { name: /^MacBook Pro/ }).first();
     await copy.click();
     await expect(
@@ -263,7 +267,44 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await screen.getByRole("button", { name: "Close", exact: true }).click();
     await expect(copy).toBeFocused();
     await screen.getByRole("link", { name: /All open/ }).click();
-    await expect(screen.getByRole("heading", { name: "Other pull requests" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: /^Other pull requests\b/ })).toBeVisible();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("switch", { name: "Group by repo" }).click();
+    await screen.getByRole("checkbox", { name: "Branch" }).click();
+    const move = screen.getByRole("button", { name: "Move Branch" });
+    await move.press("Space");
+    await move.press("ArrowUp");
+    await move.press("Space");
+    await screen.getByRole("button", { name: "Apply" }).click();
+    const repo = screen.getByRole("heading", { name: /jameswyse\/fleetfrog/ });
+    await expect(repo).toBeVisible();
+    await browser.reload();
+    await expect(repo).toBeVisible();
+    await expect(list).toContainText("fix/webhook-retries");
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("button", { name: "Show all", exact: true }).click();
+    await screen.getByRole("button", { name: "Preview", exact: true }).click();
+    const back = screen.getByRole("button", { name: "Back to options" });
+    await back.press("ArrowRight");
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[role="region"][aria-label="Pull requests"]').scrollLeft > 0`,
+        ),
+      )
+      .toBe(true);
+    await back.click();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    await browser.setViewport({ width: 390, height: 844 });
+    await expect(copy).toBeHidden();
+    await expect(change.getByText("Local commit differs from GitHub")).toBeVisible();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("switch", { name: "More details" }).click();
+    await screen.getByRole("button", { name: "Apply" }).click();
+    await expect(copy).toBeVisible();
+    await browser.reload();
+    await expect(copy).toBeVisible();
+    await browser.setViewport({ width: 1280, height: 844 });
     const search = screen.getByRole("searchbox", { name: "Search pull requests" });
     await search.fill("nothing-matches-this");
     await expect(

@@ -72,7 +72,7 @@ To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` wit
 
 Look in `current.providers` for each connection. Check `failure` first. A failed refresh can leave a previous `reading` with its original `readAt` time, or no reading at all. A successful reading groups sandboxes into `awake`, `notAwake` and `ended`. Usage shares are fractions. Fly.io costs are estimates. A null cost means no amount was reported.
 
-For compact Fleet rows or a different column order in Sessions, call `actions-list` with area `preferences`. It lists your saved settings and the options for Fleet, Projects, Sessions, Library, Local work and Usage. Call `actions-run` with `SetDisplay`, the revision and just the fields to change, such as `{"fleet":{"compact":true}}`.
+For compact Fleet rows or a different column order in Sessions, call `actions-list` with area `preferences`. It lists your saved settings and the options for Fleet, Projects, Sessions, Library, Local work, Pull requests and Usage. Call `actions-run` with `SetDisplay`, the revision and just the fields to change, such as `{"fleet":{"compact":true}}`.
 
 To clone a GitHub repo even when no machine has a copy, call `actions-list` with area `clone` and target `github:owner/repo`. Use the returned revision, repo key and machine IDs with `actions-run` for `Clone`. Give the same target and a new destination folder for each machine.
 
@@ -138,7 +138,7 @@ Ask in your own words, such as:
 - "Which repos have changes I haven't committed?"
 - "Which worktrees take up the most space on this machine, and which can go?"
 
-Session search tries the exact phrase first. If nothing matches, it looks for all the words in any order in one entry. Use up to eight words, including one of at least three letters or digits.
+Session search tries the phrase first, then all its words in one entry in any order. Use up to eight words, one with at least three letters or digits. If nothing matches, try two more short phrases, such as `login redirect` and `auth callback` for `sign-in loop`, then stop.
 
 ## Tools
 

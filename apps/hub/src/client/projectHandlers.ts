@@ -1,4 +1,5 @@
 import { DateTime, SubscriptionRef, Effect, Option, PubSub, Schema, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   ProjectRpcs,
@@ -16,6 +17,7 @@ import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
+import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
@@ -87,6 +89,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const github = yield* GithubStore;
     const readings = yield* GithubReadings;
     const { watchers } = yield* DashboardPresence;
+    const sessionsSql = yield* SqlClient.SqlClient;
     const { demo } = yield* HubConfig;
     const changes = yield* PubSub.unbounded<UserId>();
     const notify = (owner: UserId) => PubSub.publish(changes, owner);
@@ -171,7 +174,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
           const account = yield* Stream.runHead(users.githubViewer(caller.owner));
 
-          return pullRequestPage(
+          const result = pullRequestPage(
             fleet,
             { query: "", filter: "all", machine, page, repositories: null },
             Option.getOrNull(account),
@@ -180,6 +183,18 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             yield* DateTime.now,
             { demo, allowed, watched: (yield* SubscriptionRef.get(watchers)) > 0 },
           );
+
+          const projects = yield* caller.history.pipe(
+            Effect.catchTag("Denied", () => Effect.succeed(null)),
+          );
+
+          return projects === null
+            ? result
+            : yield* withPullRequestSessions(
+                sessionsSql,
+                { owner: caller.owner, projects },
+                result,
+              );
         }).pipe(rpcStorage),
       ReadRepositories: () =>
         read.pipe(

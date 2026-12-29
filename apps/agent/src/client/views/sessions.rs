@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const RESULT_LINES: usize = 3;
+const SEARCH_AGAIN: &str =
+    "Try two more short phrases, changing the verb or name. Stop after three in total.";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,11 +103,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             unfinished(page, before.as_deref());
         } else if input.as_object().is_some_and(|input| !input.is_empty()) {
             page.title("No sessions match.");
-            page.note("--text looks in titles and opening messages.");
-            page.hint(
-                "Look through whole conversations with",
-                "fleetfrog sessions search <words>",
-            );
+            page.note(if input.get("text").is_some() {
+                SEARCH_AGAIN
+            } else {
+                "Try fewer filters."
+            });
         } else {
             page.title("No sessions yet.");
             page.note("FleetFrog collects them from each machine that sends its sessions.");
@@ -148,7 +150,7 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             return Some(());
         }
         page.title("No conversation mentions that.");
-        page.note("Try fewer or different words, or leave out filters.");
+        page.note(SEARCH_AGAIN);
         return Some(());
     };
     let text = typed(input, "text");
