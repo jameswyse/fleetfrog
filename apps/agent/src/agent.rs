@@ -487,6 +487,8 @@ impl Session {
         std::mem::replace(&mut *self.disk_use.lock().unwrap(), stop.clone()).cancel();
         self.track(tokio::spawn(async move {
             let measure = async {
+                let _shown = session.menu_bar.show_measuring();
+
                 session.scanner.discovered().await;
 
                 let folders = session.folders.lock().unwrap().clone();

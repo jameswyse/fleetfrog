@@ -249,13 +249,13 @@ test(
 );
 
 test(
-  "a page joins the background report, records a visit and still checks access",
+  "a page keeps a compatible report while joining the startup refresh and still checks access",
   liveEffect(() =>
     Effect.gen(function* () {
       const input = yield* setup;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`insert into insight_reports(owner,zone,preset,part,day,version,last_opened)
-        values (${owner},'UTC','today','skills',current_date-1,'old',now()-interval '1 day')`;
+      yield* sql`insert into insight_reports(owner,zone,preset,part,day,version,report,last_opened)
+        values (${owner},'UTC','today','skills',${input.to},'skills:1','{"skills":[]}',now()-interval '1 day')`;
       const started = yield* Deferred.make<void>();
       const finish = yield* Deferred.make<void>();
       let runs = 0;
@@ -278,9 +278,10 @@ test(
         filters: report,
       };
 
-      const preparing = yield* Effect.forkScoped(prepareInsights(parts));
+      const preparing = yield* Effect.forkScoped(prepareInsights(parts, "startup"));
       yield* Deferred.await(started);
-      assert.deepEqual(yield* sql.withTransaction(readStoredInsights(input, "skills")), {});
+      const saved = sql.withTransaction(readStoredInsights(input, "skills"));
+      const duringStartup = yield* saved;
 
       const read = yield* Effect.forkScoped(
         report.read(input, "skills", Effect.die("unexpected live read")),
@@ -289,15 +290,16 @@ test(
       yield* sql`select 1 from insight_reports where last_opened>now()-interval '1 hour'`.pipe(
         Effect.repeat({ while: (rows) => rows.length === 0 }),
       );
+      const duringVisit = yield* saved;
       yield* Deferred.succeed(finish, undefined);
       assert.deepEqual(yield* Fiber.join(read), []);
       yield* Fiber.join(preparing);
       assert.equal(runs, 1);
-      assert.deepEqual(yield* sql.withTransaction(readStoredInsights(input, "skills")), {
-        skills: [],
-      });
+      assert.deepEqual(duringStartup, { skills: [] });
+      assert.deepEqual(duringVisit, { skills: [] });
+      assert.deepEqual(yield* saved, { skills: [] });
       assert.deepEqual(
-        yield* sql.withTransaction(readStoredInsights(input, "skills")).pipe(
+        yield* saved.pipe(
           Effect.provideService(CurrentCaller, {
             ...caller,
             history: Effect.succeed(["orchard"] as const),
