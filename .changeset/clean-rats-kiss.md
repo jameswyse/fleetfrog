@@ -3,4 +3,4 @@
 "@fleetfrog/web": patch
 ---
 
-Show the last Insights report while fresh figures load, and let longer reports finish.
+Keep the last Insights figures on screen while each section refreshes, including after a hub update when the figures are still compatible. Give longer reports more time to finish.
