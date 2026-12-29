@@ -6,6 +6,8 @@ import {
   defaultGridColumns,
   defaultLocalWorkView,
   LocalWorkView,
+  PullRequestsView,
+  defaultPullRequestsView,
   RepositoryView,
   defaultLibraryView,
   defaultMachineView,
@@ -63,6 +65,7 @@ export function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, d
 
 const repositoryCopy = viewCopy("fleetfrog.repositoryView", RepositoryView, "local-work");
 const gridCopy = viewCopy("fleetfrog.gridColumns", GridColumns, defaultGridColumns);
+const pullsCopy = viewCopy("fleetfrog.pullRequests", PullRequestsView, defaultPullRequestsView);
 const workCopy = viewCopy("fleetfrog.localWork", LocalWorkView, defaultLocalWorkView);
 const fleetCopy = viewCopy("fleetfrog.fleetView", FleetView, defaultFleetView);
 const machineCopy = viewCopy("fleetfrog.machineView", MachineView, defaultMachineView);
@@ -86,6 +89,7 @@ export function loadCopy(): Preferences {
     repositoryView: repositoryCopy.load(),
     gridColumns: gridCopy.load(),
     localWork: workCopy.load(),
+    pullRequests: pullsCopy.load(),
     machine: machineCopy.load(),
     projects: projectsCopy.load(),
     sessions: sessionsCopy.load(),
@@ -107,6 +111,7 @@ export function saveCopy(preferences: Preferences) {
   repositoryCopy.save(preferences.repositoryView);
   gridCopy.save(preferences.gridColumns);
   workCopy.save(preferences.localWork);
+  pullsCopy.save(preferences.pullRequests);
   machineCopy.save(preferences.machine);
   projectsCopy.save(projects);
   sessionsCopy.save(sessions);
@@ -139,6 +144,7 @@ export function preferenceKey(key: string | null) {
       repositoryCopy.key,
       gridCopy.key,
       workCopy.key,
+      pullsCopy.key,
       machineCopy.key,
       projectsCopy.key,
       sessionsCopy.key,

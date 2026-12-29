@@ -249,7 +249,7 @@ const help: Record<Area, string> = {
   account:
     "Ask your person to change their password or set or remove their GitHub username on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
   preferences:
-    "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
+    "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Use pullRequests.groupByRepo to group open pull requests by repo. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
   problem:
     "Use the problem ID as target. EditProblem changes the title (80 characters), description and workaround without reporting again. Keep an existing long title unchanged or shorten it. Omit description to keep it. Use null to clear description or workaround. For an open problem, SeparateProblem takes a merged duplicate ID. Dismissing or reopening needs your person's approval.",
   "project-groups":

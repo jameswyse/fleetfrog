@@ -9,7 +9,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { withFolderSessions } from "./folderSessions.ts";
+import { folderSessions, withFolderSessions } from "./folderSessions.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
 
 import type { LocalWorkRow } from "@fleetfrog/protocol/dashboard/localWork";
@@ -68,6 +68,31 @@ test(
         [latest, null, null, null],
       );
       assert.equal(result.rows[0]?.lastSession?.tool, "claude-code");
+    }),
+  ),
+);
+
+test(
+  "a project-limited client gets the latest session it can read in the checkout",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { account, record, database, project, otherProject } = yield* sessionLibrary;
+
+      const [visible, hidden] = yield* record([
+        { at: "2026-09-01T00:00:00Z" },
+        { at: "2026-09-02T00:00:00Z", project: otherProject },
+      ]);
+
+      const forProjects = (projects: readonly [string, ...string[]]) =>
+        SqlClient.SqlClient.use((sql) =>
+          folderSessions(sql, { owner: account, projects }, [
+            { machine: MachineId.make(workshop), path: "/pond" },
+          ]),
+        ).pipe(Effect.provide(database));
+
+      assert.equal((yield* forProjects([project]))[0]?.session, visible);
+      assert.equal((yield* forProjects([otherProject]))[0]?.session, hidden);
+      assert.deepEqual(yield* forProjects([randomUUID()]), []);
     }),
   ),
 );
