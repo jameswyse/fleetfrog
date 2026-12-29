@@ -133,7 +133,11 @@ const decodeLatest = Schema.decodeUnknownEffect(
   ),
 );
 
-export const readLatestResets = Effect.fnUntraced(function* (owner: UserId, now: DateTime.Utc) {
+export const readLatestResets = Effect.fnUntraced(function* (
+  owner: UserId,
+  now: DateTime.Utc,
+  accounts: readonly { readonly tool: typeof LimitTool.Type; readonly account: string }[],
+) {
   const sql = yield* SqlClient.SqlClient;
   const since = DateTime.subtract(now, { days: 1 });
 
@@ -148,7 +152,9 @@ export const readLatestResets = Effect.fnUntraced(function* (owner: UserId, now:
   );
 
   return Object.values(together).map((resets): MenuBarReading["resets"][number] => {
-    const [{ id, tool, kind, reading }] = resets;
+    const [{ id, tool, account, kind, reading }] = resets;
+    const provider = accounts.filter((item) => item.tool === tool);
+    const position = provider.findIndex((item) => item.account === account);
     const limits = reading.windows.filter(lastsADay);
     const isReset = (limit: LimitName) => resets.some((reset) => isSameLimit(reset, limit));
 
@@ -160,6 +166,7 @@ export const readLatestResets = Effect.fnUntraced(function* (owner: UserId, now:
     return {
       id,
       tool,
+      ...(provider.length > 1 && position >= 0 && { accountNumber: position + 1 }),
       kind: resets.every((reset) => reset.kind === kind) ? kind : "unknown",
       limits: Array.map(resets, (reset) => reset.name ?? limitWindowName(reset)),
       everyLimit: limits.every(isReset),

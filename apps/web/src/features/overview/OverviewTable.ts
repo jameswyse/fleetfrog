@@ -39,7 +39,7 @@ const grid =
 export const overviewGrids = {
   even:
     grid +
-    "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)] @min-[64rem]:grid-cols-[minmax(12rem,2.75fr)]",
+    "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[var(--overview-columns,minmax(12rem,1.7fr))] @min-[64rem]:grid-cols-[var(--overview-columns,minmax(12rem,2.75fr))]",
   work:
     grid +
     "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(10rem,1.1fr)]",
@@ -239,7 +239,7 @@ function groupHeading<M>(
   options: {
     readonly id: string;
     readonly group: Group | null;
-    readonly title: string;
+    readonly title: string | View.Content<M>;
     readonly count: number | null;
   },
 ) {
@@ -270,7 +270,8 @@ export function overviewGroup<M, R = never>(
   options: {
     readonly id: string;
     readonly group: Group | null;
-    readonly title: string;
+    readonly color?: Group["color"];
+    readonly title: string | View.Content<M>;
     readonly count: number | null;
     readonly headings: ReadonlyArray<View.Content<M>>;
     readonly content: View.Content<M, R>;
@@ -298,7 +299,7 @@ export function overviewGroup<M, R = never>(
     .attrs({
       ...(drag !== undefined && dropAttributes(group?.id ?? ungrouped, drag)),
       "aria-labelledby": heading.id,
-      "data-color": group?.color ?? "none",
+      "data-color": group?.color ?? options.color ?? "none",
     })
     .class("rounded-xl data-drop:shadow-none data-drop:outline-2 data-drop:outline-accent")
     .children(

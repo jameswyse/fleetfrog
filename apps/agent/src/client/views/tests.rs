@@ -574,6 +574,26 @@ potting-shed
 }
 
 #[test]
+fn machine_totals_show_partial_coverage_and_the_machine_setting() {
+    let answer = json!({
+        "machines": [{"label": "shed", "connection": {"_tag": "Offline"}, "includeInFleetStats": false}],
+        "fleetStats": {
+            "machines": 2,
+            "cpuCores": {"machines": 2, "total": 16},
+            "memoryBytes": {"machines": 1, "total": 17179869184_u64},
+            "diskBytes": {"machines": 0, "total": null}
+        }
+    });
+    let list = at(100, "machines-list", &answer, json!({}));
+    assert!(
+        list.contains("2 machines · 16 CPU cores · 16 GB (1/2) memory · – disk"),
+        "{list}"
+    );
+    let detail = at(80, "machines-show", &answer, json!({}));
+    assert!(detail.contains("Excluded"), "{detail}");
+}
+
+#[test]
 fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
     let answer = json!({"machines": [{
         "label": "potting-shed", "connection": {"_tag": "Online"},
@@ -2283,6 +2303,38 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
     for line in at(60, "limits-show", &answer, json!({})).lines() {
         assert!(width(line) <= 60, "{line}");
     }
+}
+
+#[test]
+fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
+    let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "copies":[{"name":"Alex's MacBook Pro","matches":false,"lastSession":{"session":session,"title":"Repair valve"}}]}]
+    });
+    let shown = at(120, "repos-pulls", &answer, json!({}));
+    for part in [
+        "ready to merge",
+        "+25 −8",
+        "checks passed",
+        "Alex's MacBook Pro",
+        "local commit differs",
+        "Repair valve",
+        session,
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+    let narrow = at(80, "repos-pulls", &answer, json!({}));
+    assert!(
+        narrow.contains("Alex's MacBook Pro · local commit differs"),
+        "{narrow}"
+    );
+    assert!(
+        narrow.lines().any(|line| line.trim() == session),
+        "{narrow}"
+    );
 }
 
 #[test]
