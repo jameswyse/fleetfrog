@@ -77,7 +77,7 @@ export function TurnTimes<M>(
         h.span.class(`size-2.5 rounded-xs ${color}`),
         label,
         h.span
-          .class("ms-auto font-medium")
+          .class("ms-auto font-medium @max-[36rem]/page:[&>a]:justify-end")
           .children(example(h, duration(value), source, description)),
       );
 
@@ -114,7 +114,7 @@ export function TurnTimes<M>(
                 .class("fill-chart-1"),
             ),
           h.span
-            .class("text-end")
+            .class("text-end @max-[36rem]/page:[&>a]:justify-end")
             .children(example(h, duration(elapsed), longest, `Open the longest turn for ${name}`)),
           h.span
             .class(

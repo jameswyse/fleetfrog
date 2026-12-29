@@ -67,7 +67,7 @@ export function Skills<M>(
         h.span.class("text-xs text-ink-muted @min-[52rem]:sr-only").children(label),
         h.div
           .class(
-            "inline-flex min-h-7 items-center font-medium @min-[17rem]:@max-[52rem]:items-start @min-[17rem]:@max-[52rem]:[&>a]:items-start",
+            "inline-flex min-h-7 items-center font-medium @min-[17rem]:@max-[52rem]:items-start @min-[17rem]:@max-[52rem]:[&>a]:items-start @min-[17rem]:@max-[36rem]/page:[&_button]:flex",
           )
           .children(value),
         detail && h.div.class("text-xs text-ink-muted").children(detail),

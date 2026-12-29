@@ -73,7 +73,9 @@ export function Comparisons<M>(
       .class("flex flex-col sm:justify-center sm:items-end")
       .children(
         h.span.class("text-xs text-ink-muted sm:sr-only").children(label),
-        h.div.class("inline-flex min-h-7 items-center font-medium").children(value),
+        h.div
+          .class("inline-flex min-h-7 items-center font-medium @max-[36rem]/page:min-h-[44px]")
+          .children(value),
         delta && h.div.class("text-xs text-ink-muted").children(delta),
         detail && h.div.class("text-xs text-ink-muted").children(detail),
       );
