@@ -23,6 +23,7 @@ enum Work {
     Update {
         version: String,
     },
+    Measure,
     Action {
         verb: &'static str,
         checkout: Option<String>,
@@ -351,6 +352,10 @@ impl MenuBar {
         })
     }
 
+    pub fn show_measuring(&self) -> ShownWork {
+        self.show(Work::Measure)
+    }
+
     fn show(&self, work: Work) -> ShownWork {
         let id = self.0.next_work.fetch_add(1, Ordering::Relaxed);
 
@@ -383,6 +388,7 @@ fn verb(request: &ActionRequest) -> &'static str {
         ActionRequest::Clone { .. } => "Cloning",
         ActionRequest::Archive { .. } => "Archiving",
         ActionRequest::Unarchive { .. } => "Unarchiving",
+        ActionRequest::ClearRebuildable { .. } => "Clearing build files from",
         _ => ANY_ACTION,
     }
 }
@@ -414,10 +420,12 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
     let mut verbs = BTreeSet::new();
     let mut checkouts = BTreeSet::new();
     let mut unnamed = 0;
+    let mut measuring = false;
 
     for (_, work) in work {
         match work {
             Work::Update { version } => return Some(format!("Updating to {version}")),
+            Work::Measure => measuring = true,
             Work::Action { verb, checkout } => {
                 verbs.insert(*verb);
 
@@ -432,7 +440,7 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
     }
 
     let verb = match verbs.len() {
-        0 => return None,
+        0 => return measuring.then(|| "Measuring disk use".into()),
         1 => verbs.first()?,
         _ => ANY_ACTION,
     };
@@ -472,6 +480,21 @@ mod tests {
     #[test]
     fn the_status_names_the_work_until_it_ends() {
         let menu_bar = MenuBar::default();
+        let measuring = menu_bar.show_measuring();
+
+        assert_eq!(activity(&menu_bar).as_deref(), Some("Measuring disk use"));
+
+        let clearing = menu_bar.show_action(&ActionRequest::ClearRebuildable {
+            path: "/code/orchard".into(),
+            folders: Vec::new(),
+        });
+
+        assert_eq!(
+            activity(&menu_bar).as_deref(),
+            Some("Clearing build files from 1 repository")
+        );
+        drop((clearing, measuring));
+
         let orchard = menu_bar.show_action(&fetch("/code/orchard"));
         let nursery = menu_bar.show_action(&fetch("/code/nursery"));
 
