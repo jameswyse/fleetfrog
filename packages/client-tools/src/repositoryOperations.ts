@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 
 import { PullRequestPage } from "@fleetfrog/protocol/dashboard/pullRequests";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { PullRequestSortBy } from "@fleetfrog/protocol/domain/preferences";
 import { hasLocalWork, type RepositoryCopies } from "@fleetfrog/protocol/projects";
 
 import { machineFilter, operation, requestResult } from "./operation.ts";
@@ -90,10 +91,24 @@ export const repoPulls = operation(
   "repos-pulls",
   "read",
   [],
-  "List open pull requests with merge and review status, checks, changed line counts, timestamps and local copies. Each checkout can include the last session you can read in that folder. The machine filter can still include requests with no local copy. Pages start at 0 and hold 50 rows.",
-  Schema.Struct({ machine: machineFilter, page: Schema.optionalKey(Count) }),
-  (client, { machine, page }) =>
-    client("ReadPullRequests", { machine: machine ?? null, page: page ?? 0 }).pipe(
+  "List open pull requests with merge status, reviewers, comment counts, checks, changed line counts, timestamps and local copies. Reviewer lists marked partial are incomplete. Sort by updated (newest first by default) or another column. Group by repo to keep each repo together. Each checkout can include the last session you can read in that folder. The machine filter can still include requests with no local copy. Pages start at 0 and hold 50 rows.",
+  Schema.Struct({
+    machine: machineFilter,
+    page: Schema.optionalKey(Count),
+    sort: Schema.optionalKey(PullRequestSortBy),
+    direction: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+    groupByRepo: Schema.optionalKey(Schema.Boolean),
+  }),
+  (client, { machine, page, sort, direction, groupByRepo }) =>
+    client("ReadPullRequests", {
+      machine: machine ?? null,
+      page: page ?? 0,
+      sort: {
+        by: sort ?? "updated",
+        descending: direction ? direction === "desc" : sort !== "title",
+      },
+      groupByRepo: groupByRepo ?? true,
+    }).pipe(
       requestResult,
       Effect.map((result) => ({
         ...result,

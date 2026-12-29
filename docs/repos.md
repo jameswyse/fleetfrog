@@ -39,7 +39,9 @@ To select text in a repo name or group heading, hold **Alt** while you drag acro
 
 ## Show pull requests from GitHub
 
-**Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
+**Pull requests** shows your pull requests and direct review requests, including those without a local branch. It starts with the most recently updated repo and sorts its pull requests newest first. Turn off **Group by repo** to compare updates across repos. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
+
+A blank **Checks** cell means GitHub returned no checks or FleetFrog couldn't verify them for the current commit. GitHub [limits what fine-grained tokens can read](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens) on private repos. Open the pull request on GitHub to check the results.
 
 **Ready to merge** means GitHub last reported a clean merge with no outstanding required review. The session beside a machine is the latest one you can read in that folder. It can predate a branch switch.
 
@@ -59,9 +61,9 @@ To see GitHub Actions costs on [Fleet](fleet.md#see-cloud-sandboxes) and by repo
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
-Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
+Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads up to 20 outstanding requests and the latest approval or request for changes from up to 20 reviewers per pull request. A team counts as one request. Asking someone again moves them to awaiting review. For a partial list, open the pull request on GitHub to see everyone. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
-Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, including review and merge status, changed lines and local copies. Session details require history access. Pages start at 0.
+Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, including reviewers, comment counts, merge status, changed lines and local copies. Session details require history access. Pages start at 0. To list the most discussed pull requests across repos, use `fleetfrog repos pulls --sort comments --direction desc --group-by-repo false`. In MCP, set `sort` to `comments`, `direction` to `desc` and `groupByRepo` to `false`.
 
 ## Fetch, pull and clone
 

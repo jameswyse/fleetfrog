@@ -96,7 +96,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       { address: `${project}?tab=resources`, shows: "Lilypad" },
       { address: repo, shows: "web" },
       { address: `${hub.url}/repos/local-work`, shows: "Repos" },
-      { address: `${hub.url}/repos/pull-requests`, shows: /^Your review\b/ },
+      { address: `${hub.url}/repos/pull-requests`, shows: /jameswyse\/fleetfrog/ },
       { address: `${hub.url}/repos/grid?sessions=true`, shows: "Repos" },
       { address: `${hub.url}/repos/grid`, shows: "Repos" },
       { address: `${hub.url}/library`, shows: "Library" },
@@ -395,13 +395,32 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   try {
     await browser.setViewport({ width: 1280, height: 844 });
     await browser.goto(`${hub.url}/repos/pull-requests`);
-    await expect(screen.getByRole("heading", { name: /^Your review\b/ })).toBeVisible();
+    const repo = screen.getByRole("heading", { name: /jameswyse\/fleetfrog/ });
+    await expect(repo).toBeVisible();
     await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeHidden();
     const list = screen.getByRole("region", { name: "Pull requests", exact: true });
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
     await expect(change).toContainText("Passed");
     await expect(change).toContainText("Ready to merge");
+
+    const reviewers = list.getByRole("button", {
+      name: "Reviewers, 1 approved, 1 requested changes, 1 awaiting review",
+    });
+
+    await reviewers.press("Enter");
+    const people = screen.getByRole("dialog", { name: /Reviewers/ });
+    await expect(people).toContainText("@moss requested changes");
+    await people.press("Escape");
+    await expect(reviewers).toBeFocused();
+    await expect(change.getByRole("button", { name: "Reviewers, 2 approved" })).toBeVisible();
+    await expect(change.getByRole("link", { name: /^MacBook Pro/ })).toBeHidden();
+    await screen.getByRole("button", { name: "Regular", exact: true }).click();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("checkbox", { name: "Local work" }).click();
+    await screen.getByRole("switch", { name: "Group by repo" }).click();
+    await screen.getByRole("button", { name: "Apply" }).click();
     await expect(list.getByRole("link", { name: /Update the webhook guide/ })).toBeVisible();
+    await expect(change).toContainText("#47 · jameswyse/fleetfrog · ");
     await expect(change).toContainText("Local commit differs from GitHub");
     await expect(change.getByRole("link", { name: /Last session in this folder/ })).toBeVisible();
     const copy = change.getByRole("link", { name: /^MacBook Pro/ }).first();
@@ -412,7 +431,7 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await screen.getByRole("button", { name: "Close", exact: true }).click();
     await expect(copy).toBeFocused();
     await screen.getByRole("link", { name: /All open/ }).click();
-    await expect(screen.getByRole("heading", { name: /^Other pull requests\b/ })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: /^Open pull requests\b/ })).toBeVisible();
     await screen.getByRole("button", { name: "View options" }).click();
     await screen.getByRole("switch", { name: "Group by repo" }).click();
     await screen.getByRole("checkbox", { name: "Branch" }).click();
@@ -421,9 +440,18 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await move.press("ArrowUp");
     await move.press("Space");
     await screen.getByRole("button", { name: "Apply" }).click();
-    const repo = screen.getByRole("heading", { name: /jameswyse\/fleetfrog/ });
     await expect(repo).toBeVisible();
+    await list
+      .getByRole("button", { name: "Sort by Updated, currently descending" })
+      .first()
+      .click();
+    await expect(
+      list.getByRole("button", { name: "Sort by Updated, currently ascending" }).first(),
+    ).toBeVisible();
     await browser.reload();
+    await expect(
+      list.getByRole("button", { name: "Sort by Updated, currently ascending" }).first(),
+    ).toBeVisible();
     await expect(repo).toBeVisible();
     await expect(list).toContainText("fix/webhook-retries");
     await screen.getByRole("button", { name: "View options" }).click();

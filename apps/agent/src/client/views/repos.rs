@@ -375,7 +375,18 @@ struct Pull {
     draft: bool,
     section: String,
     checks: Option<String>,
+    reviewers: Option<Reviewers>,
+    comments: Option<u64>,
     copies: Vec<PullCopy>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Reviewers {
+    approved: Vec<String>,
+    changes_requested: Vec<String>,
+    awaiting_review: Vec<String>,
+    partial: bool,
 }
 
 #[derive(Deserialize)]
@@ -431,84 +442,99 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         return Some(());
     }
-    for (section, title) in [
-        ("review", "Waiting for your review"),
-        ("opened", "Opened by you"),
-        ("other", "Others"),
-    ] {
-        let mut rows = pulls
-            .rows
-            .iter()
-            .filter(|p| p.section == section)
-            .peekable();
-        if rows.peek().is_none() {
-            continue;
-        }
-        page.heading(title);
-        for pull in rows {
-            page.line(
-                2,
-                &[
-                    checks(pull),
-                    cell(format!("#{}", pull.number)).quiet(),
-                    cell(&pull.title).strong(),
-                ],
-            );
-            let author = pull.author.as_deref().map(|name| format!("by {name}"));
-            let status = match pull.status.as_deref() {
-                Some("ready") => "ready to merge".to_owned(),
-                Some("unknown") => "merge state unknown".to_owned(),
-                Some("your-review") => "review requested".to_owned(),
-                Some(status) => status.replace('-', " "),
-                None if pull.draft => "draft".to_owned(),
-                None => String::new(),
-            };
-            let size = pull
-                .additions
-                .zip(pull.deletions)
-                .map(|(added, removed)| format!("+{added} −{removed}"))
-                .unwrap_or_default();
-            let updated = pull
-                .updated_at
-                .map(|at| format!("updated {}", page.screen.when(at)))
-                .unwrap_or_default();
-            let opened = pull
-                .created_at
-                .map(|at| format!("opened {}", page.screen.when(at)))
-                .unwrap_or_default();
-            page.facts(
-                4,
-                &[
-                    &status,
-                    &size,
-                    author.as_deref().unwrap_or_default(),
-                    &updated,
-                    &opened,
-                ],
-                None,
-            );
-            page.facts(
-                4,
-                &[&pull.label, pull.branch.as_deref().unwrap_or_default()],
-                Some(&pull.url),
-            );
-            for copy in &pull.copies {
-                let mut label = one_line(&copy.name);
-                if copy.matches == Some(false) {
-                    let warning = " · local commit differs";
-                    label = shorten(&label, page.screen.width.saturating_sub(4 + width(warning)));
-                    label.push_str(warning);
-                }
-                let session = copy.last_session.as_ref();
-                page.facts(
-                    4,
-                    &[
-                        &label,
-                        session.and_then(|s| s.title.as_deref()).unwrap_or_default(),
-                    ],
-                    session.map(|s| s.session.as_str()),
-                );
+    for pull in &pulls.rows {
+        page.line(
+            2,
+            &[
+                checks(pull),
+                cell(format!("#{}", pull.number)).quiet(),
+                cell(&pull.title).strong(),
+            ],
+        );
+        let author = pull.author.as_deref().map(|name| format!("by {name}"));
+        let status = match pull.status.as_deref() {
+            Some("ready") => "ready to merge".to_owned(),
+            Some("unknown") => "open".to_owned(),
+            Some("your-review") => "review requested".to_owned(),
+            Some(status) => status.replace('-', " "),
+            None if pull.draft => "draft".to_owned(),
+            None => String::new(),
+        };
+        let size = pull
+            .additions
+            .zip(pull.deletions)
+            .map(|(added, removed)| format!("+{added} −{removed}"))
+            .unwrap_or_default();
+        let updated = pull
+            .updated_at
+            .map(|at| format!("updated {}", page.screen.when(at)))
+            .unwrap_or_default();
+        let opened = pull
+            .created_at
+            .map(|at| format!("opened {}", page.screen.when(at)))
+            .unwrap_or_default();
+        page.facts(
+            4,
+            &[
+                &status,
+                match pull.section.as_str() {
+                    "review" if pull.status.as_deref() != Some("your-review") => "your review",
+                    "opened" => "opened by you",
+                    _ => "",
+                },
+                &size,
+                &pull
+                    .comments
+                    .map(|n| counted(n, "comment", "comments"))
+                    .unwrap_or_default(),
+                author.as_deref().unwrap_or_default(),
+                &updated,
+                &opened,
+            ],
+            None,
+        );
+        page.facts(
+            4,
+            &[&pull.label, pull.branch.as_deref().unwrap_or_default()],
+            Some(&pull.url),
+        );
+        if let Some(reviewers) = &pull.reviewers {
+            if reviewers.partial {
+                page.facts(4, &["Partial reviewer list"], None);
             }
+            for (names, label) in [
+                (&reviewers.approved, "approved"),
+                (&reviewers.changes_requested, "requested changes"),
+                (&reviewers.awaiting_review, "awaiting review"),
+            ] {
+                if !names.is_empty() {
+                    page.facts(
+                        4,
+                        &[
+                            &format!("{} {label}", names.len()),
+                            &format!("@{}", names.join(", @")),
+                        ],
+                        None,
+                    );
+                }
+            }
+        }
+        for copy in &pull.copies {
+            let mut label = one_line(&copy.name);
+            if copy.matches == Some(false) {
+                let warning = " · local commit differs";
+                label = shorten(&label, page.screen.width.saturating_sub(4 + width(warning)));
+                label.push_str(warning);
+            }
+            let session = copy.last_session.as_ref();
+            page.facts(
+                4,
+                &[
+                    &label,
+                    session.and_then(|s| s.title.as_deref()).unwrap_or_default(),
+                ],
+                session.map(|s| s.session.as_str()),
+            );
         }
     }
     if pulls.failed {

@@ -299,7 +299,12 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("OpenProblems", { payload: {}, success: OpenProblems, error: ProjectsUnavailable }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("ReadPullRequests", {
-    payload: { machine: PullRequestQuery.fields.machine, page: Count },
+    payload: {
+      machine: PullRequestQuery.fields.machine,
+      page: Count,
+      sort: PullRequestQuery.fields.sort,
+      groupByRepo: PullRequestQuery.fields.groupByRepo,
+    },
     success: PullRequestPage,
     error: ProjectsUnavailable,
   }),
