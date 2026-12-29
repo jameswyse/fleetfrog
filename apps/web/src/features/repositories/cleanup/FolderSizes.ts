@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide";
 
 import { dateOnly } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -64,7 +65,7 @@ export function repoGroups(
 
   const rows = Array.from(groups, ([key, members]) => {
     const counted = builds ? members.filter((copy) => copy.use?.rebuildableBytes) : members;
-    const machines = new Map(counted.map(({ machine }) => [machine.id, machineLabel(machine)]));
+    const machines = new Map(counted.map(({ machine }) => [machine.id, machine]));
 
     const bytes = members.reduce(
       (sum, { use }) => sum + (builds ? (use?.rebuildableBytes ?? 0) : (use?.bytes ?? 0)),
@@ -79,9 +80,7 @@ export function repoGroups(
       name: members[0]?.repository.label ?? key,
       members,
       machines:
-        machines.size > 2
-          ? plural(machines.size, "machine")
-          : Array.from(machines.values()).join(", "),
+        machines.size > 2 ? plural(machines.size, "machine") : Array.from(machines.values()),
       bytes,
       buildBytes,
     };
@@ -189,12 +188,22 @@ function folderTrees<M>(
                 h.span
                   .class("min-w-0 wrap-anywhere")
                   .children(
-                    h.span.class("font-semibold").children(main ? machineLabel(machine) : branch),
+                    h.span
+                      .class("font-semibold")
+                      .children(
+                        main
+                          ? MachineLabel(h, { key: machine.id + checkout.path, machine })
+                          : branch,
+                      ),
                     h.span
                       .class(muted)
                       .children(
                         main ? " · Main copy · " + branch : " · Worktree",
-                        !nested && !main && " · " + machineLabel(machine),
+                        !nested &&
+                          !main && [
+                            " · ",
+                            MachineLabel(h, { key: machine.id + checkout.path, machine }),
+                          ],
                       ),
                     h.span
                       .class("mt-0.5 block font-mono text-xs whitespace-pre-wrap text-ink-muted")
@@ -282,7 +291,13 @@ export function folderList<M>(
                 .children(
                   plural(count, "folder"),
                   builds && " with build files",
-                  machines && " · " + machines,
+                  machines.length > 0 && " · ",
+                  Predicate.isString(machines)
+                    ? machines
+                    : machines.flatMap((machine, index) => [
+                        index > 0 && ", ",
+                        MachineLabel(h, { key: key + machine.id, machine }),
+                      ]),
                 ),
               h.span
                 .class(

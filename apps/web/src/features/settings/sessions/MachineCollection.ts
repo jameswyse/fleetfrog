@@ -8,6 +8,7 @@ import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { notice } from "#/ui/notice.ts";
 import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
@@ -206,7 +207,7 @@ export const MachineCollection = Html.component({
                     "aria-label": name,
                   })
                   .class(
-                    "flex min-h-11 w-full items-center gap-2 text-left font-semibold @max-[22rem]:flex-wrap",
+                    "flex min-h-11 w-full items-center gap-2 text-left font-semibold @max-[25rem]:flex-wrap",
                   )
                   .on("click", Message.Toggled())
                   .children(
@@ -215,11 +216,13 @@ export const MachineCollection = Html.component({
                       expanded ? ChevronDown : ChevronRight,
                       "size-4 shrink-0 text-ink-muted",
                     ),
-                    h.span.class("min-w-0 wrap-anywhere").children(name),
+                    h.span
+                      .class("min-w-0 wrap-anywhere")
+                      .children(MachineLabel(h, { key: machine.id, machine })),
                     h.span
                       .attr("id", summary)
                       .class(
-                        "ms-auto flex shrink-0 flex-wrap justify-end gap-1 text-sm font-normal text-ink-muted @lg:gap-2 @max-[22rem]:ms-6 @max-[22rem]:basis-full @max-[22rem]:justify-start",
+                        "ms-auto flex shrink-0 flex-wrap justify-end gap-1 text-sm font-normal text-ink-muted @lg:gap-2 @max-[25rem]:ms-6 @max-[25rem]:basis-full @max-[25rem]:justify-start",
                       )
                       .children(
                         active.length === 0

@@ -79,7 +79,7 @@ export const problemOperations = [
     "problems-merge",
     "additive",
     [],
-    "Merge two open problems in one project when they describe the same failure. From problems-list, give the duplicate ID as problem and the ID to keep as into. The reports count together, merged lists the duplicates with their workarounds and sources, and either ID works for future reports. The owner can separate them in the dashboard.",
+    "Merge two open problems in one project when they describe the same failure. From problems-list, give the duplicate ID as problem and the ID to keep as into. The reports count together, merged lists the duplicates with their workarounds and sources, and either ID works for future reports. To separate them use actions-list, area problem.",
     ProblemMerge.mapFields(inProject),
     (client, { project: projectId, ...input }) =>
       client("MergeProblems", { projectId, ...input }).pipe(
@@ -98,7 +98,7 @@ export const problemOperations = [
     "problems-fix",
     "additive",
     ["commandId"],
-    "Mark an open problem as fixed, once other agents will get the fix, such as after it merges. Say in note what fixed it. If it's reported again, it reopens. Only the owner can choose not to fix a problem, in the dashboard.",
+    "Mark an open problem as fixed, once other agents will get the fix, such as after it merges. Say in note what fixed it. If it's reported again, it reopens. To request dismissal use actions-list, area problem.",
     Schema.Struct({
       ...inProject(Struct.omit(ProblemClosing.fields, ["as"])),
       note: ProblemClosing.fields.note.pipe(Schema.requiredKey),

@@ -128,7 +128,7 @@ const SessionEvent = Schema.Struct({
 
 export const SessionAnswer = Schema.Struct({
   ...SessionPage.fields,
-  session: SessionPage.fields.session.mapFields(Struct.omit(["numbering", "startedTools"])),
+  session: SessionPage.fields.session.mapFields(Struct.omit(["startedTools"])),
   events: Schema.Array(
     Schema.Struct({
       ...SessionPage.fields.events.value.fields,

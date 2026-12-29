@@ -16,7 +16,7 @@ import {
 
 import { HoppingFrog } from "./HoppingFrog.ts";
 
-const quickRestart = "3 seconds";
+export const quickRestart = "3 seconds";
 
 const Message = UiSchema.TaggedEnum({
   OutlastedQuickRestart: {},

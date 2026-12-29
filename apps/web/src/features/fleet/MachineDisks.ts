@@ -164,7 +164,7 @@ export const MachineDisks = Html.component({
                 params: { machineId: machine.id },
                 search: { tab: "disk" },
               }),
-              "What's using it",
+              "Show breakdown",
             ),
         ),
         h.ul.class(`${unclippedBody} divide-y divide-line`).children(

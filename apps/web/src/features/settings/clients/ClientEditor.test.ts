@@ -36,6 +36,7 @@ const grant = {
 } as const;
 
 const data = {
+  directory: { revision: 0, groups: [], appearances: [] },
   projects: [{ projectId: project, name: "Orchard", revision: 1, links: [], references: [] }],
   repositories: [],
   machines: [],

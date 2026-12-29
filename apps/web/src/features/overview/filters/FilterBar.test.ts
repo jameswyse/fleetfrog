@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { machine } from "../../fleet/testFleet.ts";
 import { FilterBar } from "./FilterBar.ts";
 import { choiceFilter, dateFilter } from "./pageFilters.ts";
 
@@ -41,6 +42,10 @@ const Page = Html.component({
       filters: [
         choiceFilter({
           id: "machine",
+          picture: (value) =>
+            value === "Dune"
+              ? { ...machine, customIcon: { _tag: "Device", name: "mac-mini" } }
+              : undefined,
           options:
             h.props.onlyWhileChosen && chosen.length === 0
               ? []
@@ -87,6 +92,10 @@ test(
       yield* play.click(button("Machine"));
       yield* play.expect(finder).toBeFocused();
 
+      const picture = Locator.attr("src", "/icons/devices/mac-mini.svg");
+
+      yield* play.expect(picture).toExist();
+
       yield* play.keydown(finder, "Enter");
       yield* play.expectIgnored();
       yield* play.type(finder, "du");
@@ -102,6 +111,7 @@ test(
 
       yield* play.keydown(finder, "Escape");
       yield* play.expect(finder).toBeAbsent();
+      yield* play.expect(Locator.inside(button("Dune, change machine filter"), picture)).toExist();
       yield* play.expect(button("Filters, 1 active")).toBeFocused();
       assert.equal(Locator.textOf(play.root.get(status)), "1 chosen");
     }).pipe(Effect.provide(TestHost.layer())),

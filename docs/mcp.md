@@ -76,7 +76,7 @@ To clone a GitHub repo even when no machine has a copy, call `actions-list` with
 
 To clear build files and keep the code, measure the machine with `disk-use`. Call `actions-list` with area `clear-build-files` and the machine ID as `target`. Choose copies or worktrees from the list. Call `actions-run` with action `ClearRebuildable`, the returned revision and `machineId` and `paths` in `input`. Use the absolute paths of the copies, not the build folders. Give the person the [approval link](#approve-a-request) for the whole selection.
 
-Some changes need your [approval](#approve-a-request), even when a client has access. Only you can confirm a result or mark a problem as not worth fixing.
+Some changes need your [approval](#approve-a-request), even when a client has access. Project editors need your approval to confirm a result, mark a problem as not worth fixing, reopen a problem, delete a project group or move a session. Moving a session also requires access to sessions and moves its copies and subagents.
 
 In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Tokens you create there stay valid until you revoke them.
 
@@ -165,6 +165,8 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 | `library-save`, `library-download`                                               | Save and download files                                           |
 | `library-edit`                                                                   | Rename a folder, edit an item or set a saved page value           |
 | `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back            |
+
+Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `project-groups` for groups and icons, and `move-session` to request a move.
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 

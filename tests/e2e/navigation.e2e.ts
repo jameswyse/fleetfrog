@@ -241,7 +241,7 @@ test("[deterministic] leaving a page saves none of its data in browser history",
 
   for (const route of ["/settings/cleanup", "/repos/archive", "/account"]) {
     await app.open(route);
-    await expect(screen.getByRole("button", { name: "Connected", exact: true })).toBeVisible();
+    await expect(browser.locator('header[data-hub-status="Live"]')).toBeVisible();
     const stateBeforeLeaving = await historyState();
     await (await mainNavigation(screen)).getByRole("link", { name: /^Repos/ }).click();
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
@@ -296,7 +296,7 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
 
   await expect(notice).toContainText("Reload the page to keep using it.");
   await expect(notice.getByRole("button", { name: "Reload" })).toBeVisible();
-  await expect(screen.getByRole("button", { name: "Out of date" })).toBeVisible();
+  await expect(screen.getByRole("button", { name: "Out of date, Alerts" })).toBeVisible();
   await expect(screen.getByText("Reload to open this page.")).toBeVisible();
 
   const attempts = await browser.evaluate<number>("() => attempts");
