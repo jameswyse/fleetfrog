@@ -52,7 +52,7 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 
 ### See FleetFrog in a Mac's menu bar
 
-A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos or updates itself, and turns red when it can't reach the hub.
+A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
 
 Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
 
