@@ -178,7 +178,7 @@ const promptHeading = Html.ref("Timeline prompt", "h2");
 const focusPrompt = HtmlCommand.focus(promptHeading, () => Component.noop);
 
 const pageTool =
-  "grid size-9 max-md:size-11 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
+  "grid size-9 max-md:size-[44px] shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
 
 const openInT3Code = <M>(h: Html.H<M>, link: string) =>
   h.a
@@ -915,44 +915,55 @@ export const SessionReader = Html.component({
           .attrs(
             showSearch
               ? { role: "search", "aria-label": "This session" }
-              : { role: "group", "aria-label": "Your prompts" },
+              : {
+                  role: "group",
+                  "aria-label": own.length > 0 ? "Your prompts" : "Conversation tools",
+                },
           )
           .class(
-            "flex flex-wrap items-center gap-2 max-md:gap-1 max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 max-lg:py-2 max-md:py-1 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
+            "flex flex-wrap items-center gap-2 max-md:@container max-md:gap-1 max-md:py-1 max-md:justify-end max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 md:max-lg:py-2 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
           )
           .children(
-            !showSearch
-              ? h.span.class("me-auto font-medium").children("Your prompts")
-              : SearchBox(h, {
-                  inputRef: searchRef,
-                  label: "Search this session",
-                  placeholder: "Search this session",
-                  value: Redacted.value(text),
-                  maxLength: maxSearchLength,
-                  className: "min-w-0 flex-1 max-md:basis-36 max-md:[&_input]:min-h-11 lg:max-w-64",
-                  onEscape: phone ? Message.ClosedSearch() : undefined,
-                  onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
-                  onClear: Message.ClearedSearch(),
-                  onEnter: ({ shift }) => openMatch(shift ? previous : next),
-                }),
+            showSearch &&
+              SearchBox(h, {
+                inputRef: searchRef,
+                label: "Search this session",
+                placeholder: "Search this session",
+                value: Redacted.value(text),
+                maxLength: maxSearchLength,
+                className: "min-w-0 flex-1 max-md:basis-36 max-md:[&_input]:min-h-11 lg:max-w-64",
+                onEscape: phone ? Message.ClosedSearch() : undefined,
+                onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
+                onClear: Message.ClearedSearch(),
+                onEnter: ({ shift }) => openMatch(shift ? previous : next),
+              }),
             isSearchable(text) && [
               step("Previous match", previous, ChevronUp),
               step("Next match", next, ChevronDown),
             ],
             !showSearch &&
-              own.length > 0 &&
-              h.div
-                .key("prompts")
-                .class("-me-1.5 md:hidden")
-                .children(
-                  PromptSteps(h, {
-                    props: { prompts: own, current: current?.ordinal ?? null },
-                    onEmit: {
-                      Opened: ({ at: chosen }) =>
-                        Message.Opened({ at: chosen, match: null, keepFocus: true }),
-                    },
-                  }),
-                ),
+              own.length > 0 && [
+                h.span.class("me-auto font-medium @max-[15rem]:hidden").children("Your prompts"),
+                PromptSteps(h, {
+                  props: { prompts: own, current: current?.ordinal ?? null },
+                  onEmit: {
+                    Opened: ({ at: chosen }) =>
+                      Message.Opened({ at: chosen, match: null, keepFocus: true }),
+                  },
+                }),
+              ],
+            !showSearch &&
+              h.button
+                .ref(searchButton)
+                .attrs({
+                  type: "button",
+                  "aria-label": "Search this session",
+                  title: "Search this session",
+                  "aria-keyshortcuts": "/",
+                })
+                .class(pageTool)
+                .on("click", Message.RequestedSearch())
+                .children(Icon(h, Search)),
             phone &&
               searching &&
               h.button
@@ -1177,34 +1188,14 @@ export const SessionReader = Html.component({
                 (reading ? "lg:sticky lg:top-(--app-header-height) lg:z-[1] lg:bg-canvas" : ""),
             )
             .children(
-              h.div
-                .class(
-                  "max-md:mb-3 max-md:flex max-md:flex-wrap max-md:items-center max-md:justify-between max-md:gap-1 md:contents",
-                )
-                .children(
-                  SessionViewSwitch(h, route, {
-                    started: session.started,
-                    saves: outline.saves.length,
-                    onTimeline: (view) => Message.OpenedTimeline({ view }),
-                  }).class(
-                    "md:max-lg:mb-5 max-md:[&_a]:min-h-11 max-md:[&_a]:px-1 max-md:[&_a]:whitespace-normal max-md:wrap-anywhere",
-                  ),
-                  reading &&
-                    phone &&
-                    !searching &&
-                    h.button
-                      .ref(searchButton)
-                      .attrs({
-                        type: "button",
-                        "aria-label": "Search this session",
-                        title: "Search this session",
-                        "aria-keyshortcuts": "/",
-                      })
-                      .class(pageTool)
-                      .on("click", Message.RequestedSearch())
-                      .children(Icon(h, Search)),
-                ),
-              reading && (showSearch || own.length > 0) && find(),
+              SessionViewSwitch(h, route, {
+                started: session.started,
+                saves: outline.saves.length,
+                onTimeline: (view) => Message.OpenedTimeline({ view }),
+              }).class(
+                "max-md:mb-3 md:max-lg:mb-5 max-md:[&_a]:min-h-11 max-md:[&_a]:px-1 max-md:[&_a]:whitespace-normal max-md:wrap-anywhere",
+              ),
+              reading && find(),
             ),
           RefreshNotice(h, {
             subject: "this session",

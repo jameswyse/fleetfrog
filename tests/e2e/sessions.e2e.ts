@@ -256,31 +256,31 @@ for (const input of ["pointer", "keyboard"] as const) {
   );
 }
 
+const codexResponse = (payload: Schema.JsonObject) =>
+  JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
+
+const codexMessage = (role: string, type: string, text: string) =>
+  codexResponse({ type: "message", role, content: [{ type, text }] });
+
 const testLongSession = createOwnerTest((directory) => {
   const folder = path.join(directory, ".codex/sessions");
   const file = path.join(folder, `rollout-${recorded.id}.jsonl`);
   recordCodexSession(directory);
 
-  const response = (payload: Schema.JsonObject) =>
-    JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
-
-  const said = (role: string, type: string, text: string) =>
-    response({ type: "message", role, content: [{ type, text }] });
-
   const pruned = Array.from({ length: 110 }, (_, index) => index + 1).flatMap((tree) => [
-    response({
+    codexResponse({
       type: "function_call",
       name: "exec_command",
       arguments: JSON.stringify({ cmd: `prune --tree=${tree}` }),
       call_id: `tree_${tree}`,
     }),
-    response({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
+    codexResponse({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
   ]);
 
   const added = [
-    said("user", "input_text", "Prune every tree."),
+    codexMessage("user", "input_text", "Prune every tree."),
     ...pruned,
-    said("assistant", "output_text", "Every tree is pruned."),
+    codexMessage("assistant", "output_text", "Every tree is pruned."),
   ];
 
   const log = readFileSync(file, "utf8").replace("passed\\n", "passed\\n".repeat(1500));
@@ -486,6 +486,72 @@ const reply = `Fixed 🐸\n\n> [!CAUTION]\n> Caution: the lid is hot.\n\n${"- Sw
 
 const thread = "0a7c3e52-5d1f-4b0e-8a39-6f2b1c9d4e70";
 const threadLink = `https://app.t3.codes/threads/shed/${thread}`;
+
+const testPhoneSearch = createOwnerTest((directory) => {
+  const longReply = Array.from({ length: 100 }, (_, line) => `Check tree ${line} for damage.`).join(
+    "\n\n",
+  );
+
+  recordCodexSession(directory, { reply: longReply });
+  recordCodexSession(directory, {
+    id: "9116d12a-6752-4aca-bd93-112eed3ff6f1",
+    startedAt: "2026-12-20T00:10",
+    prompt: "Check the orchard.",
+    reply: longReply,
+  });
+
+  const notice = codexMessage(
+    "user",
+    "input_text",
+    `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\nCheck the shed too.`,
+  );
+
+  appendFileSync(
+    path.join(directory, ".codex/sessions", `rollout-${recorded.id}.jsonl`),
+    `${notice}\n`,
+  );
+});
+
+testPhoneSearch(
+  "[deterministic] phone search stays within reach while reading with and without prompt steps",
+  async ({ fleet, browser, screen }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    const search = button(screen, "Search this session");
+    const input = screen.getByRole("searchbox", { name: "Search this session" });
+    const steps = button(screen, "Your next prompt");
+    const position = () => browser.evaluate<number>("window.scrollY");
+    const paragraph = screen.getByText("Check tree 35 for damage.");
+
+    for (const [title, hasSteps] of [
+      [/Check the orchard/, false],
+      [/Find the failing revision/, true],
+    ] as const) {
+      await browser.goto(`${fleet.url}/sessions`);
+      const session = screen.getByRole("link", { name: title });
+      await waitUntilCollected(browser, session);
+      await session.click();
+      await expect(paragraph).toBeAttached();
+
+      if (hasSteps) {
+        await expect(steps).toBeVisible();
+      } else {
+        await expect(steps).toBeHidden();
+      }
+
+      await browser.evaluate("window.scrollTo(0, 1400)");
+      await expect.poll(position).toBe(1400);
+      const before = await paragraph.boundingBox();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await search.tap();
+      await expect(input).toBeFocused();
+      await expect(input).toBeInViewport({ ratio: 1 });
+      await button(screen, "Done searching").tap();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await expect.poll(position).toBe(1400);
+      expect(await paragraph.boundingBox()).toEqual(before);
+    }
+  },
+);
 
 const testThread = createOwnerTest((directory) => {
   recordCodexSession(directory);
