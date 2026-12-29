@@ -79,23 +79,19 @@ function CellRow<M>(
       })
       .on("click", onSelect(selection, section))
       .class(
-        "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
+        "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm max-md:min-h-11 hover:bg-fill",
       )
       .children(
         h.span
-          .class("min-w-0 flex-1 truncate font-medium max-xs:basis-full")
+          .class("flex-auto wrap-anywhere font-medium max-xs:basis-full")
           .children(item.repository.label),
-        h.span
-          .class(
-            "flex max-w-[35%] shrink-0 max-xs:max-w-full items-center gap-1.5 text-xs text-ink-muted",
-          )
-          .children(
-            MachineGlyph(h, {
-              key: JSON.stringify([section, item.repository.key, item.machine.id]),
-              machine: item.machine,
-            }),
-            h.span.class("truncate").children(machineLabel(item.machine)),
-          ),
+        h.span.class("flex max-w-full items-center gap-1.5 text-xs text-ink-muted").children(
+          MachineGlyph(h, {
+            key: JSON.stringify([section, item.repository.key, item.machine.id]),
+            machine: item.machine,
+          }),
+          h.span.class("wrap-anywhere").children(machineLabel(item.machine)),
+        ),
         h.span.class("contents text-xs font-medium tabular-nums").children(children),
       ),
   );
@@ -116,14 +112,22 @@ function MachineRow<M>(
     checkouts.some(({ machineId }) => machineId === machine.id),
   ).length;
 
+  const row = "flex flex-wrap items-center gap-x-2 px-1.5 py-1 text-sm";
+
   const details = [
     h.span
-      .attr("aria-hidden", "true")
-      .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
-    MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
-    h.span.class("min-w-0 flex-1 truncate font-medium").children(machineLabel(machine)),
+      .class("flex flex-auto items-center gap-2")
+      .children(
+        h.span
+          .attr("aria-hidden", "true")
+          .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
+        MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
+        h.span.class("wrap-anywhere font-medium").children(machineLabel(machine)),
+      ),
     h.span
-      .class("shrink-0 text-xs text-ink-muted")
+      .class(
+        "wrap-anywhere text-xs text-balance text-ink-muted max-sm:basis-full max-sm:ps-10 max-xs:ps-0",
+      )
       .children(
         connection._tag === "Online" &&
           h.span.children(
@@ -149,9 +153,9 @@ function MachineRow<M>(
     admin
       ? h.a
           .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
-          .class("flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-fill")
+          .class(row + " rounded-lg max-md:min-h-11 hover:bg-fill")
           .children(details)
-      : h.div.class("flex items-center gap-2 px-1.5 py-1 text-sm").children(details),
+      : h.div.class(row).children(details),
   );
 }
 
@@ -213,7 +217,7 @@ export function FleetOverview<M>(
       title: "Summary",
       ...(onClose !== null && { focusKey: "summary", onClose }),
     }),
-    h.div.class("space-y-3 px-4 pb-6").children(
+    h.div.class("space-y-3 px-4 pb-6 max-xs:px-2").children(
       PanelSection(h, {
         title: "Machines",
         icon: Icon(h, Monitor, "size-3.5"),
@@ -278,7 +282,7 @@ export function FleetOverview<M>(
                   onSelect,
                   children: [
                     Glyph(h, {
-                      className: "text-changes",
+                      className: "ms-auto text-changes",
                       symbol: `●${item.cell.changes}`,
                       meaning: plural(item.cell.changes, "changed file"),
                     }),
@@ -308,7 +312,7 @@ export function FleetOverview<M>(
                   onSelect,
                   children: [
                     Glyph(h, {
-                      className: "text-sync",
+                      className: "ms-auto text-sync",
                       symbol: `↑${item.cell.ahead}`,
                       meaning: `${plural(item.cell.ahead, "commit")} to push`,
                     }),
@@ -339,12 +343,12 @@ export function FleetOverview<M>(
                   children: [
                     item.cell.behind > 0
                       ? Glyph(h, {
-                          className: "text-sync",
+                          className: "ms-auto text-sync",
                           symbol: `↓${item.cell.behind}`,
                           meaning: `${plural(item.cell.behind, "commit")} to pull`,
                         })
                       : Glyph(h, {
-                          className: "text-sync",
+                          className: "ms-auto text-sync",
                           symbol: "↓",
                           meaning: "New commits on GitHub, not fetched yet",
                         }),
@@ -373,7 +377,7 @@ export function FleetOverview<M>(
                     .attr("target", "_blank")
                     .attr("rel", "noreferrer")
                     .class(
-                      "flex items-baseline gap-2 rounded-lg px-1.5 py-1 text-sm max-xs:flex-wrap hover:bg-fill",
+                      "flex items-baseline gap-2 rounded-lg px-1.5 py-1 text-sm max-xs:flex-wrap max-md:min-h-11 max-md:items-center hover:bg-fill",
                     )
                     .children(
                       h.span
@@ -386,7 +390,7 @@ export function FleetOverview<M>(
                         ),
                       h.span
                         .class(
-                          "max-w-[40%] shrink-0 truncate max-xs:max-w-full text-xs text-ink-muted",
+                          "max-w-[40%] shrink-0 wrap-anywhere max-xs:max-w-full text-xs text-ink-muted",
                         )
                         .children(repository.label),
                       h.span.class("sr-only").children(" (opens in a new tab)"),
