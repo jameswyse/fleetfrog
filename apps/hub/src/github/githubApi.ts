@@ -331,10 +331,10 @@ const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubReposit
   );
 
   const selections = requests.map(
-    (_, index) =>
+    ({ after }, index) =>
       `repository${index}: repository(owner: $owner${index}, name: $name${index}) {
         id nameWithOwner isPrivate viewerPermission
-        pullRequests(states: OPEN, first: 100, after: $after${index}, orderBy: { field: UPDATED_AT, direction: DESC }) {
+        pullRequests(states: OPEN, first: ${after === undefined ? 10 : 100}, after: $after${index}, orderBy: { field: UPDATED_AT, direction: DESC }) {
           pageInfo { hasNextPage endCursor }
           nodes { ...OpenPull }
         }
@@ -443,7 +443,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       return [{ repository, after: info.endCursor }];
     });
 
-  for (let requests = nextRequests(); requests.length && !nearLimit; requests = nextRequests()) {
+  for (let requests = nextRequests(); requests.length; requests = nextRequests()) {
     const page = yield* Effect.result(readPullRequestPage(token, requests));
 
     if (Result.isFailure(page)) {
@@ -451,7 +451,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       break;
     }
 
-    nearLimit = page.success.nearLimit;
+    nearLimit ||= page.success.nearLimit;
 
     for (const next of page.success.answers) {
       const previous = assembled.get(next.repository);
@@ -493,6 +493,10 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
         incomplete: previous.incomplete || next.incomplete,
         partial: previous.partial || next.partial,
       });
+    }
+
+    if (nearLimit) {
+      break;
     }
   }
 

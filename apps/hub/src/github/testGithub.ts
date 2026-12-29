@@ -40,6 +40,7 @@ const answerFor = (
     commitError,
   }: TestRepository,
   after: number,
+  first: number,
 ) => ({
   id,
   nameWithOwner: canonical ?? path,
@@ -47,11 +48,11 @@ const answerFor = (
   viewerPermission: permission,
   pullRequests: {
     pageInfo: {
-      hasNextPage: open.length > after + 100,
-      endCursor: open.length > after + 100 ? String(after + 100) : null,
+      hasNextPage: open.length > after + first,
+      endCursor: open.length > after + first ? String(after + first) : null,
     },
     nodes: open
-      .slice(after, after + 100)
+      .slice(after, after + first)
       .map(({ number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" }) => ({
         author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
         headRefOid: sha,
@@ -97,6 +98,8 @@ export function testGithub(
     readonly url: string;
     readonly tokenOwner: string | undefined;
     readonly asked: ReadonlyArray<string>;
+    readonly pageSizes: ReadonlyArray<number>;
+    readonly query: string;
   }> = [];
 
   const tokenExpiries = new Map<string, string | Promise<string>>();
@@ -155,7 +158,11 @@ export function testGithub(
       .filter((name) => name.startsWith("owner"))
       .map((name) => `${variables[name]}/${variables[name.replace("owner", "name")]}`);
 
-    requests.push({ url: request.url, tokenOwner, asked });
+    const pageSizes = Array.from(query.matchAll(/pullRequests\([^)]*?first:\s*(\d+)/gu), (match) =>
+      Number(match[1]),
+    );
+
+    requests.push({ url: request.url, tokenOwner, asked, pageSizes, query });
 
     if (tokenOwner === undefined) {
       return Response.json({ message: "Bad credentials" }, { status: 401 });
@@ -223,7 +230,12 @@ export function testGithub(
               const repository = readable(path);
 
               const answer = repository
-                ? answerFor(path, repository, Number(variables[`after${index}`] ?? 0))
+                ? answerFor(
+                    path,
+                    repository,
+                    Number(variables[`after${index}`] ?? 0),
+                    pageSizes[index] ?? 0,
+                  )
                 : null;
 
               return [
