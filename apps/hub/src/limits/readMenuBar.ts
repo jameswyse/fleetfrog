@@ -2,7 +2,6 @@ import { Array, Clock, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { isOldReading, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
-import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { Alerts } from "../alerts/alerts.ts";
@@ -69,8 +68,10 @@ export const readMenuBar = Effect.fnUntraced(
                 tool,
                 plan,
                 readAt,
+                checking: check === "reading",
                 windows: Array.map(windows, (window) => ({
-                  name: limitWindowName(window),
+                  minutes: window.minutes,
+                  model: window.name,
                   usedPercent: window.usedPercent,
                   resetsAt: window.resetsAt,
                   pace:
