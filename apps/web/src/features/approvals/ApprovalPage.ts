@@ -1001,11 +1001,32 @@ export const ApprovalPage = Html.component({
       }
 
       const { title, lead, text, trash } = shortPage(latest, now);
+      const cleanup = latest._tag === "Finished" ? latest.cleanup : undefined;
+
+      const group = (label: string, names: readonly string[]) =>
+        names.length > 0 &&
+        h.div
+          .class("space-y-1")
+          .children(
+            h.h2.class("font-semibold").children(label),
+            h.ul
+              .class("wrap-anywhere")
+              .children(
+                names.map((name) => h.li.children(h.bdi.attr("translate", "no").children(name))),
+              ),
+          );
 
       return approvalCard(
         h,
         title,
-        [cardHeading(h, lead), h.p.children(text), trash && h.p.children(trashLink(h))],
+        [
+          cardHeading(h, lead),
+          h.p.children(text),
+          cleanup && group("Deleted", cleanup.deleted),
+          cleanup && group("Unconfirmed", cleanup.unknown),
+          cleanup && group("Not deleted", cleanup.notDeleted),
+          trash && h.p.children(trashLink(h)),
+        ],
         user.email,
         null,
       );

@@ -4,7 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -38,6 +38,10 @@ const Message = UiSchema.TaggedEnum({
   Finished: { result: ContainerOutcome },
 });
 
+class CleanupRefused extends HubRequestFailed.extend<CleanupRefused>("CleanupRefused")({
+  changed: ContainerOutcome.fields.changed,
+}) {}
+
 class Clean extends Command.Service<Clean>()("web/CleanContainers", {
   args: CleanupSelection.fields,
   group: ["machine"],
@@ -48,8 +52,30 @@ class Clean extends Command.Service<Clean>()("web/CleanContainers", {
       Hub,
       (hub) => (input) =>
         hub
-          .write((client) => client.CleanContainers(input), { task: "clean up Docker" })
-          .pipe(Effect.catch(({ message }) => Effect.succeed({ changed: [], problem: message }))),
+          .write(
+            (client) =>
+              Effect.gen(function* () {
+                const result = yield* client.CleanContainers(input);
+
+                if (result.problem !== null) {
+                  return yield* new CleanupRefused({
+                    message: result.problem,
+                    changed: result.changed,
+                  });
+                }
+
+                return result;
+              }),
+            { task: "finish cleaning up Docker" },
+          )
+          .pipe(
+            Effect.catch((error) =>
+              Effect.succeed({
+                changed: error instanceof CleanupRefused ? error.changed : [],
+                problem: error.message,
+              }),
+            ),
+          ),
     ),
   );
 }

@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ContainerOutcome } from "@fleetfrog/protocol/domain/containerControl";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { Role } from "@fleetfrog/protocol/domain/user";
@@ -15,10 +16,10 @@ import { currentOrigin } from "../client/currentOrigin.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { cleanupReport } from "./cleanupReport.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
-import type { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
@@ -78,6 +79,8 @@ const decodeStates = Schema.decodeUnknownEffect(
       action: ApprovalAction,
       name: Schema.String,
       machine: Schema.NullOr(Schema.String),
+      selection: Schema.NullOr(Schema.fromJsonString(CleanupSelection)),
+      cleanup_result: RequestRow.fields.cleanup_result,
       state: Schema.Literals([
         "Waiting",
         "Running",
@@ -242,6 +245,7 @@ const deletion = Effect.gen(function* () {
 
 export const listRequests = Effect.fn("Approvals.list")(function* (
   { owner, id: client }: Grant,
+  canReadCleanup: boolean,
   target?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -249,6 +253,8 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
 
   const found =
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
+      case when r.action='CleanContainers' and r.decision='Approved' then r.input_json end as selection,
+      r.cleanup_result,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
         when r.action in ('DeleteProject','CleanContainers') or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
@@ -261,7 +267,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
         bool_and(status='Succeeded') as succeeded
       from action_runs where batch_id=r.batch_id
     ) runs on true
-    where r.owner=${owner} and r.client=${client} ${target === undefined ? sql`` : sql`and r.id=${target}`}
+    where r.owner=${owner} and r.client=${client} and (${canReadCleanup} or r.action<>'CleanContainers') ${target === undefined ? sql`` : sql`and r.id=${target}`}
     order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
 
   if (target !== undefined && !found.length) {
@@ -269,17 +275,29 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
   }
 
   return {
-    current: found.map((request) => ({
-      requestId: request.id,
-      action: request.action,
-      name: request.name,
-      ...(request.machine !== null && { machine: request.machine }),
-      state: request.state,
-      ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
-      requestedAt: DateTime.formatIso(request.requested_at),
-      expiresAt: DateTime.formatIso(request.expires_at),
-      ...(request.batch_id !== null && { batchId: request.batch_id }),
-    })),
+    current: found.map((request) => {
+      const cleanup =
+        request.selection && request.state !== "Running"
+          ? cleanupReport(request.selection, request.cleanup_result)
+          : null;
+
+      return {
+        requestId: request.id,
+        action: request.action,
+        name: request.name,
+        ...(request.machine !== null && { machine: request.machine }),
+        state: cleanup?.unknown.length
+          ? "Unknown"
+          : cleanup?.deleted.length && cleanup.problem !== null
+            ? "Partial"
+            : request.state,
+        ...(cleanup && { cleanup }),
+        ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
+        requestedAt: DateTime.formatIso(request.requested_at),
+        expiresAt: DateTime.formatIso(request.expires_at),
+        ...(request.batch_id !== null && { batchId: request.batch_id }),
+      };
+    }),
     help: "Your requests for approval from the last 7 days. BackupRequested means the run was requested. Check the backups area for a new successful upload before relying on it. If one has a batchId, give it as target in the batch area for details. Ask again only if your person still wants it.",
   };
 });

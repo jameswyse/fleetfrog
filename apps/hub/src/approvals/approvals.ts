@@ -51,6 +51,7 @@ import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
 import { approvalInspections } from "./approvalInspections.ts";
 import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
+import { cleanupReport } from "./cleanupReport.ts";
 import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
@@ -434,18 +435,16 @@ export const approvals = Effect.gen(function* () {
       }
 
       if (request.action === "CleanContainers") {
-        const { items } = yield* Schema.decodeUnknownEffect(CleanupSelection)(request.input_json);
-
-        const result =
-          request.cleanup_result ??
-          refused("FleetFrog couldn't confirm what changed. Check Docker before trying again.");
+        const selection = yield* Schema.decodeUnknownEffect(CleanupSelection)(request.input_json);
+        const report = cleanupReport(selection, request.cleanup_result);
 
         return Approval.cases.Finished.make({
           ...approved,
           batchId,
-          outcome: result.problem ? { _tag: "Failed", message: result.problem } : null,
-          done: result.changed.length,
-          kept: items.length - result.changed.length,
+          outcome: report.problem === null ? null : { _tag: "Failed", message: report.problem },
+          cleanup: report,
+          done: report.deleted.length,
+          kept: report.notDeleted.length,
         });
       }
 
