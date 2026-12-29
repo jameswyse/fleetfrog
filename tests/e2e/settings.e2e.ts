@@ -15,6 +15,38 @@ import { fleetSnapshot, machineSettings } from "./testFleet.ts";
 const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
 
+test("[deterministic] phone settings keep links in reading order and fit large text", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const settings = screen.getByRole("navigation", { name: "Settings" });
+
+  const columns = () =>
+    browser.evaluate<number>(
+      "new Set([...document.querySelectorAll('#settings-features a')].map(link => link.offsetLeft)).size",
+    );
+
+  const overflow = () =>
+    browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
+
+  await browser.setViewport({ width: 320, height: 844 });
+  await app.open("/settings/about");
+  await expect(screen.getByText("PostgreSQL")).toBeVisible();
+  await settings.getByRole("button", { name: "All settings" }).click();
+  await expect.poll(columns).toBe(2);
+  await settings.getByRole("link", { name: "Scanning" }).press("Tab");
+  await expect(settings.getByRole("link", { name: "Cleanup" })).toBeFocused();
+  await browser.keyboard.press("Tab");
+  await expect(settings.getByRole("link", { name: "Automation" })).toBeFocused();
+
+  await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+  await expect.poll(columns).toBe(1);
+  await expect.poll(overflow).toBe(0);
+  await settings.getByRole("button", { name: "All settings" }).click();
+  await expect.poll(overflow).toBe(0);
+});
+
 test("[deterministic] appearance settings persist after reload", async ({
   app,
   screen,

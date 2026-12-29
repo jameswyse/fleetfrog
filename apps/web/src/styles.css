@@ -1226,6 +1226,20 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
+@container page (width < 47rem) {
+  .limits-page button {
+    position: relative;
+  }
+
+  .limits-page button::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 44px;
+    translate: 0 -50%;
+  }
+}
+
 @container usage-table (width < 22rem) {
   .usage-table,
   .usage-table > :is(thead, tbody, tfoot, caption) {
