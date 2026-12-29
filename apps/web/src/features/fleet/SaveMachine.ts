@@ -16,6 +16,7 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 export const MachineChange = Schema.TaggedUnion({
   Name: { customName: Schema.NullOr(Schema.String) },
   SshName: { sshName: Schema.NullOr(SshName) },
+  FleetStats: { includeInFleetStats: Schema.Boolean },
   Group: { groupId: Schema.NullOr(MachineGroupId) },
   Purpose: { purpose: Schema.NullOr(MachinePurpose) },
   Disk: { figure: DiskFigure },
@@ -35,6 +36,7 @@ const apply = (change: MachineChange) => (machine: Machine) =>
   MachineChange.match(change, {
     Name: ({ customName }) => ({ ...machine, customName }),
     SshName: ({ sshName }) => ({ ...machine, sshName }),
+    FleetStats: ({ includeInFleetStats }) => ({ ...machine, includeInFleetStats }),
     Group: ({ groupId }) => ({ ...machine, groupId }),
     Purpose: ({ purpose }) => ({ ...machine, purpose }),
     Disk: ({ figure }) => ({ ...machine, diskFigure: figure }),
@@ -58,6 +60,8 @@ const send = (client: DashboardClient, machineId: MachineId, change: MachineChan
   MachineChange.match(change, {
     Name: ({ customName }) => client.RenameMachine({ machineId, customName }),
     SshName: ({ sshName }) => client.SetMachineSshName({ machineId, sshName }),
+    FleetStats: ({ includeInFleetStats }) =>
+      client.SetMachineFleetStats({ machineId, includeInFleetStats }),
     Group: ({ groupId }) => client.SetMachineGroup({ machineId, groupId }),
     Purpose: ({ purpose }) => client.SetMachinePurpose({ machineId, purpose }),
     Disk: ({ figure }) => client.SetMachineDiskFigure({ machineId, figure }),

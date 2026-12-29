@@ -33,6 +33,7 @@ export function machineSettings(machine: MachineRecord) {
     machineId: id,
     name: machineLabel(machine),
     customName,
+    includeInFleetStats: machine.includeInFleetStats,
     sshName,
     customIcon,
     purpose,

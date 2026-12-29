@@ -51,6 +51,7 @@ const withNewColumnsHidden = <View extends { readonly hiddenColumns: readonly st
   ...view,
   hiddenColumns: [...view.hiddenColumns, "network", "temperature", "status"],
   columnOrder: [],
+  showStats: false,
 });
 
 const upgrade = upgradedTestDatabase(
