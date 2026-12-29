@@ -38,7 +38,7 @@ const ExpandableList = Html.component({
             .attr("type", "button")
             .on("click", Expanded.Expanded())
             .class(
-              `mt-2 text-sm text-accent-text underline-offset-2 hover:underline ${footerClassName}`,
+              `mt-2 text-sm max-md:min-h-11 text-accent-text underline-offset-2 hover:underline ${footerClassName}`,
             )
             .children(`Show ${more(length - limit)}`)
         : total > length &&
