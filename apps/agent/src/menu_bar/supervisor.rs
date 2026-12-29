@@ -167,6 +167,7 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
             Ok(Event::Started) => {}
             Ok(Event::Opened) => menu_bar.open_menu(true),
             Ok(Event::Closed) => menu_bar.open_menu(false),
+            Ok(Event::Refresh) => menu_bar.refresh_limits(),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
             Ok(Event::ChoseNotifications(on)) => menu_bar.set_notifications(on),

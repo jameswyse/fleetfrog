@@ -606,6 +606,7 @@ test(
             accountNumber: 1,
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
+            pastResets: [],
             windows: [
               { ...window, name: "5 hours", runsOutAt: null },
               {
