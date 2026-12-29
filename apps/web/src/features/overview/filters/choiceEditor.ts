@@ -3,6 +3,7 @@ import { Check } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 
+import { choiceLabel } from "./choiceLabel.ts";
 import { fieldNames } from "./filterFields.ts";
 import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
 import { leavesPanel } from "./leavesPanel.ts";
@@ -47,7 +48,7 @@ function choiceButton(
         .key("label")
         .attr("dir", "auto")
         .class("min-w-0 py-1 wrap-anywhere")
-        .children(option.label),
+        .children(choiceLabel(h, option.key, option.label, option.picture)),
       countText(h, option.count),
     );
 }

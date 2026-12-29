@@ -4,7 +4,8 @@ import { Html } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
-import { Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { cloneBlocker } from "../actions/actionAvailability.ts";
@@ -110,7 +111,9 @@ export const GroupCloneDialog = Html.component({
                             .disabled(model.pending || blocked !== null || missing === 0)
                             .on("change", () => Message.ChoseMachine({ id: candidate.id }))
                             .class("size-4 accent-accent"),
-                          h.span.class("font-medium").children(machineLabel(candidate)),
+                          h.span
+                            .class("font-medium")
+                            .children(MachineLabel(h, { key: candidate.id, machine: candidate })),
                           h.span.class("ms-auto text-ink-muted").children(note),
                         );
                     }),

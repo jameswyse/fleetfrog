@@ -455,7 +455,8 @@
     mask-image: linear-gradient(
       to right,
       transparent,
-      black var(--fade-start) calc(100% - var(--fade-end)),
+      black min(var(--fade-start), var(--overflow, 4rem))
+        calc(100% - min(var(--fade-end), var(--overflow, 4rem))),
       transparent
     );
     animation: fade-ends linear both;
@@ -1038,6 +1039,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     thead th:not(:first-child) button {
       scroll-margin-inline-start: 0;
     }
+    .compact-machine-icon,
     .compact-connection {
       display: none;
     }
@@ -1164,7 +1166,6 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
 @layer components {
   .hop {
-    transform-origin: 79px 117px;
     animation: hop-in-place 300ms ease-out;
   }
 
@@ -1173,7 +1174,9 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    .hop-on-arrival,
     .hop {
+      transform-origin: 79px 117px;
       animation: hop 1.1s;
     }
 

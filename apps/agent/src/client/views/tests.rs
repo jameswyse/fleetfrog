@@ -271,6 +271,21 @@ fn an_answer_a_view_does_not_know_is_still_shown() {
 }
 
 #[test]
+fn earlier_decisions_are_distinct_from_their_replacements() {
+    let answer = json!({
+        "name": "Orchard", "links": [],
+        "records": [
+            {"kind": "decision", "title": "Use brass"},
+            {"kind": "decision", "title": "Use copper", "replacedBy": "next"}
+        ]
+    });
+    let shown = at(80, "projects-show", &answer, json!({"earlier":true}));
+    assert!(shown.contains("Earlier: Use copper"), "{shown}");
+    assert!(shown.contains("Use brass"), "{shown}");
+    assert!(!shown.contains("Earlier: Use brass"), "{shown}");
+}
+
+#[test]
 fn projects_that_share_a_name_keep_their_own_problems() {
     let mut answer = problems();
     answer["problems"][1]["projectName"] = json!("Orchard");
@@ -1774,6 +1789,37 @@ fn a_machine_pull_hint_preserves_the_scope_and_explains_an_empty_preview() {
         shown.contains("No copies of this repo on that machine."),
         "{shown}"
     );
+}
+
+#[test]
+fn project_groups_show_ids_members_and_terminal_field_names() {
+    let first = "aaaaaaaa-0000-4000-8000-000000000001";
+    let empty = "aaaaaaaa-0000-4000-8000-000000000002";
+    let project = "bbbbbbbb-0000-4000-8000-000000000003";
+    let shown = at(
+        80,
+        "settings-list",
+        &json!({
+            "current": {
+                "revision": 3,
+                "groups": [{"id":first, "name":"Garden"}, {"id":empty, "name":"Office"}],
+                "appearances": [
+                    {"projectId":project,"groupId":first,"revision":2,"icon":"tree-pine"},
+                    {"projectId":"ungrouped","groupId":null,"revision":1,"icon":null}
+                ]
+            },
+            "help":"SetProjectAppearance takes groupId (null for none)."
+        }),
+        json!({"area":"project-groups"}),
+    );
+    let (garden, office) = shown.split_once("Office").unwrap();
+    for part in ["Garden", first, project, "tree-pine"] {
+        assert!(garden.contains(part), "{part} missing from {shown}");
+    }
+    for part in [empty, "ungrouped", "group-id"] {
+        assert!(office.contains(part), "{part} missing from {shown}");
+    }
+    assert!(!shown.contains("groupId"), "{shown}");
 }
 
 #[test]

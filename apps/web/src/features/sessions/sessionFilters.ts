@@ -18,6 +18,8 @@ import { ChosenGroup } from "../overview/overviewSections.ts";
 import { SessionPeriod } from "./sessionDates.ts";
 import { machineName, projectOf, shownGroup } from "./sessionsView.ts";
 
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
+
 import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
 
 export const SessionsPatch = Schema.Struct({
@@ -51,6 +53,7 @@ export function sessionFilters<M>(options: {
   readonly search: SessionSearch;
   readonly counts: SessionCounted;
   readonly places: SessionPlaces;
+  readonly icons: readonly PicturedMachine[];
   readonly project: typeof ProjectId.Type | null;
   readonly onChange: (patch: SessionsPatch) => M;
 }) {
@@ -76,6 +79,7 @@ export function sessionFilters<M>(options: {
     }),
     choiceFilter({
       id: "machine",
+      picture: (id) => options.icons.find((machine) => machine.id === id),
       options: counts.machines,
       active: search.machines,
       label: (id) => machineName(places, id),
@@ -84,6 +88,7 @@ export function sessionFilters<M>(options: {
     project === null &&
       choiceFilter({
         id: "project",
+        picture: (id) => (id === null ? undefined : places.projects.get(id)?.icon),
         options: counts.projects,
         active: search.projects,
         label: (id) => projectOf(places, id).name,

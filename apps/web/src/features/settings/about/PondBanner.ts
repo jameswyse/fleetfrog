@@ -73,7 +73,7 @@ export function PondBanner<M, R = never>(
                       "vector-effect": "non-scaling-stroke",
                     })
                     .style({ "--ring": String(ring), opacity: String(0.6 - ring * 0.08) })
-                    .class("fill-none stroke-ripple stroke-2", hops > 0 && "ripple-out"),
+                    .class("fill-none stroke-ripple stroke-2 ripple-out"),
                 ),
               ),
             h.button
@@ -88,7 +88,7 @@ export function PondBanner<M, R = never>(
                     h.path.attr("d", lilyPad).class("fill-lily-pad"),
                     h.g
                       .key(String(hops))
-                      .class(hops > 0 && "hop")
+                      .class(hops === 0 ? "hop-on-arrival" : "hop")
                       .children(frogArt(h)),
                   ),
               ),

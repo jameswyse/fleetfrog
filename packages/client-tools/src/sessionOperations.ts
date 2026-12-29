@@ -147,7 +147,7 @@ export const sessionsShow = typedOperation(
       requestResult,
       Effect.map(({ session: { numbering, startedTools: _, ...about }, ...page }) => ({
         ...page,
-        session: about,
+        session: { ...about, ...(numbering !== undefined && { numbering }) },
         events: page.events.map((event) =>
           complete ? event : withNextOffset(event, event.ordinal === from ? (offset ?? 0) : 0),
         ),

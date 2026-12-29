@@ -12,6 +12,7 @@ import type {
   FilterDates,
   FilterField,
   FilterPeriod,
+  FilterPicture,
   FilterSymbol,
 } from "./filterFields.ts";
 
@@ -30,6 +31,7 @@ export function choiceFilter<M, Value extends string | null>(options: {
   readonly options: ReadonlyArray<FacetOption<Value>>;
   readonly active: ReadonlyArray<Value> | undefined;
   readonly label: (value: Value) => string;
+  readonly picture?: (value: Value) => FilterPicture | undefined;
   readonly problem?: string | null;
   readonly onChange: (next: ReadonlyArray<Value> | undefined) => M;
 }): PageFilter<M> {
@@ -42,9 +44,14 @@ export function choiceFilter<M, Value extends string | null>(options: {
       options: offered.map((option) => ({
         key: keyOf(option.value),
         label: option.label,
+        picture: options.picture?.(option.value),
         count: option.count,
       })),
-      chosen: active.map((value) => ({ key: keyOf(value), label: label(value) })),
+      chosen: active.map((value) => ({
+        key: keyOf(value),
+        label: label(value),
+        picture: options.picture?.(value),
+      })),
       finder: false,
       loading: false,
       problem,
@@ -71,6 +78,7 @@ export function singleFilter<M, Value extends string | null>(options: {
   readonly options: ReadonlyArray<FacetOption<Value> & { readonly symbol?: FilterSymbol }>;
   readonly active: Value | undefined;
   readonly label: (value: Value) => string;
+  readonly picture?: (value: Value) => FilterPicture | undefined;
   readonly shortcuts?: { readonly allCount: number | null };
   readonly fetched?: { readonly loading: boolean; readonly problem: string | null };
   readonly onChange: (next: Value | undefined) => M;
@@ -84,10 +92,14 @@ export function singleFilter<M, Value extends string | null>(options: {
       options: offered.map((option) => ({
         key: keyOf(option.value),
         label: option.label,
+        picture: options.picture?.(option.value),
         count: option.count,
         ...(option.symbol && { symbol: option.symbol }),
       })),
-      chosen: active === undefined ? [] : [{ key: keyOf(active), label: label(active) }],
+      chosen:
+        active === undefined
+          ? []
+          : [{ key: keyOf(active), label: label(active), picture: options.picture?.(active) }],
       finder: fetched !== undefined,
       loading: fetched?.loading ?? false,
       problem: fetched?.problem ?? null,

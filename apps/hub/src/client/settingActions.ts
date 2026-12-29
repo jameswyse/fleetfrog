@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { Schema, Struct } from "effect";
 
 import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
+import {
+  DirectoryChange,
+  DirectoryGroup,
+  DirectoryIcon,
+} from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { requestedSettings, DisplayChange } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { AlertDismissal, AlertSwitch } from "@fleetfrog/protocol/domain/alert";
@@ -28,6 +33,7 @@ import {
 } from "@fleetfrog/protocol/domain/runnerPrices";
 import { IgnoredTailscaleDeviceChange } from "@fleetfrog/protocol/domain/tailscale";
 import { LibrarySettings } from "@fleetfrog/protocol/library/libraryItem";
+import { ProjectProblem } from "@fleetfrog/protocol/projects";
 
 const unique = (items: readonly string[]) => new Set(items).size === items.length;
 
@@ -73,6 +79,34 @@ const AutomationChange = Schema.Struct({
 
 export const SettingAction = Schema.TaggedUnion({
   ...requestedSettings,
+  EditProblem: {
+    input: Schema.Struct({
+      problem: ProjectProblem.fields.problemId,
+      title: ProjectProblem.fields.title,
+      workaround: ProjectProblem.fields.workaround,
+    }),
+  },
+  SeparateProblem: {
+    input: Schema.Struct({
+      problem: ProjectProblem.fields.problemId,
+      duplicate: ProjectProblem.fields.problemId,
+    }),
+  },
+  SaveProjectGroup: {
+    input: Schema.Struct({
+      group: Schema.Struct({ ...DirectoryGroup.fields, icon: Schema.optionalKey(DirectoryIcon) }),
+      projects: DirectoryChange.cases.SaveGroup.fields.projects,
+    }),
+  },
+  ArrangeProjectGroups: {
+    input: DirectoryChange.cases.ArrangeGroups.mapFields(Struct.omit(["_tag"])),
+  },
+  SetProjectAppearance: {
+    input: DirectoryChange.cases.SetAppearance.mapFields(({ _tag, ...fields }) => ({
+      ...fields,
+      icon: Schema.optionalKey(DirectoryIcon),
+    })),
+  },
   DisableGravatar: { input: Schema.Struct({ disableGravatar: Schema.Literal(true) }) },
   SetProviderIcon: {
     input: Schema.Struct({
@@ -143,6 +177,15 @@ export const areaOf = {
   ShowPersonalDetails: "preferences",
   EnableLibraryScripts: "preferences",
   ConfirmResult: "confirm-result",
+  EditProblem: "problem",
+  SeparateProblem: "problem",
+  DismissProblem: "problem",
+  ReopenProblem: "problem",
+  SaveProjectGroup: "project-groups",
+  ArrangeProjectGroups: "project-groups",
+  SetProjectAppearance: "project-groups",
+  DeleteProjectGroup: "project-groups",
+  MoveSession: "move-session",
   ConnectGithub: "github",
   DisconnectGithub: "github",
   ConnectTailscale: "tailscale",
@@ -203,6 +246,12 @@ const help: Record<Area, string> = {
     "Ask your person to change their password or set or remove their GitHub username on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
   preferences:
     "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
+  problem:
+    "Use the problem ID as target. EditProblem replaces title and workaround (null clears it) without reporting again. For an open problem, SeparateProblem takes a merged duplicate ID. Dismissing or reopening needs your person's approval.",
+  "project-groups":
+    "Use a new lowercase UUID for a new group. SaveProjectGroup replaces its full membership. SetProjectAppearance takes the project's current revision (0 if absent) and groupId (null for none). For either action omit icon to keep it, use null to clear it or give a Lucide name such as tree-pine or a 64×64 PNG data URL. Deleting a group needs approval and keeps its projects.",
+  "move-session":
+    "Give a session ID as target and a destination project ID as project. Your person approves moving the conversation, copies and subagents.",
   "confirm-result":
     "Give an unconfirmed result's record ID as target. Only your person can confirm the result. Give them the approval link.",
   scanning: "Set only the intervals to change, in seconds.",

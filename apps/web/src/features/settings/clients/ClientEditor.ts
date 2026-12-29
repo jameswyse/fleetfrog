@@ -8,10 +8,11 @@ import { Button } from "#/ui/Button.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { guideLink } from "#/ui/guideLink.ts";
+import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
-import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
+import { Snapshot } from "../../projects/directoryModel.ts";
 import { projectTitleById } from "../../projects/projectLabels.ts";
 import { choice, control } from "./accessStyles.ts";
 import { fleetChoice, settingsChoice } from "./settingsChoice.ts";
@@ -186,11 +187,7 @@ function scopeChoice(
 
 function projectChoices(
   h: H,
-  {
-    model,
-    data,
-    client,
-  }: { model: Model; data: ProjectSnapshot | null; client: ClientGrant | null },
+  { model, data, client }: { model: Model; data: Snapshot | null; client: ClientGrant | null },
 ) {
   const missing = showsErrors(model) && model.scope === "selected" && !model.selected.length;
   const chosen = model.scope;
@@ -239,7 +236,10 @@ function projectChoices(
                 .checked(model.selected.includes(id))
                 .on("change", ({ checked }) => ClientMessage.CheckedProject({ id, checked })),
               h.span.children(
-                projectTitleById(data, id),
+                ProjectLabel(h, id, {
+                  name: projectTitleById(data, id),
+                  icon: projectIcon(data, id),
+                }),
                 !data?.projects.some(({ projectId }) => projectId === id) && ` · ${id}`,
               ),
             ),
@@ -289,7 +289,7 @@ function saveButtons(h: H, { stage }: Model, label: string, tone: "primary" | "d
   );
 }
 
-function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGrant | null) {
+function form(h: H, model: Model, data: Snapshot | null, client: ClientGrant | null) {
   const labelError = showsErrors(model) && !validName(model.label.trim());
 
   return h.form
@@ -352,7 +352,7 @@ export const ClientEditor = Html.component({
     owner: Schema.String,
     origin: Schema.String,
     task: ClientTask,
-    data: Schema.NullOr(ProjectSnapshot),
+    data: Schema.NullOr(Snapshot),
   }),
   model: Model,
   message: ClientMessage,

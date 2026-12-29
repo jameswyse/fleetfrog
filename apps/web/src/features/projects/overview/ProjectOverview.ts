@@ -160,9 +160,9 @@ export const ProjectOverview = Html.component({
         isConnecting(fleet);
 
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
-      const names = { clients: clientNames(clients), machines };
       const linked = links.length + references.length > 0;
       const live = currentFleet(fleet);
+      const names = { clients: clientNames(clients), machines, icons: live?.machines ?? [] };
 
       const recorded = [loadedValue(records), loadedValue(problems), loadedValue(sessions)].some(
         (items) => items === null || items.length > 0,

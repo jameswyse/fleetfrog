@@ -404,7 +404,7 @@ export const MachineDiskUse = Html.component({
             "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-center",
           )
           .children(
-            h.h3.class("text-base font-semibold").children("See what fills this disk"),
+            h.h3.class("text-base font-semibold").children("Disk breakdown"),
             controls,
             status,
           );
@@ -419,7 +419,7 @@ export const MachineDiskUse = Html.component({
               h.h3
                 .attr("id", "disk-use-title")
                 .class("text-base font-semibold")
-                .children(`What's using ${describeDiskPlace(latest.disk).label}`),
+                .children(`Breakdown for ${describeDiskPlace(latest.disk).label}`),
               status,
             ),
             controls,

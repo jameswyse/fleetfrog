@@ -4,7 +4,9 @@ import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -13,7 +15,6 @@ import { libraryFileAddress, libraryFolderAddress } from "@fleetfrog/protocol/li
 
 import { numbered } from "../sessions/eventPlace.ts";
 import { noPlaces } from "../sessions/sessionList.ts";
-import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { foldVersions } from "./foldVersions.ts";
 import { makerName, missingNote, versionLabel } from "./libraryLabels.ts";
@@ -30,6 +31,7 @@ import type { SessionPlaces } from "../sessions/sessionsView.ts";
 export type ItemVersion = LibraryItem["versions"][number];
 
 interface ItemFacts {
+  readonly icons: readonly PicturedMachine[];
   readonly item: LibraryItem;
   readonly shown: ItemVersion;
   readonly places: SessionPlaces | null;
@@ -61,7 +63,7 @@ function fact<M>(h: Html.H<M>, name: string, value: View.Children<M, never>) {
     );
 }
 
-function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "item">) {
+function madeIn<M>(h: Html.H<M>, { shown, places, search, icons }: Omit<ItemFacts, "item">) {
   const { source } = shown;
 
   return source === null
@@ -89,13 +91,20 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
           })
           .class("line-clamp-3 " + link)
           .children(source.title ?? "Untitled session"),
-        h.p
-          .class("text-[0.8125rem] text-ink-muted")
-          .children(
-            places === null
-              ? agentNames[source.tool]
-              : `${agentNames[source.tool]} on ${makerName(places, shown)}`,
-          ),
+        h.p.class("text-[0.8125rem] text-ink-muted").children(
+          places === null
+            ? agentNames[source.tool]
+            : [
+                agentNames[source.tool],
+                " on ",
+                MachineLabel(h, {
+                  key: "maker",
+                  id: source.machine,
+                  machines: icons,
+                  name: makerName(places, shown),
+                }),
+              ],
+        ),
       ];
 }
 
@@ -105,7 +114,7 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
   const project =
     places === null && item.project !== null
       ? "\u00A0"
-      : projectLabel(h, "project", projectOf(places ?? noPlaces, item.project));
+      : ProjectLabel(h, "project", projectOf(places ?? noPlaces, item.project));
 
   return h.section
     .key("facts")

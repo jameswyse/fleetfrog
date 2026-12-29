@@ -5,6 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { currentFleet } from "#/rpc/fleetQuery.ts";
 import { Hub, LiveFleet, watchResult, type HubState } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { copyText } from "#/ui/copyText.ts";
@@ -15,6 +16,7 @@ import { User } from "@fleetfrog/protocol/domain/user";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
 import { addMachineCommand } from "../fleet/addMachineCommand.ts";
+import { LiveProjects } from "../projects/projectCommands.ts";
 import { BackupKeyDialog } from "../settings/backups/BackupKeyDialog.ts";
 import {
   DraftAnswer,
@@ -47,7 +49,10 @@ import { dayAndTime } from "./approvalTime.ts";
 import { facts, linkClass, lossHeading, whatIsLost, whereItIs } from "./findingsView.ts";
 import { credentialFields, destructiveLabel } from "./settingDetails.ts";
 
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings";
+
+import type { Snapshot } from "../projects/directoryModel.ts";
 
 export const ApprovalMessage = UiSchema.TaggedEnum({
   Received: { approval: Approval },
@@ -477,6 +482,22 @@ function doneWords({ action, findings }: WaitingApproval) {
       return { text: "Pairing code created", trash: false };
     }
 
+    if (change._tag === "MoveSession") {
+      return { text: "Session moved", trash: false };
+    }
+
+    if (change._tag === "DeleteProjectGroup") {
+      return { text: "Group deleted", trash: false };
+    }
+
+    if (change._tag === "DismissProblem") {
+      return { text: "Marked as not worth fixing", trash: false };
+    }
+
+    if (change._tag === "ReopenProblem") {
+      return { text: "Problem reopened", trash: false };
+    }
+
     if (change._tag === "ConfirmResult") {
       return { text: "Result confirmed", trash: false };
     }
@@ -628,6 +649,7 @@ function ending(
 function review(
   h: H,
   shown: WaitingApproval,
+  pictures: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
   phase: Phase,
   end: View.Children<typeof ApprovalMessage.Type, Hub>,
   account: string,
@@ -662,7 +684,7 @@ function review(
           ),
       findings?._tag !== "ChangeSettings" &&
         facts(h, [
-          ...(findings === null ? [] : whereItIs(h, findings, shown.name, phase)),
+          ...(findings === null ? [] : whereItIs(h, findings, shown.name, phase, pictures)),
           ["Asked by", askedBy],
         ]),
       reason !== null &&
@@ -695,6 +717,17 @@ export const ApprovalPage = Html.component({
         AsyncResult.isSuccess(result) && result.value._tag === "Ready"
           ? ApprovalMessage.Received({ approval: result.value.value })
           : undefined,
+    },
+    projects: {
+      query: LiveProjects,
+      args: ({ props, model }) => {
+        const approval = model.reviewed ?? model.latest;
+        const kind = approval?._tag === "Waiting" ? approval.findings?._tag : null;
+
+        return props.user && (kind === "DeleteProject" || kind === "DeleteRecord")
+          ? { owner: props.user.id }
+          : undefined;
+      },
     },
     fleet: { query: LiveFleet, args: () => ({}) },
     now: { query: Now, args: () => ({}) },
@@ -907,12 +940,18 @@ export const ApprovalPage = Html.component({
         );
       }
 
+      const pictures = {
+        machines: currentFleet(h.queries.fleet)?.machines ?? [],
+        projects: AsyncResult.getOrElse(h.queries.projects, () => null),
+      };
+
       if (latest._tag === "Waiting") {
         const shown = reviewed ?? latest;
 
         return review(
           h,
           shown,
+          pictures,
           "Waiting",
           decision(h, model, latest, shown, connection, user.email),
           user.email,
@@ -923,7 +962,15 @@ export const ApprovalPage = Html.component({
       const phase = phaseOf(latest);
 
       if (phase !== null && isReviewedHere(latest, reviewed)) {
-        return review(h, reviewed, phase, ending(h, latest, reviewed, model), user.email, null);
+        return review(
+          h,
+          reviewed,
+          pictures,
+          phase,
+          ending(h, latest, reviewed, model),
+          user.email,
+          null,
+        );
       }
 
       const { title, lead, text, trash } = shortPage(latest, now);
@@ -937,4 +984,12 @@ export const ApprovalPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide([Now.layer, LiveApproval.layer, Decide.layer, SignOut.layer]));
+  .pipe(
+    Component.provide([
+      Now.layer,
+      LiveProjects.layer,
+      LiveApproval.layer,
+      Decide.layer,
+      SignOut.layer,
+    ]),
+  );

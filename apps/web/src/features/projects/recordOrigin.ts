@@ -1,5 +1,6 @@
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 
 import { numbered } from "../sessions/eventPlace.ts";
 import { machineName, sessionTitle } from "../sessions/sessionsView.ts";
@@ -14,6 +15,7 @@ export const recorderName = (client: string, clients: ClientNames) =>
   clients.get(client) ?? `Client ${client.slice(0, 8)}`;
 
 export interface RecorderNames {
+  readonly icons: readonly PicturedMachine[];
   readonly clients: ClientNames;
   readonly machines: ReadonlyMap<string, string>;
 }
@@ -23,17 +25,28 @@ interface Recorder {
   readonly client: string | null;
 }
 
-const agentOnMachine = (
-  { tool, machine }: SessionSource,
-  { machines }: Pick<RecorderNames, "machines">,
-) => `${agentNames[tool]} on ${machineName({ machines }, machine)}`;
-
-export function describeRecorder({ source, client }: Recorder, names: RecorderNames) {
+export function describeRecorder<M>(
+  h: Html.H<M>,
+  key: string,
+  { source, client }: Recorder,
+  names: RecorderNames,
+) {
   if (client === null) {
     return "You";
   }
 
-  return source === null ? recorderName(client, names.clients) : agentOnMachine(source, names);
+  return source === null
+    ? recorderName(client, names.clients)
+    : [
+        agentNames[source.tool],
+        " on ",
+        MachineLabel(h, {
+          key,
+          id: source.machine,
+          machines: names.icons,
+          name: machineName(names, source.machine),
+        }),
+      ];
 }
 
 export function recordOrigin<M>(
@@ -41,10 +54,10 @@ export function recordOrigin<M>(
   {
     source,
     client,
-    clients,
-    machines,
+    key,
     project,
-  }: Recorder & RecorderNames & { readonly project: typeof ProjectId.Type },
+    ...names
+  }: Recorder & RecorderNames & { readonly key: string; readonly project: typeof ProjectId.Type },
 ) {
   return source
     ? [
@@ -60,9 +73,9 @@ export function recordOrigin<M>(
             "block max-w-full truncate leading-6 text-accent-text hover:underline sm:max-w-[32ch]",
           )
           .children(sessionTitle(source)),
-        h.span.children(client === null ? "You" : agentOnMachine(source, { machines })),
+        h.span.children(describeRecorder(h, key, { source, client }, names)),
       ]
     : client === null
       ? [h.span.children("You")]
-      : [h.span.children(recorderName(client, clients)), "No session linked"];
+      : [h.span.children(recorderName(client, names.clients)), "No session linked"];
 }

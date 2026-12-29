@@ -2,6 +2,7 @@ import { X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
+import { choiceLabel } from "./choiceLabel.ts";
 import { fieldNames } from "./filterFields.ts";
 import { Message } from "./filterMessages.ts";
 
@@ -11,17 +12,17 @@ import type { ActiveFilter } from "./filterFields.ts";
 
 export function filterChip(
   h: Html.H<Message>,
-  { key, field, label, name, editable, removal }: ActiveFilter,
+  { key, field, label, picture, name, editable, removal }: ActiveFilter,
 ) {
   const { icon, label: kind } = fieldNames[field];
 
   const text = [
-    Icon(h, icon, "size-3.5"),
+    picture === undefined && Icon(h, icon, "size-3.5"),
     h.span
       .key("label")
       .attrs({ dir: "auto", title: name })
       .class("min-w-0 truncate")
-      .children(label),
+      .children(choiceLabel(h, key, label, picture)),
   ];
 
   const part = "flex min-w-0 items-center gap-1.5 ps-2 pe-1";

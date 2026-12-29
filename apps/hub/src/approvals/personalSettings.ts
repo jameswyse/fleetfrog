@@ -4,13 +4,18 @@ import { SqlClient } from "effect/sql";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { DisplayChange, ResultClaim } from "@fleetfrog/protocol/dashboard/settingApproval";
+import {
+  DisplayChange,
+  ResultClaim,
+  ProjectSetting,
+} from "@fleetfrog/protocol/dashboard/settingApproval";
 import { RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { listGrants } from "../client/clientGrants.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
+import { inspectProjectChange } from "../client/projectActions.ts";
 import { settingsPage } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { libraryStorageByUser } from "../library/libraryBytes.ts";
@@ -188,6 +193,10 @@ export const personalSettings = Effect.gen(function* () {
       change: PersonalSetting,
       lock?: "forDecision",
     ) {
+      if (Schema.is(ProjectSetting)(change)) {
+        return yield* inspectProjectChange(owner, change, lock);
+      }
+
       if (change._tag === "ConfirmResult") {
         const { recordId } = change.input;
         const result = yield* claim(owner, recordId, lock);

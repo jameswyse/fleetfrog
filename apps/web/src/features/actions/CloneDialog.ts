@@ -2,9 +2,10 @@ import { Record, Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
-import { Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { GithubClonePath, githubClone } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -255,7 +256,9 @@ export const CloneDialog = Html.component({
                               Message.CheckedMachine({ id, checked: selected }),
                             )
                             .class("size-4 accent-accent"),
-                          h.span.class("font-medium").children(machineLabel(machine)),
+                          h.span
+                            .class("font-medium")
+                            .children(MachineLabel(h, { key: machine.id, machine })),
                           blocked !== null &&
                             h.span.class("text-ink-muted").children(`· ${blocked}`),
                         ),
