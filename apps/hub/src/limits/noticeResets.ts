@@ -9,10 +9,13 @@ export const ComparedReading = LimitsReading.mapFields(
 );
 export type ComparedReading = typeof ComparedReading.Type;
 
-const week = Duration.toMinutes(Duration.weeks(1));
+const day = Duration.toMinutes(Duration.days(1));
 const timeWobble = Duration.minutes(5);
 const smallestDrop = 5;
 const largestShareLeft = 1 / 3;
+
+export const lastsADay = ({ minutes }: Pick<LimitWindow, "minutes">) =>
+  minutes === null || minutes >= day;
 
 const isWellAfter = (later: DateTime.Utc, earlier: DateTime.Utc) =>
   DateTime.isGreaterThan(later, DateTime.addDuration(earlier, timeWobble));
@@ -97,9 +100,7 @@ export function noticeResets(before: ComparedReading, after: ComparedReading) {
       onlyMatch(before.windows, window) &&
       noticeReset({ window, readAt: before.readAt }, { window: next, readAt: after.readAt });
 
-    const isLong = window.minutes === null || window.minutes >= week;
-
-    if (!timing || !(isLong || timing === "early")) {
+    if (!timing || !(lastsADay(window) || timing === "early")) {
       return [];
     }
 

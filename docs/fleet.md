@@ -60,7 +60,9 @@ FleetFrog checks your limits when you open the menu. Click **Refresh** to check 
 
 Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
 
-To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Each Mac has its own switch. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
+To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
+
+**Limit reset notifications** tell you when one of your plan limits resets, on time or early. They leave out limits shorter than a day. Each Mac has its own switches.
 
 To hide the frog, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
 
