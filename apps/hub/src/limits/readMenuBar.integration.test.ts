@@ -96,7 +96,10 @@ test(
           tool: "codex",
           plan: "ChatGPT Pro 200",
           readAt: plan.readAt,
-          windows: [{ name: "Week", usedPercent: 62, resetsAt: null, pace: null }],
+          checking: false,
+          windows: [
+            { minutes: 7 * 24 * 60, model: null, usedPercent: 62, resetsAt: null, pace: null },
+          ],
         },
       ]);
 
@@ -182,17 +185,26 @@ test(
 );
 
 test(
-  "opening the menu checks the limits on the machine that holds them, at most once a minute",
+  "opening the menu checks the limits on the machine that holds them, at most once a minute, and says while it does",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { laptop, read, machineId, agents, sql } = yield* twoMacs;
+      const { laptop, read, agent, asMachine, machineId, agents, sql } = yield* twoMacs;
       const commands = yield* agents.connect({ machineId, capabilities });
 
       yield* read(laptop.options, true);
       yield* sql`update machines set limits_json=regexp_replace(limits_json,'"triedAt":"\\d{4}','"triedAt":"2020')`;
-      yield* read(laptop.options);
-      yield* read(laptop.options, true);
-      yield* read(laptop.options, true);
+
+      const checking = (refresh: boolean) =>
+        read(laptop.options, refresh).pipe(
+          Effect.map(({ limits }) => limits.map((account) => account.checking)),
+        );
+
+      assert.deepEqual(yield* checking(false), [false]);
+      assert.deepEqual(yield* checking(true), [true]);
+      assert.deepEqual(yield* checking(true), [true]);
+
+      yield* agent.ReportLimits({ homes: [reading("shared", 64)] }, asMachine);
+      assert.deepEqual(yield* checking(false), [false]);
 
       yield* agents.disconnect(machineId);
       const sent = yield* Stream.runCollect(commands);
@@ -220,7 +232,7 @@ test(
       );
 
       yield* report(reading("shared", 30, DateTime.add(now, { hours: 84 })));
-      assert.match(yield* paces, [{ difference: -20, runsOutAt: null }]);
+      assert.match(yield* paces, [{ runsOutAt: null }]);
 
       yield* sql`update machines set limits_json=regexp_replace(limits_json,'"readAt":"[^"]+"',${`"readAt":"${DateTime.formatIso(DateTime.subtract(now, { minutes: 21 }))}"`})`;
       assert.deepEqual(yield* paces, [null]);

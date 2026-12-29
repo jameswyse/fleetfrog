@@ -16,18 +16,16 @@ const WHILE_CLOSED: Duration = Duration::from_secs(10 * 60);
 impl MenuBar {
     pub async fn read_from_hub(self, client: Arc<HubClient>) {
         let mut state = self.subscribe();
-        let mut was_open = false;
         let mut failing = false;
 
         loop {
-            let Ok((open, notifying)) = state
+            let Ok(refresh) = state
                 .wait_for(|state| state.settings.runs())
                 .await
-                .map(|state| (state.menu_open, state.settings.notifications))
+                .map(|state| state.wants_refresh)
             else {
                 return;
             };
-            let refresh = open && !was_open;
             let read = client
                 .call(AgentRequest::ReadMenuBar { refresh })
                 .await
@@ -35,6 +33,14 @@ impl MenuBar {
                 .and_then(|reply| {
                     MenuBarReading::deserialize(reply).map_err(|error| error.to_string())
                 });
+
+            self.update(|state| {
+                state.wants_refresh &= !refresh;
+
+                if let Ok(reading) = &read {
+                    state.limits.clone_from(&reading.limits);
+                }
+            });
 
             match read {
                 Ok(reading) => {
@@ -48,17 +54,19 @@ impl MenuBar {
                 Err(_) => {}
             }
 
-            was_open = open;
+            let interval = {
+                let state = state.borrow();
 
-            let interval = if open {
-                WHILE_OPEN
-            } else if notifying {
-                WHILE_NOTIFYING
-            } else {
-                WHILE_CLOSED
+                if state.menu_open {
+                    WHILE_OPEN
+                } else if state.settings.notifications {
+                    WHILE_NOTIFYING
+                } else {
+                    WHILE_CLOSED
+                }
             };
             let needs_reading =
-                state.wait_for(|state| !state.settings.runs() || state.menu_open && !was_open);
+                state.wait_for(|state| !state.settings.runs() || state.wants_refresh);
 
             tokio::select! {
                 _ = tokio::time::timeout(interval, needs_reading) => {}
@@ -79,7 +87,6 @@ impl MenuBar {
             self.set_dashboard(address);
         }
 
-        self.update(|state| state.limits = reading.limits);
         self.show_alerts(reading.alerts);
     }
 }
