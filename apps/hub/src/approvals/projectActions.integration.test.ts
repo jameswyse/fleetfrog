@@ -162,6 +162,69 @@ test(
 );
 
 test(
+  "the owner can review every line of the closing note before reopening a problem",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project: projectId, change, review } = yield* setup;
+
+      const { recordId: problem } = yield* editor.client("ReportProblem", {
+        projectId,
+        commandId: randomUUID(),
+        title: "Pump is dry",
+      });
+
+      const note = "Replaced the seal.\nChecked the pressure.";
+      yield* editor.client("CloseProblem", {
+        projectId,
+        commandId: randomUUID(),
+        problem,
+        as: "fixed",
+        note,
+      });
+      const request = yield* change("problem", "ReopenProblem", { problem, reopen: true }, problem);
+      assert.match((yield* review(request)).shown.findings, { problemReview: { note } });
+    }),
+  ),
+);
+
+test(
+  "a matching inferred thread title disambiguates a move from listing through approval",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { database, owner, editor, record, setSessionAccess, otherProject, change, review } =
+        yield* setup;
+
+      yield* setSessionAccess(owner, editor.id, true);
+      const at = "2026-09-01T10:00:00.000Z";
+
+      const [session, other] = yield* record([
+        { at, events: [{ at, kind: "user", body: "Check the pump" }] },
+        { at, events: [{ at, kind: "user", body: "Test the seal" }] },
+      ]);
+
+      assert(other);
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      yield* sql`insert into history_threads(owner,thread,session,title,current,inferred)
+        select owner,${"t3-code:" + other},session,'Check the pump',true,true
+        from history_sessions where session=${other}`;
+
+      const ask = yield* change(
+        "move-session",
+        "MoveSession",
+        { session, project: otherProject },
+        session,
+      );
+
+      const move = yield* review(ask);
+      assert.match(move.shown.findings, {
+        moveReview: { title: `Check the pump (${session.slice(-8)})` },
+      });
+      assert.equal((yield* move.approve)._tag, "Finished");
+    }),
+  ),
+);
+
+test(
   "moving a conversation rechecks session access at approval and moves its subagents",
   liveEffect(() =>
     Effect.gen(function* () {

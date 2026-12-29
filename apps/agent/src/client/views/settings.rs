@@ -270,7 +270,32 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             values(page, current.as_object()?, &["clients"]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
         }
-        ("project-groups" | "problem" | "move-session", _) => {
+        ("project-groups", _) => {
+            let projects = current["appearances"].as_array()?;
+            for group in current["groups"].as_array()? {
+                page.title(one_line(group["name"].as_str()?));
+                values(page, group.as_object()?, &["name"]);
+                for project in projects.iter().filter(|p| p["groupId"] == group["id"]) {
+                    values(page, project.as_object()?, &["groupId"]);
+                }
+                page.gap();
+            }
+            let mut ungrouped = projects
+                .iter()
+                .filter(|p| p["groupId"].is_null())
+                .peekable();
+            if ungrouped.peek().is_some() {
+                page.title("Ungrouped");
+                for project in ungrouped {
+                    values(page, project.as_object()?, &["groupId"]);
+                }
+                page.gap();
+            }
+            values(page, current.as_object()?, &["groups", "appearances"]);
+            let help = answer["help"].as_str()?.replace("groupId", "group-id");
+            page.prose(0, Tone::Plain, &help, None);
+        }
+        ("problem" | "move-session", _) => {
             values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
         }

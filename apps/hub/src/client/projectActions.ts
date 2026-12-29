@@ -13,6 +13,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { findMainSession } from "../history/conversationProject.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { changeDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import { changeProblemMerge, editProblem, problemsIn } from "../projects/projectProblems.ts";
@@ -144,7 +145,7 @@ const sessionState = Effect.fnUntraced(function* (
     projects: row?.projects ?? [],
     revision: revisionOf("move-session", [current, row?.projects, family.toSorted()]),
   };
-});
+}, transaction);
 
 const missingProblem = "Choose a problem ID from problems-list.";
 const missingSession = "Choose a session ID from sessions-list.";
@@ -272,7 +273,7 @@ export const inspectProjectChange = Effect.fnUntraced(function* (
             title: showUnseen(current.title),
             reports: current.reports,
             closing: current.closing,
-            note: current.note && showUnseen(current.note),
+            note: current.note?.split(/\r?\n/).map(showUnseen).join("\n") ?? null,
           },
         }
       : {},

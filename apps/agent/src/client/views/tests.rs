@@ -1792,6 +1792,37 @@ fn a_machine_pull_hint_preserves_the_scope_and_explains_an_empty_preview() {
 }
 
 #[test]
+fn project_groups_show_ids_members_and_terminal_field_names() {
+    let first = "aaaaaaaa-0000-4000-8000-000000000001";
+    let empty = "aaaaaaaa-0000-4000-8000-000000000002";
+    let project = "bbbbbbbb-0000-4000-8000-000000000003";
+    let shown = at(
+        80,
+        "settings-list",
+        &json!({
+            "current": {
+                "revision": 3,
+                "groups": [{"id":first, "name":"Garden"}, {"id":empty, "name":"Office"}],
+                "appearances": [
+                    {"projectId":project,"groupId":first,"revision":2,"icon":"tree-pine"},
+                    {"projectId":"ungrouped","groupId":null,"revision":1,"icon":null}
+                ]
+            },
+            "help":"SetProjectAppearance takes groupId (null for none)."
+        }),
+        json!({"area":"project-groups"}),
+    );
+    let (garden, office) = shown.split_once("Office").unwrap();
+    for part in ["Garden", first, project, "tree-pine"] {
+        assert!(garden.contains(part), "{part} missing from {shown}");
+    }
+    for part in [empty, "ungrouped", "group-id"] {
+        assert!(office.contains(part), "{part} missing from {shown}");
+    }
+    assert!(!shown.contains("groupId"), "{shown}");
+}
+
+#[test]
 fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
     let list = |area: &str, current: Value| {
         at(

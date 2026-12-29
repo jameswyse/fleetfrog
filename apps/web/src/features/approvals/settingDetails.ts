@@ -1,3 +1,4 @@
+import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { externalLink, guideLink } from "#/ui/guideLink.ts";
 import { TextField } from "#/ui/TextField.ts";
@@ -26,7 +27,7 @@ const guides = { boat: boatGuide, exeDev: exeDevGuide, fly: flyGuide };
 
 type Row = readonly [
   label: string,
-  value: string,
+  value: string | { readonly text: string; readonly href: string },
   tone?: "changed" | "quiet",
   detail?: string | undefined,
 ];
@@ -493,7 +494,16 @@ export function settingDetails(review: Review) {
         problem
           ? [
               ["Project", problem.project],
-              ["Problem", problem.title],
+              [
+                "Problem",
+                {
+                  text: problem.title,
+                  href: AppRoute.Project.href({
+                    params: { projectId: problem.projectId },
+                    search: { tab: "problems", problem: change.input.problem },
+                  }),
+                },
+              ],
               ["Reports", String(problem.reports)],
               ...(problem.note ? [["Closing note", problem.note] as const] : []),
             ]

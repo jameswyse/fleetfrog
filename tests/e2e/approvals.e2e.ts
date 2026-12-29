@@ -760,7 +760,12 @@ testOwner(
         );
 
         await browser.goto(result.link);
-        await expect(screen.getByText("The pump leaks")).toBeVisible();
+        const link = screen.getByRole("link", { name: "The pump leaks" });
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute(
+          "href",
+          `/projects/${project}?tab=problems&problem=${problem}`,
+        );
         await expect(screen.getByText("Greenhouse")).toBeVisible();
         await button(screen, "Approve").click();
         await expect(screen.getByText(outcome, { exact: true })).toBeVisible();
