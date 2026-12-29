@@ -486,7 +486,8 @@ export const ContainersPage = Html.component({
           );
       }
 
-      const selected = shown.find((host) => host.id === on);
+      const logs = kind === "containers" && h.props.admin ? h.props.route.search.logs : undefined;
+      const selected = (logs && !machine ? hosts : shown).find((host) => host.id === on);
 
       const current = selected?.inventory
         ? resources(selected.inventory, kind).find((r) => r.id === item)
@@ -506,13 +507,12 @@ export const ContainersPage = Html.component({
 
       const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus, "list") : null;
 
-      const logs = kind === "containers" && h.props.admin ? h.props.route.search.logs : undefined;
       const full = logs === "full";
 
       const logsHref = (mode: "panel" | "full", id = item) =>
         href({ search: { ...base, kind, ...(on && { on }), ...(id && { item: id }), logs: mode } });
 
-      const viewing = logs && item && selected && selected.readsLogs;
+      const viewing = logs && item && selected?.allowed && (!selected.online || selected.readsLogs);
 
       const sidePanel = () =>
         item
@@ -805,6 +805,7 @@ export const ContainersPage = Html.component({
                         container: item,
                         name: current?.name ?? "",
                         available: Boolean(current),
+                        online: selected.online,
                         full,
                         details: href({ search: { ...base, kind, on: selected.id, item } }),
                         expand: logsHref(full ? "panel" : "full"),

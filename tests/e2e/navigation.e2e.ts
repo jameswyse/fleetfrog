@@ -193,6 +193,12 @@ test("[deterministic] container detail returns focus to the matching service", a
     await expect(screen.getByRole("button", { name: "Start", exact: true })).toBeFocused();
     await screen.getByRole("link", { name: "Logs", exact: true }).click();
     await expect(screen.getByText(/^Stopped · /)).toBeVisible();
+    const earlier = screen.getByRole("button", { name: "Load earlier lines" });
+    await expect(earlier).toBeVisible();
+    await screen.getByRole("searchbox", { name: "Find in logs" }).fill("retrying");
+    await screen.getByRole("button", { name: "Jump to latest" }).click();
+    await expect(screen.getByText(/^Stopped · /)).toBeVisible();
+    await expect(earlier).toBeVisible();
     await screen.getByRole("button", { name: "Start", exact: true }).click();
     await expect(screen.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await expect(screen.getByText(/^Live · /)).toBeVisible();

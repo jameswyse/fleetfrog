@@ -1,4 +1,4 @@
-import { Effect, Redacted, Schema, Stream } from "effect";
+import { Effect, Redacted, Schema, Stream, Struct } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
@@ -18,6 +18,8 @@ import { tabVisible } from "#/rpc/tabVisible.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { Icon } from "#/ui/Icon.ts";
 import {
+  advanceLogCursor,
+  type LogCursor,
   LogEntry,
   LogPage,
   logProblem,
@@ -64,7 +66,7 @@ const stream = Mount.makeStream(
     Stream.unwrap(
       Effect.map(Hub, (hub) => {
         node.focus({ preventScroll: true });
-        let since: string | undefined;
+        let cursor: LogCursor = {};
 
         return changes.pipe(
           Stream.changesWith(
@@ -85,21 +87,21 @@ const stream = Mount.makeStream(
                       ? Stream.empty
                       : hub
                           .watch((client) =>
-                            client
-                              .WatchContainerLogs({
-                                machine,
-                                container,
-                                ...(until ? { until } : since ? { since } : {}),
-                              })
-                              .pipe(Stream.concat(Stream.never)),
+                            client.WatchContainerLogs({
+                              machine,
+                              container,
+                              ...(until ? { until } : cursor),
+                            }),
                           )
                           .pipe(
                             Stream.map((result) => {
                               const page =
                                 result._tag === "Ready" ? result.value : logProblem("Timeout");
 
-                              if (!until) {
-                                since = Redacted.value(page.entries).at(-1)?.at ?? since;
+                              if (page.problem === "Denied") {
+                                cursor = {};
+                              } else if (!until) {
+                                cursor = advanceLogCursor(cursor, Redacted.value(page.entries));
                               }
 
                               return Message.Received({ page, earlier: Boolean(until) });
@@ -178,7 +180,12 @@ const date = new Intl.DateTimeFormat(undefined, {
 
 const maxLines = 1500;
 
-function latestLines(entries: readonly LogEntry[]) {
+const DisplayLine = Schema.Struct({
+  ...LogEntry.fields,
+  shortened: Schema.optionalKey(Schema.Literal(true)),
+});
+
+function latestLines(entries: readonly (typeof DisplayLine.Type)[]) {
   let left = 1024 * 1024;
   let start = entries.length;
 
@@ -233,16 +240,16 @@ export const ContainerLogs = Html.component({
     expand: Schema.String,
     details: Schema.String,
     available: Schema.Boolean,
+    online: Schema.Boolean,
     replacements: Schema.Array(Schema.Struct({ name: Schema.String, href: Schema.String })),
   }),
   model: Schema.Struct({
     name: Schema.String,
     ...settings.fields,
-    entries: Schema.Redacted(Schema.Array(LogEntry)),
+    entries: Schema.Redacted(Schema.Array(DisplayLine)),
     paused: Schema.Boolean,
     running: Schema.Boolean,
     loaded: Schema.Boolean,
-    limited: Schema.Boolean,
     more: Schema.Boolean,
     noEarlier: Schema.Boolean,
     until: Schema.NullOr(Schema.String),
@@ -261,7 +268,6 @@ export const ContainerLogs = Html.component({
     paused: false,
     running: true,
     loaded: false,
-    limited: false,
     more: false,
     noEarlier: false,
     until: null,
@@ -279,24 +285,55 @@ export const ContainerLogs = Html.component({
         return $;
       }
 
+      if (page.problem === "Interrupted") {
+        return $.evolve({ problem: page.problem });
+      }
+
+      if (page.problem === "Denied") {
+        return $.evolve({
+          entries: Redacted.make([]),
+          query: "",
+          match: 0,
+          more: false,
+          noEarlier: false,
+          loaded: false,
+          problem: page.problem,
+          until: null,
+          paused: true,
+        });
+      }
+
       if (page.problem) {
         return $.evolve({ problem: page.problem, until: null, paused: true });
       }
 
-      const lines = Redacted.value(page.entries);
+      const entries = Redacted.value(page.entries);
+
+      const lines =
+        page.limited && entries[0]
+          ? [{ ...entries[0], shortened: true as const }, ...entries.slice(1)]
+          : entries;
+
       const existing = Redacted.value(model.entries);
 
-      if (!lines.length && model.loaded && !earlier && page.running === model.running) {
-        return $;
+      if (!lines.length && model.loaded && !earlier) {
+        return page.running === model.running && !model.problem
+          ? $
+          : $.evolve({ running: page.running, problem: null });
       }
 
       const all = earlier ? [...lines, ...existing] : [...existing, ...lines];
+
+      if (earlier && lines.length && existing[0]?.shortened) {
+        all[lines.length] = Struct.omit(existing[0], ["shortened"]);
+      }
+
       const next = latestLines(all);
 
       return $.evolve({
         loaded: true,
         entries: Redacted.make(next),
-        limited: page.limited || (!lines.length && model.limited),
+        problem: null,
         running: page.running,
         until: null,
         revision: model.revision + 1,
@@ -336,25 +373,17 @@ export const ContainerLogs = Html.component({
     Changed: ($, { wrap, times }) => $.evolve({ wrap, times }).run(save.make({ wrap, times })),
   },
   view: (h, m) => {
-    const { machine, container, details, expand, full, available, replacements } = h.props;
+    const { machine, container, details, expand, full, available, online, replacements } = h.props;
 
-    const {
-      paused,
-      running,
-      loaded,
-      until,
-      problem,
-      wrap,
-      times,
-      query,
-      match,
-      attempt,
-      revision,
-    } = m;
+    const { paused, running, loaded, until, wrap, times, query, match, attempt, revision } = m;
 
+    const problem = paused && !until && m.problem === "Interrupted" ? null : m.problem;
     const entries = Redacted.value(m.entries);
     const { count, row, start } = findLogMatch(entries, query, match);
-    const active = available && !problem && (Boolean(until) || !paused);
+
+    const active =
+      online && available && (!problem || problem === "Interrupted") && (Boolean(until) || !paused);
+
     const nav = "inline-flex min-h-10 items-center gap-1.5 text-accent-text hover:underline";
     const button = toolClass(false) + " !px-2 justify-center";
     const selected = (pressed: boolean) => toolClass(pressed) + " !px-2 justify-center";
@@ -389,7 +418,8 @@ export const ContainerLogs = Html.component({
         .on("click", Message.Moved({ back }))
         .children(Icon(h, back ? ChevronUp : ChevronDown));
 
-    const status = !running ? "Stopped" : paused ? "Paused" : "Live";
+    const playback = !running ? "Stopped" : paused ? "Paused" : "Live";
+    const status = online ? playback : "Offline";
     let lastDay = "";
 
     return h.section
@@ -405,6 +435,7 @@ export const ContainerLogs = Html.component({
             .children("Logs"),
           h.div.class("ms-auto flex items-center gap-3").children(
             loaded &&
+              online &&
               running &&
               !paused &&
               available &&
@@ -466,7 +497,10 @@ export const ContainerLogs = Html.component({
                   entries
                     .map(
                       (line) =>
-                        (times ? line.at + " " : "") + (line.stderr ? "stderr " : "") + line.text,
+                        (line.shortened ? "[Some output was shortened.]\n" : "") +
+                        (times ? line.at + " " : "") +
+                        (line.stderr ? "stderr " : "") +
+                        line.text,
                     )
                     .join("\n"),
                 ),
@@ -488,7 +522,7 @@ export const ContainerLogs = Html.component({
               )
           : problem
             ? h.p.class("text-danger").children(logProblems[problem])
-            : m.limited && h.p.class("text-ink-muted").children("Some output was shortened."),
+            : null,
         h.div
           .class(
             "min-h-20 flex-1 overflow-auto overscroll-contain rounded-lg border border-line bg-fill px-2 py-1 font-mono text-xs leading-6 tabular-nums [overflow-anchor:none]",
@@ -497,6 +531,7 @@ export const ContainerLogs = Html.component({
           .onMount(position({ loading: Boolean(until), follow: !paused, revision, match, query }))
           .children(
             m.more &&
+              online &&
               available &&
               h.button
                 .class(
@@ -510,15 +545,17 @@ export const ContainerLogs = Html.component({
               h.p
                 .class("font-sans text-ink-muted")
                 .children("No earlier lines available in the recent Docker logs."),
-            !loaded && !problem && available && "Loading logs…",
+            !loaded && !problem && available && (online ? "Loading logs…" : "Machine offline."),
             loaded && !entries.length && "No log lines yet.",
-            entries.map(({ text, stderr, at }, i) => {
+            entries.map(({ text, stderr, at, shortened }, i) => {
               const time = new Date(at);
               const day = times ? date.format(time) : "";
               const changed = lastDay !== day;
               lastDay = day;
 
               return h.div.children(
+                shortened &&
+                  h.p.class("font-sans text-ink-muted").children("Some output was shortened."),
                 changed && h.div.class("text-ink-muted").children(day),
                 h.div
                   .class("flex gap-2")
@@ -553,7 +590,8 @@ export const ContainerLogs = Html.component({
               loaded &&
               status + " · " + String(entries.length) + (entries.length === 1 ? " line" : " lines"),
           ),
-          available &&
+          online &&
+            available &&
             paused &&
             !missing &&
             h.button

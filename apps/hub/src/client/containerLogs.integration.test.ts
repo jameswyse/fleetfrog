@@ -2,7 +2,7 @@ import { Effect, Fiber, Redacted, Stream, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
-import { LogEntry } from "@fleetfrog/protocol/domain/containerLogs";
+import { advanceLogCursor, LogEntry } from "@fleetfrog/protocol/domain/containerLogs";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { demoContainers } from "../demo/demoContainers.ts";
@@ -185,3 +185,104 @@ test(
     }),
   ),
 );
+
+test(
+  "following does not replay a quiet mixed stream when stderr arrives out of order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, watch, read } = yield* viewer();
+      const task = yield* watch.pipe(Stream.take(4), Stream.runCollect, Effect.forkScoped);
+      const rows = [20, 10];
+
+      const poll = Effect.fnUntraced(function* () {
+        const { requestId, window } = yield* read();
+        const since = Number(window.since?.split(".")[1]?.slice(0, -1).padEnd(9, "0") ?? -1);
+        const start = rows.findIndex((n) => n > since);
+
+        const entries = (start < 0 ? [] : rows.slice(start)).map((n) => ({
+          ...entry,
+          stderr: n !== 20,
+          at: "2026-01-01T00:00:00." + String(n).padStart(9, "0") + "Z",
+          text: String(n),
+        }));
+
+        yield* hub.agent.ReportContainerLogs(
+          {
+            requestId,
+            page: { entries: Redacted.make(entries), limited: false, running: true, problem: null },
+          },
+          hub.asMachine,
+        );
+      });
+
+      yield* poll();
+      yield* poll();
+      rows.push(15);
+      yield* poll();
+      rows.push(30);
+      yield* poll();
+      const pages = yield* Fiber.join(task);
+      assert.deepEqual(
+        pages.map((page) => Redacted.value(page.entries).map((line) => line.text)),
+        [["20", "10"], [], ["15"], ["30"]],
+      );
+    }),
+  ),
+);
+
+test(
+  "replacing the agent during a read discards the reply and reports the interruption",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, watch, read, input, answer } = yield* viewer();
+      const task = yield* watch.pipe(Stream.runCollect, Effect.forkScoped);
+      const first = yield* read();
+      yield* hub.agents
+        .connect({
+          machineId: input.machine,
+          capabilities: {
+            reportsContainers: true,
+            readsContainerLogs: true,
+            controlsContainers: true,
+            policyReadable: true,
+            updatesItself: false,
+            allowedTiers: ["containers", "container-control"],
+          },
+        })
+        .pipe(Effect.asVoid);
+      yield* answer(first.requestId);
+      const pages = yield* Fiber.join(task);
+      assert.deepEqual(
+        pages.map((page) => Redacted.value(page.entries)),
+        [[]],
+      );
+      assert.equal(pages[0]?.problem, "Interrupted");
+    }),
+  ),
+);
+
+test("resuming uses the greatest timestamp across different fractional precisions", () => {
+  const stamp = (fraction: string) => ({ ...entry, at: "2026-01-01T00:00:00" + fraction + "Z" });
+  const cursor = advanceLogCursor({}, [stamp(".00000002"), stamp(".000000010"), stamp("")]);
+  assert.deepEqual(cursor, {
+    since: stamp(".00000002").at,
+    overlap: { tail: stamp("").at, rows: 2 },
+  });
+  assert.deepEqual(advanceLogCursor(cursor, []), cursor);
+  assert.deepEqual(advanceLogCursor(cursor, [stamp(".000000021")]), {
+    since: stamp(".000000021").at,
+  });
+});
+
+test("following resets after a clock correction puts the old peak outside Docker's tail", () => {
+  const future = { ...entry, at: "2026-01-01T00:02:00Z" };
+
+  const rows = Array.from({ length: 500 }, (_, index) => ({
+    ...entry,
+    at: new Date(Date.parse("2026-01-01T00:00:00Z") + index).toISOString(),
+  }));
+
+  const cursor = advanceLogCursor({}, [future, ...rows.slice(0, 499)]);
+  assert.equal(cursor.since, future.at);
+  assert.deepEqual(advanceLogCursor(cursor, rows.slice(-1)), { since: "2026-01-01T00:00:00.499Z" });
+});

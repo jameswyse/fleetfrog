@@ -2,7 +2,13 @@ import { Clock, Context, Layer, Effect, Redacted, Schedule, Stream, Semaphore } 
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { logProblem, type LogPage, type LogQuery } from "@fleetfrog/protocol/domain/containerLogs";
+import {
+  advanceLogCursor,
+  logProblem,
+  type LogCursor,
+  type LogPage,
+  type LogQuery,
+} from "@fleetfrog/protocol/domain/containerLogs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -56,34 +62,39 @@ const makeContainerLogs = Effect.gen(function* () {
       container,
       lines,
       since: initial,
+      overlap,
       until,
-    }: LogQuery & { readonly until?: string },
+    }: LogQuery & LogCursor & { readonly until?: string },
     owner: UserId,
     grant?: string,
   ) {
     const session = (yield* sessions.online).get(id);
 
     if (!session) {
-      return Stream.succeed(logProblem("Timeout"));
+      return Stream.succeed(logProblem("Interrupted"));
     }
 
     if (!session.capabilities.readsContainerLogs) {
       return Stream.succeed(logProblem("Update"));
     }
 
-    const allowed = () =>
-      Effect.map(sessions.online, (online) => {
-        const current = online.get(id);
+    const accessProblem = Effect.map(sessions.online, (online) => {
+      const current = online.get(id);
 
-        return (
-          current?.sessionId === session.sessionId &&
-          reportsContainers(current.capabilities) &&
-          current.capabilities.allowedTiers.includes("container-control")
-        );
-      });
+      if (current?.sessionId !== session.sessionId) {
+        return "Interrupted" as const;
+      }
 
-    if (!(yield* allowed())) {
-      return Stream.succeed(logProblem("Denied"));
+      return reportsContainers(current.capabilities) &&
+        current.capabilities.allowedTiers.includes("container-control")
+        ? null
+        : ("Denied" as const);
+    });
+
+    const problem = yield* accessProblem;
+
+    if (problem) {
+      return Stream.succeed(logProblem(problem));
     }
 
     const machine = (yield* feed.current("admin")).machines.find((m) => m.id === id);
@@ -109,12 +120,14 @@ const makeContainerLogs = Effect.gen(function* () {
         ),
       ),
     );
-    let since = initial;
+    let cursor: LogCursor = initial ? { since: initial, ...(overlap && { overlap }) } : {};
     let received = false;
 
     const read = Effect.gen(function* () {
-      if (!(yield* allowed())) {
-        return logProblem("Denied");
+      const before = yield* accessProblem;
+
+      if (before) {
+        return logProblem(before);
       }
 
       const page = yield* queries.ask(
@@ -127,7 +140,7 @@ const makeContainerLogs = Effect.gen(function* () {
               window: {
                 container,
                 lines: lines ?? (grant ? 100 : 500),
-                since: since ?? null,
+                since: cursor.overlap?.tail ?? cursor.since ?? null,
                 until: until ?? null,
               },
             }),
@@ -141,13 +154,30 @@ const makeContainerLogs = Effect.gen(function* () {
           ),
       );
 
-      if (!(yield* allowed())) {
-        return logProblem("Denied");
+      const after = yield* accessProblem;
+
+      if (after) {
+        return logProblem(after);
       }
 
-      since = Redacted.value(page.entries).at(-1)?.at ?? since;
+      if (grant || until || page.problem) {
+        return page;
+      }
 
-      return page;
+      let entries = Redacted.value(page.entries);
+
+      if (cursor.overlap) {
+        const peak = entries.findLastIndex((line) => line.at === cursor.since);
+
+        if (peak >= 0) {
+          const end = peak + cursor.overlap.rows;
+          entries = entries.slice(entries[end]?.at === cursor.overlap.tail ? end + 1 : peak + 1);
+        }
+      }
+
+      cursor = advanceLogCursor(cursor, entries);
+
+      return { ...page, entries: Redacted.make(entries) };
     });
 
     return Stream.fromEffect(read).pipe(
