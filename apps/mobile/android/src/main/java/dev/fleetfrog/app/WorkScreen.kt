@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -486,7 +485,7 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
         }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 680.dp).fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(9.dp),
+        LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 680.dp).fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             item {
                 if (!wide) Text(session.title, style = MaterialTheme.typography.titleLarge)
@@ -503,7 +502,15 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
                     }
                 }
             }
-            items(rows, key = { it.message?.ordinal ?: it.steps.first().ordinal }) { PassageBody(it) }
+            itemsIndexed(rows, key = { _, row -> row.message?.ordinal ?: row.steps.first().ordinal }) { index, row ->
+                val gap = when {
+                    index == 0 -> 6.dp
+                    row.message?.speaker == "user" -> 22.dp
+                    row.message == null || rows[index - 1].message == null -> 0.dp
+                    else -> 9.dp
+                }
+                Box(Modifier.padding(top = gap)) { PassageBody(row) }
+            }
             item {
                 when {
                     previous != null -> Spacer(Modifier.height(1.dp))

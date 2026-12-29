@@ -35,6 +35,7 @@ struct SessionScreen: View {
     @State private var atEnd = false
     @Environment(\.horizontalSizeClass) private var width
     @State private var scrolled = false
+    @State private var titleHeight: CGFloat = 0
     @State private var moving = false
     @State private var position = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -42,9 +43,12 @@ struct SessionScreen: View {
     var body: some View {
         Group {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 7) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     VStack(alignment: .leading, spacing: 8) {
-                        if width == .compact { Text(session.name).font(.title2.bold()).onScrollVisibilityChange { scrolled = !$0 } }
+                        if width == .compact {
+                            Text(session.name).font(.title2.bold())
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
+                        }
                         HStack {
                             AgentMark(tool: session.tool)
                             Text(agentName(session.tool) + " · " + session.machine)
@@ -56,10 +60,10 @@ struct SessionScreen: View {
                         if loading { ProgressView() }
                         else { Button(problem == nil ? "Read earlier" : "Try again") { request += 1 } }
                     }
-                    ForEach(turns) { turn in
+                    ForEach(Array(turns.enumerated()), id: \.element.id) { [turns] index, turn in
                         switch turn {
                         case .message(let message):
-                            messageBody(message)
+                            messageBody(message).padding(.top, gap(before: message, after: index > 0 ? turns[index - 1] : nil))
                         case .steps(let steps):
                             DisclosureGroup {
                                 ForEach(steps) { step in
@@ -92,6 +96,9 @@ struct SessionScreen: View {
             }
             .background(Color.shore)
             .onScrollPhaseChange { _, phase in moving = phase != .idle }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                titleHeight > 0 && geometry.contentOffset.y + geometry.contentInsets.top >= 20 + titleHeight
+            } action: { _, hidden in scrolled = hidden }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height - geometry.visibleRect.maxY < geometry.containerSize.height * 0.5
             } action: { _, near in atEnd = near }
@@ -145,6 +152,13 @@ struct SessionScreen: View {
         .navigationTitle(scrolled || width == .regular ? session.name : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ShareLink(item: session.name) }
+    }
+
+    private func gap(before message: Conversation.Message, after previous: Turn?) -> CGFloat {
+        guard let previous else { return 6 }
+        if message.speaker == "user" { return 22 }
+        if case .steps = previous { return 0 }
+        return 9
     }
 
     private func activity(_ steps: [Conversation.Step]) -> String {
