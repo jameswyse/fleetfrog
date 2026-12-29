@@ -8,7 +8,7 @@ A parked branch isn't checked out in a folder. Stashes belong to the whole clone
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
-Choose **Grid** to find a clean copy or compare machines. When space is tight, focus or tap a machine heading for its full name. Choose a status mark for the branch and checkout details. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. When space is tight, focus or tap a machine heading for its full name. Choose a status mark for the branch and checkout details. In **View options**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **Sessions** in the toolbar to see the latest agent session for each repo on each machine, including linked worktrees. On a phone, look under **View options**.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -19,7 +19,7 @@ Choose **Grid** to find a clean copy or compare machines. When space is tight, f
 | !             | Something needs attention, such as a merge conflict |
 | Dotted circle | The repo isn't on this machine                      |
 
-Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
+Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View options › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
 
 When GitHub confirms that two names belong to the same repo under the same owner, the grid shows one row. You can search for either name. Each copy keeps its own remote. If you pinned either name, the row stays pinned. If the names were in different groups, the current name decides the group.
 
@@ -98,7 +98,7 @@ Finish or abort a paused Git operation before removing a worktree. If only that 
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
-To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
+To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View options** on a smaller screen.
 
 If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
 

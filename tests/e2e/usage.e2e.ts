@@ -54,6 +54,8 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await grouping.selectOption("Type");
     await expect(screen.getByRole("region", { name: "Usage by type" })).toBeVisible();
     await expect(extra).toBeHidden();
+    await expect(screen.getByRole("button", { name: "Export CSV" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "View options" })).toBeHidden();
     await enlargeText("125%");
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
@@ -62,6 +64,8 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await enlargeText("200%");
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
+
+    await grouping.selectOption("Model");
 
     for (const [name, opened] of [
       ["Custom", screen.getByRole("form", { name: "Custom dates" })],
@@ -75,7 +79,6 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
       await expect(opened).toBeHidden();
     }
 
-    await screen.getByRole("combobox", { name: "Group by" }).selectOption("Model");
     await screen.getByRole("button", { name: /^Show only accounts\/fireworks/ }).click();
     await expect(screen.getByRole("button", { name: /^Remove filter: accounts/ })).toBeVisible();
     await expect.poll(sidewaysScroll).toBe(0);
@@ -84,6 +87,31 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect(screen.getByRole("button", { name: /custom dates$/ })).toBeVisible();
     await enlargeText("200%");
     await expect.poll(sidewaysScroll).toBe(0);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] project Usage keeps the period buttons clickable with enlarged text", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 1150, height: 900 });
+    await browser.goto(`${hub.url}/projects`);
+    const project = screen.getByRole("main").getByRole("link", { name: "Lilypad" }).first();
+    await expect(project).toBeVisible();
+    const url = new URL((await project.getAttribute("href")) ?? "", hub.url);
+    url.search = "?tab=usage&by=type&range=week";
+    await browser.goto(url.href);
+    await browser.evaluate('document.documentElement.style.fontSize = "125%"');
+    await expect(screen.getByRole("region", { name: "Usage by type" })).toBeVisible();
+
+    const month = screen.getByRole("button", { name: "30d, Last 30 days" });
+    await month.click();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
   } finally {
     await hub.close();
   }

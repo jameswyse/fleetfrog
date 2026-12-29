@@ -9,6 +9,7 @@ import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { openPage, openSettings } from "./testFleet.ts";
 import {
   button,
+  chooseLayout,
   createOwnerTest,
   createProject,
   link,
@@ -373,9 +374,7 @@ testOwner(
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await openPage(screen, "Sessions");
     await waitUntilCollected(browser, session);
-    await screen.getByRole("button", { name: "View options" }).click();
-    await screen.getByText("Regular", { exact: true }).click();
-    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await chooseLayout(screen, "Regular");
     await expect(session).toContainText("Fixed by switching to revision two.");
 
     await screen.getByRole("searchbox", { name: "Search sessions" }).fill("result_50%/end.ts");

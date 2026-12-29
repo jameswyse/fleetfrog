@@ -49,6 +49,21 @@ export function link(screen: Screen, name: string) {
   return screen.getByRole("link", { name, exact: true });
 }
 
+export async function chooseLayout(screen: Screen, name: string) {
+  const options = button(screen, "View options");
+  await expect(options).toBeVisible();
+  const choice = button(screen, name);
+
+  if (await choice.isVisible()) {
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-pressed", "true");
+  } else {
+    await options.click();
+    await screen.getByRole("dialog").getByText(name, { exact: true }).click();
+    await button(screen, "Apply").click();
+  }
+}
+
 export async function showProjectList(screen: Screen) {
   const toggle = button(screen, "Project list");
 
