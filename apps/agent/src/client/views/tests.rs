@@ -1549,6 +1549,23 @@ fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
 }
 
 #[test]
+fn switch_review_names_untracked_files_git_will_replace() {
+    let answer = json!({"current": [{
+        "machineId":"lab", "repositoryKey":"orchard", "path":"/work/orchard",
+        "branches":[{"name":"feature"}], "untrackedReplacements":["src/lid.ts"],
+        "changes":{"changed":[{"path":"src/lid.ts"}],"untracked":["src/lid.ts","notes"]}
+    }]});
+    let change =
+        json!({"machineId":"lab", "path":"/work/orchard", "branch":"feature", "stashChanges":true});
+    let shown = settings::review(&plain(80), "switch", &answer, &change, &Value::Null);
+    assert!(
+        shown.contains("replace") && shown.contains("src/lid.ts"),
+        "{shown}"
+    );
+    assert!(!shown.contains("notes"), "{shown}");
+}
+
+#[test]
 fn a_failed_switch_shows_where_to_find_stashed_changes() {
     let answer = json!({"current": {
         "batch":{"id":"b","kind":"Switch","scope":{"_tag":"Checkout","repositoryName":"Orchard","machineName":"Lab"},"counts":{"Failed":1},"machineNames":["Lab"]},

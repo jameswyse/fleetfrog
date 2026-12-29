@@ -78,7 +78,7 @@ For compact Fleet rows or a different column order in Sessions, call `actions-li
 
 To clone a GitHub repo even when no machine has a copy, call `actions-list` with area `clone` and target `github:owner/repo`. Use the returned revision, repo key and machine IDs with `actions-run` for `Clone`. Give the same target and a new destination folder for each machine.
 
-Use `MeasureDiskUse` with `change: "Copies"` to measure only repo folders. Read the result in `disk-use-copies`. Use `ChangeFolder` with `change: "Create"` to create a missing folder already in the machine's settings. To stash tracked changes before switching branches, set `stashChanges` on `Switch`. Untracked files stay in place.
+Use `MeasureDiskUse` with `change: "Copies"` to measure only repo folders. Read the result in `disk-use-copies`. Use `ChangeFolder` with `change: "Create"` to create a missing folder already in the machine's settings. To stash tracked changes before switching branches, set `stashChanges` on `Switch`. Git also stashes and replaces the files in `untrackedReplacements`. Other untracked files stay in place.
 
 To clear build files and keep the code, measure the machine with `disk-use`. Call `actions-list` with area `clear-build-files` and the machine ID as `target`. Choose copies or worktrees from the list. Call `actions-run` with action `ClearRebuildable`, the returned revision and `machineId` and `paths` in `input`. Use the absolute paths of the copies, not the build folders. Give the person the [approval link](#approve-a-request) for the whole selection.
 

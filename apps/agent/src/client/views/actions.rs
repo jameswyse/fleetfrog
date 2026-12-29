@@ -208,6 +208,8 @@ struct Copy {
     head: Option<Head>,
     changes: Option<Changes>,
     branches: Option<Vec<Branch>>,
+    #[serde(default)]
+    untracked_replacements: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -372,6 +374,23 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
         columns.pop();
         columns.push(column("WHY").shrinks_to(14));
         page.table(0, &columns, cannot);
+    }
+    for copy in &copies {
+        if !copy.untracked_replacements.is_empty() {
+            page.prose(
+                0,
+                Tone::Warning,
+                &format!(
+                    "Git will also stash and replace these untracked files in {} on {}.",
+                    one_line(&copy.path),
+                    one_line(machine(input, &copy.machine_id))
+                ),
+                None,
+            );
+            for path in &copy.untracked_replacements {
+                page.prose(2, Tone::Plain, &one_line(path), None);
+            }
+        }
     }
     let mut reasons: Vec<&str> = Vec::new();
     for reason in copies
