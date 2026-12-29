@@ -50,7 +50,7 @@ Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. Fle
 
 ## Sessions and Insights
 
-`fleetfrog sessions list --order active --active-from 2026-06-01` finds sessions active since that day. Use `--from` to filter by start date instead. Pass comma-separated IDs to `--projects` or `--machines`, or agent names to `--agents`. Use `--projects null` for unassigned sessions and `--started-by null` for top-level sessions. Add `--counts` for totals before project, machine, agent, parent and speaker filters. Counts may be unavailable during a search or when a filtered search matches individual words. With `--project` and `--text`, add `--last-command` to find the last successful shell command for a matching prompt.
+`fleetfrog sessions list --order active --active-from 2026-06-01` finds sessions active since that day. Use `--from` to filter by start date instead. Pass comma-separated IDs to `--projects` or `--machines`, or agent names to `--agents`. Use `--projects null` for unassigned sessions and `--started-by null` for top-level sessions. Add `--counts` for totals before project, machine, agent, parent and speaker filters. Counts may be unavailable during a search or when a filtered search matches individual words. With `--project` and `--text`, add `--last-command` to preview the last successful shell command for a matching prompt. Leave out `--said-by` and `--started-by` for this lookup.
 
 Run `fleetfrog sessions outline <session>` to find prompts, saves, copies and the source of a fork. Add `--view files` for edits or `--view totals` for time and cost by prompt and child session.
 

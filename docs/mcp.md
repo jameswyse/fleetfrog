@@ -168,7 +168,7 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 
 Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `project-groups` for groups and icons, and `move-session` to request a move.
 
-Use `sessions-outline` to find prompts, saved work, other copies and the session a fork came from. Set `view` to `files` for edits or `totals` for prompt and child session costs. Set `lastCommand` on a `sessions-list` text search in one project to look for a matching prompt's last successful shell command. If the lookup times out, the session results still come back.
+Use `sessions-outline` to find prompts, saved work, other copies and the session a fork came from. Set `view` to `files` for edits or `totals` for prompt and child session costs. Set `lastCommand` on a `sessions-list` text search in one project to preview a matching prompt's last successful shell command. Leave out `saidBy` and `startedBy` for this lookup. If the lookup times out, the session results still come back.
 
 For a dashboard report, set `section` on `insights-show` to `overview`, `tools`, `turns` or `skills`. The first three compare the selected days with the same number of days immediately before them.
 

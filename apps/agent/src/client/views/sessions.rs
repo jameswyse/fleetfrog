@@ -24,6 +24,7 @@ struct Session {
     project_name: Option<String>,
     machine_name: Option<String>,
     started_at: Option<Utc>,
+    active_at: Option<Utc>,
     #[serde(default)]
     incomplete: bool,
 }
@@ -85,14 +86,14 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
     }
     if let Some(command) = answer.get("lastCommand") {
-        page.title("Last successful command");
+        page.title("Last successful command (preview)");
         page.prose(
             2,
             Tone::Plain,
             &one_line(command["summary"].as_str()?),
             None,
         );
-        page.prose(2, Tone::Plain, command["link"].as_str()?, None);
+        page.hint("See the full command at", command["link"].as_str()?);
         page.gap();
     }
     let Some(first) = sessions.first() else {
@@ -113,11 +114,16 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return Some(());
     };
     for session in &sessions {
+        let date = if input["order"] == "active" {
+            session.active_at
+        } else {
+            session.started_at
+        };
         page.line(0, &[cell(title(&session.title)).strong()]);
         page.facts(
             2,
             &[
-                &when(page, session.started_at),
+                &when(page, date),
                 session.project_name.as_deref().unwrap_or_default(),
                 agent_name(&session.tool),
                 session.machine_name.as_deref().unwrap_or_default(),

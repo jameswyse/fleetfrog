@@ -243,6 +243,16 @@ fn an_empty_answer_says_what_is_empty_and_what_to_do_next() {
 }
 
 #[test]
+fn activity_order_shows_when_the_session_was_last_active() {
+    let mut answer = sessions("Check the pond filter");
+    answer["sessions"][0]["activeAt"] = json!("2026-06-10T01:45:00Z");
+    let active = at(80, "sessions-list", &answer, json!({"order": "active"}));
+    assert!(active.contains("15m ago"), "{active}");
+    let started = at(80, "sessions-list", &answer, json!({}));
+    assert!(started.contains("1h ago"), "{started}");
+}
+
+#[test]
 fn search_shows_group_names_and_the_last_successful_command() {
     let mut answer = sessions("Check the pond filter");
     answer["counts"] = json!([{
@@ -255,6 +265,8 @@ fn search_shows_group_names_and_the_last_successful_command() {
         "2 sessions",
         "Orchard",
         "Studio",
+        "Last successful command (preview)",
+        "See the full command at",
         "pnpm test filter",
         "https://hub.test/sessions/one?at=2",
     ] {

@@ -255,7 +255,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("sessions-list", "agents") => "Comma-separated agent names",
         (_, "activeFrom" | "activeTo") => "Day of activity, as YYYY-MM-DD",
         ("sessions-list", "lastCommand") => {
-            "Find the last successful command for a project text search"
+            "Find the last successful command in a project text search without --said-by or --started-by"
         }
         ("sessions-list", "counts") => {
             "Count by project, machine and agent before filtering by those fields"

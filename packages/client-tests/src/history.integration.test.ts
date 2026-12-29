@@ -612,7 +612,12 @@ test(
       assert.match(JSON.parse(yield* cli("limits", "refresh")), { requested: true });
 
       const mcp = yield* connect(reader.env);
-      const tool = (yield* mcp.listTools()).find(({ name }) => name === "limits-refresh");
+      const tools = yield* mcp.listTools();
+      const list = tools.find(({ name }) => name === "sessions-list");
+      assert.contains(list?.description ?? "", "without saidBy or startedBy");
+      const help = yield* cli("sessions", "list", "--help");
+      assert.contains(help.replace(/\s+/g, " "), "without --said-by or --started-by");
+      const tool = tools.find(({ name }) => name === "limits-refresh");
       assert(tool);
       assert.equal(tool.annotations?.readOnlyHint, false);
       assert.match((yield* mcp.callTool({ tool, arguments: {} })).structuredContent, {

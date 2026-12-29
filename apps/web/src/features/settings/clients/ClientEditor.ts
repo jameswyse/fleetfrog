@@ -263,7 +263,7 @@ function sessionChoice(h: H, { historyRead, scope }: Model) {
       .class("-mt-1.5 ps-8 text-ink-muted")
       .children(
         scope === "all"
-          ? "Includes prompts, tool results, usage, and your plan limits, credits and spending."
+          ? "Includes prompts, tool results, usage, and your plan limits, credits and spending. The client can also refresh your plan limits."
           : "Includes prompts, tool results and usage.",
       ),
   );
