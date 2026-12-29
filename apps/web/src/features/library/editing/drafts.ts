@@ -5,9 +5,11 @@ import type { TextPlace } from "./SaveText.ts";
 
 export const TextForm = Schema.Struct({ marked: Schema.Boolean, newline: Schema.String });
 
+export const DraftEntry = Schema.Struct({ key: Schema.String, value: Schema.String });
+
 export const DraftKeys = Schema.Struct({
   draftKey: Schema.String,
-  resumed: Schema.optionalKey(Schema.Struct({ key: Schema.String, value: Schema.String })),
+  resumed: Schema.optionalKey(DraftEntry),
 });
 export type DraftKeys = typeof DraftKeys.Type;
 
@@ -31,70 +33,85 @@ const startOfAccount = (owner: string) =>
   `fleetfrog.draft.${JSON.stringify([owner]).slice(0, -1)},`;
 
 const discarded = "";
+export const draftWrites = new EventTarget();
 
-export const newDraftKey = (place: TextPlace) => startOf(place) + SecureRandom.uuidV4Unsafe();
+export function newDraftKey(place: TextPlace, resumed?: typeof DraftEntry.Type) {
+  const start = startOf(place);
+  const draft = resumed?.key.slice(start.length).split(".")[0] ?? SecureRandom.uuidV4Unsafe();
 
-export function findDraft(place: TextPlace) {
+  return start + draft + "." + SecureRandom.uuidV4Unsafe();
+}
+
+function entriesStartingWith(start: string) {
   try {
-    const start = startOf(place);
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(start))
+      .flatMap((key) => {
+        const value = localStorage.getItem(key);
 
-    return (
-      Object.keys(localStorage)
-        .filter((key) => key.startsWith(start))
-        .flatMap((key) => {
-          const value = localStorage.getItem(key);
-
-          return value === null
-            ? []
-            : Option.toArray(decode(value)).map((draft) => ({ ...draft, entry: { key, value } }));
-        })
-        .toSorted((left, right) => right.keptAt - left.keptAt)[0] ?? null
-    );
+        return value === null ? [] : [{ key, value }];
+      });
     // oxlint-disable-next-line wyse/no-swallowed-errors -- Browsers that block site data throw on any use of storage.
   } catch {
-    return null;
+    return [];
   }
 }
 
-function draftKeysOf(owner: string) {
-  const start = startOfAccount(owner);
-
-  return Object.keys(localStorage).filter((key) => key.startsWith(start));
+export function findDraft(place: TextPlace) {
+  return (
+    entriesStartingWith(startOf(place))
+      .flatMap((entry) => Option.toArray(decode(entry.value)).map((draft) => ({ ...draft, entry })))
+      .toSorted((left, right) => right.keptAt - left.keptAt)[0] ?? null
+  );
 }
 
-export function countDrafts(owner: string) {
-  try {
-    return draftKeysOf(owner).length;
-    // oxlint-disable-next-line wyse/no-swallowed-errors -- A browser that blocks site data never kept a draft.
-  } catch {
-    return 0;
+export const draftsOf = (owner: string) => entriesStartingWith(startOfAccount(owner));
+
+function removeIfUnchanged(entry: typeof DraftEntry.Type | undefined) {
+  if (entry && localStorage.getItem(entry.key) === entry.value) {
+    localStorage.removeItem(entry.key);
   }
 }
 
-export function discardDrafts(owner: string) {
+export function discardDrafts(drafts: ReadonlyArray<typeof DraftEntry.Type>) {
   try {
-    for (const key of draftKeysOf(owner)) {
-      localStorage.setItem(key, discarded);
-      localStorage.removeItem(key);
+    for (const { key, value } of drafts) {
+      if (localStorage.getItem(key) === value) {
+        localStorage.setItem(key, discarded);
+        removeIfUnchanged({ key, value: discarded });
+      }
     }
 
-    return draftKeysOf(owner).length === 0;
+    return true;
     // oxlint-disable-next-line wyse/no-swallowed-errors -- Signing out stops and says the drafts are still here.
   } catch {
     return false;
   }
 }
 
-export function isDiscardFor(draftKey: string, { key, oldValue, newValue }: StorageEvent) {
-  const account = draftKey.slice(0, draftKey.indexOf(",") + 1);
-
-  return newValue === null && oldValue === discarded && key?.startsWith(account) === true;
+export function removedDraft({ draftKey, resumed }: DraftKeys, event: StorageEvent) {
+  return (
+    event.newValue === null &&
+    event.oldValue !== discarded &&
+    (event.key === draftKey || (event.key === resumed?.key && event.oldValue === resumed.value))
+  );
 }
 
-function forgetResumed(resumed: DraftKeys["resumed"]) {
-  if (resumed && localStorage.getItem(resumed.key) === resumed.value) {
-    localStorage.removeItem(resumed.key);
-  }
+export function matchesDraft(value: string | null, text: string) {
+  return Option.exists(decode(value), (draft) => draft.text === text);
+}
+
+export function freedDraftSpace(event: StorageEvent) {
+  return event.newValue === null && event.key?.startsWith("fleetfrog.draft.");
+}
+
+export function discardsDraft({ draftKey, resumed }: DraftKeys, event: StorageEvent) {
+  const draft = draftKey.slice(0, draftKey.lastIndexOf(".") + 1);
+
+  return (
+    event.newValue === discarded &&
+    (event.key === resumed?.key || event.key?.startsWith(draft) === true)
+  );
 }
 
 export function keepDraft(
@@ -104,7 +121,8 @@ export function keepDraft(
 ) {
   try {
     localStorage.setItem(key, encode({ ...draft, keptAt: Date.now() }));
-    forgetResumed(resumed);
+    removeIfUnchanged(resumed);
+    draftWrites.dispatchEvent(new Event(key));
 
     return true;
     // oxlint-disable-next-line wyse/no-swallowed-errors -- The editor asks before leaving when the browser can't keep the text.
@@ -116,7 +134,7 @@ export function keepDraft(
 export function dropDraft({ draftKey, resumed }: DraftKeys) {
   try {
     localStorage.removeItem(draftKey);
-    forgetResumed(resumed);
+    removeIfUnchanged(resumed);
     // oxlint-disable-next-line eslint/no-empty -- A browser that blocks site data never kept a draft.
   } catch {}
 }

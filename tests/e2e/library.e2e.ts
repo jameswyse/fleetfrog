@@ -743,6 +743,8 @@ testOwner(
       const otherTab = document.querySelector("body > iframe").contentWindow.localStorage;
       const mine = Object.keys(otherTab).find((key) => key.startsWith("fleetfrog.draft."));
       const takenOver = mine.replace(/[^.]+$/, "another-tab");
+      const draft = JSON.parse(otherTab.getItem(mine));
+      otherTab.setItem(takenOver, JSON.stringify({ ...draft, text: draft.text + "Another edit" }));
       otherTab.setItem(takenOver, "");
       otherTab.removeItem(takenOver);
     })()`);
@@ -783,6 +785,132 @@ testOwner(
     await expect(editor).toHaveValue("Not kept by this browser.");
   },
 );
+
+testOwner(
+  "[deterministic] a delayed discard cannot delete a newer edit in the same tab",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+    await button(screen, "Edit").click();
+    const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+    await editor.fill("Old draft");
+
+    const kept = await browser.evaluate<string | null>(`new Promise(resolve => {
+      const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+      const key = Object.keys(other).find(key => key.startsWith("fleetfrog.draft."));
+      addEventListener("storage", event => {
+        if (event.key === key && event.newValue === null) resolve(localStorage.getItem(key));
+      });
+      other.setItem(key, "");
+      other.removeItem(key);
+      const field = document.querySelector("textarea");
+      field.value = "New planting notes";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+    })`);
+
+    assert(kept?.includes("New planting notes"));
+  },
+);
+
+for (const action of ["closes the editor and discards", "discards at sign-out"]) {
+  testOwner(
+    `[deterministic] a resumed draft gets its own copy when another tab ${action}`,
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      await button(screen, "Edit").click();
+      await editor.fill("Plant in autumn");
+      await browser.reload();
+      await browser.evaluate(`(() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key.startsWith("fleetfrog.draft.") && Object.keys(this).some(k => k.startsWith("fleetfrog.draft."))) {
+            throw new DOMException("Full", "QuotaExceededError");
+          }
+          write.call(this, key, value);
+        };
+      })()`);
+      await button(screen, "Continue editing").click();
+      await expect(editor).toHaveValue("Plant in autumn");
+      const signingOut = action === "discards at sign-out";
+      const text = signingOut ? "Plant in spring instead" : "Plant in autumn";
+
+      if (signingOut) {
+        await editor.fill(text);
+        await browser.evaluate(`document.querySelector("textarea").blur()`);
+      }
+
+      await browser.evaluate(`(() => {
+        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+        const key = Object.keys(other).find(key => key.startsWith("fleetfrog.draft."));
+        if (${signingOut}) other.setItem(key, "");
+        other.removeItem(key);
+      })()`);
+      await expect
+        .poll(() =>
+          browser.evaluate<boolean>(
+            `Object.values(localStorage).some(value => value.includes(${JSON.stringify(text)}))`,
+          ),
+        )
+        .toBe(true);
+      await button(screen, "Close editor").click();
+      await expect(editor).toBeHidden();
+    },
+  );
+}
+
+for (const saving of [false, true]) {
+  testOwner(
+    saving
+      ? "[deterministic] a local copy made by Save stays discarded while the save is pending"
+      : "[deterministic] a failed write retries when discarding an unrelated draft frees space",
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      await button(screen, "Edit").click();
+      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      await browser.evaluate(`(() => {
+        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key.startsWith("fleetfrog.draft.")) {
+            const sibling = ${saving}
+              ? key.replace(/[^.]+$/, "another-tab")
+              : key.replace(/[^.]+[.][^.]+$/, "another-draft.another-tab");
+            other.setItem(sibling, JSON.stringify({ ...JSON.parse(value), text: "Earlier" }));
+            Storage.prototype.setItem = write;
+            throw new DOMException("Full", "QuotaExceededError");
+          }
+          write.call(this, key, value);
+        };
+      })()`);
+      await editor.fill("New notes");
+
+      if (saving) {
+        await browser.setNetwork("offline");
+        await button(screen, "Save").click();
+        await expect(button(screen, "Saving…")).toBeVisible();
+      }
+
+      const remaining = await browser.evaluate<string[]>(`new Promise(resolve => {
+        const other = document.querySelector("body > iframe").contentWindow.localStorage;
+        const drafts = () => Object.keys(other).filter(key => key.startsWith("fleetfrog.draft."));
+        const keys = drafts();
+        addEventListener("storage", event => {
+          if (event.key === keys.at(-1) && event.newValue === null) {
+            resolve(drafts().map(key => JSON.parse(other.getItem(key)).text));
+          }
+        });
+        for (const key of keys) {
+          other.setItem(key, "");
+          other.removeItem(key);
+        }
+      })`);
+
+      await browser.setNetwork("online");
+      assert.deepEqual(remaining, saving ? [] : ["New notes"]);
+    },
+  );
+}
 
 testOwner(
   "[deterministic] signing out keeps unsaved drafts or discards them, even one open in another tab",
@@ -836,6 +964,17 @@ testOwner(
       await question.waitFor({ state: "hidden" });
       assert.equal((await drafts()).length, 1);
 
+      await page.goto(`${fleet.url}/approve/6a1f1f0e-7a5b-4c56-8a9c-0d3c5c0e6f11`);
+      await press("Sign in with another account");
+      await question.waitFor();
+      await editing.getByRole("button", { name: "Save", exact: true }).click();
+      await editing.getByRole("button", { name: "Edit", exact: true }).click();
+      await editor.fill("A different draft");
+      await press("Discard and sign out");
+      await page.getByRole("button", { name: "Stay signed in" }).click();
+      assert.equal((await drafts()).length, 1);
+      await page.goto(address);
+
       await askToSignOut();
       await press("Keep and sign out");
       await email.fill(owner.email);
@@ -848,7 +987,7 @@ testOwner(
       await editing.goto(address);
       await editing.getByRole("button", { name: "Continue editing" }).click();
       await editor.waitFor();
-      assert.equal(await editor.inputValue(), draft);
+      assert.equal(await editor.inputValue(), "A different draft");
 
       await askToSignOut();
       await press("Discard and sign out");

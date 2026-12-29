@@ -2,7 +2,15 @@ import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
 import { ReadingPosition } from "../preview/readingPosition.ts";
-import { dropDraft, isDiscardFor, keepDraft } from "./drafts.ts";
+import {
+  discardsDraft,
+  draftWrites,
+  dropDraft,
+  freedDraftSpace,
+  keepDraft,
+  matchesDraft,
+  removedDraft,
+} from "./drafts.ts";
 import { Base } from "./editText.ts";
 import { resumeReading } from "./selectText.ts";
 
@@ -11,10 +19,7 @@ const pause = 400;
 export const keepTyped = Mount.makeStream(
   "KeepTyped",
   { args: { base: Base, position: ReadingPosition } },
-  (
-    element: HTMLElement,
-    { position, base: { text: saved, form, sha256, draftKey, version, resumed } },
-  ) =>
+  (element: HTMLElement, { position, base }) =>
     Stream.callback<{ readonly kept: boolean }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -22,17 +27,27 @@ export const keepTyped = Mount.makeStream(
             resumeReading(element, position);
           }
 
+          const { text: saved, form, sha256, draftKey, version, resumed } = base;
           const listeners = new AbortController();
           const { signal } = listeners;
           let waiting: ReturnType<typeof setTimeout> | undefined;
           let typed = false;
+          let lastWrite: "Kept" | "Restored" | "Failed" = "Kept";
+
+          const kept = () => {
+            lastWrite = "Kept";
+            typed = false;
+            Queue.offerUnsafe(queue, { kept: true });
+          };
+
+          draftWrites.addEventListener(draftKey, kept, { signal });
 
           const store = ({ value }: HTMLTextAreaElement) => {
             if (value === saved) {
-              dropDraft({ draftKey, ...(resumed && { resumed }) });
-              Queue.offerUnsafe(queue, { kept: true });
+              dropDraft(base);
+              kept();
             } else {
-              const kept = keepDraft(
+              const stored = keepDraft(
                 draftKey,
                 {
                   text: value,
@@ -43,7 +58,10 @@ export const keepTyped = Mount.makeStream(
                 resumed,
               );
 
-              Queue.offerUnsafe(queue, { kept });
+              if (!stored) {
+                lastWrite = "Failed";
+                Queue.offerUnsafe(queue, { kept: false });
+              }
             }
           };
 
@@ -73,14 +91,21 @@ export const keepTyped = Mount.makeStream(
           window.addEventListener(
             "storage",
             (event) => {
-              if (isDiscardFor(draftKey, event)) {
-                typed = false;
+              if (!(element instanceof HTMLTextAreaElement)) {
+                return;
+              }
+
+              if (removedDraft(base, event)) {
+                const unchanged = !typed && matchesDraft(event.oldValue, element.value);
+                store(element);
+
+                if (unchanged) {
+                  lastWrite = "Restored";
+                }
+              } else if (!typed && lastWrite === "Restored" && discardsDraft(base, event)) {
+                lastWrite = "Kept";
                 dropDraft({ draftKey });
-              } else if (
-                event.key === draftKey &&
-                event.newValue === null &&
-                element instanceof HTMLTextAreaElement
-              ) {
+              } else if (lastWrite === "Failed" && freedDraftSpace(event)) {
                 store(element);
               }
             },

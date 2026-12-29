@@ -293,12 +293,13 @@ test("somebody else's request and a missing one look the same", () => {
 
 test("switching accounts asks about unsaved drafts before signing out", () => {
   const owner = admin.id;
+  const drafts = [{ key: "report", value: "Draft" }];
 
   const question = open(Approval.cases.Missing.make({}))
     .click(button("Sign in with another account"))
     .resolve(
-      SignOut.make({ owner, answer: null, known: 0 }),
-      SignOutOutcome.FoundDrafts({ count: 1 }),
+      SignOut.make({ owner, answer: null, known: [] }),
+      SignOutOutcome.FoundDrafts({ drafts }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -308,8 +309,8 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
   const failed = question
     .click(button("Discard and sign out"))
     .resolve(
-      SignOut.make({ owner, answer: "Discard", known: 1 }),
-      SignOutOutcome.KeptDrafts({ count: 1 }),
+      SignOut.make({ owner, answer: "Discard", known: drafts }),
+      SignOutOutcome.KeptDrafts({ drafts }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -317,7 +318,7 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
 
   failed
     .click(button("Sign out anyway"))
-    .resolve(SignOut.make({ owner, answer: "Keep", known: 1 }), SignOutOutcome.SignedOut());
+    .resolve(SignOut.make({ owner, answer: "Keep", known: drafts }), SignOutOutcome.SignedOut());
 });
 
 test("nothing can be approved while sign-in is off", () => {

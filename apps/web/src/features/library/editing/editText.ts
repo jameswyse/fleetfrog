@@ -87,8 +87,8 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               ),
             );
 
-            const draftKey = newDraftKey(place);
             const found = leaving === null ? findDraft(place) : null;
+            const draftKey = newDraftKey(place, found?.entry);
 
             if (found !== null && found.text !== saved?.text) {
               const { entry, text, form, sha256: startedFrom, version } = found;
