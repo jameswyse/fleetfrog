@@ -53,6 +53,13 @@ export function FleetStats<M>(
 
   const { cpuCores, memoryBytes, diskBytes } = stats;
 
+  const heading =
+    machines.length === 0
+      ? "No machines"
+      : stats.machines === 0
+        ? "None included"
+        : plural(stats.machines, "machine");
+
   function figure(
     label: string,
     shortLabel: string,
@@ -111,9 +118,9 @@ export function FleetStats<M>(
       !simple &&
         h.h2
           .class(
-            "flex min-h-[38px] items-center text-[clamp(1rem,4.7vw,1.125rem)] font-semibold tracking-tight @min-[15rem]:whitespace-nowrap text-(--section) md:min-w-[132px] md:text-[clamp(1.125rem,1.55vw,1.5rem)]",
+            "flex min-h-[38px] items-center text-[clamp(1rem,4.7vw,1.125rem)] font-semibold tracking-tight @min-[15rem]:whitespace-nowrap text-(--section) md:min-w-[7.5em] md:text-[clamp(1.125rem,1.55vw,1.5rem)]",
           )
-          .children(plural(stats.machines, "machine")),
+          .children(heading),
       h.dl
         .class("grid flex-1 @min-[15rem]:grid-cols-3 max-md:gap-1.5", !simple && "max-md:mt-4")
         .children(

@@ -58,7 +58,7 @@ To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-t
 
 Run `fleetfrog usage actions` for the last 30 days of [GitHub Actions runner costs](usage.md#github-actions). To choose the dates, add `--from 2026-12-01 --to 2026-12-07`. Both UTC days count. The client needs an admin's **All projects** and **Allow changing settings** permissions.
 
-Run `fleetfrog machines` for total CPU cores, memory and disk space across the machines you can see. To exclude a guest whose host already counts, run `fleetfrog settings set machines --target studio include-in-fleet-stats=false`. This changes the totals for everyone.
+Run `fleetfrog machines` for total CPU cores, memory and disk space across the machines you can see. Use `fleetfrog machines list --machine studio --json` to see how much one machine contributes. To exclude a guest whose host already counts, run `fleetfrog settings set machines --target studio include-in-fleet-stats=false`. This changes the totals for everyone.
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
