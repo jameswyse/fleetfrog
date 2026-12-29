@@ -7,7 +7,7 @@ use objc2_app_kit::{
     NSAccessibility, NSAppearance, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
     NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightRegular,
     NSFontWeightSemibold, NSImage, NSImageView, NSLineBreakMode, NSSegmentedControl, NSSwitch,
-    NSTextField, NSTitlePosition, NSView, NSWindow, NSWindowStyleMask,
+    NSTextField, NSTitlePosition, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSSize, NSString, ns_string};
 
@@ -359,6 +359,30 @@ impl SettingsWindow {
 
     pub fn window(&self) -> &NSWindow {
         &self.window
+    }
+
+    pub fn offers_all(&self, limits: &[&'static str]) -> bool {
+        limits
+            .iter()
+            .all(|tool| self.limits.iter().any(|(offered, _)| offered == tool))
+    }
+
+    pub fn take_place_of(&self, other: &Self) {
+        let frame = other.window.frame();
+
+        self.window.setFrameTopLeftPoint(NSPoint::new(
+            frame.origin.x,
+            frame.origin.y + frame.size.height,
+        ));
+        self.window
+            .orderWindow_relativeTo(NSWindowOrderingMode::Below, other.window.windowNumber());
+
+        if other.window.isKeyWindow() {
+            self.window.makeKeyWindow();
+        }
+
+        other.window.setDelegate(None);
+        other.window.close();
     }
 
     pub fn bring_forward(&self, mtm: MainThreadMarker) {

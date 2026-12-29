@@ -326,11 +326,7 @@ impl Controller {
 
         state.notifications.follow(&snapshot, send);
 
-        if let Some(open) = &*state.settings.borrow() {
-            open.window.show(&snapshot);
-            show_blocked();
-        }
-
+        self.refresh_settings(&snapshot);
         state.snapshot.replace(Some(snapshot));
 
         if !visible {
@@ -553,6 +549,24 @@ impl Controller {
 
         unsafe { item.setTarget(Some(self)) };
         item
+    }
+
+    fn refresh_settings(&self, snapshot: &Snapshot) {
+        let mut settings = self.ivars().settings.borrow_mut();
+        let Some(open) = &mut *settings else {
+            return;
+        };
+        let limits = snapshot.choices_of_limits();
+
+        if !open.window.offers_all(&limits) {
+            let replacement = self.create_settings(&limits);
+
+            replacement.window.take_place_of(&open.window);
+            *open = replacement;
+        }
+
+        open.window.show(snapshot);
+        show_blocked();
     }
 
     fn create_settings(&self, limits: &[&'static str]) -> OpenSettings {

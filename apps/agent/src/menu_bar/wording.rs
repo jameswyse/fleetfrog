@@ -211,7 +211,7 @@ pub fn limits_rows(
         return vec![Row::Account {
             tool: tool.into(),
             name: agent_name(tool).into(),
-            detail: NO_READING.into(),
+            detail: why_no_reading(snapshot).into(),
         }];
     }
 
@@ -227,15 +227,19 @@ pub fn limits_rows(
             let limits: Vec<_> = limits
                 .map(|window| {
                     let name = Some(limit_name(window));
-
-                    Row::LimitDetail(limit_row(
+                    let limit = limit_row(
                         account,
                         snapshot,
                         now,
                         &describe_locally,
                         name,
                         Some(window),
-                    ))
+                    );
+
+                    Row::LimitDetail(LimitRow {
+                        spoken: speak_detail(account_name(account, &snapshot.limits), &limit),
+                        ..limit
+                    })
                 })
                 .collect();
 
@@ -281,7 +285,11 @@ pub fn figure(
             .then(one.muted.cmp(&other.muted))
     });
     let Some(limit) = lowest else {
-        let text = format!("{}, {}", agent_name(tool), NO_READING.to_lowercase());
+        let text = format!(
+            "{}, {}",
+            agent_name(tool),
+            why_no_reading(snapshot).to_lowercase()
+        );
 
         return Figure {
             text: "–".into(),
@@ -309,6 +317,33 @@ pub fn figure(
         tooltip: join("\n", [Some(limit.tooltip), unreachable.clone()]),
         spoken: join(", ", [Some(limit.spoken), unreachable]),
     }
+}
+
+fn why_no_reading(snapshot: &Snapshot) -> &'static str {
+    if snapshot.is_unreachable() {
+        CANNOT_REACH_THE_HUB
+    } else {
+        NO_READING
+    }
+}
+
+fn speak_detail(provider: String, limit: &LimitRow) -> String {
+    let left = limit
+        .reading
+        .as_ref()
+        .filter(|reading| reading.left.is_some())
+        .map(|reading| format!("{} left", reading.percentage));
+
+    join(
+        ", ",
+        [
+            Some(provider),
+            Some(limit.name.clone()),
+            left,
+            Some(limit.pace.clone()),
+            Some(limit.resets.clone()),
+        ],
+    )
 }
 
 fn accounts_of<'a>(
@@ -984,10 +1019,7 @@ mod tests {
     #[test]
     fn a_figure_from_before_the_hub_went_away_says_so() {
         let snapshot = Snapshot {
-            hub: HubState::Unreachable {
-                last_heard: None,
-                for_long: true,
-            },
+            hub: unreachable_since(None),
             ..connected(vec![account("codex", 0, vec![window(40.0, 6000)])])
         };
         let figure = figure(&snapshot, "codex", now(), |_| {
@@ -1113,6 +1145,66 @@ mod tests {
             ]
         );
         assert_eq!(details(&connected(Vec::new())), ["Codex: No reading yet"]);
+    }
+
+    #[test]
+    fn a_providers_menu_reads_out_what_each_limit_shows() {
+        let lasts = MenuBarWindow {
+            pace: Some(MenuBarPace {
+                passed: 0.4,
+                runs_out_at: None,
+            }),
+            ..window(25.0, 6000)
+        };
+        let spoken = |hub, window| {
+            let snapshot = Snapshot {
+                hub,
+                ..connected(vec![account("codex", 0, vec![window])])
+            };
+            let rows = limits_rows(&snapshot, "codex", now(), |_| {
+                "Tue 6 Jan at 10:20 am".into()
+            });
+
+            rows.last().unwrap().spoken()
+        };
+        let resets = "Resets Tue 6 Jan at 10:20 am";
+
+        assert_eq!(
+            spoken(HubState::Connected, lasts.clone()),
+            format!("Codex, Week, 75% left, Lasts until it resets, {resets}")
+        );
+        assert_eq!(
+            spoken(HubState::Connected, window(25.0, 6000)),
+            format!("Codex, Week, 75% left, Pace unknown, {resets}")
+        );
+        assert_eq!(
+            spoken(unreachable_since(None), lasts),
+            format!("Codex, Week, 75% left, Can't reach the hub, {resets}")
+        );
+        assert_eq!(
+            spoken(HubState::Connected, window(25.0, -1)),
+            "Codex, Week, Waiting for a new reading, Reset due"
+        );
+    }
+
+    #[test]
+    fn a_provider_without_a_reading_says_when_the_hub_is_why() {
+        let snapshot = Snapshot {
+            hub: unreachable_since(None),
+            ..connected(Vec::new())
+        };
+        let figure = figure(&snapshot, "codex", now(), |_| String::new());
+        let rows = limits_rows(&snapshot, "codex", now(), |_| String::new());
+
+        assert_eq!(figure.spoken, "Codex, can't reach the hub");
+        assert_eq!(rows[0].spoken(), "Codex. Can't reach the hub");
+    }
+
+    fn unreachable_since(last_heard: Option<Utc>) -> HubState {
+        HubState::Unreachable {
+            last_heard,
+            for_long: true,
+        }
     }
 
     #[test]
