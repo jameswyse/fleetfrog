@@ -30,6 +30,8 @@ import { FocusOlderAlert, showOlderId } from "./focusOlderAlert.ts";
 import { alertsQuery } from "./liveAlerts.ts";
 import { LivePastAlerts } from "./pastAlerts.ts";
 
+import type { ActiveAlert, PastAlert } from "@fleetfrog/protocol/domain/alert";
+
 const FilterPatch = Schema.Struct({
   conditions: Schema.optional(Schema.Array(AlertCondition)),
   machines: Schema.optional(Schema.Array(MachineId)),
@@ -116,9 +118,6 @@ export const AlertsView = Html.component({
 
     const loaded = AsyncResult.isSuccess(h.queries.active) ? h.queries.active.value : null;
     const history = AsyncResult.isSuccess(h.queries.past) ? h.queries.past.value : null;
-    const past = history?._tag === "Ready" ? history.value : { alerts: [], hasMore: false };
-
-    const oldest = past.alerts.at(-1);
     const loadingOlder = olderThan !== null;
 
     const filtered = conditions.length > 0 || machines.length > 0;
@@ -127,11 +126,14 @@ export const AlertsView = Html.component({
       fleet?.machines.map((machine) => [machine.id, machineLabel(machine)]),
     );
 
-    const active = (loaded ?? []).filter(
-      ({ condition, machineId }) =>
-        (conditions.length === 0 || conditions.some((chosen) => chosen === condition)) &&
-        (machines.length === 0 || (machineId !== null && machines.includes(machineId))),
-    );
+    const matches = ({ condition, machineId }: ActiveAlert | PastAlert) =>
+      (conditions.length === 0 || conditions.some((chosen) => chosen === condition)) &&
+      (machines.length === 0 || (machineId !== null && machines.includes(machineId)));
+
+    const active = (loaded ?? []).filter(matches);
+    const past = history?._tag === "Ready" ? history.value.alerts.filter(matches) : [];
+    const oldest = past.at(-1);
+    const nothingListed = active.length === 0 && past.length === 0;
 
     const marking = (id: AlertId) => ({
       marked: id === marked,
@@ -191,16 +193,14 @@ export const AlertsView = Html.component({
                   .class("border-t border-line px-4 py-6 text-sm text-ink-muted")
                   .children("Nothing needs attention."),
           ]),
-        past.alerts.length > 0 &&
+        past.length > 0 &&
           alertSection(
             h,
             "Past",
             ["Started", "Ended", "Lasted"],
-            [h.ul.children(past.alerts.map((alert) => pastAlertRow(h, alert, marking(alert.id))))],
+            [h.ul.children(past.map((alert) => pastAlertRow(h, alert, marking(alert.id))))],
           ).class("border-t border-line first:border-t-0"),
       );
-
-    const alerts = active.length === 0 && past.alerts.length === 0 ? nothingShown : sections;
 
     return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
       h.div
@@ -214,17 +214,20 @@ export const AlertsView = Html.component({
         ),
       history?._tag === "Failed" &&
         h.p.attr("role", "alert").class("text-sm text-danger").children(history.message),
-      loaded === null || history === null
+      loaded === null || history === null || (nothingListed && h.queries.past.waiting)
         ? waitingForHub(h, h.queries.fleet, "page", "Hub")
-        : alerts,
-      past.hasMore &&
+        : nothingListed
+          ? nothingShown
+          : sections,
+      history?._tag === "Ready" &&
+        history.value.hasMore &&
         oldest !== undefined &&
         limit < pastAlertsLimit &&
         h.div.class("flex justify-center").children(
           Button(h, {
             disabled: loadingOlder,
             focusableWhenDisabled: true,
-            onPress: Message.RequestedOlder({ after: oldest.id, shown: past.alerts.length }),
+            onPress: Message.RequestedOlder({ after: oldest.id, shown: past.length }),
           })
             .attr("id", showOlderId)
             .children(loadingOlder && Spinner(h), "Show older"),

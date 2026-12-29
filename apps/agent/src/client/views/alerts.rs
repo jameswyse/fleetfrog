@@ -14,6 +14,7 @@ struct Alerts {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Alert {
+    id: String,
     level: String,
     title: String,
     detail: String,
@@ -39,6 +40,7 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         let started = when(page, alert.started_at);
         page.prose(0, tone, &one_line(&alert.title), None);
         page.facts(2, &[&one_line(&alert.detail), &started, dismissed], None);
+        page.facts(2, &[], Some(&alert.id));
         page.link(2, &alert.link);
     }
     let Some(past) = past else {

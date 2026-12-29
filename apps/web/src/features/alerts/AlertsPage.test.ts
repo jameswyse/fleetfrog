@@ -35,12 +35,14 @@ const openAlerts = Effect.fnUntraced(function* ({
   past = [],
   hasMore = false,
   answer = { _tag: "Saved" },
+  answered = Infinity,
 }: {
   readonly path?: string;
   readonly active?: ReadonlyArray<ActiveAlert>;
   readonly past?: ReadonlyArray<PastAlert>;
   readonly hasMore?: boolean;
   readonly answer?: SaveState;
+  readonly answered?: number;
 }) {
   yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-09-01T07:00:00Z")));
   const reported = yield* SubscriptionRef.make(active);
@@ -58,6 +60,10 @@ const openAlerts = Effect.fnUntraced(function* ({
       LiveAlerts.toLayer(() => SubscriptionRef.changes(reported)),
       LivePastAlerts.toLayer((query) => {
         queries.push(query);
+
+        if (queries.length > answered) {
+          return Stream.never;
+        }
 
         return SubscriptionRef.changes(history).pipe(
           Stream.map((alerts) => ({ _tag: "Ready", value: { alerts, hasMore } }) as const),
@@ -82,7 +88,12 @@ const openAlerts = Effect.fnUntraced(function* ({
 });
 
 const kept = testAlert(1, { title: "Disk nearly full on barn", fixPath: "/fleet/barn" });
-const ended = pastTestAlert(2, { title: "GitHub isn't working", fixPath: "/settings/github" });
+
+const ended = pastTestAlert(2, {
+  title: "GitHub isn't working",
+  condition: "integration-not-working",
+  fixPath: "/settings/github",
+});
 
 test(
   "active and past alerts each lead to the place to fix them, unless what they were about is gone",
@@ -201,6 +212,33 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Show older" }));
       yield* TestHost.settle;
       assert.equal(queries.at(-1)?.limit, 100);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new filter hides the past alerts it leaves out before the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const disk = pastTestAlert(3);
+      const { play, queries } = yield* openAlerts({ past: [ended, disk], answered: 1 });
+
+      const filter = Effect.fnUntraced(function* (condition: string) {
+        const conditions = encodeURIComponent(JSON.stringify([condition]));
+        const route = Option.getOrThrow(AppRoute.parse(`/alerts?conditions=${conditions}`));
+        assert(route._tag === "Alerts");
+        play.root.setProps({ route });
+        yield* TestHost.settle;
+      });
+
+      yield* filter("disk-nearly-full");
+      assert.equal(queries.length, 2);
+      yield* play.expect(section("Past")).toHaveText(/Disk nearly full on studio/u);
+      assert.equal(play.root.query(link("GitHub isn't working")), undefined);
+
+      yield* filter("backup-failed");
+      yield* play.expect(section("Past")).toBeAbsent();
+      yield* play.expect(Locator.text("No alerts match.")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
