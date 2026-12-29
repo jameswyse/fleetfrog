@@ -389,16 +389,25 @@ mod tests {
     #[test]
     fn finds_orbstack_when_docker_desktop_is_absent() {
         let home = crate::test_support::Sandbox::new();
-        assert_eq!(desktop_socket(&home.path("")), None);
-        std::fs::create_dir_all(home.path(".orbstack/run")).unwrap();
-        let path = home.path(".orbstack/run/docker.sock");
+        assert_eq!(desktop_socket(&home.path("user")), None);
+        std::fs::create_dir_all(home.path("user/.orbstack/run")).unwrap();
+        let path = home.path("user/.orbstack/run/docker.sock");
         std::fs::File::create(&path).unwrap();
-        assert_eq!(desktop_socket(&home.path("")), Some(path));
+        assert_eq!(desktop_socket(&home.path("user")), Some(path));
     }
 
     #[test]
     fn extracts_only_the_exit_code_from_the_status() {
-        let row=serde_json::from_value::<Summary>(json!({"Id":"c","Names":["/example"],"Image":"web","ImageID":"i","State":"exited","Created":1,"Status":"Exited (0) 15 seconds ago"})).unwrap();
+        let row = serde_json::from_value::<Summary>(json!({
+            "Id": "c",
+            "Names": ["/example"],
+            "Image": "web",
+            "ImageID": "i",
+            "State": "exited",
+            "Created": 1,
+            "Status": "Exited (0) 15 seconds ago"
+        }))
+        .unwrap();
         assert_eq!(Container::from(row).exit_code, Some(0));
     }
 
