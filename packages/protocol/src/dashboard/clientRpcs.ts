@@ -82,6 +82,9 @@ import { SavePageStorage } from "../library/pageStorage.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import {
   OpenProblems,
+  PostProblemUpdate,
+  UpdateTarget,
+  UpdateVersion,
   ProblemClosing,
   ProblemMerge,
   ProblemReport,
@@ -228,8 +231,24 @@ export const ProjectRpcs = RpcGroup.make(
     payload: {
       ...RecordTarget.fields,
       merged: Schema.optionalKey(Schema.Array(RecordTarget.fields.recordId)),
+      updates: Schema.optionalKey(Schema.Array(UpdateVersion)),
     },
     success: RecordTarget,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("PostProblemUpdate", {
+    payload: PostProblemUpdate,
+    success: RecordReceipt,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("EditProblemUpdate", {
+    payload: { ...UpdateTarget.fields, text: PostProblemUpdate.fields.text },
+    success: UpdateVersion,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("DeleteProblemUpdate", {
+    payload: UpdateTarget,
+    success: UpdateVersion,
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("ReportProblem", {
@@ -256,7 +275,10 @@ export const ProjectRpcs = RpcGroup.make(
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("ReadProblems", {
-    payload: { projectId: RecordTarget.fields.projectId },
+    payload: {
+      projectId: RecordTarget.fields.projectId,
+      recent: Schema.optionalKey(Schema.Boolean),
+    },
     success: Schema.Array(ProjectProblem),
     error: ProjectsUnavailable,
   }),

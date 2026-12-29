@@ -663,7 +663,7 @@ fn delete_record(page: &mut Page, current: &Value) -> Option<()> {
     );
     page.note(ASKS);
     if kind == "problem" {
-        page.note("Deleting a problem deletes every report of it.");
+        page.note("Deleting a problem deletes all its reports and updates.");
     }
     Some(())
 }
@@ -675,7 +675,7 @@ pub fn delete_record_question(current: &Value) -> Option<String> {
     let reports = current["reports"].as_u64().unwrap_or(0);
     let reports = if kind == "problem" && reports > 0 {
         format!(
-            " It has {}. Deleting a problem deletes every report of it.",
+            " It has {}. Deleting a problem deletes all its reports and updates.",
             counted(reports, "report", "reports")
         )
     } else {
