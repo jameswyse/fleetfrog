@@ -206,6 +206,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
             "Words to look for"
         }
         (_, "before" | "after") => "Continue from an earlier page",
+        ("problems-list", "status") => "Show only problems with this status",
+        ("problems-list", "search") => "Find text in project names, titles and workarounds",
+        ("problems-list", "sort") => "Order by report count or last report",
         ("problems-report", "problem") => "Report this known problem again, by title or ID",
         ("problems-report", "title") => "What goes wrong",
         (_, "workaround") => "How to get past it",
