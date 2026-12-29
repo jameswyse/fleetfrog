@@ -276,7 +276,7 @@ test("[deterministic] container detail returns focus to the matching service", a
       .click();
     await confirmation.getByRole("checkbox", { name: /lilypad_staging/ }).check();
     await confirmation
-      .getByRole("button", { name: "Unused volumes on Mac Studio details" })
+      .getByRole("button", { name: "Unused volumes on Mac Studio details, 2.5 GB" })
       .click();
     const volume = confirmation.getByRole("checkbox", { name: /lilypad_db_backup/ });
     await volume.check();
