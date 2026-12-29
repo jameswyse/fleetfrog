@@ -60,9 +60,9 @@ pub fn package_caches(home: &Path) -> Vec<Place> {
 fn tool_name(tool: HistoryTool) -> &'static str {
     match tool {
         HistoryTool::Codex => "Codex",
-        HistoryTool::ClaudeCode => "Claude Code",
+        HistoryTool::ClaudeCode => "Claude",
         HistoryTool::Deepseek => "DeepSeek",
-        HistoryTool::GrokBuild => "Grok Build",
+        HistoryTool::GrokBuild => "Grok",
         HistoryTool::Pi => "Pi",
         HistoryTool::Opencode => "OpenCode",
         HistoryTool::KimiCode => "Kimi Code",
