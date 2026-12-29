@@ -741,6 +741,17 @@ testOwner(
     await expect.poll(drafts).toBe(1);
     await browser.evaluate(`void (document.querySelector("textarea").readOnly = false)`);
 
+    await browser.evaluate(`(() => {
+      const otherTab = document.querySelector("body > iframe").contentWindow.localStorage;
+      const mine = Object.keys(otherTab).find((key) => key.startsWith("fleetfrog.draft."));
+      const takenOver = mine.replace(/[^.]+$/, "another-tab");
+      otherTab.setItem(takenOver, "");
+      otherTab.removeItem(takenOver);
+    })()`);
+    await expect.poll(drafts).toBe(0);
+    await editor.fill("# Chores\n\nAll done on Friday.\n");
+    await expect.poll(drafts).toBe(1);
+
     await browser.setViewport({ width: 390, height: 800 });
     await button(screen, "Preview").click();
     await expect(editor).toBeHidden();

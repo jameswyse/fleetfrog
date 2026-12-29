@@ -30,7 +30,7 @@ const startOf = ({ owner, item, path }: TextPlace) =>
 const startOfAccount = (owner: string) =>
   `fleetfrog.draft.${JSON.stringify([owner]).slice(0, -1)},`;
 
-export const discardedDraft = "";
+const discarded = "";
 
 export const newDraftKey = (place: TextPlace) => startOf(place) + SecureRandom.uuidV4Unsafe();
 
@@ -74,7 +74,7 @@ export function countDrafts(owner: string) {
 export function discardDrafts(owner: string) {
   try {
     for (const key of draftKeysOf(owner)) {
-      localStorage.setItem(key, discardedDraft);
+      localStorage.setItem(key, discarded);
       localStorage.removeItem(key);
     }
 
@@ -83,6 +83,12 @@ export function discardDrafts(owner: string) {
   } catch {
     return false;
   }
+}
+
+export function isDiscardFor(draftKey: string, { key, oldValue, newValue }: StorageEvent) {
+  const account = draftKey.slice(0, draftKey.indexOf(",") + 1);
+
+  return newValue === null && oldValue === discarded && key?.startsWith(account) === true;
 }
 
 function forgetResumed(resumed: DraftKeys["resumed"]) {
