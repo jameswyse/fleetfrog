@@ -224,6 +224,7 @@ test(
       yield* saved("1.2.0");
       yield* Queue.take(requests);
 
+      yield* untilTomorrow;
       yield* TestClock.adjust("23 hours");
       answer(Effect.sync(() => Response.json({ version: "99.0.0" })));
       assert.deepEqual(yield* checkNow, { newerVersion: "99.0.0" });
