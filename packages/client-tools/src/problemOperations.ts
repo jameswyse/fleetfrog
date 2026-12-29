@@ -47,7 +47,7 @@ export const problemOperations = [
     "problems-report",
     "additive",
     ["commandId"],
-    "Report a project problem another agent could hit. Skip your own mistakes and outside faults. Keep secrets and private data out. Check projects-find first, then problems-list if moreProblems is positive. For a match, send its problemId as problem and omit title. Include a description or workaround only if yours is better. For a new problem, keep the title short. Put details in description. If you got past it, include the workaround. In scripts, print the full result to link the report to your session.",
+    "Report a project problem another agent could hit. Skip your own mistakes and outside faults. Keep secrets and private data out. Check projects-find first, then problems-list if moreProblems is positive. For a match, send its problemId as problem and omit title. Read the full description in problems-list before replacing a preview. Include a description or workaround only if yours is better. For a new problem, keep the title short. Put details in description. If you got past it, include the workaround. In scripts, print the full result to link the report to your session.",
     ProblemReport.mapFields(
       (fields) => ({
         ...inProject(fields),

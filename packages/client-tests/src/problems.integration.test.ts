@@ -296,3 +296,59 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "projects-find previews descriptions at a word boundary while problems-list keeps merged details in full",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant } = yield* installation;
+      const { env, client } = yield* grant(yield* signIn("owner"), "edit");
+      const projectId = crypto.randomUUID();
+      const change = () => ({ projectId, commandId: crypto.randomUUID() });
+
+      yield* client("Create", { ...change(), name: "Orchard" });
+      yield* client("Link", {
+        ...change(),
+        linkId: crypto.randomUUID(),
+        key: "remote:example.test/orchard",
+        purpose: "",
+      });
+
+      const start = "Slow response. ".repeat(13).trimEnd();
+      const description = start + " Connection timed out.";
+
+      const { recordId: into } = yield* client("ReportProblem", {
+        ...change(),
+        title: "Requests time out",
+        description,
+      });
+
+      const { recordId: problem } = yield* client("ReportProblem", {
+        ...change(),
+        title: "Timeout",
+        description,
+      });
+
+      yield* client("MergeProblems", { projectId, problem, into });
+      const mcp = yield* connectToHub(env);
+      const tools = yield* mcp.listTools();
+
+      const call = Effect.fnUntraced(function* (name: string, input: Schema.JsonObject) {
+        const tool = tools.find((listed) => listed.name === name);
+        assert(tool);
+
+        return (yield* mcp.callTool({ tool, arguments: input })).structuredContent;
+      });
+
+      const details = (text: string) => ({
+        problems: [{ description: text, merged: [{ description: text }] }],
+      });
+
+      assert.match(yield* call("projects-find", { remote: "example.test/orchard" }), {
+        matches: [details(start + "…")],
+      });
+      assert.match(yield* call("problems-list", { project: projectId }), details(description));
+      assert.match(yield* call("projects-show", { project: projectId }), details(description));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
