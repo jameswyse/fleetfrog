@@ -104,13 +104,17 @@ export const MachinePage = Html.component({
 
     const { tab: requested, transfer, ...charted } = route.search;
     const { features } = machine;
-    const active = requested === "files" && transfer !== undefined;
 
-    const tabs = machineTabs.filter(
-      ({ tab }) => shownTab(machine, tab) === tab || (active && tab === "files"),
-    );
+    const visible = (tab: typeof requested) =>
+      tab === "files"
+        ? owner !== null &&
+          ((requested === tab &&
+            (transfer !== undefined || machine.connection._tag === "Offline")) ||
+            shownTab(machine, tab) === tab)
+        : shownTab(machine, tab) === tab;
 
-    const tab = active ? "files" : shownTab(machine, requested);
+    const tabs = machineTabs.filter(({ tab }) => visible(tab));
+    const tab = visible(requested) ? requested : undefined;
     const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
 
@@ -174,7 +178,7 @@ export const MachinePage = Html.component({
       files: () => [
         owner !== null &&
           SendFiles(h, {
-            key: transfer ?? "files",
+            key: "files",
             props: { fleet, machine, owner, route },
           }),
       ],
@@ -188,7 +192,8 @@ export const MachinePage = Html.component({
           title: "Agent",
           children: [
             AgentUpdate(h, { key: "update", props: { fleet, machine } }),
-            machine.connection._tag === "Online" &&
+            owner !== null &&
+              machine.connection._tag === "Online" &&
               shownTab(machine, "files") === undefined &&
               SettingsRow(h, {
                 title: "File transfers",

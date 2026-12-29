@@ -15,6 +15,7 @@ import { ActivityStore } from "../activity/activityStore.ts";
 import { hubVersion } from "../hubBuild.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
+import { FileTransfers } from "./fileTransfers.ts";
 
 import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -61,6 +62,7 @@ export class AgentUpdates extends Context.Service<
       const sessions = yield* AgentSessions;
       const machines = yield* MachineStore;
       const activity = yield* ActivityStore;
+      const transfers = yield* FileTransfers;
       const sql = yield* SqlClient.SqlClient;
       const targetVersion = hubVersion;
       const hubStartedAt = yield* DateTime.now;
@@ -108,7 +110,8 @@ export class AgentUpdates extends Context.Service<
                   Effect.fnUntraced(function* (started) {
                     if (
                       started &&
-                      (yield* activity.unfinished({ _tag: "Machine", machineId })).length > 0
+                      ((yield* activity.unfinished({ _tag: "Machine", machineId })).length > 0 ||
+                        (automatic && (yield* transfers.busy).has(machineId)))
                     ) {
                       return yield* new AgentNotUpdatable({ machineId, busy: true });
                     }

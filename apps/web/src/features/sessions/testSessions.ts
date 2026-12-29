@@ -30,6 +30,7 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
+import type { FileRequest, FileResult } from "@fleetfrog/protocol/domain/fileTransfer";
 import type {
   ConversationEntry,
   EventMoves,
@@ -362,6 +363,7 @@ const isMatched = ({ session }: ListedSession) =>
 
 export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
+  transfer?: (request: FileRequest) => FileResult,
 ) {
   const records: ProjectRecord[] = [];
   const problems: ProjectProblem[] = [];
@@ -478,7 +480,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
     ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).of({
       ReadDockerLogs: () => Effect.fail(new Denied()),
       ReadActionsUsage: () => Effect.fail(new Denied()),
-      TransferFiles: () => Effect.fail(new Denied()),
+      TransferFiles: answer("TransferFiles", ({ request }: { request: FileRequest }) =>
+        transfer ? Effect.succeed(transfer(request)) : Effect.fail(new Denied()),
+      ),
       ReadContainers: () => Effect.fail(new Denied()),
       ControlDocker: () => Effect.fail(new Denied()),
       Actions: () => Effect.fail(new Denied()),

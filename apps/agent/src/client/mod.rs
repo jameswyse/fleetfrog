@@ -4,7 +4,7 @@ mod fallback;
 pub mod help;
 mod library;
 mod page;
-pub(crate) use page::clean;
+pub(crate) use page::{clean, shell_word};
 mod retry;
 mod select;
 mod settings;

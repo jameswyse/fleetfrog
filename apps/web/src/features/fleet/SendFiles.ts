@@ -21,6 +21,8 @@ import { TransferFolder } from "./TransferFolder.ts";
 const selection = { folder: Schema.String, names: Schema.Array(Schema.String) };
 
 const Message = UiSchema.TaggedEnum({
+  FleetChanged: {},
+  TransferChanged: {},
   Selected: { receive: Schema.Boolean, machine: MachineId },
   Changed: { receive: Schema.Boolean, ...selection },
   Requested: { request: FileRequest },
@@ -41,6 +43,41 @@ const count = (n: number) => n.toLocaleString("en-AU") + " file" + (n === 1 ? ""
 const title = "text-lg font-semibold";
 const heading = Html.ref("File transfer", "h2");
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+
+function endpoints(
+  { machines }: Fleet,
+  current: MachineId,
+  previous?: { from: MachineId | null; to: MachineId | null },
+) {
+  const pick = (tier: "send" | "receive", preferred?: MachineId | null) => {
+    const available = machines.filter((m) => allows(m, tier));
+
+    return (
+      machines.find(
+        (m) => m.id === preferred && (m.connection._tag === "Offline" || allows(m, tier)),
+      )?.id ??
+      available.find((m) => m.id === current)?.id ??
+      available[0]?.id ??
+      null
+    );
+  };
+
+  const from = pick("send", previous?.from);
+  const to = pick("receive", previous?.to);
+
+  if (!from || from !== to) {
+    return { from, to };
+  }
+
+  const otherReceiver = machines.find((m) => m.id !== from && allows(m, "receive"));
+  const otherSender = machines.find((m) => m.id !== to && allows(m, "send"));
+
+  if (previous?.to === to || (otherSender && !otherReceiver)) {
+    return { from: otherSender?.id ?? null, to };
+  }
+
+  return { from, to: otherReceiver?.id ?? null };
+}
 
 export const SendFiles = Html.component({
   name: "SendFiles",
@@ -66,19 +103,7 @@ export const SendFiles = Html.component({
       const { fleet, machine, owner, route } = $.props;
       const { transfer } = route.search;
 
-      const from =
-        allows(machine, "send") &&
-        (!allows(machine, "receive") ||
-          fleet.machines.some((m) => m.id !== machine.id && allows(m, "receive")))
-          ? machine.id
-          : (fleet.machines.find((m) => m.id !== machine.id && allows(m, "send"))?.id ?? null);
-
-      const to =
-        from !== machine.id
-          ? machine.id
-          : (fleet.machines.find((m) => m.id !== from && allows(m, "receive"))?.id ?? null);
-
-      const init = $.set({ ...empty, from, to, waiting: true });
+      const init = $.set({ ...empty, ...endpoints(fleet, machine.id), waiting: true });
 
       return init.run(
         ask(
@@ -87,7 +112,40 @@ export const SendFiles = Html.component({
         ),
       );
     },
+    onPropsChange: ({ fleet, route }, previous) =>
+      route.search.transfer !== previous.route.search.transfer
+        ? Message.TransferChanged()
+        : fleet.machines === previous.fleet.machines
+          ? undefined
+          : Message.FleetChanged(),
     update: {
+      TransferChanged: ($) => {
+        const { owner, route, machine } = $.props;
+        const id = route.search.transfer;
+        const current = $.model.result;
+
+        if (id && current && "id" in current && current.id === id) {
+          return $.run(ask(owner, { _tag: "Status", id }, true));
+        }
+
+        return $.evolve({ ...empty, waiting: true }).run(
+          ask(owner, id ? { _tag: "Status", id } : { _tag: "Active", machine: machine.id }),
+        );
+      },
+      FleetChanged: ($) => {
+        const { from, to } = endpoints($.props.fleet, $.props.machine.id, $.model);
+
+        if (from === $.model.from && to === $.model.to) {
+          return $.model;
+        }
+
+        return $.evolve({
+          from,
+          to,
+          source: from === $.model.from ? $.model.source : blank,
+          destination: to === $.model.to ? $.model.destination : blank,
+        });
+      },
       Selected: ($, { receive, machine }) => {
         const { from, to } = $.model;
         const other = receive ? from : to;
@@ -116,6 +174,13 @@ export const SendFiles = Html.component({
       Answered: ($, { result, request }) => {
         const { owner, route } = $.props;
 
+        if (
+          (request._tag === "Status" || request._tag === "Cancel") &&
+          request.id !== route.search.transfer
+        ) {
+          return $.model;
+        }
+
         if (result._tag === "Idle") {
           return $.evolve({ waiting: false });
         }
@@ -128,7 +193,7 @@ export const SendFiles = Html.component({
           current?._tag === "Cancelling";
 
         if (request._tag === "Cancel" && ongoing && result._tag === "Cancelling") {
-          return $.evolve({ result, waiting: false });
+          return $.evolve({ result, waiting: false }).run(focusHeading);
         }
 
         if (request._tag === "Cancel" && ongoing && result._tag === "Failed") {
@@ -148,26 +213,25 @@ export const SendFiles = Html.component({
         }
 
         const update = $.evolve({ result, waiting: false });
-
-        if (request._tag === "Review") {
-          return update.run(focusHeading);
-        }
+        const next = request._tag === "Send" ? update.run(focusHeading) : update;
 
         if (
           result._tag !== "Running" &&
           result._tag !== "Reconnecting" &&
           result._tag !== "Cancelling"
         ) {
-          return update;
+          return request._tag === "Cancel" || request._tag === "Review"
+            ? next.run(focusHeading)
+            : next;
         }
 
         if (!route.search.transfer) {
-          return update.run(
+          return next.run(
             Router.patchSearch(AppRoute, route, { transfer: result.id }).pipe(Command.asNoop),
           );
         }
 
-        return update.run(ask(owner, { _tag: "Status", id: result.id }, true));
+        return next.run(ask(owner, { _tag: "Status", id: result.id }, true));
       },
       Edited: ($) =>
         $.props.route.search.transfer
@@ -295,15 +359,13 @@ export const SendFiles = Html.component({
         const { bytes, total, id } = result;
 
         return section.children(
-          h.h2
-            .class(title)
-            .children(
-              result._tag === "Running"
-                ? "Sending files"
-                : result._tag === "Cancelling"
-                  ? "Cancelling…"
-                  : "Reconnecting…",
-            ),
+          step.children(
+            result._tag === "Running"
+              ? "Sending files"
+              : result._tag === "Cancelling"
+                ? "Cancelling…"
+                : "Reconnecting…",
+          ),
           h.progress
             .attr("aria-label", "File transfer")
             .attr("max", String(total || 1))
@@ -339,19 +401,16 @@ export const SendFiles = Html.component({
       }
 
       const column = (receive: boolean) => {
+        const selected = machines.find((m) => m.id === (receive ? to : from));
+
         const choices = machines.filter(
           (m) =>
-            allows(m, receive ? "receive" : "send") &&
-            machines.some(
-              (other) => other.id !== m.id && allows(other, receive ? "send" : "receive"),
-            ),
+            m === selected ||
+            (allows(m, receive ? "receive" : "send") &&
+              machines.some(
+                (other) => other.id !== m.id && allows(other, receive ? "send" : "receive"),
+              )),
         );
-
-        const selected =
-          choices.find((m) => m.id === (receive ? to : from)) ??
-          machines.find(
-            (m) => m.id === (receive ? to : from) && allows(m, receive ? "receive" : "send"),
-          );
 
         const key = receive ? "destination" : "source";
         const label = receive ? "To" : "From";
@@ -392,16 +451,18 @@ export const SendFiles = Html.component({
                   ),
                 }),
           ),
-          TransferFolder(h, {
-            key: key + selected.id,
-            props: {
-              machine: selected.id,
-              owner,
-              receive,
-              initial: receive ? destination : source,
-            },
-            onEmit: ({ folder, names }) => Message.Changed({ receive, folder, names }),
-          }),
+          selected.connection._tag === "Offline"
+            ? h.p.class("text-sm text-ink-muted").children("Offline")
+            : TransferFolder(h, {
+                key: key + selected.id,
+                props: {
+                  machine: selected.id,
+                  owner,
+                  receive,
+                  initial: receive ? destination : source,
+                },
+                onEmit: ({ folder, names }) => Message.Changed({ receive, folder, names }),
+              }),
         );
       };
 
@@ -416,7 +477,13 @@ export const SendFiles = Html.component({
             to &&
             Button(h, {
               tone: "primary",
-              disabled: waiting || !selected || !destination.folder,
+              disabled:
+                waiting ||
+                !selected ||
+                !destination.folder ||
+                machines.some(
+                  (m) => (m.id === from || m.id === to) && m.connection._tag === "Offline",
+                ),
               onPress: send({
                 _tag: "Review",
                 machine: from,

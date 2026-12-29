@@ -493,10 +493,31 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             };
             match transfer::access::change(tier, folder.as_deref(), allow) {
                 Err(e) => return report_failure(&e),
-                Ok(true) if !allow => {
-                    return client::output_line(json!({"folder":folder,"allowed":false}));
+                Ok(transfer::access::Change::Covered(parent)) => {
+                    let command = format!(
+                        "fleetfrog agent deny {} {}",
+                        tier.as_str(),
+                        client::shell_word(&parent)
+                    );
+                    if json {
+                        let _ = client::output_line(
+                            json!({"folder":folder,"allowed":true,"parent":parent,"command":command}),
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                    return report_failure(&format!(
+                        "The folder is still shared through {}. To stop sharing that parent folder, run `{command}`.",
+                        client::clean(&parent)
+                    ));
                 }
-                _ => {}
+                Ok(transfer::access::Change::Removed) => {
+                    if json {
+                        return client::output_line(json!({"folder":folder,"allowed":false}));
+                    }
+                    println!("Removed the folder from the {} list.", tier.as_str());
+                    return ExitCode::SUCCESS;
+                }
+                Ok(transfer::access::Change::SetTier) => {}
             }
         }
         (_, []) => {}
