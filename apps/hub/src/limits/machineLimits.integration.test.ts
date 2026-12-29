@@ -908,6 +908,31 @@ test(
 );
 
 test(
+  "a reading with its own check time counts when it is the newest, whoever was asked first",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+      const start = yield* DateTime.now;
+      const antigravity = { tool: "antigravity", home: "/pond/.gemini/antigravity-cli" } as const;
+
+      const checked = (usedPercent: number, minutes: number) => ({
+        ...weekly(usedPercent, 2000),
+        ...antigravity,
+        checkedAt: DateTime.add(start, { minutes }),
+      });
+
+      yield* at(10);
+      yield* report(second, [HomeLimits.cases.Unchanged.make(antigravity)]);
+      yield* at(20);
+      yield* report(first, [checked(60, 12)]);
+      yield* report(second, [checked(0, 14)]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 60, kind: "early", between: [12, 14] }]);
+    }),
+  ),
+);
+
+test(
   "computers that name one plan differently still share its resets",
   liveEffect(() =>
     Effect.gen(function* () {

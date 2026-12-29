@@ -71,12 +71,6 @@ describe("a reset", () => {
       "scheduled",
     ],
     [
-      "on time, after a reading that still had the old period",
-      reading(after(4, 5), [weekly(3, friday)]),
-      reading(after(4, 15), [weekly(1, nextFriday)]),
-      "scheduled",
-    ],
-    [
       "early, keeping the time of the next one",
       reading(after(2), [weekly(60, friday)]),
       reading(after(2, 10), [weekly(1, friday)]),
@@ -166,6 +160,11 @@ describe("no reset", () => {
       "a limit that always resets a week from now, used slightly less",
       reading(after(2), [weekly(60, after(9))]),
       reading(after(2, 10), [weekly(59, after(9, 10))]),
+    ],
+    [
+      "a reset time that moves after the use was cleared",
+      reading(after(4, 5), [weekly(1, friday)]),
+      reading(after(4, 15), [weekly(2, nextFriday)]),
     ],
     [
       "a short limit without a reset time",

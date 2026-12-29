@@ -65,13 +65,11 @@ function noticeReset(before: WindowReading, after: WindowReading) {
   const wasRunning = lastStart !== null && isWellAfter(before.readAt, lastStart);
   const nextStart = periodStart(after.window);
 
-  const lastPeriodUntil = DateTime.min(before.readAt, DateTime.subtractDuration(dueAt, timeWobble));
-
   const startedSince =
     nextDueAt !== null &&
     isWellAfter(nextDueAt, dueAt) &&
     (wasDue || wasRunning) &&
-    (nextStart === null ? wasDue : DateTime.isGreaterThan(nextStart, lastPeriodUntil));
+    (nextStart === null ? wasDue : DateTime.isGreaterThan(nextStart, before.readAt));
 
   if (!startedSince && !lapsed && !dropped) {
     return null;

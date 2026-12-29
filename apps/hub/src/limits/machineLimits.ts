@@ -216,7 +216,7 @@ export const recordLimits = Effect.fnUntraced(
             owner,
             tool: home.tool,
             account: accountId(machine, home.home, held.reading),
-            askedAt,
+            askedAt: home.checkedAt ? null : askedAt,
             reading: held.reading,
           });
         }
