@@ -884,7 +884,7 @@ export const ApprovalPage = Html.component({
         $.props.user === null || $.model.switching === "Pending"
           ? $.model
           : $.evolve({ switching: "Pending" }).run(
-              signOut({ owner: $.props.user.id, answer: null, known: 0 }),
+              signOut({ owner: $.props.user.id, answer: null, known: [] }),
             ),
       AnsweredDrafts: ($, { answer }) => {
         const { user } = $.props;
@@ -895,19 +895,19 @@ export const ApprovalPage = Html.component({
           : $.evolve({
               switching: "Pending",
               question: { ...question, answer },
-            }).run(signOut({ owner: user.id, answer, known: question.count }));
+            }).run(signOut({ owner: user.id, answer, known: question.drafts }));
       },
       StayedSignedIn: ($) => $.evolve({ question: null }).run(focusSwitch),
       FinishedSignOut: ($, { outcome: finished }) =>
         SignOutOutcome.match(finished, {
           SignedOut: () => $.model,
-          FoundDrafts: ({ count }) =>
+          FoundDrafts: ({ drafts }) =>
             $.evolve({
               switching: "No",
-              question: { count, answer: null, failed: false },
+              question: { drafts, answer: null, failed: false },
             }).run(focusQuestion),
-          KeptDrafts: ({ count }) =>
-            $.evolve({ switching: "No", question: { count, answer: null, failed: true } }).run(
+          KeptDrafts: ({ drafts }) =>
+            $.evolve({ switching: "No", question: { drafts, answer: null, failed: true } }).run(
               focusQuestion,
             ),
           Unconfirmed: () => $.evolve({ switching: "Failed", question: null }).run(focusSwitch),
