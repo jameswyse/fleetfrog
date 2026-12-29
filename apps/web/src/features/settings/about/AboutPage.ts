@@ -108,7 +108,9 @@ export const AboutPage = Html.component({
                   facts.map(({ name, value }) =>
                     h.div
                       .key(name)
-                      .class("flex min-h-12 items-center justify-between gap-6 py-2")
+                      .class(
+                        "flex min-h-12 items-center justify-between gap-6 py-2 max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-0.5 max-md:wrap-anywhere",
+                      )
                       .children(
                         h.dt.class("text-ink-muted").children(name),
                         h.dd

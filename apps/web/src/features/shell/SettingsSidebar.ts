@@ -34,7 +34,9 @@ const focusSearch = HtmlCommand.focus(search, () => Component.noop);
 const listId = "settings-list";
 
 const linkClass =
-  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-ink-muted pointer-coarse:min-h-11 hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-text";
+  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-ink-muted max-md:min-h-11 max-md:flex-wrap max-md:gap-y-1 pointer-coarse:min-h-11 hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-text";
+
+const labelClass = "min-w-0 flex-1 max-md:basis-20 max-md:wrap-anywhere";
 
 const backupsTag = "BackupSettings" satisfies AppRoute["_tag"];
 
@@ -129,7 +131,7 @@ export const SettingsSidebar = Html.component({
               .children(
                 Icon(h, icon),
                 h.span
-                  .class("min-w-0 flex-1")
+                  .class(labelClass)
                   .children(
                     h.span.class("block text-ink").children(name),
                     h.span.class("block text-xs").children(within),
@@ -157,32 +159,43 @@ export const SettingsSidebar = Html.component({
             "aria-controls": open ? pagesId : undefined,
           })
           .on("click", Message.ToggledGroup({ name }))
-          .class(sidebarList.heading + " pointer-coarse:min-h-11")
+          .class(
+            sidebarList.heading +
+              " max-md:min-h-11 max-md:flex-wrap max-md:gap-y-1 pointer-coarse:min-h-11",
+          )
           .children(
-            h.span.class("min-w-0 flex-1").children(name),
+            h.span.class(labelClass).children(name),
             hidesFailure && backupFailedMark(h),
             Icon(h, ChevronDown, "size-4 " + (open ? "" : "-rotate-90 rtl:rotate-90")),
           ),
         open &&
           h.ul
             .attrs({ id: pagesId, "aria-labelledby": headingId })
-            .class(sidebarList.rows)
+            .class(
+              "max-md:grid max-md:gap-x-1 max-md:gap-y-0.5 max-md:@min-[18.25rem]:grid-cols-2 md:space-y-0.5",
+            )
             .children(
               pages.map((page) =>
-                h.li.key(page.name).children(
-                  h.a
-                    .class(linkClass)
-                    .attrs({
-                      href: AppRoute.print(page.route),
-                      "aria-current": isPageOpen(page, route) ? "page" : undefined,
-                    })
-                    .on("click", choosePage)
-                    .children(
-                      Icon(h, page.icon),
-                      h.span.class("min-w-0 flex-1").children(page.name),
-                      backupFailed && page.route._tag === backupsTag && backupFailedMark(h),
-                    ),
-                ),
+                h.li
+                  .key(page.name)
+                  .class(
+                    "only:col-span-full",
+                    backupFailed && page.route._tag === backupsTag && "col-span-full",
+                  )
+                  .children(
+                    h.a
+                      .class(linkClass)
+                      .attrs({
+                        href: AppRoute.print(page.route),
+                        "aria-current": isPageOpen(page, route) ? "page" : undefined,
+                      })
+                      .on("click", choosePage)
+                      .children(
+                        Icon(h, page.icon),
+                        h.span.class(labelClass).children(page.name),
+                        backupFailed && page.route._tag === backupsTag && backupFailedMark(h),
+                      ),
+                  ),
               ),
             ),
       );
@@ -224,7 +237,10 @@ export const SettingsSidebar = Html.component({
           ),
         h.div
           .attr("id", listId)
-          .class("space-y-3 px-3 pb-4 md:block md:pt-3 " + (listed ? "" : "hidden"))
+          .class(
+            "@container space-y-1 px-3 pb-4 md:block md:space-y-3 md:pt-3 " +
+              (listed ? "" : "hidden"),
+          )
           .children(
             SearchBox(h, {
               inputRef: search,
@@ -232,7 +248,7 @@ export const SettingsSidebar = Html.component({
               placeholder: "Find a setting",
               value: query,
               shortcut: false,
-              className: "text-sm",
+              className: "text-sm max-md:h-11",
               onSearch: (text) => Message.Searched({ query: text }),
               onClear: Message.ClearedSearch(),
               onEnter: () => Message.OpenedFirstResult(),
