@@ -9,6 +9,8 @@ import type { Html } from "effect/ui/html";
 
 import type { CellProblem, CellSummary } from "./cellSummary.ts";
 
+export const unfetchedCommits = "New commits on GitHub, not fetched yet";
+
 export const problemWords = {
   Unavailable: "Unavailable",
   Unreadable: "A checkout couldn't be read",
@@ -51,9 +53,7 @@ export function CellState<M>(h: Html.H<M>, cell: CellSummary, detail?: string) {
       mark("text-sync", `↑${cell.ahead}`, `${plural(cell.ahead, "commit")} to push`),
     cell.behind > 0 &&
       mark("text-sync", `↓${cell.behind}`, `${plural(cell.behind, "commit")} to pull`),
-    cell.remoteMoved &&
-      cell.behind === 0 &&
-      mark("text-sync", "↓", "New commits on GitHub, not fetched yet"),
+    cell.remoteMoved && cell.behind === 0 && mark("text-sync", "↓", unfetchedCommits),
   ];
 
   return glyphs.some(Boolean) ? glyphs : mark("text-clean", "✓", "Clean and up to date");

@@ -59,6 +59,44 @@ const session = {
 
 const runs = { active: [], activeBatches: [], latest: [] };
 
+test("the checkout shows unfetched GitHub commits only on the matching upstream", () => {
+  const show = (name: string, remoteSha: string, behind = 0) => {
+    const copy = checkoutWith({
+      ...mainGit,
+      head: {
+        _tag: "Branch",
+        name,
+        upstream: { name: `origin/${name}`, ahead: 0, behind, gone: false },
+      },
+    });
+
+    assert(copy.github);
+
+    const entry = {
+      machineId: machine.id,
+      checkout: { ...copy, github: { ...copy.github, remoteSha } },
+    };
+
+    return HtmlScene.start(WorkingTreesTab, {
+      ...props,
+      repository: { ...repository, checkouts: [entry] },
+    })
+      .loaded("session", session)
+      .loaded("runs", runs)
+      .expectMount(currentFolder);
+  };
+
+  const notice = Locator.text("New commits on GitHub, not fetched yet");
+  const moved = show("main", "new-sha");
+  assert(moved.query(notice));
+  moved.mediaQuery(phoneWidth, true);
+  assert(moved.query(notice));
+  assert.equal(moved.query(Locator.text("Up to date")), undefined);
+  assert(show("main", "new-sha", 2).query(Locator.text("2 to pull")));
+  assert(show("main", "main-sha").query(Locator.text("up to date")));
+  assert(show("feature", "new-sha").query(Locator.text("up to date")));
+});
+
 test("the changes total explains how many files are untracked", () => {
   const dirty = checkoutWith({
     ...mainGit,
