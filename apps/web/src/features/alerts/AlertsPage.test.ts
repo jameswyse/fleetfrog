@@ -221,7 +221,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const disk = pastTestAlert(3);
-      const { play, queries } = yield* openAlerts({ past: [ended, disk], answered: 1 });
+
+      const { play, queries } = yield* openAlerts({
+        past: [ended, disk],
+        hasMore: true,
+        answered: 1,
+      });
 
       const filter = Effect.fnUntraced(function* (condition: string) {
         const conditions = encodeURIComponent(JSON.stringify([condition]));
@@ -231,7 +236,11 @@ test(
         yield* TestHost.settle;
       });
 
+      const older = () => play.root.get(HtmlLocator.role("button", { name: "Show older" })).attrs;
+      assert.equal(older()?.["aria-disabled"], undefined);
+
       yield* filter("disk-nearly-full");
+      assert.equal(older()?.["aria-disabled"], "true");
       assert.equal(queries.length, 2);
       yield* play.expect(section("Past")).toHaveText(/Disk nearly full on studio/u);
       assert.equal(play.root.query(link("GitHub isn't working")), undefined);

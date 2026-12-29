@@ -225,7 +225,7 @@ export const AlertsView = Html.component({
         limit < pastAlertsLimit &&
         h.div.class("flex justify-center").children(
           Button(h, {
-            disabled: loadingOlder,
+            disabled: loadingOlder || h.queries.past.waiting,
             focusableWhenDisabled: true,
             onPress: Message.RequestedOlder({ after: oldest.id, shown: past.length }),
           })
