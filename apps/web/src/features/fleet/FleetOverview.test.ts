@@ -233,6 +233,30 @@ test(
 );
 
 test(
+  "the first machine group can be created in View options",
+  testEffect(() =>
+    withFleet(
+      ({ play, dashboard: { sent } }) =>
+        Effect.gen(function* () {
+          yield* play.expect(button("New group")).toBeAbsent();
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
+          yield* play.click(button("New group"));
+          yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), "Garden");
+          yield* play.click(button("Apply"));
+          const { payload } = yield* takeRequest(sent, "SaveMachineGroups");
+          assert(payload && "next" in payload);
+          assert.deepEqual(
+            payload.next.groups.map(({ name }) => name),
+            ["Garden"],
+          );
+        }),
+      { shown: fleet },
+    ),
+  ),
+);
+
+test(
   "changing row height saves only that preference and leaves focus on the chosen button",
   testEffect(() =>
     withFleet(({ play, preferences: { saves } }) =>
@@ -1119,7 +1143,8 @@ test(
           yield* play.click(sandboxesChip);
           assert(play.root.query(link("Check the connection to Boat")));
 
-          yield* play.click(button("Manage groups"));
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
           yield* TestHost.settle;
           assert(play.root.query(button("Move Cloud sandboxes")));
           assert.greaterThan(play.root.all(Locator.text("sandbox")).length, 0);
@@ -1147,7 +1172,8 @@ for (const [who, options] of [
           Effect.gen(function* () {
             assert.match(isShown(play), { sandboxes: false, chip: false, nas: true, laptop: true });
 
-            yield* play.click(button("Manage groups"));
+            yield* play.click(button("View options"));
+            yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
             yield* TestHost.settle;
             assert(play.root.query(button("Edit Homelab")));
             assert.equal(play.root.query(button("Move Cloud sandboxes")), undefined);

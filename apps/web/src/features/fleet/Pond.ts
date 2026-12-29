@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html";
 export function Pond<M>(h: Html.H<M>) {
   return h.svg
     .class(
-      "pointer-events-none absolute end-0 bottom-0 -z-10 w-[clamp(180px,23vw,360px)] max-md:top-0 max-md:w-[150px] max-[365px]:w-[130px]",
+      "pointer-events-none absolute end-0 bottom-0 -z-10 w-[clamp(180px,23vw,360px)] @max-[15rem]:hidden max-md:top-0 max-md:w-[150px] max-[365px]:w-[130px]",
     )
     .attrs({ viewBox: "0 0 320 136", "aria-hidden": "true", fill: "none" })
     .children(

@@ -34,7 +34,7 @@ export function recordRows<M>(
   options: {
     readonly projectId: string;
     readonly records: ReadonlyArray<ProjectRecord>;
-    readonly names: RecorderNames;
+    readonly names: RecorderNames | null;
     readonly saving: boolean;
     readonly linkRef: (recordId: string) => Renderer.Ref<HTMLAnchorElement>;
     readonly onConfirm: (recordId: string) => M;
@@ -53,7 +53,7 @@ export function recordRows<M>(
     draw: (record, rowClass) => {
       const { recordId, title, library, source, recordedBy } = record;
       const { icon, label, tone } = kindOf(record);
-      const earlier = earlierThan(record).length;
+      const earlier = names ? earlierThan(record).length : 0;
 
       return h.li
         .key(recordId)
@@ -84,7 +84,8 @@ export function recordRows<M>(
                   .class("inline-flex items-center gap-1.5 " + tone)
                   .children(Icon(h, icon, "size-3.5"), label),
                 earlier > 0 && h.span.children(plural(earlier, "earlier version")),
-                library &&
+                names &&
+                  library &&
                   h.span
                     .class("inline-flex min-w-0 items-center gap-1")
                     .children(
@@ -94,16 +95,21 @@ export function recordRows<M>(
                         .class("max-w-[24ch] truncate")
                         .children(library.title),
                     ),
-                h.span.children(
-                  describeRecorder(h, recordId, { source, client: recordedBy }, names),
-                ),
+                names &&
+                  h.span.children(
+                    describeRecorder(h, recordId, { source, client: recordedBy }, names),
+                  ),
               ],
             }),
           ),
           record.kind === "result" &&
             record.confirmedAt === null &&
             h.span.class("relative z-[1] shrink-0").children(
-              Button(h, { disabled: saving, onPress: onConfirm(recordId) })
+              Button(h, {
+                className: "max-md:min-h-11",
+                disabled: saving,
+                onPress: onConfirm(recordId),
+              })
                 .attr("aria-label", `Confirm ${title}`)
                 .children("Confirm"),
             ),
