@@ -896,7 +896,7 @@ pub fn review(
         && let Some(item) = actions::library_question(current)
     {
         page.title(format!(
-            "Ask to permanently delete {item}? Nothing is deleted until you approve it."
+            "Ask to permanently delete {item}? This request needs your approval."
         ));
         return page.finish();
     }

@@ -100,6 +100,10 @@ fleetfrog settings set backups run-now=true
 
 Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf` and use the suggested command to open that file in the Library.
 
+Use `fleetfrog library trash <item>` to move an item to the Trash for 30 days. List it with `fleetfrog library trashed` and bring it back with `fleetfrog library restore <item> --trash`. For a single version, add `--version 2` to `trash` or use it in place of `--trash` with `restore`. Without either flag, `restore` brings back an archived item.
+
+`fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library. To stop an unfinished upload from this client, run `fleetfrog library cancel <save-id>`.
+
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 
 `fleetfrog settings about` shows the hub's version and how many machines it has, as **Settings › About** does. For admins it adds when the hub was first installed, how many people use it, and the PostgreSQL version and size of its database. Admins can check for a new version with `fleetfrog settings updates`.

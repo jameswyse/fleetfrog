@@ -341,6 +341,11 @@ test("an editor can change history but cannot appear limited to a selection", ()
 
   assert.equal(scene.query(selected), undefined);
   assert(scene.query(Locator.text("Can edit all projects, including new ones")));
+  assert(
+    scene.query(
+      Locator.text("FleetFrog deletes them after 30 days. Earlier deletion needs your approval."),
+    ),
+  );
   scene
     .change(history, { checked: false })
     .click(button("Save access"))

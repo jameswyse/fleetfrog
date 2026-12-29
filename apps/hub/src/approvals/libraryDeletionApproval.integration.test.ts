@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
+import { connect, reply } from "../client/testMcpClient.ts";
 import { describe, librarySetup } from "../library/testLibrary.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
@@ -175,6 +176,83 @@ test(
       assert.match((yield* editor.client("Actions", { area: "requests" })).current, [
         { name: "Signed contract" },
       ]);
+    }),
+  ),
+);
+
+test(
+  "readers cannot trash, restore or request erasure of visible or hidden Library versions and items",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, reader, grant, owner, project, create, save, dashboard } =
+        yield* librarySetup;
+
+      const outside = randomUUID();
+      yield* create(outside, editor.client, "remote:example.test/outside");
+      const limited = yield* grant(owner, "read", [project]);
+      const { call } = yield* connect(reader.env);
+
+      for (const home of [project, outside]) {
+        const { item } = yield* save(
+          { "lid.md": "one" },
+          {
+            to: { _tag: "New", title: "Lid drawing", project: home },
+          },
+        );
+
+        yield* save({ "lid.md": "two" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
+        yield* editor.client("Record", {
+          projectId: home === project ? outside : project,
+          commandId: randomUUID(),
+          kind: "result",
+          title: "The lid fits",
+          library: { item, version: 1 },
+        });
+
+        if (home === project) {
+          assert.equal((yield* limited.client("LibraryItem", { item })).item, item);
+        } else {
+          assert.equal(
+            (yield* Effect.flip(limited.client("LibraryItem", { item })))._tag,
+            "LibraryItemMissing",
+          );
+        }
+
+        for (const version of [1, null]) {
+          const target = { item, version };
+          const args = version === null ? { item } : { item, version };
+          const area = version === null ? "library-item" : "library-version";
+          const action = version === null ? "DeleteLibraryItem" : "DeleteLibraryVersion";
+          assert.equal(
+            (yield* Effect.flip(limited.client("TrashFromLibrary", target)))._tag,
+            "Denied",
+          );
+          const refused = yield* call("library-trash", args);
+          assert(refused.isError);
+          assert.match(reply(refused), { reason: "Denied", message: /doesn't have access/ });
+          yield* dashboard("TrashFromLibrary", target);
+
+          const query = { area, target: item };
+          const { revision } = yield* editor.client("Actions", query);
+          assert(revision);
+
+          for (const { client } of [limited, reader]) {
+            assert.equal((yield* Effect.flip(client("RestoreToLibrary", target)))._tag, "Denied");
+            assert.equal((yield* Effect.flip(client("EraseFromLibrary", target)))._tag, "Denied");
+            assert.equal((yield* Effect.flip(client("Actions", query)))._tag, "Denied");
+            assert.equal(
+              (yield* Effect.flip(client("Act", { action, revision, input: args })))._tag,
+              "Denied",
+            );
+          }
+
+          const restore = yield* call("library-restore", { ...args, trash: true });
+          assert(restore.isError);
+          assert.match(reply(restore), { reason: "Denied", message: /doesn't have access/ });
+          assert.match(yield* dashboard("LibraryTrash", {}), [target]);
+          yield* dashboard("RestoreToLibrary", target);
+        }
+      }
     }),
   ),
 );

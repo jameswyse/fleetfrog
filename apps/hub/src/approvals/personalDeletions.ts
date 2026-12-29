@@ -23,7 +23,9 @@ const reason = Schema.optionalKey(AskingReason);
 const { projectId, recordId } = RecordTarget.fields;
 
 export const PersonalDeletion = Schema.TaggedUnion({
-  DeleteLibraryItem: { input: Schema.Struct({ item: LibraryTarget.fields.item, reason }) },
+  DeleteLibraryItem: {
+    input: Schema.Struct({ item: LibraryTarget.fields.item, reason }),
+  },
   DeleteProject: { input: Schema.Struct({ projectId, reason }) },
   DeleteRecord: { input: Schema.Struct({ recordId, reason }) },
   DeleteLibraryVersion: { input: Schema.Struct({ ...LibraryVersion.fields, reason }) },
@@ -55,7 +57,7 @@ function page<A>(
           ...(Object.keys(definitions).length && { $defs: definitions }),
         },
       },
-      help: help + " Nothing is deleted until your person approves. Give them the link.",
+      help: help + " Give your person the link to approve the request.",
     },
   };
 }
@@ -67,7 +69,7 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
   if (area === "library-item" || area === "library-version") {
     if (!target) {
       return yield* new InvalidAction({
-        reason: "Give an item ID from library-search as target.",
+        reason: "Give an item ID from library-search or library-trashed as target.",
       });
     }
 
@@ -82,11 +84,11 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
         current.title,
         "DeleteLibraryItem",
         current,
-        "Give item to ask for permanent deletion of every version. To put an item aside instead, use library-archive. Give a short reason without secrets.",
+        "Give item to ask for permanent deletion of every version. Give a short reason without secrets.",
       );
     }
 
-    if (current.versions.length < 2) {
+    if (current.versions.length < 2 && !current.trashedVersions?.length) {
       return yield* new InvalidAction({ reason: lastVersion });
     }
 
@@ -94,7 +96,7 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
       current.title,
       "DeleteLibraryVersion",
       current,
-      "Give the item ID and version to ask for permanent deletion of that version, skipping the Trash.",
+      "Give item and version to ask for permanent deletion of that version. You can choose a version in the Trash.",
     );
   }
 
@@ -208,21 +210,30 @@ export const askForDeletion = Effect.fnUntraced(function* (
 
       const { current } = latest;
 
-      if (
-        "versions" in current &&
-        change._tag === "DeleteLibraryVersion" &&
-        !current.versions.some((v) => v.version === change.input.version)
-      ) {
-        return yield* new InvalidAction({ reason: "Choose a listed version." });
-      }
-
       const version = change._tag === "DeleteLibraryVersion" ? change.input.version : null;
+
+      const trashedAt =
+        "versions" in current
+          ? version === null
+            ? current.trashedAt
+            : current.trashedVersions?.find((entry) => entry.version === version)?.trashedAt
+          : undefined;
+
+      if (version !== null && "versions" in current && !trashedAt) {
+        if (!current.versions.some((entry) => entry.version === version)) {
+          return yield* new InvalidAction({ reason: "Choose a listed version." });
+        }
+
+        if (current.versions.length < 2) {
+          return yield* new InvalidAction({ reason: lastVersion });
+        }
+      }
 
       return yield* askForApproval(caller, {
         action: change._tag,
         target: version === null ? target : `${target}/${version}`,
         name: version === null ? name : `${name} · version ${version}`,
-        input: { ...change.input },
+        input: { ...change.input, ...(trashedAt && { trashedAt }) },
         revision,
         seen:
           change._tag === "DeleteLibraryItem" && "versions" in current

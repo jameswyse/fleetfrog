@@ -233,7 +233,7 @@ test(
 );
 
 test(
-  "a Library editor can rename a folder only when every item is editable",
+  "a Library editor renames a folder across saved, trashed and uploading items",
   liveEffect(() =>
     Effect.gen(function* () {
       const { dashboard, editor, reader, project, save, sql, start, put } = yield* librarySetup;
@@ -250,12 +250,6 @@ test(
         "Denied",
       );
       yield* dashboard("TrashFromLibrary", { item: second.item, version: null });
-      assert.equal(
-        (yield* Effect.flip(editor.client("RenameLibraryFolder", rename)))._tag,
-        "Denied",
-      );
-      assert.equal((yield* dashboard("LibraryItem", { item: first.item })).folder, folder);
-      yield* dashboard("RestoreToLibrary", { item: second.item, version: null });
 
       const upload = yield* start(editor.client, {
         save: randomUUID(),
@@ -264,6 +258,7 @@ test(
       });
 
       yield* editor.client("RenameLibraryFolder", rename);
+      yield* dashboard("RestoreToLibrary", { item: second.item, version: null });
       yield* put(upload.address, "a.md", contents["a.md"]);
 
       for (const { item } of [first, second, upload]) {
@@ -286,7 +281,7 @@ test(
   "a folder rename keeps item links, pins and access, including items restored from trash",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { dashboard, editor, reader, save, project, create, grant, owner, download } =
+      const { dashboard, reader, save, project, create, grant, owner, download } =
         yield* librarySetup;
 
       const other = randomUUID();
@@ -305,7 +300,7 @@ test(
       const limited = yield* grant(owner, "read", [project]);
       const rename = { project, folder, name: "Site reports" };
 
-      for (const client of [limited.client, reader.client, editor.client]) {
+      for (const client of [limited.client, reader.client]) {
         assert.equal((yield* Effect.flip(client("RenameLibraryFolder", rename)))._tag, "Denied");
       }
 

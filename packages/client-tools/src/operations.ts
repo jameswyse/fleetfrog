@@ -71,6 +71,10 @@ type OperationName = (typeof operations)[number]["name"];
 
 export const previousToolNames = {
   guide: "guide",
+  "library-trashed": "library-trashed",
+  "library-trash": "library-trash",
+  "library-cancel": "library-cancel",
+  "library-storage": "library-storage",
   "library-edit": "library-edit",
   "library-archive": "library-archive",
   "library-restore": "library-restore",

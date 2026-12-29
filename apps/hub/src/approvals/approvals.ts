@@ -73,6 +73,11 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { RequestRow } from "./approvalRequests.ts";
 
 const decodeDiscard = Schema.decodeUnknownEffect(gitInputs.Discard.input);
+
+const decodeTrashState = Schema.decodeUnknownEffect(
+  Schema.Struct({ trashedAt: Schema.optionalKey(Schema.String) }),
+);
+
 const decodePersonal = Schema.decodeUnknownEffect(PersonalDeletion);
 const decodeRemoval = Schema.decodeUnknownEffect(FolderRemoval);
 const decodeTrash = Schema.decodeUnknownEffect(TrashDeletion);
@@ -302,9 +307,10 @@ export const approvals = Effect.gen(function* () {
 
         case "DeleteLibraryVersion": {
           const { item, version } = change.input;
+          const { trashedAt } = yield* decodeTrashState(request.input_json);
 
           return {
-            ...(yield* findLibraryVersion(owner, item, version, lock)),
+            ...(yield* findLibraryVersion(owner, item, version, trashedAt, lock)),
             apply: eraseItem({ item, version }),
           };
         }
@@ -317,7 +323,7 @@ export const approvals = Effect.gen(function* () {
           }
 
           return {
-            ...(yield* findLibraryItem(owner, item)),
+            ...(yield* findLibraryItem(owner, item, yield* decodeTrashState(request.input_json))),
             apply: eraseItem({ item, version: null }),
           };
         }

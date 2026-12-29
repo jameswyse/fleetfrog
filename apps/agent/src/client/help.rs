@@ -243,6 +243,12 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "past") => "Include alerts that have ended",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
+        ("library-storage", "all") => "Show hub totals (requires admin settings access)",
+        ("library-storage", "missing") => "List missing files in your Library",
+        ("library-cancel", "save") => "ID of the upload to cancel",
+        ("library-restore", "trash") => "Restore an item from the Trash",
+        ("library-restore", "version") => "Restore only this version from the Trash",
+        ("library-trash", "version") => "Move only this version to the Trash",
         (_, "version") => "Which version (default the latest)",
         (_, "revision" | "expectedVersion") => "Stop if it has changed since this version",
         (_, "commandId" | "linkId" | "save") if field.generate => {
@@ -330,9 +336,7 @@ fn detail(page: &mut Page, command: &Command) {
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."
         }
-        "library-edit" => {
-            "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
-        }
+        "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
         "library-save" => {
             "Give --title for a new item, or --item for a new version of one. For web pages, run fleetfrog guide to check the script setting and what works in the dashboard."
         }
