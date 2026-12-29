@@ -317,6 +317,43 @@ test(
 );
 
 test(
+  "reset numbers follow the accounts visible in each provider's menu",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, read, agent, asMachine, now } = yield* twoMacs;
+
+      const report = (usedPercent: number, checkedAt: DateTime.Utc) =>
+        agent.ReportLimits(
+          {
+            homes: [
+              { ...reading("credits", 0), home: "/credits", windows: [] },
+              { ...reading("first@example.test", 40), checkedAt },
+              { ...reading("second@example.test", usedPercent), home: "/second", checkedAt },
+              { ...reading("first@example.test", usedPercent), tool: "claude-code", checkedAt },
+            ],
+          },
+          asMachine,
+        );
+
+      yield* report(80, DateTime.subtract(now, { hours: 1 }));
+      yield* report(0, now);
+      const menu = yield* read(laptop.options);
+      assert.deepEqual(
+        menu.limits.map(({ tool }) => tool),
+        ["codex", "codex", "claude-code"],
+      );
+      assert.equal(menu.resets.length, 2);
+      assert.equal(menu.resets.find(({ tool }) => tool === "codex")?.accountNumber, 2);
+      assert.equal(
+        menu.resets.find(({ tool }) => tool === "claude-code")?.accountNumber,
+        undefined,
+      );
+      assert(!JSON.stringify(menu).includes("@example.test"));
+    }),
+  ),
+);
+
+test(
   "accounts stay in the same order while one of them is checked",
   liveEffect(() =>
     Effect.gen(function* () {
