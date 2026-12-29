@@ -2526,11 +2526,18 @@ fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
         "total":1, "connected":true, "failed":false,
         "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
         "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "comments":7,"reviewers":{"approved":["bee","fern"],"changesRequested":[],"awaitingReview":["orchard/api"],"partial":true},
         "copies":[{"name":"Alex's MacBook Pro","matches":false,"lastSession":{"session":session,"title":"Repair valve"}}]}]
     });
     let shown = at(120, "repos-pulls", &answer, json!({}));
     for part in [
         "ready to merge",
+        "7 comments",
+        "Partial reviewer list",
+        "2 approved",
+        "@bee, @fern",
+        "1 awaiting review",
+        "@orchard/api",
         "+25 −8",
         "checks passed",
         "Alex's MacBook Pro",

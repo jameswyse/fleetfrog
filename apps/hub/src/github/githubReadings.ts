@@ -153,7 +153,7 @@ export function personalPullRequests(
     ? details.restricted.filter(({ number }) => {
         const detail = details.byNumber.get(number);
 
-        return detail?.authorId === id || detail?.reviewers.includes(id);
+        return detail?.authorId === id || detail?.requestedUserIds.includes(id);
       })
     : [];
 }

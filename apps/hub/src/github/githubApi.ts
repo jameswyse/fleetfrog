@@ -38,27 +38,79 @@ export interface GithubRepository {
 
 const PageInfo = Schema.Struct({ hasNextPage: Schema.Boolean });
 const Account = Schema.Struct({ id: Schema.String, login: Schema.String });
-const Reviewer = Schema.Struct({ id: Schema.optionalKey(Schema.String) });
+
+const Reviewer = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  login: Schema.optionalKey(Schema.String),
+  combinedSlug: Schema.optionalKey(Schema.String),
+});
 
 const ReviewRequests = Schema.Struct({
   pageInfo: PageInfo,
-  nodes: Schema.Array(Schema.NullOr(Schema.Struct({ requestedReviewer: Schema.NullOr(Reviewer) }))),
+  nodes: Schema.NullOr(
+    Schema.Array(Schema.NullOr(Schema.Struct({ requestedReviewer: Schema.NullOr(Reviewer) }))),
+  ),
 });
 
-const Commits = Schema.Struct({
+const Reviews = Schema.Struct({
+  pageInfo: PageInfo,
   nodes: Schema.NullOr(
     Schema.Array(
       Schema.NullOr(
         Schema.Struct({
-          commit: Schema.Struct({
-            oid: Schema.String,
-            statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
-          }),
+          state: Schema.String,
+          author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
         }),
       ),
     ),
   ),
 });
+
+function reviewerSummary(
+  requests: typeof ReviewRequests.Type | null,
+  reviews: typeof Reviews.Type | null,
+) {
+  const approved = new Set<string>();
+  const changesRequested = new Set<string>();
+  const awaitingReview = new Set<string>();
+
+  let partial =
+    !requests?.nodes ||
+    !reviews?.nodes ||
+    requests.pageInfo.hasNextPage ||
+    reviews.pageInfo.hasNextPage;
+
+  for (const review of reviews?.nodes ?? []) {
+    if (!review?.author) {
+      partial = true;
+    } else if (review.state === "APPROVED") {
+      approved.add(review.author.login);
+    } else if (review.state === "CHANGES_REQUESTED") {
+      changesRequested.add(review.author.login);
+    }
+  }
+
+  for (const request of requests?.nodes ?? []) {
+    const reviewer = request?.requestedReviewer;
+    const name = reviewer?.login ?? reviewer?.combinedSlug;
+
+    if (!name) {
+      partial = true;
+      continue;
+    }
+
+    approved.delete(name);
+    changesRequested.delete(name);
+    awaitingReview.add(name);
+  }
+
+  return {
+    approved: [...approved],
+    changesRequested: [...changesRequested],
+    awaitingReview: [...awaitingReview],
+    partial,
+  };
+}
 
 const Address = Schema.Struct({ nameWithOwner: GithubPath });
 
@@ -87,7 +139,14 @@ const Repository = Schema.Struct({
           deletions: Schema.optionalKey(Count),
           createdAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
           updatedAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
-          commits: Schema.NullOr(Commits),
+          statusCheckRollup: Schema.NullOr(
+            Schema.Struct({
+              state: Schema.String,
+              commit: Schema.NullOr(Schema.Struct({ oid: Schema.String })),
+            }),
+          ),
+          latestOpinionatedReviews: Schema.NullOr(Reviews),
+          totalCommentsCount: Schema.NullOr(Count),
           number: Count,
           title: Schema.String,
           url: Schema.String,
@@ -109,9 +168,20 @@ const openPullRequests = `fragment OpenPull on PullRequest {
   headRefOid reviewDecision mergeStateStatus additions deletions createdAt updatedAt
   reviewRequests(first: 20) {
     pageInfo { hasNextPage }
-    nodes { requestedReviewer { ... on User { id } } }
+    nodes { requestedReviewer {
+      ... on User { id login }
+      ... on Bot { login }
+      ... on Mannequin { login }
+      ... on Team { combinedSlug }
+      ... on EnterpriseTeam { combinedSlug }
+    } }
   }
-  commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+  latestOpinionatedReviews(first: 20) {
+    pageInfo { hasNextPage }
+    nodes { state author { login } }
+  }
+  totalCommentsCount
+  statusCheckRollup { state commit { oid } }
   number title url headRefName isDraft isCrossRepository viewerDidAuthor
   headRepositoryOwner { login }
 }`;
@@ -325,6 +395,7 @@ function answerFor(
   { id, isPrivate, viewerPermission, pullRequests }: Repository,
   incomplete: boolean,
   partial: boolean,
+  failedChecks: ReadonlySet<number>,
 ) {
   const onlyOwn = !isPrivate && (viewerPermission === null || viewerPermission === "READ");
 
@@ -355,7 +426,7 @@ function answerFor(
         pullRequests.nodes.includes(null) ||
         visible.some(
           ({ reviewRequests }) =>
-            !reviewRequests ||
+            !reviewRequests?.nodes ||
             reviewRequests.pageInfo.hasNextPage ||
             reviewRequests.nodes.includes(null),
         ),
@@ -369,7 +440,9 @@ function answerFor(
             headRefName,
             headRefOid,
             reviewRequests,
-            commits,
+            statusCheckRollup,
+            latestOpinionatedReviews,
+            totalCommentsCount,
             reviewDecision,
             mergeStateStatus,
             additions,
@@ -377,7 +450,9 @@ function answerFor(
             createdAt,
             updatedAt,
           }) => {
-            const commit = commits?.nodes?.[0]?.commit;
+            const checksVerified =
+              !failedChecks.has(number) &&
+              (statusCheckRollup === null || statusCheckRollup.commit?.oid === headRefOid);
 
             return [
               number,
@@ -385,25 +460,26 @@ function answerFor(
                 draft: isDraft,
                 author: author?.login ?? null,
                 authorId: author?.id,
-                reviewers:
-                  reviewRequests?.nodes.flatMap((node) => node?.requestedReviewer?.id ?? []) ?? [],
+                reviewers: reviewerSummary(reviewRequests, latestOpinionatedReviews),
+                comments: totalCommentsCount,
+                requestedUserIds:
+                  reviewRequests?.nodes?.flatMap((node) => node?.requestedReviewer?.id ?? []) ?? [],
                 path: headRepository?.nameWithOwner.toLowerCase(),
                 branch: headRefName,
                 sha: headRefOid,
                 reviewDecision,
-                mergeStateStatus:
-                  commit?.oid === headRefOid &&
+                mergeStateStatus,
+                canConfirmMerge:
+                  checksVerified &&
+                  headRefOid.length > 0 &&
                   reviewDecision !== undefined &&
                   reviewRequests !== null &&
-                  (reviewDecision !== null || !incomplete)
-                    ? mergeStateStatus
-                    : undefined,
+                  (reviewDecision !== null || !incomplete),
                 additions,
                 deletions,
                 createdAt,
                 updatedAt,
-                checks:
-                  commit?.oid === headRefOid ? (commit.statusCheckRollup?.state ?? null) : null,
+                checks: checksVerified ? (statusCheckRollup?.state ?? null) : null,
               },
             ];
           },
@@ -478,14 +554,35 @@ const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubReposit
 
     const failures = errors.filter(({ path }) => !path || path[0] === alias);
 
+    const page = transferred
+      ? null
+      : Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias]));
+
+    const failedChecks = new Set<number>();
+
+    for (const { path } of failures) {
+      if (path?.includes("statusCheckRollup")) {
+        const pull = page?.pullRequests.nodes[Number(path[3])];
+
+        if (pull) {
+          failedChecks.add(pull.number);
+        }
+      }
+    }
+
     return {
       repository,
       transferred,
       nameWithOwner: transferred ? undefined : address?.nameWithOwner,
-      page: transferred
-        ? null
-        : Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias])),
-      incomplete: failures.some(({ path }) => !path?.includes("commits")),
+      page,
+      failedChecks,
+      incomplete: failures.some(
+        ({ path }) =>
+          !path?.includes("statusCheckRollup") &&
+          !path?.includes("latestOpinionatedReviews") &&
+          path?.at(-1) !== "combinedSlug" &&
+          !path?.includes("totalCommentsCount"),
+      ),
       partial: failures.length > 0,
     };
   });
@@ -591,6 +688,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       assembled.set(next.repository, {
         ...previous,
         page: combinePages(previous.page, next.page),
+        failedChecks: previous.failedChecks.union(next.failedChecks),
         incomplete: previous.incomplete || next.incomplete,
         partial: previous.partial || next.partial,
       });
@@ -602,12 +700,20 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
   }
 
   return {
-    answers: [...assembled.values()].map(({ page, incomplete, partial, ...address }) => ({
-      ...address,
-      answer:
-        page && answerFor(page, incomplete || page.pullRequests.pageInfo.hasNextPage, partial),
-      isPrivate: page?.isPrivate ?? false,
-    })),
+    answers: [...assembled.values()].map(
+      ({ page, incomplete, partial, failedChecks, ...address }) => ({
+        ...address,
+        answer:
+          page &&
+          answerFor(
+            page,
+            incomplete || page.pullRequests.pageInfo.hasNextPage,
+            partial,
+            failedChecks,
+          ),
+        isPrivate: page?.isPrivate ?? false,
+      }),
+    ),
     nearLimit,
     failure,
     viewer: first.viewer,
