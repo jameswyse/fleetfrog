@@ -9,7 +9,7 @@ use crate::{
     process::Cancel,
     protocol::Tier,
 };
-use folders::{Entry, Folder, Manifest, Plan};
+use folders::{Entry, Folder, Manifest, Omissions, Plan};
 use identity::Identity;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -58,6 +58,8 @@ pub enum Reply {
     },
     Offered {
         manifest: Manifest,
+        #[serde(default, skip_serializing_if = "Omissions::is_empty")]
+        omitted: Omissions,
     },
     Checked {
         folder: String,
@@ -250,6 +252,7 @@ fn handle(request: Request) -> Result<Reply, String> {
             let folder = Folder::new(&settings, tier, &folder)?;
             let plan = Plan::offer(folder, id, names, destination)?;
             let manifest = plan.manifest.clone();
+            let omitted = plan.omitted.clone();
             remember(Job {
                 plan,
                 peer,
@@ -257,7 +260,7 @@ fn handle(request: Request) -> Result<Reply, String> {
                 tier,
                 created: Instant::now(),
             })?;
-            Ok(Reply::Offered { manifest })
+            Ok(Reply::Offered { manifest, omitted })
         }
         Request::Check { peer, manifest } => {
             let tier = Tier::Receive;

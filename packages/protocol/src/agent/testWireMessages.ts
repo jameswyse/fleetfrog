@@ -713,6 +713,10 @@ export const wireMessages = {
         ],
       }),
       tag("Offered", { manifest: transfer }),
+      tag("Offered", {
+        manifest: transfer,
+        omitted: { count: 1, items: [{ path: "bundle/.env", reason: "hidden" }] },
+      }),
       tag("Checked", { folder: path, previous: [null, 8] }),
       tag("Running", { bytes: 8 }),
       tag("Reconnecting", { bytes: 0 }),

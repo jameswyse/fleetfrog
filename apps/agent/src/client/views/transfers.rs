@@ -18,6 +18,19 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             );
         }
     }
+    if let Some(items) = answer["omitted"]["items"].as_array() {
+        let count = answer["omitted"]["count"].as_u64()?;
+        page.heading(format!("Left out {count}"));
+        for item in items {
+            page.line(
+                0,
+                &[cell(item["path"].as_str()?), cell(item["reason"].as_str()?)],
+            );
+        }
+        if count > items.len() as u64 {
+            page.heading(format!("Showing the first {} items", items.len()));
+        }
+    }
     let id = answer["id"].as_str().unwrap_or_default();
     match answer["_tag"].as_str()? {
         "Listed" => {

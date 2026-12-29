@@ -52,6 +52,15 @@ export function demoTransfers() {
 
         return {
           _tag: "Offered",
+          ...(request.names.includes("Previous builds") && {
+            omitted: {
+              count: 2,
+              items: [
+                { path: "Previous builds/.DS_Store", reason: "hidden" },
+                { path: "Previous builds/Latest", reason: "link" },
+              ],
+            },
+          }),
           manifest: { id: request.id, source: folder, destination: request.destination, files },
         };
       }

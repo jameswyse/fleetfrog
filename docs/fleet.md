@@ -154,7 +154,8 @@ Receiving creates **FleetFrog Inbox** in your home folder. Give a different exis
 Open **Fleet**, choose the sending machine and select **Files**. An administrator can send files and folders or approve a client's replacements. Replacing a file is permanent. A review lasts ten minutes. [The CLI](cli.md#send-files) and [MCP](mcp.md#send-files) can also start transfers.
 
 - You can send up to 20,000 files and folders at once, with up to 2 MiB of path names. A folder must contain files. Empty folders are omitted.
-- The agents refuse symbolic and hard links, hidden paths, FleetFrog settings and recognised sign-in files and keys. They can't recognise every secret inside another file. Keep private material outside shared folders.
+- Folder transfers leave out hidden items, links, FleetFrog settings and recognised keys and sign-in files. Check the review for the count and the first 100 paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
+- Both machines accept `.key` presentations in ZIP format. Keep other private material outside shared folders because the agents can't recognise every secret. Choose a different destination if the disk can't safely save or replace files.
 - Files retain their modification time and whether they're executable. Only the receiving account gets access to new files.
 - If the connection drops, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
 

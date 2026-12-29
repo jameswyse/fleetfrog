@@ -54,6 +54,7 @@ async fn copy(
     let encoded = serde_json::to_vec(manifest).map_err(|_| CHANGED.to_string())?;
     let summary = digest::digest(&SHA256, &encoded);
     if send {
+        plan.check_directories()?;
         stream.write_all(summary.as_ref()).await?;
         stream.flush().await?;
         *done = stream.read_u32().await? as usize;
@@ -89,7 +90,8 @@ async fn copy(
             let n = remaining.min(CHUNK as u64) as usize;
             let data = &mut buffer[..n];
             if let Some(file) = &mut source {
-                file.read_exact(data).map_err(|_| CHANGED.to_string())?;
+                file.read_exact(data)
+                    .map_err(|_| format!("Couldn't read {}. Review the files again.", item.path))?;
                 stream.write_all(data).await?;
             } else if let Some(draft) = &mut draft {
                 stream.read_exact(data).await?;

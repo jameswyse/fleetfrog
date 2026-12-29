@@ -1,8 +1,12 @@
+mod publication;
+mod selection;
 use super::access::{Root, Settings};
 use crate::{config, protocol::Tier};
 use rustix::fs::{
     AtFlags, Dir, Mode, OFlags, RenameFlags, fstatvfs, mkdirat, openat, renameat_with, unlinkat,
 };
+pub use selection::Omissions;
+use selection::{Selection, inspect, unreadable};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, FileTimes, Metadata, Permissions},
@@ -17,12 +21,16 @@ const LIMIT: &str = "Choose fewer files or a smaller folder.";
 const FULL: &str = "Free up space on the receiving machine and try again.";
 
 fn secret(part: &str) -> bool {
-    let name = part.to_lowercase();
+    let lower = part.to_lowercase();
+    let name = ["-wal", "-shm", "-journal"]
+        .into_iter()
+        .find_map(|suffix| lower.strip_suffix(suffix))
+        .unwrap_or(&lower);
     name.starts_with('.')
         || name.starts_with("id_")
         || name.starts_with("fleetfrog-") && name.ends_with(".json")
         || matches!(
-            name.as_str(),
+            name,
             "agent.json"
                 | "client.json"
                 | "transfers.json"
@@ -82,7 +90,6 @@ fn secret(part: &str) -> bool {
             "keytab",
             "pkcs8",
             "pkcs12",
-            "key",
             "p8",
             "p12",
             "pfx",
@@ -108,9 +115,30 @@ fn secret(part: &str) -> bool {
         || name.contains("service-account")
 }
 
-pub fn protected(path: &str) -> bool {
-    path.len()>4096 || path.split('/').count()>64 || path.split('/').any(|part|
-        part.is_empty() || part.contains(['\\',':']) || part.chars().any(|c|c.is_control() || matches!(c,'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{206f}'|'\u{feff}')) || secret(part))
+fn key_file(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("key"))
+}
+
+pub fn protected_directory(path: &str) -> bool {
+    key_file(path) || protected(path)
+}
+
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{206f}'|'\u{feff}')
+}
+
+fn protected(path: &str) -> bool {
+    let unsafe_character = |c: char| invisible(c) || matches!(c, '\\' | ':');
+    path.len() > 4096
+        || path.split('/').count() > 64
+        || path
+            .rsplit_once('/')
+            .is_some_and(|(parents, _)| parents.split('/').any(key_file))
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part.chars().any(unsafe_character) || secret(part))
 }
 
 const DIR: OFlags = OFlags::DIRECTORY
@@ -170,6 +198,10 @@ fn stamp(m: &Metadata) -> io::Result<Stamp> {
     if !m.is_file() || m.nlink() != 1 {
         return Err(io::Error::other(UNSAFE));
     }
+    snapshot(m)
+}
+
+fn snapshot(m: &Metadata) -> io::Result<Stamp> {
     Ok(Stamp {
         dev: m.dev(),
         ino: m.ino(),
@@ -194,9 +226,25 @@ fn open(parent: &File, name: &str) -> io::Result<File> {
     Ok(file)
 }
 
-fn check_header(file: &File) -> Result<(), String> {
+fn zip(file: &File) -> Result<bool, rawzip::Error> {
+    let mut buffer = vec![0; rawzip::RECOMMENDED_BUFFER_SIZE];
+    let archive = rawzip::ZipArchive::from_file(file.try_clone()?, &mut buffer)?;
+    if archive.end_offset() != file.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut entries = archive.entries(&mut buffer);
+    let mut count = 0;
+    while let Some(entry) = entries.next_entry()? {
+        archive.get_entry(entry.wayfinder())?;
+        count += 1;
+    }
+    Ok(count > 0 && count == archive.entries_hint())
+}
+
+fn private_content(name: &str, file: &File) -> io::Result<Option<&'static str>> {
     let mut buffer = [0; 8192];
-    let len = file.read_at(&mut buffer, 0).map_err(|_| UNSAFE)?;
+    let len = file.metadata()?.len().min(buffer.len() as u64) as usize;
+    file.read_exact_at(&mut buffer[..len], 0)?;
     let data = String::from_utf8_lossy(&buffer[..len]);
     for marker in [
         "PRIVATE KEY-----",
@@ -213,13 +261,29 @@ fn check_header(file: &File) -> Result<(), String> {
         "\"agentUrl\"",
     ] {
         if data.contains(marker) {
-            return Err(UNSAFE.into());
+            return Ok(Some("looks like a key or sign-in file"));
         }
     }
-    Ok(())
+    if key_file(name) {
+        let valid = if buffer.starts_with(b"PK\x03\x04") {
+            match zip(file) {
+                Ok(valid) => valid,
+                Err(error) => match error.into_kind() {
+                    rawzip::ErrorKind::IO(e) => return Err(e),
+                    _ => false,
+                },
+            }
+        } else {
+            false
+        };
+        if !valid {
+            return Ok(Some("not a ZIP presentation"));
+        }
+    }
+    Ok(None)
 }
 
-fn entries(dir: &File, strict: bool) -> Result<Vec<Entry>, String> {
+fn entries(dir: &File) -> Result<Vec<Entry>, String> {
     let mut entries = Vec::new();
     let mut bytes = 0;
     for entry in Dir::read_from(dir).map_err(|_| UNSAFE)? {
@@ -234,12 +298,17 @@ fn entries(dir: &File, strict: bool) -> Result<Vec<Entry>, String> {
             open(dir, name).ok()
         };
         let Some(child) = child else {
-            if strict {
-                return Err(UNSAFE.into());
-            }
             continue;
         };
         let m = child.metadata().map_err(|_| UNSAFE)?;
+        if key_file(name)
+            && (m.is_dir()
+                || private_content(name, &child)
+                    .map_err(|_| unreadable(name))?
+                    .is_some())
+        {
+            continue;
+        }
         bytes += name.len();
         if entries.len() >= 20000 || bytes > 2 * 1024 * 1024 {
             return Err(LIMIT.into());
@@ -281,7 +350,7 @@ impl Folder {
     }
 
     pub fn list(&self, send: bool) -> Result<Vec<Entry>, String> {
-        let mut rows = entries(&self.dir, false)?;
+        let mut rows = entries(&self.dir)?;
         if !send {
             rows.retain(|e| e.size.is_none())
         }
@@ -306,6 +375,8 @@ pub struct Plan {
     pub manifest: Manifest,
     folder: Folder,
     stamps: Vec<Option<Stamp>>,
+    directories: Vec<(String, Stamp)>,
+    pub omitted: Omissions,
 }
 
 impl Plan {
@@ -318,33 +389,33 @@ impl Plan {
         let source = folder.path();
         let mut files = Vec::new();
         let mut stamps = Vec::new();
-        let mut todo = names;
-        let mut bytes = todo.iter().map(String::len).sum::<usize>();
+        let first = names.first().ok_or("Select files to send.")?.clone();
+        let mut todo: Vec<_> = names.into_iter().map(|path| (path, true)).collect();
+        let mut directories = Vec::new();
+        let mut omitted = Omissions::default();
+        let mut bytes = todo.iter().map(|(path, _)| path.len()).sum::<usize>();
         let mut total = 0u64;
         let mut seen = std::collections::HashSet::new();
-        while let Some(path) = todo.pop() {
+        while let Some((path, direct)) = todo.pop() {
             if bytes > 2 * 1024 * 1024 || seen.len() + todo.len() >= 20000 {
                 return Err(LIMIT.into());
             }
             if !seen.insert(path.clone()) {
                 return Err("Select each file once.".into());
             }
-            let file = folder.file(&path).map_err(|_| UNSAFE)?;
-            let m = file.metadata().map_err(|_| UNSAFE)?;
+            let (file, m) = match inspect(&folder, &path).map_err(|_| unreadable(&path))? {
+                Selection::Excluded(reason) => {
+                    omitted.record(&path, reason, direct)?;
+                    continue;
+                }
+                Selection::Included(file, m) => (file, m),
+            };
             if m.is_dir() {
-                let children = entries(&file, true)?;
-                if children.len() + todo.len() + seen.len() > 20000 {
-                    return Err(LIMIT.into());
-                }
-                for entry in children.into_iter().rev() {
-                    bytes += path.len() + 1 + entry.name.len();
-                    if bytes > 2 * 1024 * 1024 {
-                        return Err(LIMIT.into());
-                    }
-                    todo.push(format!("{path}/{}", entry.name));
-                }
+                let children =
+                    selection::children(&file, &path, &mut bytes, 20000 - todo.len() - seen.len())?;
+                directories.push((path, snapshot(&m).map_err(|_| CHANGED)?));
+                todo.extend(children.into_iter().rev().map(|p| (p, false)));
             } else {
-                check_header(&file)?;
                 total = total
                     .checked_add(m.len())
                     .filter(|v| *v < 1 << 53)
@@ -366,7 +437,7 @@ impl Plan {
             }
         }
         if files.is_empty() {
-            return Err("Choose at least one file or a folder containing files.".into());
+            return Err(omitted.nothing(&first));
         }
         Ok(Self {
             manifest: Manifest {
@@ -377,6 +448,8 @@ impl Plan {
             },
             folder,
             stamps,
+            directories,
+            omitted,
         })
     }
 
@@ -393,8 +466,19 @@ impl Plan {
                 .ok_or(LIMIT)?;
             let existing = match folder.file(&item.path) {
                 Ok(file) => {
-                    check_header(&file)?;
-                    Some(stamp(&file.metadata().map_err(|_| UNSAFE)?).map_err(|_| UNSAFE)?)
+                    let metadata = file.metadata().map_err(|_| unreadable(&item.path))?;
+                    if metadata.is_dir() {
+                        return Err(format!(
+                            "The destination already has a folder called {}. Choose another folder.",
+                            item.path
+                        ));
+                    }
+                    if let Some(reason) =
+                        private_content(&item.path, &file).map_err(|_| unreadable(&item.path))?
+                    {
+                        return Err(format!("Can't replace {} ({reason}).", item.path));
+                    }
+                    Some(stamp(&metadata).map_err(|_| UNSAFE)?)
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(_) => return Err(UNSAFE.into()),
@@ -405,8 +489,11 @@ impl Plan {
             manifest,
             folder,
             stamps,
+            directories: Vec::new(),
+            omitted: Omissions::default(),
         };
         plan.space(0)?;
+        publication::check(&plan.folder.dir, &plan.stamps)?;
         Ok(plan)
     }
 
@@ -444,11 +531,20 @@ impl Plan {
                 .is_ok_and(|dir| same_file(&self.folder.dir, &dir))
     }
 
+    pub fn check_directories(&self) -> Result<(), String> {
+        selection::check_directories(&self.folder, &self.directories)
+    }
+
     pub fn source(&self, i: usize) -> Result<File, String> {
         let file = self
             .folder
             .file(&self.manifest.files[i].path)
-            .map_err(|_| CHANGED)?;
+            .map_err(|_| {
+                format!(
+                    "Couldn't read {}. Review the files again.",
+                    self.manifest.files[i].path
+                )
+            })?;
         self.verify(i, &file)?;
         Ok(file)
     }
@@ -553,6 +649,12 @@ impl Draft<'_> {
         {
             return Err(CHANGED.into());
         }
+        if key_file(self.name)
+            && let Some(reason) =
+                private_content(self.name, &draft).map_err(|_| unreadable(self.name))?
+        {
+            return Err(format!("Can't receive {} ({reason}).", self.name));
+        }
         let flags = if let Some(previous) = self.previous {
             let current = open(&self.parent, self.name)
                 .and_then(|f| f.metadata())
@@ -572,7 +674,7 @@ impl Draft<'_> {
             self.name,
             flags,
         )
-        .map_err(|_| CHANGED)?;
+        .map_err(|err| publication::message(err, flags))?;
         if let Some(previous) = self.previous {
             let old = open(&self.parent, &self.temp).and_then(|f| f.metadata());
             if !old.is_ok_and(|m| {
@@ -663,7 +765,7 @@ mod tests {
     }
 
     #[test]
-    fn private_files_and_links_are_refused_inside_a_tree_too() {
+    fn private_files_and_links_are_reported_but_never_included() {
         let home = Sandbox::new();
         fs::create_dir(home.path("bundle")).unwrap();
         fs::write(home.path("bundle/build"), "ok").unwrap();
@@ -682,6 +784,10 @@ mod tests {
             "transfers.json",
             "credentials.json",
             "cookies.sqlite",
+            "cookies.sqlite-wal",
+            "Cookies-shm",
+            "Login Data-journal",
+            "key4.db-wal",
             "Login Data",
             "keychain-db.keychain-db",
             "bundle/../build",
@@ -693,12 +799,109 @@ mod tests {
             "-----BEGIN OPENSSH PRIVATE KEY-----",
         )
         .unwrap();
-        assert!(offer(&home, "bundle").is_err());
-        fs::write(home.path("bundle/unnamed"), "ok").unwrap();
+        let error = offer(&home, "bundle/unnamed").err().unwrap();
+        assert!(error.contains("bundle/unnamed") && error.contains("key"));
+        fs::write(home.path("bundle/.gitignore"), "hidden").unwrap();
+        fs::write(home.path("bundle/credentials.json"), "secret").unwrap();
+        fs::write(home.path("bundle/cookies.sqlite-wal"), "dummy").unwrap();
         symlink(home.path("bundle/build"), home.path("bundle/link")).unwrap();
-        assert!(offer(&home, "bundle").is_err());
+        let plan = offer(&home, "bundle").unwrap();
+        assert_eq!(plan.manifest.files.len(), 1);
+        assert_eq!(plan.manifest.files[0].path, "bundle/build");
+        let omitted = serde_json::to_value(plan.omitted.clone()).unwrap();
+        assert_eq!(omitted["count"], 5);
+        assert_eq!(omitted["items"][0]["path"], "bundle/.gitignore");
+        assert_eq!(omitted["items"][3]["reason"], "link");
+        for name in [
+            "bundle/.gitignore",
+            "bundle/credentials.json",
+            "bundle/link",
+        ] {
+            assert!(offer(&home, name).err().unwrap().contains(name));
+        }
+        plan.check_directories().unwrap();
+        fs::write(home.path("bundle/added"), "new").unwrap();
+        assert!(plan.check_directories().is_err());
         fs::hard_link(home.path("bundle/build"), home.path("hard")).unwrap();
         assert!(offer(&home, "hard").is_err());
+    }
+
+    #[test]
+    fn all_excluded_and_unreadable_files_are_named_and_exclusions_are_bounded() {
+        let home = Sandbox::new();
+        fs::create_dir(home.path("build")).unwrap();
+        for i in 0..120 {
+            fs::write(home.path(&format!("build/.private{i}")), "hidden").unwrap();
+        }
+        let error = offer(&home, "build").err().unwrap();
+        assert!(error.contains("build/.private0") && error.contains("hidden"));
+        fs::write(home.path("build/tool"), "run").unwrap();
+        let plan = offer(&home, "build").unwrap();
+        let omitted = serde_json::to_value(plan.omitted).unwrap();
+        assert_eq!(omitted["count"], 120);
+        assert_eq!(omitted["items"].as_array().unwrap().len(), 100);
+        assert!(
+            offer(&home, "missing")
+                .err()
+                .unwrap()
+                .contains("Couldn't read missing")
+        );
+        fs::set_permissions(home.path("build/tool"), Permissions::from_mode(0o000)).unwrap();
+        if File::open(home.path("build/tool")).is_err() {
+            assert!(
+                offer(&home, "build")
+                    .err()
+                    .unwrap()
+                    .contains("Couldn't read build/tool")
+            );
+        }
+    }
+
+    #[test]
+    fn only_zip_presentations_can_use_the_key_extension_on_either_side() {
+        let home = Sandbox::new();
+        let out = Sandbox::new();
+        let mut data = Vec::new();
+        let mut archive = rawzip::ZipArchiveWriter::new(&mut data);
+        let (mut entry, config) = archive.new_file("Index/Document.iwa").start().unwrap();
+        let mut writer = config.wrap(&mut entry);
+        writer.write_all(b"test document").unwrap();
+        let (_, descriptor) = writer.finish().unwrap();
+        entry.finish(descriptor).unwrap();
+        archive.finish().unwrap();
+        let name = "Slides.KEY";
+        for invalid in [
+            b"private".as_slice(),
+            b"PK\x03\x04not an archive",
+            b"-----BEGIN PRIVATE KEY-----",
+        ] {
+            fs::write(home.path(name), invalid).unwrap();
+            assert!(offer(&home, name).err().unwrap().contains(name));
+        }
+        fs::write(home.path(name), &data).unwrap();
+        let source = offer(&home, name).unwrap();
+        let clash = Sandbox::new();
+        fs::create_dir(clash.path(name)).unwrap();
+        assert!(
+            Plan::check(folder(&clash), source.manifest.clone())
+                .err()
+                .unwrap()
+                .contains("folder called Slides.KEY")
+        );
+        let receive = || Plan::check(folder(&out), source.manifest.clone());
+        let write = |data: &[u8]| {
+            let plan = receive().unwrap();
+            let mut draft = plan.draft(0).unwrap();
+            draft.file.write_all(data).unwrap();
+            draft.commit()
+        };
+        assert!(write(&vec![0; data.len()]).is_err());
+        assert!(!fs::exists(out.path(name)).unwrap());
+        write(&data).unwrap();
+        write(&data).unwrap();
+        assert_eq!(fs::read(out.path(name)).unwrap(), data);
+        fs::write(out.path(name), "secret").unwrap();
+        assert!(receive().err().unwrap().contains("Can't replace"));
     }
 
     #[test]

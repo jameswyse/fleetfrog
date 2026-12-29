@@ -300,6 +300,7 @@ const make = Effect.gen(function* () {
         destination: check.folder,
         files,
         total,
+        ...(offer.omitted && { omitted: offer.omitted }),
         client,
       };
 

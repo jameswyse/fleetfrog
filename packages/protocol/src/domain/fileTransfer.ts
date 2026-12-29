@@ -21,6 +21,18 @@ const Manifest = Schema.Struct({
   files: Schema.Array(File).check(Schema.isMinLength(1), Schema.isMaxLength(20000)),
 });
 
+const omitted = Schema.optionalKey(
+  Schema.Struct({
+    count: Count,
+    items: Schema.Array(
+      Schema.Struct({
+        path: Path,
+        reason: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
+      }),
+    ).check(Schema.isMaxLength(100)),
+  }),
+);
+
 const List = { receive: Schema.Boolean, folder: Path };
 
 const Listed = {
@@ -53,7 +65,7 @@ export type TransferCommand = typeof TransferCommand.Type;
 
 export const TransferReply = Schema.TaggedUnion({
   Listed,
-  Offered: { manifest: Manifest },
+  Offered: { manifest: Manifest, omitted },
   Checked: {
     folder: Path,
     previous: Schema.Array(Schema.NullOr(Count)).check(Schema.isMaxLength(20000)),
@@ -80,6 +92,7 @@ export const FileReview = Schema.Struct({
   destination: Path,
   files: Schema.Array(Schema.Struct({ path: Path, size: Count, previous: Schema.NullOr(Count) })),
   total: Count,
+  omitted,
   client: Schema.NullOr(Schema.String),
 });
 export type FileReview = typeof FileReview.Type;

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{config, files::replace_private, paths, protocol::Tier};
 
-use super::folders::{directory, protected};
+use super::folders::{directory, protected_directory};
 use super::identity::{Identity, create_code};
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl Root {
             .ok_or(UNAVAILABLE)?;
         if path == "/"
             || Path::new(&home).starts_with(path)
-            || protected(inside.trim_start_matches('/'))
+            || protected_directory(inside.trim_start_matches('/'))
             || resolved.starts_with(&config)
             || config.starts_with(&resolved)
         {
@@ -123,7 +123,7 @@ impl Settings {
         let sub = path[root.path.len()..]
             .strip_prefix('/')
             .unwrap_or_default();
-        if !sub.is_empty() && protected(sub) {
+        if !sub.is_empty() && protected_directory(sub) {
             return Err("Choose a folder outside private files.".into());
         }
         Ok((root.clone(), sub.into()))

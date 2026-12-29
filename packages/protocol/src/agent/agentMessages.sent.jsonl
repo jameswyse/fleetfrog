@@ -257,3 +257,4 @@
 {"tag":"ReportTransfer","payload":{"requestId":"fixture","reply":{"_tag":"Complete"}}}
 {"tag":"ReportTransfer","payload":{"requestId":"fixture","reply":{"_tag":"Cancelled"}}}
 {"tag":"ReportTransfer","payload":{"requestId":"fixture","reply":{"_tag":"Failed","message":"fixture failure"}}}
+{"tag":"ReportTransfer","payload":{"requestId":"fixture","reply":{"_tag":"Offered","manifest":{"id":"00000000-0000-4000-8000-000000000001","source":"/fixture/repo","destination":"/inbox","files":[{"path":"tool","size":16,"modified":"123","executable":true}]},"omitted":{"count":1,"items":[{"path":"bundle/.env","reason":"hidden"}]}}}}

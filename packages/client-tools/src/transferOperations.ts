@@ -48,7 +48,7 @@ export const transferOperations = [
     "files-review",
     "read",
     [],
-    "Check files, sizes and replacements before sending. Use the returned id with files-confirm. " +
+    "Check files, sizes, replacements and omitted items before sending. Use the returned id with files-confirm. " +
       help,
     selection,
     (client, input) => client("TransferFiles", review(input)).pipe(requestResult),
@@ -68,7 +68,7 @@ export const transferOperations = [
     "files-send",
     "destructive",
     [],
-    "Send files to another machine. If any file would be replaced, give the owner the approval link. Use files-status or files-cancel with the returned id. " +
+    "Send files to another machine. Report omitted items. If any file would be replaced, give the owner the approval link. Use files-status or files-cancel with the returned id. " +
       help,
     selection,
     (client, input) =>
@@ -83,7 +83,7 @@ export const transferOperations = [
           request: { _tag: "Send", id: plan.id, replace: false },
         }).pipe(requestResult);
 
-        return { ...result, files: plan.files };
+        return { ...result, files: plan.files, ...(plan.omitted && { omitted: plan.omitted }) };
       }),
   ),
   operation(

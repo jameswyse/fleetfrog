@@ -88,7 +88,7 @@ fleetfrog files status <id>
 fleetfrog files cancel <id>
 ```
 
-Use the ID returned by the previous command. If files would be replaced, open the approval link in FleetFrog. A client can't approve replacements.
+Use the ID returned by the previous command. Check **Left out** for excluded paths and reasons. If files would be replaced, open the approval link in FleetFrog. A client can't approve replacements.
 
 ## Make changes
 

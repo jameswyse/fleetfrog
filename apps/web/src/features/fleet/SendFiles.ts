@@ -191,7 +191,7 @@ export const SendFiles = Html.component({
       const step = h.h2.ref(heading).attr("tabindex", "-1").class(title);
 
       if (result?._tag === "Review") {
-        const { files, id, total, client } = result;
+        const { files, id, total, client, omitted } = result;
         const replacements = files.filter((file) => file.previous !== null);
         const replacing = replacements.length;
 
@@ -239,6 +239,28 @@ export const SendFiles = Html.component({
                   tone: "quiet",
                   onPress: Message.More({ limit: Math.max(limit + 100, replacing) }),
                 }).children(limit < replacing ? "Show all replacements to continue" : "Show more"),
+            ),
+          omitted &&
+            h.div.class("space-y-1 text-sm").children(
+              h.p
+                .class("font-semibold text-changes")
+                .children(
+                  "Left out " + omitted.count.toLocaleString("en-AU"),
+                  omitted.count > omitted.items.length &&
+                    " (first " + String(omitted.items.length) + " shown)",
+                ),
+              h.ul.class("max-h-36 overflow-y-auto").children(
+                omitted.items.map(({ path, reason }) =>
+                  h.li
+                    .key(path)
+                    .class("wrap-anywhere")
+                    .children(
+                      path,
+                      " ",
+                      h.span.class("text-ink-muted").children("(" + reason + ")"),
+                    ),
+                ),
+              ),
             ),
           replacing > 0 &&
             h.p

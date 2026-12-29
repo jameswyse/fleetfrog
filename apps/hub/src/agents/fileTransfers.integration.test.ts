@@ -142,6 +142,22 @@ test(
         );
       }
 
+      const folder = yield* client("TransferFiles", {
+        request: { ...selection.request, names: ["Previous builds"] },
+      });
+
+      assert(folder._tag === "Review");
+      assert.deepEqual(folder.omitted, {
+        count: 2,
+        items: [
+          { path: "Previous builds/.DS_Store", reason: "hidden" },
+          { path: "Previous builds/Latest", reason: "link" },
+        ],
+      });
+      assert.deepEqual(
+        folder.files.map((f) => f.path),
+        ["Previous builds/Lilypad 1.0.zip"],
+      );
       const plan = yield* client("TransferFiles", selection);
       assert(plan._tag === "Review");
       assert.equal(plan.client, "Build runner");
