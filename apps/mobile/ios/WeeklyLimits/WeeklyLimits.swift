@@ -28,7 +28,48 @@ struct WeeklyView: View {
     let reading: Reading
     @Environment(\.colorScheme) private var scheme
 
+    @Environment(\.widgetFamily) private var family
+
     var body: some View {
+        Group {
+            if family == .systemMedium { medium } else { compact }
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .containerBackground(.background, for: .widget)
+        .widgetURL(WeeklySnapshot.link)
+    }
+
+    private var compact: some View {
+        let lock = family == .accessoryRectangular
+        return VStack(alignment: .leading, spacing: lock ? 1 : 6) {
+            Text("Weekly limits").font(lock ? .caption.bold() : .headline)
+            if reading.plans.isEmpty { Text("Open Usage to update").font(.caption) }
+            ForEach(reading.plans.prefix(lock ? 1 : 2)) { plan in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(plan.name)
+                        Spacer(minLength: 4)
+                        if let reset = plan.resetsAt, reset <= reading.date {
+                            Text("Refresh")
+                        } else {
+                            Text(plan.left / 100, format: .percent.precision(.fractionLength(0...1)))
+                                .bold().layoutPriority(1).accessibilityLabel("\(plan.left.formatted())% left")
+                        }
+                    }
+                    if !lock, (plan.resetsAt ?? .distantFuture) > reading.date {
+                        ProgressView(value: plan.left, total: 100)
+                            .tint(plan.left <= 10 ? .orange : .teal).accessibilityHidden(true)
+                    }
+                }.font(.subheadline).accessibilityElement(children: .combine).privacySensitive()
+            }
+            if let at = reading.plans.prefix(lock ? 1 : 2).map(\.readAt).min() {
+                Text("As of \(at.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var medium: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Weekly limits").font(.headline)
@@ -56,9 +97,7 @@ struct WeeklyView: View {
                     }
                 }.font(.subheadline).accessibilityElement(children: .combine).privacySensitive()
             }
-        }.lineLimit(1).minimumScaleFactor(0.8)
-            .containerBackground(.background, for: .widget)
-            .widgetURL(WeeklySnapshot.link)
+        }
     }
 }
 
@@ -70,6 +109,6 @@ struct WeeklyLimits: Widget {
         }
         .configurationDisplayName("Weekly limits")
         .description("See how much is left for up to three plans. Open Usage to refresh.")
-        .supportedFamilies([.systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
     }
 }

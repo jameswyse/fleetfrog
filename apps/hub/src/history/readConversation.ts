@@ -372,13 +372,18 @@ export const readOutline = Effect.fnUntraced(function* (
   };
 });
 
-export const readConversation = Effect.fnUntraced(function* (
+export const readConversationPage = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session, from }: HistoryRead["Conversation"],
+  extendedPrompts = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { owner } = reader;
-  yield* openSession(reader, session);
+  const header = yield* openSession(reader, session);
+
+  const body = extendedPrompts
+    ? sql`case when e.kind='user' then ${promptBody(sql, windowSize)} else left(e.body,${windowSize}::integer) end`
+    : sql`left(e.body,${windowSize}::integer)`;
 
   const compactions = (yield* readCompactions(owner, [session])).get(session);
   const compacted = [...(compactions?.keys() ?? [])];
@@ -390,7 +395,7 @@ export const readConversation = Effect.fnUntraced(function* (
         e.details::json->>'at' as at,
         e.details::json->>'model' as model,e.details::json->>'name' as name,
         e.details::json->>'call' as call,
-        case when e.kind in ('user','assistant') then left(e.body,${windowSize}::integer) end as text,
+        case when e.kind in ('user','assistant') then ${body} end as text,
         case when e.kind in ('user','assistant') then length(e.body) end as length,
         case when e.kind='call' then ${callSummary(sql)} end as summary,
         e.body is not null as "hasSummary"
@@ -451,7 +456,14 @@ export const readConversation = Effect.fnUntraced(function* (
     }
   });
 
-  return { entries, next: rows.at(-1)?.next ?? null };
+  return { header, page: { entries, next: rows.at(-1)?.next ?? null } };
+});
+
+export const readConversation = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: HistoryRead["Conversation"],
+) {
+  return (yield* readConversationPage(reader, input)).page;
 });
 
 export const readEvent = Effect.fnUntraced(function* (

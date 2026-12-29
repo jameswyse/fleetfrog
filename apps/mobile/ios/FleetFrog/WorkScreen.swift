@@ -6,11 +6,16 @@ struct WorkScreen: View {
     let reconnect: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var page: WorkPage?
     @State private var selection: String?
     @State private var problem: String?
     @State private var number = 0
+    @State private var search = ""
     @State private var generation = 0
+    @State private var recentSessions: [Recent.Session] = []
+
+    private func matches(_ value: String) -> Bool { search.isEmpty || value.localizedCaseInsensitiveContains(search) }
     @State private var cost = false
     @State private var day: String?
 
@@ -26,24 +31,33 @@ struct WorkScreen: View {
                     }
                 }
                 if let page {
-                    rows(page).listRowBackground(Color.pond(0xffffff, 0x1d211e))
+                    rows(page)
                 } else if problem == nil {
                     ProgressView()
                 }
             }
+            .modifier(WorkSearch(query: $search, enabled: work != .usage))
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
             .contentMargins(.top, 0, for: .scrollContent)
             .listSectionSpacing(16)
             .navigationTitle(work.title)
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbarTitleDisplayMode(width == .regular ? .inline : .inlineLarge)
+            .toolbar(removing: .sidebarToggle)
+            .navigationLinkIndicatorVisibility(width == .regular ? .hidden : .automatic)
             .refreshable { await load() }
+            .navigationSplitViewColumnWidth(360)
         } detail: {
             if let page {
-                detail(page)
+                NavigationStack {
+                    detail(page).frame(maxWidth: 800).frame(maxWidth: .infinity).background(Color.shore)
+                }.id(selection ?? page.firstID)
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: width) { _, size in
+            if size == .regular && selection == nil { selection = page?.firstID }
+        }
         .task(id: number) { await load() }
         .task(id: phase) {
             while phase == .active && work == .usage && !Task.isCancelled {
@@ -74,9 +88,10 @@ struct WorkScreen: View {
                     return WeeklySnapshot.Plan(
                         name: planName(plan, usage), left: left, resetsAt: instant(week.resetsAt), readAt: at)
                 }
-                WeeklySnapshot.save(Array(plans.prefix(3)))
+                WeeklySnapshot.save(Array(plans.sorted { $0.left < $1.left }.prefix(3)))
             }
             if let selection, !result.contains(selection) { self.selection = nil }
+            if width == .regular && selection == nil { selection = result.firstID }
             page = result
             problem = nil
         } catch {
@@ -85,18 +100,25 @@ struct WorkScreen: View {
             problem = error.localizedDescription
             if (error as? HubError) == .expired {
                 page = nil
+                recentSessions = []
                 selection = nil
             }
         }
+    }
+
+    private func row<Label: View>(_ id: String, @ViewBuilder label: () -> Label) -> some View {
+        NavigationLink(value: id) { label() }
+            .hoverEffect(.highlight)
+            .listRowBackground(SelectionBackground(selected: width == .regular && (selection ?? page?.firstID) == id))
     }
 
     @ViewBuilder private func rows(_ page: WorkPage) -> some View {
         switch page {
         case .usage(let usage):
             Section("Last 7 days") {
-                WeeklyChart(usage: usage, cost: $cost, selected: $day)
+                WeeklyChart(usage: usage, cost: $cost, selected: $day).listRowBackground(Color.card)
                 ForEach(usage.ordered(cost)) { agent in
-                    NavigationLink(value: agent.id) {
+                    row(agent.id) {
                         AgentRow(usage: usage, agent: agent, cost: cost, selected: day)
                     }
                 }
@@ -107,7 +129,7 @@ struct WorkScreen: View {
             if !usage.plans.isEmpty {
                 Section("Weekly limits") {
                     ForEach(usage.plans) { plan in
-                        NavigationLink(value: plan.id) {
+                        row(plan.id) {
                             HStack(spacing: 14) {
                                 AgentMark(tool: plan.tool)
                                 LimitRow(title: planName(plan, usage), window: plan.week, tool: plan.tool)
@@ -118,40 +140,82 @@ struct WorkScreen: View {
             }
         case .sessions(let recent):
             if recent.sessions.isEmpty { Text("No recent sessions") }
-            ForEach(recent.sessions) { session in
-                NavigationLink(value: session.id) {
-                    AgentMark(tool: session.tool)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(session.name).lineLimit(2)
-                        let time = instant(session.activeAt)?.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
-                        Text([agentName(session.tool), session.machine, time].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(Color.pond(0x515d56, 0xb0bdb5))
+            ForEach(recent.sessions.filter { matches($0.name + " " + $0.machine + " " + agentName($0.tool)) }) { session in
+                row(session.id) {
+                    HStack(spacing: 12) {
+                        AgentMark(tool: session.tool)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(session.name).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                            HStack(alignment: .firstTextBaseline) {
+                                if typeSize.isAccessibilitySize {
+                                    VStack(alignment: .leading) {
+                                        Text(agentName(session.tool))
+                                        Text(session.machine)
+                                    }
+                                } else {
+                                    Text(agentName(session.tool) + " · " + session.machine)
+                                }
+                                Spacer(minLength: 4)
+                                if let time = instant(session.activeAt) {
+                                    Text(time.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))).fixedSize()
+                                }
+                            }.font(.caption).foregroundStyle(Color.pond(0x515d56, 0xb0bdb5))
+                        }
                     }
                 }
             }
         case .projects(let work):
             if work.projects.isEmpty { Text("No projects") }
-            ForEach(work.projects) { project in
-                NavigationLink(value: project.id) {
-                    LabeledContent {
-                        if project.problems > 0 {
-                            Text(project.problems.formatted()).accessibilityLabel(
-                                project.problems == 1 ? "1 open problem" : "\(project.problems) open problems")
+            let ids = (work.groups ?? []).map { Optional($0.id) } + [nil]
+            ForEach(ids, id: \.self) { id in
+                let group = work.groups?.first { $0.id == id }
+                let rows = work.projects.filter {
+                    ($0.groupId == id || (id == nil && !ids.contains($0.groupId))) && matches($0.name)
+                }
+                if !rows.isEmpty {
+                    Section {
+                        ForEach(rows) { project in
+                            row(project.id) {
+                                HStack(spacing: 12) {
+                                    ProjectGlyph(icon: project.icon, color: .group(group?.color))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(project.name)
+                                        if project.problems > 0 {
+                                            Text(project.problems == 1 ? "1 open problem" : "\(project.problems) open problems")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } label: {
-                        Label(project.name, systemImage: "folder")
+                    } header: {
+                        Text(group?.name ?? "Other").foregroundStyle(Color.group(group?.color))
                     }
                 }
             }
         case .pulls(let pulls):
             if pulls.rows.isEmpty { Text(pulls.partial ? "No pull requests to show" : "No open pull requests") }
-            ForEach(pulls.rows) { pull in
-                NavigationLink(value: pull.id) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(pull.title).lineLimit(2)
-                        Text(pull.id).font(.subheadline).foregroundStyle(.secondary)
-                        if pull.state != "Open" {
-                            Text(pull.state).font(.caption).foregroundStyle(.primary)
+            ForEach(["review", "opened", "other"], id: \.self) { group in
+                let rows = pulls.rows.filter {
+                    ($0.section == group || (group == "other" && !["review", "opened"].contains($0.section))) &&
+                        matches([$0.title, $0.id, $0.branch, $0.author ?? ""].joined(separator: " "))
+                }
+                if !rows.isEmpty {
+                    Section(group == "review" ? "Your review" : group == "opened" ? "Opened by you" : "Other pull requests") {
+                        ForEach(rows) { pull in
+                            row(pull.id) {
+                                HStack(spacing: 12) {
+                                    ProjectGlyph(icon: "git-pull-request", color: pull.color)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(pull.title).lineLimit(2)
+                                        Text(pull.id).font(.caption).foregroundStyle(.secondary)
+                                        ViewThatFits(in: .horizontal) {
+                                            HStack(spacing: 10) { pull.summary }.fixedSize()
+                                            VStack(alignment: .leading, spacing: 4) { pull.summary }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -188,9 +252,17 @@ struct WorkScreen: View {
                     Section("Last 7 days") {
                         WeeklyChart(usage: usage, agent: agent, cost: $cost, selected: $day)
                         LabeledContent("Sessions", value: agent.sessions.formatted())
-                        LabeledContent("Tokens", value: agent.tokens.formatted())
+                    }.listRowBackground(Color.card)
+                    AgentSessions(hub: hub, recent: Array(recentSessions.filter { $0.tool == agent.tool }.prefix(6)))
+                }.scrollContentBackground(.hidden).background(Color.shore)
+                    .navigationTitle(agentName(agent.tool ?? "Other")).navigationBarTitleDisplayMode(.inline).id(agent.id)
+                    .task(id: agent.id) {
+                        let tool = agent.tool?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+                        let path = "/sessions" + (tool.map { "?tool=" + $0 } ?? "")
+                        if let data = try? await hub.read(path, as: Recent.self), !Task.isCancelled {
+                            recentSessions = data.sessions
+                        }
                     }
-                }.navigationTitle(agentName(agent.tool ?? "Other")).id(agent.id)
             } else if let plan = selected(usage.plans) {
                 List {
                     Section {
@@ -214,17 +286,42 @@ struct WorkScreen: View {
             }
         case .pulls(let pulls):
             if let pull = selected(pulls.rows) {
-                List {
-                    Text(pull.title).font(.headline)
-                    LabeledContent("Status", value: pull.state)
-                    if let author = pull.author { LabeledContent("Author", value: author) }
-                    LabeledContent("Branch", value: pull.branch)
-                    if let checks = pull.checks {
-                        LabeledContent("Checks", value: checks.lowercased().capitalized)
+                PullDetail(hub: hub, pull: pull).id(pull.id)
+            }
+        }
+    }
+}
+
+private struct WorkSearch: ViewModifier {
+    @Binding var query: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled { content.searchable(text: $query) } else { content }
+    }
+}
+
+private struct AgentSessions: View {
+    let hub: Hub
+    let recent: [Recent.Session]
+
+    var body: some View {
+        Group {
+            if !recent.isEmpty {
+                Section("Recent sessions") {
+                    ForEach(recent) { item in
+                        NavigationLink {
+                            SessionScreen(hub: hub, session: item)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.name).lineLimit(2)
+                                let time = instant(item.activeAt)?.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
+                                Text([item.machine, time].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
-                    if pull.stale { Text("Reading out of date").foregroundStyle(.secondary) }
-                    if let link = pull.link { Link("Open on GitHub", destination: link) }
-                }.navigationTitle(pull.id).navigationBarTitleDisplayMode(.inline)
+                }.listRowBackground(Color.card)
             }
         }
     }

@@ -33,7 +33,7 @@ struct SessionScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(session.name).font(.title2.bold()).onScrollVisibilityChange { scrolled = !$0 }
+                        if width == .compact { Text(session.name).font(.title2.bold()).onScrollVisibilityChange { scrolled = !$0 } }
                         HStack {
                             AgentMark(tool: session.tool)
                             Text(agentName(session.tool) + " · " + session.machine)
@@ -59,7 +59,7 @@ struct SessionScreen: View {
                                 }
                             } label: {
                                 Label(activity(steps), systemImage: "terminal")
-                            }.font(.subheadline).foregroundStyle(Color.pond(0x596662, 0xb9c5be)).disclosureGroupStyle(ToolStyle())
+                            }.font(.subheadline).foregroundStyle(Color.pond(0x596662, 0xb9c5be)).disclosureGroupStyle(DetailDisclosure(indent: 25))
                         }
                     }
                     if let problem { Text(problem) }
@@ -70,9 +70,9 @@ struct SessionScreen: View {
                     } else if turns.isEmpty {
                         Text("No messages")
                     }
-                    Color.clear.frame(height: 1).id("end")
+                    Color.clear.frame(height: 56).id("end")
 
-                }.frame(maxWidth: 680).padding(20)
+                }.frame(maxWidth: 650).padding(20).padding(.trailing, width == .regular ? 38 : 0).frame(maxWidth: .infinity)
             }
             .background(Color.shore)
             .onScrollPhaseChange { _, phase in moving = phase != .idle }
@@ -108,7 +108,7 @@ struct SessionScreen: View {
             }
         }
         .toolbar(width == .compact ? .hidden : .visible, for: .tabBar)
-        .navigationTitle(scrolled ? session.name : "")
+        .navigationTitle(scrolled || width == .regular ? session.name : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ShareLink(item: session.name) }
     }
@@ -140,8 +140,17 @@ struct SessionScreen: View {
     private func messageBody(_ message: Conversation.Message) -> some View {
         let user = message.speaker == "user"
         return VStack(alignment: .leading, spacing: 9) {
-            if user { Text("You").font(.subheadline.bold()).foregroundStyle(Color.reeds) }
-            MessageText(text: message.text)
+            if user {
+                let from = message.senderTool.map(agentName) ?? message.sender
+                Text(from.map { "From " + $0 } ?? "You").font(.subheadline.bold()).foregroundStyle(Color.reeds)
+            }
+            if let blocks = message.blocks, !blocks.isEmpty {
+                ForEach(blocks.indices, id: \.self) { index in
+                    RichBlock(block: blocks[index])
+                }
+            } else {
+                MessageText(text: message.text)
+            }
             if message.truncated { Text("Message shortened").font(.caption).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,7 +186,8 @@ struct SessionScreen: View {
     }
 }
 
-private struct ToolStyle: DisclosureGroupStyle {
+private struct DetailDisclosure: DisclosureGroupStyle {
+    let indent: CGFloat
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Button {
@@ -190,12 +200,12 @@ private struct ToolStyle: DisclosureGroupStyle {
                         .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
-            if configuration.isExpanded { configuration.content.padding(.leading, 25) }
+            if configuration.isExpanded { configuration.content.padding(.leading, indent) }
         }.clipped()
     }
 }
 
-private struct CodeText: View {
+struct CodeText: View {
     let bodyText: String
     @State private var more = false
     var body: some View {
@@ -244,6 +254,16 @@ private struct MessageText: View {
     }
 }
 
+private struct MarkdownDetail: View {
+    let text: String?
+    let blocks: [Conversation.Block]?
+    var body: some View {
+        if let blocks, !blocks.isEmpty {
+            ForEach(blocks.indices, id: \.self) { RichBlock(block: blocks[$0]) }
+        } else if let text { Text(text).textSelection(.enabled) }
+    }
+}
+
 struct ProjectScreen: View {
     let hub: Hub
     let project: Projects.Project
@@ -256,32 +276,76 @@ struct ProjectScreen: View {
                 Text(problem)
                 Button("Try again") { Task { await load() } }
             } else if let issues {
-                LabeledContent("Repos", value: project.repositories.formatted())
                 if issues.problems.isEmpty {
-                    Text("No open problems")
+                    Text("No open problems").listRowBackground(Color.card)
                 } else {
                     Section("Open problems") {
                         ForEach(issues.problems) { issue in
                             DisclosureGroup {
-                                if let body = issue.description { Text(body).textSelection(.enabled) }
-                                if let workaround = issue.workaround {
-                                    Text("Workaround").font(.headline)
-                                    Text(workaround).textSelection(.enabled)
-                                }
-                                Text(issue.reports == 1 ? "1 report" : "\(issue.reports) reports").foregroundStyle(
-                                    .secondary)
+                                VStack(alignment: .leading, spacing: 9) {
+                                    MarkdownDetail(text: issue.description, blocks: issue.descriptionBlocks)
+                                    if issue.workaround != nil {
+                                        Text("Workaround").font(.headline).padding(.top, 4)
+                                        MarkdownDetail(text: issue.workaround, blocks: issue.workaroundBlocks)
+                                    }
+                                }.padding(.vertical, 6)
                             } label: {
-                                Text(issue.title).foregroundStyle(.primary)
-                            }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(issue.title).foregroundStyle(.primary)
+                                    let count = issue.reports == 1 ? "1 report" : "\(issue.reports) reports"
+                                    let date = instant(issue.reportedAt).map { Calendar.current.isDateInYesterday($0) ? "Last seen yesterday" : "Last seen " + $0.formatted(.relative(presentation: .numeric)) }
+                                    Text([count, date].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.disclosureGroupStyle(DetailDisclosure(indent: 0))
                         }
                         if issues.more > 0 { Text("\(issues.more) more in the dashboard") }
+                    }.listRowBackground(Color.card)
+                }
+                if let records = issues.records, !records.isEmpty {
+                    Section("Records") {
+                        ForEach(records) { record in
+                            DisclosureGroup {
+                                MarkdownDetail(text: record.explanation ?? record.kind.capitalized, blocks: record.blocks)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    ProjectGlyph(icon: record.kind == "result" ? "circle-check" : record.kind == "decision" ? "pen-line" : "file-text",
+                                                 color: record.kind == "result" ? .group("green") : .reeds)
+                                        .frame(width: 28)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(record.title).foregroundStyle(.primary).accessibilityLabel(record.kind.capitalized + ", " + record.title)
+                                        if let at = instant(record.recordedAt) {
+                                            Text(at.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            }.disclosureGroupStyle(DetailDisclosure(indent: 0))
+                        }
+                    }.listRowBackground(Color.card)
+                }
+                if let links = issues.links, !links.isEmpty {
+                    Section("Links") {
+                        ForEach(links) { link in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(link.label)
+                                Text(link.detail).font(.subheadline).foregroundStyle(.secondary)
+                            }.textSelection(.enabled)
+                        }
                     }
                 }
             } else {
                 ProgressView()
             }
         }
-        .navigationTitle(project.name)
+        .scrollContentBackground(.hidden).background(Color.shore)
+        .navigationTitle(project.name).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    ProjectGlyph(icon: project.icon, color: .reeds)
+                    Text(project.name).font(.headline).lineLimit(1)
+                }
+            }
+        }
         .task { await load() }
         .refreshable { await load() }
     }

@@ -121,6 +121,20 @@ export const MobileSessionsV1 = Schema.Struct({
   ),
 });
 
+export const MobileBlock = Schema.Struct({
+  marker: Schema.optionalKey(Schema.String),
+  depth: Schema.optionalKey(Schema.Int),
+  kind: Schema.Literals(["heading", "paragraph", "quote", "table", "code", "rule"]),
+  rows: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
+  spans: Schema.Array(
+    Schema.Struct({
+      text: Schema.String,
+      style: Schema.optionalKey(Schema.String),
+      href: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+
 export const MobileConversationV1 = Schema.Struct({
   steps: Schema.Array(
     Schema.Struct({
@@ -134,6 +148,9 @@ export const MobileConversationV1 = Schema.Struct({
     Schema.Struct({
       ordinal: Schema.Int,
       speaker: Schema.String,
+      sender: Schema.optionalKey(Schema.String),
+      senderTool: Schema.optionalKey(Schema.String),
+      blocks: Schema.optionalKey(Schema.Array(MobileBlock)),
       text: Schema.String,
       truncated: Schema.Boolean,
     }),
@@ -161,7 +178,9 @@ export const MobileProblemsV1 = Schema.Struct({
       id: Schema.String,
       kind: Schema.String,
       title: Schema.String,
+      recordedAt: Schema.String,
       explanation: text,
+      blocks: Schema.optionalKey(Schema.Array(MobileBlock)),
     }),
   ),
   links: Schema.Array(
@@ -173,6 +192,9 @@ export const MobileProblemsV1 = Schema.Struct({
       title: Schema.String,
       description: text,
       workaround: text,
+      reportedAt: Schema.String,
+      descriptionBlocks: Schema.Array(MobileBlock),
+      workaroundBlocks: Schema.Array(MobileBlock),
       reports: Schema.Int,
     }),
   ),
@@ -188,6 +210,17 @@ export const MobilePullRequestsV1 = Schema.Struct({
       branch: Schema.String,
       author: text,
       checks: text,
+      status: Schema.String,
+      additions: number,
+      deletions: number,
+      updatedAt: text,
+      copies: Schema.Array(
+        Schema.Struct({
+          machine: Schema.String,
+          state: text,
+          session: Schema.NullOr(MobileSessionsV1.fields.sessions.value),
+        }),
+      ),
       draft: Schema.Boolean,
       stale: Schema.Boolean,
       section: Schema.String,

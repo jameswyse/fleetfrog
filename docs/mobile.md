@@ -10,6 +10,8 @@ Drag across a machine's history to compare processor, memory and graphics readin
 
 Usage compares the last seven days in your device's time zone with the seven days before them. Tap a bar to see that day's totals. Tap it again to return to the week. Estimated costs are in US dollars. A ≥ marks a minimum when some prices are missing.
 
-The Weekly limits widget shows up to three plans. Open Usage to update it. The time beside the title is the oldest reading shown. Anyone who can see your Home Screen can see these balances. The widget stores no sign-in details.
+The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
+
+In a pull request, open a session under Local work to read where the agent left off. On wide screens you can keep the list open beside the conversation.
 
 Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.

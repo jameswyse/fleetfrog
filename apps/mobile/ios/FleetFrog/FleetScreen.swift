@@ -3,9 +3,11 @@ import SwiftUI
 
 struct FleetScreen<HubMenu: View>: View {
     let hub: Hub
-    let landing: Namespace.ID
+    @Binding var landing: CGRect
+    let movingPond: Bool
     @State private var searching = false
     @FocusState private var typing: Bool
+    @FocusState private var browsing: Bool
     let reconnect: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Namespace private var zoom
@@ -33,8 +35,23 @@ struct FleetScreen<HubMenu: View>: View {
     var body: some View {
         Group {
             if width == .regular {
-                NavigationSplitView { sidebar } detail: { destination(selection) }
+                NavigationSplitView {
+                    ScrollViewReader { scroll in
+                        sidebar.onChange(of: selection) { _, next in
+                            if case .machine(let id) = next { scroll.scrollTo(id) }
+                        }
+                    }.navigationSplitViewColumnWidth(360)
+                } detail: { destination(selection) }
                     .navigationSplitViewStyle(.balanced)
+                    .focusable()
+                    .focused($browsing)
+                    .focusEffectDisabled()
+                    .onAppear { browsing = true }
+                    .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                        guard !typing, let id = nextMachine(down: press.key == .downArrow) else { return .ignored }
+                        selection = .machine(id)
+                        return .handled
+                    }
             } else {
                 NavigationStack {
                     sidebar.navigationDestination(item: $selection) { destination($0) }
@@ -50,7 +67,7 @@ struct FleetScreen<HubMenu: View>: View {
     }
 
     private var sidebar: some View {
-        List(selection: width == .regular ? $selection : nil) {
+        List {
             if let problem {
                 Section {
                     Text(problem)
@@ -71,6 +88,7 @@ struct FleetScreen<HubMenu: View>: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(12)
+        .navigationLinkIndicatorVisibility(width == .regular ? .hidden : .automatic)
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(LinearGradient(stops: [.init(color: .water, location: 0), .init(color: .shore, location: 0.42)],
@@ -79,7 +97,8 @@ struct FleetScreen<HubMenu: View>: View {
             geo.contentOffset.y + geo.contentInsets.top > 85
         } action: { _, value in compact = value }
         .navigationTitle(compact ? "" : "Fleet")
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbarTitleDisplayMode(width == .regular ? .inline : .inlineLarge)
+        .toolbar(removing: .sidebarToggle)
         .safeAreaInset(edge: .top) {
             if searching {
                 TextField("Find a machine", text: $search)
@@ -101,8 +120,10 @@ struct FleetScreen<HubMenu: View>: View {
                 if let anchor, let fleet {
                     let box = proxy[anchor]
                     Pond(face: String(fleet.face(unavailable: problem != nil).dropFirst(5)), pull: pull, refreshing: refreshing)
-                        .matchedGeometryEffect(id: "landing", in: landing)
+                        .opacity(movingPond ? 0 : 1)
                         .frame(width: box.width, height: box.height)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if movingPond { landing = $0 } }
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0.80), .init(color: width == .regular ? .clear : .black, location: 0.99)], startPoint: .leading, endPoint: .trailing))
                         .position(x: proxy.size.width - box.width / 2, y: box.midY)
                 }
             }.allowsHitTesting(false).clipped()
@@ -121,7 +142,9 @@ struct FleetScreen<HubMenu: View>: View {
                 Button(searching ? "Close search" : "Search", systemImage: searching ? "xmark" : "magnifyingglass") {
                     searching.toggle()
                     search = ""
+                    if !searching && width == .regular { browsing = true }
                 }
+                .keyboardShortcut("f", modifiers: .command)
                 hubMenu()
             }
         }
@@ -175,11 +198,15 @@ struct FleetScreen<HubMenu: View>: View {
 
     private func machineRows(_ machines: [Fleet.Machine]) -> some View {
         ForEach(machines) { machine in
+            let selected = width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id))
             Button { selection = .machine(machine.id) } label: {
-                FleetRow(machine: machine, zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
+                FleetRow(machine: machine, zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id), wide: width == .regular).foregroundStyle(Color.ink)
             }
-            .tag(Destination.machine(machine.id))
-            .listRowBackground(width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id)) ? Color.linkBlue.opacity(0.17) : Color.pond(0xffffff, 0x1d211e))
+            .contentShape(Rectangle())
+            .hoverEffect(.highlight)
+            .id(machine.id)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .listRowBackground(SelectionBackground(selected: selected))
             .contextMenu {
                 ShareLink(item: machine.hostname) { Label("Share hostname", systemImage: "square.and.arrow.up") }
                 Button("Copy hostname", systemImage: "doc.on.doc") { UIPasteboard.general.string = machine.hostname }
@@ -204,7 +231,7 @@ struct FleetScreen<HubMenu: View>: View {
                             Label("\(fleet.requests.count) waiting for you", systemImage: "checklist")
                                 .font(.headline)
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote)
+                            if width == .compact { Image(systemName: "chevron.right").font(.footnote) }
                         }
                         .padding(.vertical, 5).foregroundStyle(Color.linkBlue)
                     }.listRowBackground(Color.pond(0xd9eaff, 0x193553))
@@ -214,10 +241,11 @@ struct FleetScreen<HubMenu: View>: View {
                 Section {
                     Button { selection = .alerts } label: {
                         HStack {
-                            Label(fleet.alerts.count == 1 ? fleet.alerts[0].title : "\(fleet.alerts.count) alerts",
-                                  systemImage: "exclamationmark.triangle.fill")
+                            Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+                            Text(fleet.alerts.count == 1 ? fleet.alerts[0].title : "\(fleet.alerts.count) alerts")
+                                .multilineTextAlignment(.leading)
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote)
+                            if width == .compact { Image(systemName: "chevron.right").font(.footnote) }
                         }
                         .foregroundStyle(Color.warning)
                     }.listRowBackground(Color.pond(0xfdf1dc, 0x33280f))
@@ -226,11 +254,28 @@ struct FleetScreen<HubMenu: View>: View {
         }
     }
 
-    @ViewBuilder
-    private func sections(_ fleet: Fleet) -> some View {
-        let matches = fleet.machines.filter {
+    private func nextMachine(down: Bool) -> String? {
+        guard let fleet else { return nil }
+        let groups = fleet.groups ?? []
+        let matches = matching(fleet)
+        let visible = groups.filter { !collapsed.contains($0.id) || !search.isEmpty }
+            .flatMap { group in matches.filter { $0.groupId == group.id } } +
+            matches.filter { row in !groups.contains { $0.id == row.groupId } }
+        let current = selection ?? fleet.machines.first.map { .machine($0.id) }
+        guard let index = visible.firstIndex(where: { .machine($0.id) == current }) else { return visible.first?.id }
+        let next = index + (down ? 1 : -1)
+        return visible.indices.contains(next) ? visible[next].id : nil
+    }
+
+    private func matching(_ fleet: Fleet) -> [Fleet.Machine] {
+        fleet.machines.filter {
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.hostname.localizedCaseInsensitiveContains(search)
         }
+    }
+
+    @ViewBuilder
+    private func sections(_ fleet: Fleet) -> some View {
+        let matches = matching(fleet)
         let groups = fleet.groups ?? []
         ForEach(groups) { group in
             let rows = matches.filter { $0.groupId == group.id }
@@ -323,13 +368,16 @@ struct MachineScreen: View {
     let hub: Hub
     let machine: Fleet.Machine
     let offline: Bool
+    @State private var showingRepos = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     @State private var compact = false
 
     var body: some View {
         List {
             VStack(spacing: 5) {
-                MachinePicture(machine: machine).frame(width: 154, height: 123)
-                Text(machine.name).font(.title.bold()).onScrollVisibilityChange { compact = !$0 }
+                MachinePicture(machine: machine).frame(width: width == .regular ? 108 : 154, height: width == .regular ? 86 : 123)
+                if width == .compact { Text(machine.name).font(.title.bold()).onScrollVisibilityChange { compact = !$0 } }
                 Text([machine.processor, machine.os].compactMap { $0 }.joined(separator: " · "))
                     .foregroundStyle(.secondary).font(.subheadline)
                 HStack(spacing: 8) {
@@ -349,16 +397,25 @@ struct MachineScreen: View {
                 Section {
                     let title = problems == 1 ? "1 repo needs attention" : "\(problems) repos need attention"
                     if let repositories = machine.repositories, !repositories.isEmpty {
-                        DisclosureGroup {
+                        Button {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showingRepos.toggle() }
+                        } label: {
+                            HStack {
+                                Label(title, systemImage: "exclamationmark.triangle.fill")
+                                Spacer()
+                                Image(systemName: showingRepos ? "chevron.down" : "chevron.forward").font(.footnote.bold())
+                            }.foregroundStyle(Color.warning)
+                        }
+                        .accessibilityValue(showingRepos ? "Expanded" : "Collapsed")
+                        .listRowBackground(Color.pond(0xfdf1dc, 0x33280f))
+                        if showingRepos {
                             ForEach(repositories.indices, id: \.self) { index in
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(repositories[index].label).font(.headline)
                                     Text(repositories[index].reason).font(.subheadline)
                                 }.textSelection(.enabled)
                             }
-                        } label: {
-                            Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
-                        }.tint(Color.warning).listRowBackground(Color.pond(0xfdf1dc, 0x33280f))
+                        }
                     } else {
                         Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
                     }
@@ -394,7 +451,8 @@ struct MachineScreen: View {
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden).background(Color.shore)
         .listSectionSpacing(14)
-        .navigationTitle(compact ? machine.name : "")
+        .frame(maxWidth: 800).frame(maxWidth: .infinity).background(Color.shore)
+        .navigationTitle(width == .regular || compact ? machine.name : "")
         .toolbar { ShareLink(item: machine.hostname) }
     }
 

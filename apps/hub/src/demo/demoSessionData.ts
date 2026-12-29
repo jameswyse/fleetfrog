@@ -229,7 +229,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           webhooksSaved,
         ],
         reply:
-          "I added tests for one second before the limit, exactly at it and one second after. The pull request is open as #1284, **Cap webhook retries at 24 hours**.",
+          "## Retry boundary\n\n1. Added tests around the cutoff.\n   - The first attempt starts the clock.\n   - An in-flight delivery can finish.\n2. Opened [pull request #1284](https://github.com/lilypad-hq/api/pull/1284).\n\n> A manual resend starts a new delivery.\n\n| Time since first attempt | Expected outcome | Result |\n| --- | --- | --- |\n| 23:59:59 | Try again | Passed |\n| 24:00:00 | Stop | Passed |\n| 24:00:01 | Stop | Passed |\n\nThe boundary cases are in `src/webhooks/delivery/retry/scheduling/tests/delivery-retry-cutoff.test.ts`.",
       },
     ],
     helper: {

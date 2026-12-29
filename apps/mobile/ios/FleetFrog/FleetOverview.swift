@@ -71,10 +71,25 @@ struct FleetOverview: View {
     }
 }
 
+struct SelectionBackground: View {
+    let selected: Bool
+
+    var body: some View {
+        Color.card.overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 14).fill(Color.pond(0xe4effc, 0x1b2a3d)).padding(3)
+            }
+        }
+    }
+}
+
 struct FleetRow: View {
     let machine: Fleet.Machine
     let zoom: Namespace.ID
     let hidden: Bool
+    let wide: Bool
+    @Environment(\.dynamicTypeSize) private var size
+    private var largeText: Bool { size > .large }
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
@@ -85,7 +100,7 @@ struct FleetRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(machine.name).font(.body.weight(.medium))
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 11) { metrics }.fixedSize()
+                    HStack(spacing: wide ? 8 : 11) { metrics }.fixedSize()
                     VStack(alignment: .leading, spacing: 3) { metrics }
                 }
                 .foregroundStyle(Color.pond(0x525d5a, 0xb5bfbc)).font(.caption)
@@ -93,7 +108,7 @@ struct FleetRow: View {
             .opacity(hidden ? 0 : 1)
             .animation(reduce || hidden ? nil : .easeIn(duration: 0.14).delay(0.26), value: hidden)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            if !wide { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary) }
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
@@ -113,6 +128,6 @@ struct FleetRow: View {
     }
 
     private func metric(_ label: String, _ share: Double) -> some View {
-        Text(label + " " + share.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().frame(minWidth: 64, alignment: .leading)
+        Text(label + " " + share.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().frame(width: wide && !largeText ? 60 : nil, alignment: .leading)
     }
 }

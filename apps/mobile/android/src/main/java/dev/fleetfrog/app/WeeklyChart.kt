@@ -67,7 +67,7 @@ private val localDay get() = DateTimeFormatter.ofPattern(android.text.format.Dat
 
 @Composable
 fun WeeklyChart(totals: Totals, agent: Agent?, cost: Boolean, setCost: (Boolean) -> Unit,
-                selected: String?, select: (String?) -> Unit) {
+                selected: String?, showSwitch: Boolean = true, select: (String?) -> Unit) {
     val all = agent?.amount ?: totals.current
     val entries = totals.daily.filter { agent == null || it.tool == agent.amount.tool }
     val parts = entries.filter { it.day == selected }
@@ -80,7 +80,7 @@ fun WeeklyChart(totals: Totals, agent: Agent?, cost: Boolean, setCost: (Boolean)
     val peak = series.values.maxOfOrNull { samples -> samples.sumOf { it.value(cost) } } ?: 0.0
     val feedback = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        if (totals.current.dollars != null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        if (showSwitch && totals.current.dollars != null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("Tokens", "Est. cost (USD)").forEachIndexed { index, name ->
                 SegmentedButton(selected = cost == (index == 1), onClick = { setCost(index == 1) },
                     shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(name) }

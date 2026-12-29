@@ -11,6 +11,10 @@ import kotlinx.coroutines.launch
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,6 +46,17 @@ import kotlinx.coroutines.CancellationException
 import java.text.NumberFormat
 import java.time.Instant
 
+fun columnWidth(width: Dp) = if (width >= 760.dp) (width / 2 - 40.dp).coerceIn(320.dp, 392.dp) else width / 2
+
+@Composable
+fun ShareButton(text: String, description: String) {
+    val context = LocalContext.current
+    IconButton({
+        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        context.startActivity(Intent.createChooser(share, null))
+    }) { Icon(Icons.Default.Share, description) }
+}
+
 @Composable
 fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     var readingSession by remember { mutableStateOf(false) }
@@ -63,21 +78,23 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     BackHandler(screen != Screen.Fleet) { screen = Screen.Fleet }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 840.dp
-        Row {
-            if (rail) NavigationRail {
+        Row(Modifier.background(MaterialTheme.colorScheme.surface)) {
+            val railBackground = if (screen == Screen.Fleet) Modifier.background(Brush.verticalGradient(
+                0f to water(), 0.42f to MaterialTheme.colorScheme.surface)) else Modifier
+            if (rail) NavigationRail(modifier = railBackground, containerColor = Color.Transparent) {
                 Screen.entries.forEachIndexed { index, item ->
                     NavigationRailItem(selected = screen == item, onClick = { screen = item },
                         icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp)) })
                 }
             }
-            Column(if (rail) Modifier.weight(1f).navigationBarsPadding() else Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 Box(Modifier.weight(1f)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
                         else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
                 }
-                if (!rail && !(readingSession && screen == Screen.Sessions)) NavigationBar {
+                if (!rail && !(readingSession && (screen == Screen.Sessions || screen == Screen.Usage || screen == Screen.Pulls))) NavigationBar {
                     Screen.entries.forEachIndexed { index, item ->
                         NavigationBarItem(selected = screen == item, onClick = { screen = item },
                             icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp)) })
@@ -104,9 +121,12 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     var cost by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     var scrolled by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var finding by rememberSaveable { mutableStateOf(false) }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var refresh by rememberSaveable { mutableIntStateOf(0) }
+    var timer by remember { mutableIntStateOf(0) }
     var result by remember(page) { mutableStateOf<WorkPage?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -114,10 +134,11 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var opened by rememberSaveable { mutableIntStateOf(0) }
     var refreshedDetail by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(page, refresh, widgetRefresh, lifecycle) {
+    LaunchedEffect(page, refresh, widgetRefresh, lifecycle, timer) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         if (screen == Screen.Usage && widgetRefresh != opened) {
             selection = null
+            model.usageReading = null
             opened = widgetRefresh
         }
         loading = true
@@ -137,8 +158,12 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
             }
             if (refresh != refreshedDetail) {
                 if (screen == Screen.Sessions) model.conversation = null
+                if (screen == Screen.Usage) model.usageReading = model.usageReading?.let { Reading(it.session) }
+                if (screen == Screen.Pulls) model.pullReading = model.pullReading?.let { Reading(it.session) }
                 refreshedDetail = refresh
             }
+            if (screen == Screen.Usage && selection != null && data.rows.none { it.id == selection }) model.usageReading = null
+            if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
             if (data.rows.none { it.id == selection } &&
                 (screen != Screen.Sessions || model.conversation?.session?.id != selection)) selection = null
@@ -158,61 +183,84 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     LaunchedEffect(screen, lifecycle) {
         while (screen == Screen.Usage && lifecycle == Lifecycle.State.RESUMED) {
             kotlinx.coroutines.delay(60000)
-            if (!loading) refresh++
+            if (!loading) timer++
         }
     }
+    val scroll = rememberLazyListState()
     val data = result
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
+        val sidebar = columnWidth(maxWidth)
         val reading = model.conversation?.session?.takeIf {
             screen == Screen.Sessions && (selection == it.id || (wide && selection == null))
         }
-        val rows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
-        val item = rows.firstOrNull { it.id == (selection ?: reading?.id) }
+        val allRows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
+        val rows = allRows.filter { it.matches(search) }
+        val item = allRows.firstOrNull { it.id == (selection ?: reading?.id) }
             ?: reading ?: if (wide) data?.rows?.firstOrNull { it !is Totals } else null
+        val nestedReading = when (screen) {
+            Screen.Usage -> model.usageReading
+            Screen.Pulls -> model.pullReading
+            else -> null
+        }
+        val nested = nestedReading?.session
+        val shown = nested ?: item
         val detail = !wide && item != null
-        SideEffect { readingSession(detail && item is Session) }
+        SideEffect { readingSession(detail && shown is Session) }
+        LaunchedEffect(item?.id, wide) { if (wide && item != null && selection == null) selection = item.id }
         fun closeDetail() {
+            if (nested != null) {
+                if (screen == Screen.Usage) model.usageReading = null else model.pullReading = null
+                return
+            }
             if (screen == Screen.Sessions) model.conversation = null
             selection = null
         }
-        BackHandler(selection != null) { closeDetail() }
-        val context = LocalContext.current
+        BackHandler((!wide && selection != null) || nested != null) { closeDetail() }
         var menu by remember { mutableStateOf(false) }
         Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
-            TopAppBar(title = { Text(if (detail && item is Session) (if (scrolled) item.title else "") else if (detail) heading(item) else screen.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            Row {
+            TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), title = { if (finding && !detail) TextField(search, { search = it }, singleLine = true, placeholder = { Text("Search") })
+                    else if (detail) DetailHeading(shown, scrolled) else Text(screen.title, maxLines = 1) },
                 navigationIcon = {
                     if (detail) IconButton({ closeDetail() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title)
                     }
                 }, actions = {
-                    if (item is Session) {
-                        IconButton({
-                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, item.title)
-                            context.startActivity(Intent.createChooser(share, null))
-                        }) { Icon(Icons.Default.Share, "Share title") }
+                    if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; search = "" }) {
+                        if (finding) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
+                    if (detail && shown is Session) ShareButton(shown.title, "Share title")
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = { menu = false; refresh++ })
                     }
                 })
+            if (wide && shown != null) {
+                TopAppBar(navigationIcon = { if (nested != null) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title) } }, title = { DetailHeading(shown, shown is Session || scrolled) },
+                    actions = { if (shown is Session) ShareButton(shown.title, "Share title") })
+            }
+            }
         }) { padding ->
             PullToRefreshBox(loading, { refresh++ }, Modifier.padding(padding)) {
-            Column(if (detail && item is Session) Modifier.navigationBarsPadding() else Modifier) {
+            Column {
                 problem?.let { Retry(it) { refresh++ } }
                 if (data == null) return@Column
                 Row(Modifier.fillMaxSize()) {
-                    if (!detail) LazyColumn(if (wide) Modifier.width(330.dp) else Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (data.rows.isEmpty()) item {
-                            Note(if (data.partial) "No pull requests to show" else "No " + screen.title.lowercase())
+                    if (!detail) LazyColumn(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), state = scroll,
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+                        if (rows.isEmpty()) item {
+                            Note(if (search.isNotBlank()) "No matches" else if (data.partial) "No pull requests to show" else "No " + screen.title.lowercase())
                         }
                         itemsIndexed(rows) { index, entry ->
+                            val group = entry.groupName(data.groups)
+                            val first = group != null && group != rows.getOrNull(index - 1)?.groupName(data.groups)
+                            if (first) Text(group.orEmpty(), Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
+                                style = MaterialTheme.typography.titleMedium, color = sectionColor(data.groups.firstOrNull { it.name == group }?.color))
                             val start = entry is Plan && rows.getOrNull(index - 1) !is Plan
                             if (start) SectionTitle("Weekly limits")
-                            val top = if (index == 0 || start) 16.dp else 0.dp
-                            val bottom = if (index == rows.lastIndex || entry !is Plan && rows.getOrNull(index + 1) is Plan) 16.dp else 0.dp
+                            val top = if (index == 0 || start || first) 16.dp else 0.dp
+                            val bottom = if (index == rows.lastIndex || group != rows.getOrNull(index + 1)?.groupName(data.groups) || entry !is Plan && rows.getOrNull(index + 1) is Plan) 16.dp else 0.dp
                             if (entry is Totals) {
                                 Text("Last 7 days", Modifier.padding(start = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall)
                                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
@@ -224,11 +272,16 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                                 return@itemsIndexed
                             }
                             val selected = wide && item == entry
-                            val action = { selection = entry.id }
+                            val action = { if (screen == Screen.Usage) model.usageReading = null
+                                if (screen == Screen.Pulls) model.pullReading = null
+                                selection = entry.id }
                             val target = if (wide) Modifier.selectable(selected, onClick = action)
                                 else Modifier.clickable(onClick = action)
+                            val shape = RoundedCornerShape(top, top, bottom, bottom)
+                            val card = Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(if (wide) 4.dp else 0.dp).clip(if (selected) RoundedCornerShape(14.dp) else shape).then(target)
                             if (entry is Agent) {
-                                Surface(modifier = Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).then(target),
+                                Surface(modifier = card,
                                     color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
                                     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                                         AgentRow(entry, cost, day)
@@ -236,34 +289,39 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                                 }
                                 return@itemsIndexed
                             }
-                            ListItem(headlineContent = { Summary(entry) },
+                            ListItem(headlineContent = { Summary(entry, wide) },
                                 leadingContent = when (entry) {
                                     is Plan -> { { AgentMark(entry.tool) } }
                                     is Session -> { { AgentMark(entry.tool) } }
+                                    is Project -> { { Icon(painterResource(mark(entry.icon)), null, Modifier.size(25.dp),
+                                        tint = sectionColor(data.groups.firstOrNull { it.id == entry.group }?.color)) } }
+                                    is Pull -> { { Icon(painterResource(R.drawable.mark_git_pull_request), null, Modifier.size(24.dp), tint = pullColor(entry)) } }
                                     else -> null
                                 },
                                 colors = ListItemDefaults.colors(containerColor = if (selected)
                                     MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer),
-                                trailingContent = { if (selected) Icon(Icons.Default.Check, null) },
-                                modifier = Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).then(target))
+                                modifier = card)
                         }
                         if (page > 0) item { TextButton({ selection = null; page-- }) { Text("Previous page") } }
                         if ((page + 1) * 50 < data.total) item { TextButton({ selection = null; page++ }) { Text("Next page") } }
                     }
                     if (wide) VerticalDivider()
-                    if (item != null) key(item.id, if (screen == Screen.Usage) 0 else refreshedDetail) {
-                        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp)) {
-                            if (wide) Text(heading(item), Modifier.padding(vertical = 14.dp),
-                                style = MaterialTheme.typography.headlineMedium)
-                            when (item) {
-                                is Session -> ConversationReader(hub, item, model) { scrolled = it }
+                    if (shown != null) key(shown.id, refreshedDetail) {
+                        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            when (val item = shown) {
+                                is Session -> ConversationReader(hub, item, model, wide, nestedReading) { scrolled = it }
                                 is Agent -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                                    WeeklyChart(item.totals, item, cost, { cost = it }, day) { day = it }
-                                    Text(if (item.amount.sessions == 1) "1 session" else item.amount.sessions.toString() + " sessions")
-                                    Note(NumberFormat.getIntegerInstance().format(item.amount.tokens) + " tokens")
+                                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
+                                        Column(Modifier.padding(16.dp)) {
+                                            WeeklyChart(item.totals, item, cost, { cost = it }, day, !wide) { day = it }
+                                            Text(if (item.amount.sessions == 1) "1 session" else item.amount.sessions.toString() + " sessions")
+                                        }
+                                    }
+                                    AgentSessions(hub, item) { session -> model.usageReading = Reading(session) }
                                 }
                                 is Project -> key(item) { Problems(hub, item) }
-                                else -> Details(item, open)
+                                is Pull -> PullDetail(item, open, { scrolled = it }) { model.pullReading = Reading(it) }
+                                else -> Details(item)
                             }
                         }
                     }
@@ -274,10 +332,13 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     }
 }
 
-private fun heading(entry: Entry?) = when (entry) {
-    is Session -> "Conversation"
-    is Pull -> entry.id
-    else -> entry?.title.orEmpty()
+@Composable
+private fun DetailHeading(entry: Entry?, scrolled: Boolean) {
+    if (entry == null || !scrolled && (entry is Session || entry is Pull)) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (entry is Project) Icon(painterResource(mark(entry.icon)), null, Modifier.size(25.dp), tint = sectionColor(null))
+        Text(if (entry is Pull) entry.id else entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -317,14 +378,23 @@ private fun relative(time: Instant) = DateUtils.getRelativeTimeSpanString(
     time.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
 @Composable
-private fun Summary(entry: Entry) {
+private fun Summary(entry: Entry, wide: Boolean) {
     Column {
         when (entry) {
             is Plan -> LimitRow(entry.summary, entry.week, entry.tool)
             is Totals, is Agent -> Unit
             is Session -> {
                 Text(entry.title, Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Note(listOfNotNull(entry.agent, entry.machine, entry.at?.let(::relative)).joinToString(" · "))
+                if (wide && entry.at != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(entry.agent + " · " + entry.machine, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val minutes = java.time.Duration.between(entry.at, Instant.now()).toMinutes().coerceAtLeast(0)
+                        Text(when { minutes < 60 -> minutes.toString() + "m"; minutes < 1440 -> (minutes / 60).toString() + "h"
+                            else -> (minutes / 1440).toString() + "d" }, Modifier.padding(start = 6.dp),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else Note(listOfNotNull(entry.agent, entry.machine, entry.at?.let(::relative)).joinToString(" · "))
             }
             is Project -> {
                 Text(entry.title)
@@ -333,14 +403,17 @@ private fun Summary(entry: Entry) {
             is Pull -> {
                 Text(entry.title, maxLines = 2)
                 Note(entry.id)
-                if (entry.state != "Open") Text(entry.state, color = MaterialTheme.colorScheme.primary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Checks(entry)
+                    if (entry.state != "Open") Text(entry.state, color = pullColor(entry), style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Details(entry: Entry, open: (Uri) -> Unit) {
+private fun Details(entry: Entry) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (entry) {
             is Plan -> {
@@ -348,31 +421,25 @@ private fun Details(entry: Entry, open: (Uri) -> Unit) {
                 entry.windows.forEach { LimitRow(it.label, it, entry.tool) }
                 entry.at?.let { Note("Updated " + relative(it)) }
             }
-            is Pull -> {
-                Text(entry.title, style = MaterialTheme.typography.titleLarge)
-                Text(entry.state)
-                entry.author?.let { Text("Author: " + it) }
-                Text("Branch: " + entry.branch)
-                entry.checks?.let { Text("Checks: " + it) }
-                if (entry.stale) Note("Reading out of date")
-                entry.url?.let { url -> Button({ open(url) }) { Text("Open on GitHub") } }
-            }
             else -> Unit
         }
     }
 }
 
 @Composable
-private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, onScroll: (Boolean) -> Unit) {
+private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wide: Boolean, nested: Reading?, onScroll: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var latest by remember { mutableStateOf(false) }
     var scrollAfterLoad by remember { mutableStateOf(false) }
     val reading = remember {
-        model.conversation?.takeIf { it.session.id == session.id } ?: Reading(session)
+        (nested ?: model.conversation)?.takeIf { it.session.id == session.id } ?: Reading(session)
     }
     val list = reading.scroll
     val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    SideEffect { onScroll(scrolled); model.conversation = reading }
+    SideEffect {
+        onScroll(scrolled)
+        if (nested == null && !model.expired && model.hubs.firstOrNull() == hub) model.conversation = reading
+    }
     val messages = reading.messages
     var next by reading.next
     var request by remember { mutableIntStateOf(0) }
@@ -410,10 +477,10 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, on
         }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(9.dp),
-            contentPadding = PaddingValues(vertical = 12.dp)) {
+        LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 680.dp).fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(9.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             item {
-                Text(session.title, style = MaterialTheme.typography.titleLarge)
+                if (!wide) Text(session.title, style = MaterialTheme.typography.titleLarge)
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     AgentMark(session.tool)
@@ -442,7 +509,7 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, on
             }
         }
         if (!loading && messages.isNotEmpty() && (far || next != null) && !list.isScrollInProgress) {
-            SmallFloatingActionButton(containerColor = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 10.dp), onClick = {
+            SmallFloatingActionButton(containerColor = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = 10.dp), onClick = {
                 if (next == null) scope.launch { list.animateScrollToItem(rows.size + 1) }
                 else { latest = true; request++ }
             }) { Icon(Icons.Default.KeyboardArrowDown, "Jump to latest") }
@@ -451,7 +518,36 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, on
 }
 
 @Composable
+private fun AgentSessions(hub: Hub, agent: Agent, select: (Session) -> Unit) {
+    val sessions by produceState<List<Session>>(emptyList(), hub, agent.id) {
+        try {
+            val filter = agent.amount.tool?.let { "?tool=" + Uri.encode(it) }.orEmpty()
+            value = hub.request("/sessions" + filter).items("sessions", ::Session).filter { it.tool == agent.amount.tool }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            value = emptyList()
+        }
+    }
+    if (sessions.isNotEmpty()) {
+        SectionTitle("Recent sessions")
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
+            Column {
+                sessions.take(6).forEach { session ->
+                    Column(Modifier.fillMaxWidth().clickable { select(session) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(session.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Note(listOfNotNull(session.machine, session.at?.let(::relative)).joinToString(" · "))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Problems(hub: Hub, project: Project) {
+    var records by remember { mutableStateOf(emptyList<ProjectItem>()) }
+    var links by remember { mutableStateOf(emptyList<ProjectItem>()) }
     var issues by remember { mutableStateOf<List<Problem>?>(null) }
     var more by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -461,6 +557,8 @@ private fun Problems(hub: Hub, project: Project) {
         try {
             val page = hub.request("/projects/" + project.id)
             issues = page.items("problems", ::Problem)
+            if (page.has("records")) records = page.items("records", ::ProjectItem)
+            if (page.has("links")) links = page.items("links", ::ProjectItem)
             more = page.getInt("more")
         } catch (error: CancellationException) {
             throw error
@@ -468,29 +566,51 @@ private fun Problems(hub: Hub, project: Project) {
             problem = failure(error)
         }
     }
-    LazyColumn {
+    LazyColumn(Modifier.widthIn(max = 680.dp).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         item {
-            Note(project.repositories.toString() + if (project.repositories == 1) " repo" else " repos")
             when {
                 problem != null -> Retry(problem.orEmpty()) { request++ }
                 issues == null -> LinearProgressIndicator()
-                issues.isNullOrEmpty() -> Text("No open problems")
+                issues.isNullOrEmpty() -> Note("No open problems")
                 else -> SectionTitle("Open problems")
             }
         }
-        items(issues.orEmpty()) { issue ->
+        itemsIndexed(issues.orEmpty()) { index, issue ->
             var expanded by rememberSaveable { mutableStateOf(false) }
-            ListItem(headlineContent = { Text(issue.title) },
-                trailingContent = { Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null) },
-                modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                    .clickable { expanded = !expanded })
-            if (expanded) Column(Modifier.padding(horizontal = 16.dp)) {
-                issue.description?.let { Text(it) }
-                issue.workaround?.let { Text("Workaround", style = MaterialTheme.typography.titleMedium); Text(it) }
-                Note(issue.reports.toString() + if (issue.reports == 1) " report" else " reports")
+            val top = if (index == 0) 18.dp else 0.dp
+            val bottom = if (index == issues.orEmpty().lastIndex) 18.dp else 0.dp
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
+                Column {
+                    ListItem(headlineContent = { Text(issue.title) },
+                        supportingContent = {
+                            val reports = issue.reports.toString() + if (issue.reports == 1) " report" else " reports"
+                            Text(listOfNotNull(reports, issue.reported?.let { "Last seen " + relative(it).replaceFirstChar { letter -> letter.lowercase() } }).joinToString(" · "))
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        trailingContent = { Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null) },
+                        modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.clickable { expanded = !expanded })
+                    if (expanded) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (issue.descriptions.isNotEmpty()) issue.descriptions.forEach { RichBlock(it) }
+                        else issue.description?.let { Text(it) }
+                        issue.workaround?.let { text ->
+                            Text("Workaround", style = MaterialTheme.typography.titleMedium)
+                            if (issue.workarounds.isNotEmpty()) issue.workarounds.forEach { RichBlock(it) } else Text(text)
+                        }
+                    }
+                    if (bottom == 0.dp) HorizontalDivider(Modifier.padding(start = 16.dp))
+                }
             }
-            HorizontalDivider()
         }
         if (more > 0) item { Note(more.toString() + " more in the dashboard") }
+        listOf("Records" to records, "Links" to links).forEach { (label, entries) ->
+            if (entries.isNotEmpty()) item { SectionTitle(label) }
+            itemsIndexed(entries) { index, entry ->
+                val top = if (index == 0) 18.dp else 0.dp
+                val bottom = if (index == entries.lastIndex) 18.dp else 0.dp
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
+                    Column { RecordRow(entry) }
+                }
+            }
+        }
     }
 }

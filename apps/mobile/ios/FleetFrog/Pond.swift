@@ -101,7 +101,7 @@ struct ConnectScreen: View {
     @Binding var address: String
     let leaving: Bool
     let busy: Bool
-    let landing: Namespace.ID
+    @Binding var landing: CGRect
     let connect: () -> Void
     @Environment(\.colorScheme) private var scheme
     @FocusState private var typing: Bool
@@ -111,7 +111,8 @@ struct ConnectScreen: View {
             ScrollView {
                 VStack(spacing: 0) {
                     Spacer(minLength: 12)
-                    Pond().matchedGeometryEffect(id: "landing", in: landing).aspectRatio(320.0 / 136, contentMode: .fit).frame(maxWidth: 520)
+                    Pond().opacity(leaving ? 0 : 1).aspectRatio(320.0 / 136, contentMode: .fit).frame(maxWidth: 520)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !leaving { landing = $0 } }
                     Group {
                     Art(scheme == .dark ? "wordmark_night" : "wordmark_day")
                         .frame(width: 210, height: 58).padding(.bottom, typing ? 20 : 46)
@@ -158,7 +159,13 @@ struct ConnectScreen: View {
                 }.offset(x: -62, y: 5).accessibilityHidden(true)
             }
         }
-        .background(LinearGradient(colors: [.shore, .water, .water, .pond(0xb0d8df, 0x0b1e26)],
-            startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .background(PondBackdrop())
+    }
+}
+
+struct PondBackdrop: View {
+    var body: some View {
+        LinearGradient(colors: [.shore, .water, .water, .pond(0xb0d8df, 0x0b1e26)],
+            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
     }
 }

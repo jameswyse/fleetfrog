@@ -92,7 +92,7 @@ function setupEnd(text: string) {
 
 const automaticMessage = /^(?:\[Request interrupted by user|Caveat: The messages below)/;
 
-function withoutSetup(body: string) {
+export function withoutSetup(body: string) {
   let rest = body.trimStart();
 
   for (;;) {

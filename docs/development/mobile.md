@@ -12,6 +12,8 @@ pnpm exec xcodebuild -project apps/mobile/ios/FleetFrog.xcodeproj -scheme FleetF
 
 Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test hub selection across windows and the compact and split layouts. These tests exercise the selection logic without opening the simulator.
 
+For the keyboard test, open Fleet in the local demo on a full-screen iPad simulator, then run KeyboardTests in Xcode. It checks that the arrow keys change the selected machine and Command-F opens search.
+
 The iOS app and its widget use the same App Group for weekly balances. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
 
 ## Android

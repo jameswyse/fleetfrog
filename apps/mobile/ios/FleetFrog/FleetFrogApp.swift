@@ -62,18 +62,20 @@ struct HubScreen: View {
     let widgetRefresh: Int
     @State private var unreachable: Hub?
     @State private var adding = false
-    @Namespace private var landing
+    @State private var landing = CGRect.zero
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var initial: (hub: Hub, fleet: Fleet)?
     @State private var busy = false
     @State private var problem: String?
     @State private var address = ""
     @State private var leaving = false
+    @State private var revealing = false
     @State private var tab = "Fleet"
     @State private var lastWidgetRequest = 0
 
     var body: some View {
-        Group {
+        ZStack {
+            PondBackdrop()
             if let hub = hubs.first, !adding {
                 let reconnect = {
                     address = hub.origin
@@ -81,7 +83,7 @@ struct HubScreen: View {
                 }
                 TabView(selection: $tab) {
                     Tab("Fleet", systemImage: "desktopcomputer", value: "Fleet") {
-                        FleetScreen(hub: hub, landing: landing, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil) {
+                        FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil) {
                             Menu("Hubs", systemImage: "person.crop.circle") {
                                 ForEach(hubs) { choice in
                                     Button(choice.origin, systemImage: choice == hub ? "checkmark" : "network") {
@@ -103,14 +105,29 @@ struct HubScreen: View {
                         }
                     }
                     ForEach(Work.allCases, id: \.self) { work in
-                        Tab(work.rawValue, systemImage: work.icon, value: work.rawValue) {
+                        Tab(value: work.rawValue) {
                             WorkScreen(hub: hub, work: work, reconnect: reconnect)
                                 .id(work == .usage ? widgetRefresh : 0)
+                        } label: {
+                            Label {
+                                Text(work.rawValue)
+                            } icon: {
+                                if work == .pulls, let icon = Art.image("mark_git_pull_request") {
+                                    Image(uiImage: (icon.preparingThumbnail(of: CGSize(width: 27, height: 27)) ?? icon).withTintColor(UIColor(Color.linkBlue), renderingMode: .alwaysTemplate))
+                                        .renderingMode(.template)
+                                } else {
+                                    Image(systemName: work.icon)
+                                }
+                            }
                         }
                     }
                 }
+                .tabViewStyle(.sidebarAdaptable)
+                .tint(Color.linkBlue)
+                .background(Color.shore.ignoresSafeArea())
                 .id(hub)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: reduce ? 0 : 10)).animation(reduce ? nil : .easeOut(duration: 0.22).delay(0.19)), removal: .identity))
+                .opacity(revealing ? 0 : 1)
+                .transition(.identity)
                 .onAppear { initial = nil }
                 .onChange(of: widgetRefresh, initial: true) { _, value in
                     if value != lastWidgetRequest {
@@ -120,17 +137,25 @@ struct HubScreen: View {
                 }
             } else {
                 NavigationStack {
-                    ConnectScreen(address: $address, leaving: leaving, busy: busy, landing: landing, connect: connect)
+                    ConnectScreen(address: $address, leaving: leaving, busy: busy, landing: $landing, connect: connect)
                     .disabled(busy)
                     .toolbar {
                         if adding {
                             Button("Cancel") { adding = false }.disabled(busy)
                         }
                     }
-                }
+                }.transition(.identity)
+            }
+            if leaving {
+                GeometryReader { frame in
+                    let origin = frame.frame(in: .global).origin
+                    Pond()
+                        .frame(width: landing.width, height: landing.height)
+                        .position(x: landing.midX - origin.x, y: landing.midY - origin.y)
+                        .animation(.easeInOut(duration: 0.32), value: landing)
+                }.allowsHitTesting(false).transition(.identity)
             }
         }
-        .background(LinearGradient(colors: [.water, .shore], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .alert(
             "Couldn't sign out",
             isPresented: Binding(get: { unreachable != nil }, set: { if !$0 { unreachable = nil } }),
@@ -173,12 +198,16 @@ struct HubScreen: View {
                         initial = (hub, first)
                     }
                 }
-                if !reduce && (adding || hubs.isEmpty) {
+                if !reduce && !landing.isEmpty && initial?.hub == hub && (adding || hubs.isEmpty) {
                     withAnimation(.easeOut(duration: 0.12)) { leaving = true }
                     try? await Task.sleep(for: .milliseconds(125))
                 }
-                withAnimation(reduce ? nil : .easeInOut(duration: 0.36)) {
-                    save { try store.select(hub) }
+                revealing = leaving
+                save { try store.select(hub) }
+                if leaving {
+                    try? await Task.sleep(for: .milliseconds(225))
+                    withAnimation(.easeOut(duration: 0.22)) { revealing = false }
+                    try? await Task.sleep(for: .milliseconds(240))
                 }
                 leaving = false
                 if hubs.first != hub { initial = nil }

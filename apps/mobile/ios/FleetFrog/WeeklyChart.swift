@@ -47,6 +47,7 @@ extension Usage {
 struct WeeklyChart: View {
     let usage: Usage
     var agent: Usage.Agent?
+    @Environment(\.horizontalSizeClass) private var width
     @Binding var cost: Bool
     @Binding var selected: String?
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -63,7 +64,7 @@ struct WeeklyChart: View {
             (focus.allSatisfy { $0.cost == nil } && tokens > 0 ? nil : focus.reduce(0) { $0 + ($1.cost ?? 0) })
         let missing = selected == nil ? (agent == nil ? usage.unpriced : agent?.unpriced) : focus.reduce(0.0) { $0 + ($1.unpriced ?? 0) }
         VStack(alignment: .leading, spacing: 12) {
-            if usage.cost != nil {
+            if usage.cost != nil && (agent == nil || width == .compact) {
                 Picker("Measure", selection: $cost) {
                     Text("Tokens").tag(false)
                     Text("Est. cost (USD)").tag(true)

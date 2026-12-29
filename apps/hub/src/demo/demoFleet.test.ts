@@ -277,6 +277,14 @@ describe("DemoFleet", () => {
         const secret = randomBytes(32).toString("base64url");
         const now = yield* DateTime.now;
 
+        const setup =
+          "# AGENTS.md instructions\n<INSTRUCTIONS>" +
+          "Read this. ".repeat(900) +
+          "</INSTRUCTIONS>\n";
+
+        yield* sql`update history_events set body=${setup} || body
+          where owner=${owner} and kind='user' and body not like '%[T3 Code:%'`;
+
         yield* sql`insert into users(id,email,display_name,role,created_at)
           values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
         yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
@@ -380,6 +388,13 @@ describe("DemoFleet", () => {
           const conversation = await read("sessions/" + first.id + "/0", MobileConversationV1);
 
           assert.greaterThan(conversation.messages.length, 0);
+          const wrapped = conversation.messages.find((item) => item.text.startsWith("# AGENTS.md"));
+          assert(wrapped);
+          assert(wrapped.blocks?.length);
+          assert(!JSON.stringify(wrapped.blocks).includes("Read this."));
+          const blocks = conversation.messages.flatMap((message) => message.blocks ?? []);
+          assert(blocks.some((block) => block.kind === "table"));
+          assert(blocks.some((block) => block.marker === "•" && block.depth === 2));
           assert.equal((await request("sessions/not-a-session/0", { headers })).status, 404);
           assert.equal((await request("sessions/" + randomUUID() + "/0", { headers })).status, 404);
           const work = await read("projects", MobileProjectsV1);
@@ -393,6 +408,23 @@ describe("DemoFleet", () => {
           assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
           const pulls = await read("pull-requests", MobilePullRequestsV1);
           assert.greaterThan(pulls.rows.length, 0);
+
+          const linked = pulls.rows
+            .flatMap((row) => row.copies)
+            .find((copy) => copy.session)?.session;
+
+          assert(linked);
+          const thread = await read("sessions/" + linked.id + "/0", MobileConversationV1);
+          const [prompt] = thread.messages;
+          assert(prompt);
+          assert(prompt.senderTool || prompt.sender);
+          assert(prompt.text.includes("[T3 Code:"));
+          assert(!JSON.stringify(prompt.blocks).includes("[T3 Code:"));
+          const filtered = await read("sessions?tool=codex", MobileSessionsV1);
+          assert.greaterThan(filtered.sessions.length, 0);
+          assert(filtered.sessions.every((row) => row.tool === "codex"));
+          assert.equal((await request("sessions?tool=invalid", { headers })).status, 404);
+          assert(prompt.text.includes("webhook"));
           assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
           assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);

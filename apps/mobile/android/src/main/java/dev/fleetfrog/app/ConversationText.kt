@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,8 +82,9 @@ fun PassageBody(passage: Passage) {
         val user = message.speaker == "user"
         Column(if (user) Modifier.fillMaxWidth().background(tint, RoundedCornerShape(18.dp)).padding(16.dp) else Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (user) Text("You", style = MaterialTheme.typography.titleSmall, color = sectionColor(null))
-            message.text.split("```").forEachIndexed { index, part ->
+            if (user) Text(message.sender?.let { "From $it" } ?: "You", style = MaterialTheme.typography.titleSmall, color = sectionColor(null))
+            if (message.blocks.isNotEmpty()) message.blocks.forEach { RichBlock(it) }
+            else message.text.split("```").forEachIndexed { index, part ->
                 if (index % 2 == 1) Code(part.substringAfter('\n'))
                 else if (part.isNotBlank()) {
                     val body = part.trim()
@@ -129,3 +131,55 @@ fun PassageBody(passage: Passage) {
 }
 
 private val inline = Regex("""`([^`\n]+)`|\*\*([^*\n]+)\*\*""")
+
+@Composable
+fun RichBlock(block: MessageBlock) {
+    val surface = if (isSystemInDarkTheme()) Color(0xff24302b) else Color(0xffe4eae7)
+    val link = MaterialTheme.colorScheme.primary
+    Row(Modifier.padding(start = 14.dp * (block.depth - 1).coerceAtLeast(0))) {
+        if (block.depth > 0) Text(block.marker.orEmpty(), Modifier.widthIn(min = 22.dp).padding(end = 6.dp), color = sectionColor(null))
+        when (block.kind) {
+            "code" -> Code(block.spans.joinToString("") { it.text })
+            "rule" -> HorizontalDivider()
+            "table" -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface)
+                .horizontalScroll(rememberScrollState())) {
+                val count = block.rows.maxOfOrNull { it.size } ?: 0
+                repeat(count) { index ->
+                    Column {
+                        block.rows.forEachIndexed { row, cells ->
+                            Text(cells.getOrNull(index).orEmpty().replace('\n', ' '), Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodyMedium, softWrap = false,
+                                fontWeight = if (row == 0) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+            else -> {
+                val value = remember(block, surface, link) {
+                    buildAnnotatedString {
+                        block.spans.forEach { span ->
+                            val style = when (span.style) {
+                                "code" -> SpanStyle(background = surface, fontFamily = FontFamily.Monospace)
+                                "strong" -> SpanStyle(fontWeight = FontWeight.Bold)
+                                "emphasis" -> SpanStyle(fontStyle = FontStyle.Italic)
+                                "strikethrough" -> SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+                                else -> SpanStyle()
+                            }
+                            withStyle(style) {
+                                if (span.href == null) append(span.text)
+                                else withLink(LinkAnnotation.Url(span.href, TextLinkStyles(SpanStyle(color = link)))) { append(span.text) }
+                            }
+                        }
+                    }
+                }
+                val quote = block.kind == "quote"
+                SelectionContainer {
+                    Text(value, if (quote) Modifier.drawBehind { drawRect(link, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }.padding(start = 12.dp, top = 3.dp, bottom = 3.dp)
+                        else if (block.kind == "heading") Modifier.semantics { heading() } else Modifier,
+                        style = if (block.kind == "heading") MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                        color = if (quote) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}

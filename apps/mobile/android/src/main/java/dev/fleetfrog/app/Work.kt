@@ -118,6 +118,8 @@ class Session(json: JSONObject) : Entry {
 class Project(json: JSONObject) : Entry {
     override val id = UUID.fromString(json.getString("id")).toString()
     override val title = json.getString("name")
+    val icon = json.text("icon")
+    val group = json.text("groupId")
     val problems = json.getInt("problems")
     val repositories = json.getInt("repositories")
 }
@@ -127,17 +129,40 @@ class Problem(json: JSONObject) {
     val description = json.text("description")
     val workaround = json.text("workaround")
     val reports = json.getInt("reports")
+    val reported = instant(json.text("reportedAt"))
+    val descriptions = if (json.has("descriptionBlocks")) json.items("descriptionBlocks", ::MessageBlock) else emptyList()
+    val workarounds = if (json.has("workaroundBlocks")) json.items("workaroundBlocks", ::MessageBlock) else emptyList()
+}
+
+class Checkout(json: JSONObject) {
+    val machine = json.getString("machine")
+    val status = json.text("state")
+    val session = json.optJSONObject("session")?.let(::Session)
 }
 
 class Pull(json: JSONObject) : Entry {
+    val additions = json.number("additions")?.toInt()
+    val deletions = json.number("deletions")?.toInt()
+    val updated = instant(json.text("updatedAt"))
+    val copies = if (json.has("copies")) json.items("copies", ::Checkout) else emptyList()
+    val status = json.text("status")
     override val id = json.getString("label") + " #" + json.getInt("number")
     override val title = json.getString("title")
+    val section = json.text("section")
     val author = json.text("author")
     val branch = json.getString("branch")
     val checks = json.text("checks")?.lowercase()?.replaceFirstChar { it.uppercase() }
     val stale = json.getBoolean("stale")
     val state = when {
         json.getBoolean("draft") -> "Draft"
+        status == "changes-requested" -> "Changes requested"
+        status == "conflicts" -> "Merge conflicts"
+        status == "blocked" -> "Blocked"
+        status == "behind" -> "Behind base"
+        status == "unknown" -> "Merge state unknown"
+        status == "approved" -> "Approved"
+        status == "ready" -> "Ready to merge"
+        status == "awaiting-review" -> "Awaiting review"
         json.text("section") == "review" -> "Review requested"
         else -> "Open"
     }
@@ -145,6 +170,7 @@ class Pull(json: JSONObject) : Entry {
 }
 
 class WorkPage(json: JSONObject, screen: Screen) {
+    val groups = if (json.has("groups")) json.items("groups", ::FleetGroup) else emptyList()
     val partial = json.optBoolean("partial")
     val total = json.optInt("total")
     val rows: List<Entry> = when (screen) {
@@ -155,7 +181,7 @@ class WorkPage(json: JSONObject, screen: Screen) {
             listOf(totals) + totals.agents.map { Agent(it, totals) } + json.items("plans") { Plan(it, duplicates) }
         }
         Screen.Sessions -> json.items("sessions", ::Session)
-        Screen.Projects -> json.items("projects", ::Project)
+        Screen.Projects -> json.items("projects", ::Project).sortedBy { entry -> groups.indexOfFirst { it.id == entry.group }.let { if (it < 0) groups.size else it } }
         Screen.Pulls -> json.items("rows", ::Pull)
         Screen.Fleet -> error("Use the fleet reader")
     }
@@ -163,9 +189,28 @@ class WorkPage(json: JSONObject, screen: Screen) {
 
 sealed interface Turn { val ordinal: Int }
 
+class Span(json: JSONObject) {
+    val text = json.getString("text")
+    val style = json.text("style")
+    val href = json.text("href")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+}
+
+class MessageBlock(json: JSONObject) {
+    val depth = json.optInt("depth").coerceIn(0, 5)
+    val kind = json.getString("kind")
+    val marker = json.text("marker")
+    val spans = json.items("spans", ::Span)
+    val rows = json.optJSONArray("rows")?.let { rows -> List(rows.length()) { index ->
+        val row = rows.getJSONArray(index)
+        List(row.length()) { row.getString(it) }
+    } }.orEmpty()
+}
+
 class Message(json: JSONObject) : Turn {
+    val blocks = if (json.has("blocks")) json.items("blocks", ::MessageBlock) else emptyList()
     override val ordinal = json.getInt("ordinal")
     val speaker = json.getString("speaker")
+    val sender = json.text("senderTool")?.let(::agentName) ?: json.text("sender")
     val text = json.getString("text")
     val truncated = json.getBoolean("truncated")
 }

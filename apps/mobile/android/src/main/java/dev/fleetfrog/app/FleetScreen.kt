@@ -80,8 +80,8 @@ fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
                 }
             }
         } else {
-            WaterBackdrop()
             SharedTransitionLayout {
+                if (hub == null || model.adding || isTransitionActive) WaterBackdrop()
                 AnimatedContent(hub != null && !model.adding, transitionSpec = {
                     if (targetState) (fadeIn(tween(200, delayMillis = 225)) + slideInVertically(tween(240, delayMillis = 180)) { it / 48 })
                         .togetherWith(fadeOut(tween(105)))
@@ -102,7 +102,8 @@ fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
 @Composable
 private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
     var address by rememberSaveable { mutableStateOf("") }
-    BackHandler(model.adding) { if (!model.busy) model.addHub(false) }
+    val connecting = model.busy || model.hubs.isNotEmpty() && !model.adding
+    BackHandler(model.adding) { if (!connecting) model.addHub(false) }
     WaterBackdrop()
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -121,13 +122,13 @@ private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
         )
         model.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button({ model.connect(address, open) }, Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            enabled = !model.busy && address.isNotBlank(), colors = ButtonDefaults.buttonColors(
+            enabled = !connecting && address.isNotBlank(), colors = ButtonDefaults.buttonColors(
                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
-            if (model.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            if (connecting) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             else Text("Connect", style = MaterialTheme.typography.titleMedium)
         }
         if (BuildConfig.DEBUG) {
-            TextButton({ address = "http://10.0.2.2:57420"; model.connect(address, open) }, enabled = !model.busy) {
+            TextButton({ address = "http://10.0.2.2:57420"; model.connect(address, open) }, enabled = !connecting) {
                 Text("Connect to local demo")
             }
         }
@@ -157,6 +158,8 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
+        val sidebar = columnWidth(maxWidth)
+        val short = maxHeight < 490.dp
         BackHandler(selection != null) { selection = null }
         SharedTransitionLayout {
         AnimatedContent(if (wide) null else selection, transitionSpec = {
@@ -176,9 +179,12 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
             else -> machine?.name ?: "Fleet"
         }
         val backdrop = if (detail) MaterialTheme.colorScheme.surface else water()
-        Scaffold(modifier = Modifier.background(Brush.verticalGradient(
+        if (wide) Box(Modifier.width(sidebar).fillMaxHeight().background(Brush.verticalGradient(
+            0f to water(), 0.42f to MaterialTheme.colorScheme.surface)))
+        Scaffold(modifier = if (wide) Modifier else Modifier.background(Brush.verticalGradient(
             0f to backdrop, 0.42f to MaterialTheme.colorScheme.surface)), containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
-            TopAppBar(
+            Row {
+            TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = if (compact) backdrop else Color.Transparent),
                 title = {
                     if (detail) Text(heading)
@@ -197,7 +203,8 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (!detail) IconButton({ searching = !searching; query = "" }) {
                         if (searching) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
-                    IconButton({ menu = true }) { Icon(Icons.Default.AccountCircle, "Hubs") }
+                    if (detail && machine != null) ShareButton(machine.hostname, "Share hostname")
+                    else IconButton({ menu = true }) { Icon(Icons.Default.AccountCircle, "Hubs") }
                     DropdownMenu(menu, { menu = false }) {
                         model.hubs.forEach { hub ->
                             DropdownMenuItem(text = { Text(hub.origin) },
@@ -211,6 +218,9 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     }
                 }
             )
+            if (wide) TopAppBar(title = { Text(heading, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                actions = { if (machine != null && destination != "alerts" && destination != "requests") ShareButton(machine.hostname, "Share hostname") })
+            }
         }) { padding ->
             Column(Modifier.padding(padding)) {
                 if (model.busy && fleet == null) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -227,8 +237,8 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (!detail) {
                         val pullState = rememberPullToRefreshState()
                         PullToRefreshBox(model.busy, model::reload, state = pullState, indicator = {},
-                            modifier = if (wide) Modifier.width(360.dp) else Modifier.fillMaxWidth()) {
-                        FleetList(fleet, Modifier.fillMaxWidth(), scroll, query, collapsed, model.problem != null, picture, pullState.distanceFraction, model.busy,
+                            modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth()) {
+                        FleetList(fleet, Modifier.fillMaxWidth(), short, scroll, query, collapsed, model.problem != null, picture, pullState.distanceFraction, model.busy,
                             selected = if (wide) selection ?: machine?.id else null,
                             navigate = { selection = it }, review = { model.review(it, open) })
                         }
@@ -236,8 +246,6 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (wide) VerticalDivider()
                     if (detail || wide) key(destination) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
-                            if (wide) Text(heading, Modifier.padding(vertical = 14.dp),
-                                style = MaterialTheme.typography.headlineMedium)
                             when (destination) {
                                 "requests" -> fleet.requests.forEach { review ->
                                     ListItem(headlineContent = { Text(review.title) },
@@ -267,7 +275,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
 }
 
 @Composable
-private fun FleetList(fleet: Fleet, modifier: Modifier, scroll: LazyListState, query: String, collapsed: MutableList<String>,
+private fun FleetList(fleet: Fleet, modifier: Modifier, short: Boolean, scroll: LazyListState, query: String, collapsed: MutableList<String>,
                       unavailable: Boolean, picture: @Composable (String) -> Modifier, pull: Float, refreshing: Boolean, selected: String?, navigate: (String) -> Unit,
                       review: (Review) -> Unit) {
     fun row(id: String, action: () -> Unit): Modifier =
@@ -276,9 +284,9 @@ private fun FleetList(fleet: Fleet, modifier: Modifier, scroll: LazyListState, q
 
     val visible = fleet.machines.filter { it.name.contains(query, true) || it.hostname.contains(query, true) }
     val groups = fleet.groups.associateBy { it.id }
-    LazyColumn(modifier, state = scroll, contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(modifier, state = scroll, contentPadding = PaddingValues(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         if (query.isEmpty()) {
-            item { FleetOverview(fleet, unavailable, pull.coerceIn(0f, 1f), refreshing) }
+            if (!short) item { FleetOverview(fleet, unavailable, pull.coerceIn(0f, 1f), refreshing) }
             if (fleet.requests.isNotEmpty()) item {
                 Surface(row("requests") { fleet.requests.singleOrNull()?.let(review) ?: navigate("requests") }
                     .padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth(),
@@ -327,7 +335,7 @@ private fun FleetList(fleet: Fleet, modifier: Modifier, scroll: LazyListState, q
                 val top = if (index == 0) 24.dp else 5.dp
                 val bottom = if (index == rows.lastIndex) 24.dp else 5.dp
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 1.dp)
-                    .clip(RoundedCornerShape(top, top, bottom, bottom))
+                    .clip(if (selected == machine.id) RoundedCornerShape(16.dp) else RoundedCornerShape(top, top, bottom, bottom))
                     .background(if (selected == machine.id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
                     .then(row(machine.id) { navigate(machine.id) }).padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -457,5 +465,5 @@ private fun MachineDetails(machine: Machine, hub: Hub, picture: Modifier) {
         machine.processor?.let { Text(it) }
         Text("Agent " + machine.agent)
     }
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(20.dp).navigationBarsPadding())
 }

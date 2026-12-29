@@ -20,9 +20,9 @@ const wrappedOpening = "^\\s*(<|# AGENTS|# Context from my IDE)";
 const wrappedSample = 262_144;
 const promptSample = 8 * excerptLength;
 
-export function promptBody(sql: SqlClient.SqlClient) {
+export function promptBody(sql: SqlClient.SqlClient, length = promptSample) {
   return sql`left(body,case when body ~ ${wrappedOpening} then ${wrappedSample}::integer
-    else ${promptSample}::integer end)`;
+    else ${length}::integer end)`;
 }
 
 export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {

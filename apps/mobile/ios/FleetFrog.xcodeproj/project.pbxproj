@@ -5,7 +5,7 @@
   objects = {
     A00000000000000000000001 = {
       isa = PBXProject;
-      attributes = { LastUpgradeCheck = 2700; };
+      attributes = { LastUpgradeCheck = 2700; TargetAttributes = { D00000000000000000000001 = { TestTargetID = A00000000000000000000005; }; }; };
       buildConfigurationList = A00000000000000000000002;
       developmentRegion = en;
       knownRegions = (en, Base);
@@ -14,7 +14,7 @@
       preferredProjectObjectVersion = 77;
       projectDirPath = "";
       projectRoot = "";
-      targets = (A00000000000000000000005,B00000000000000000000001);
+      targets = (A00000000000000000000005,B00000000000000000000001,D00000000000000000000001);
     };
     A00000000000000000000002 = {
       isa = XCConfigurationList;
@@ -24,12 +24,12 @@
     };
     A00000000000000000000003 = {
       isa = PBXGroup;
-      children = (C00000000000000000000001,A00000000000000000000008,B00000000000000000000002,B00000000000000000000003,A00000000000000000000004);
+      children = (C00000000000000000000001,A00000000000000000000008,B00000000000000000000002,B00000000000000000000003,D00000000000000000000002,A00000000000000000000004);
       sourceTree = "<group>";
     };
     A00000000000000000000004 = {
       isa = PBXGroup;
-      children = (A00000000000000000000009,B00000000000000000000004);
+      children = (A00000000000000000000009,B00000000000000000000004,D00000000000000000000003);
       name = Products;
       sourceTree = "<group>";
     };
@@ -151,6 +151,31 @@
       };
       name = Release;
     };
+    D00000000000000000000001 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = D00000000000000000000004;
+      buildPhases = (D00000000000000000000005,D00000000000000000000006);
+      buildRules = ();
+      dependencies = (D00000000000000000000007);
+      fileSystemSynchronizedGroups = (D00000000000000000000002);
+      name = KeyboardTests;
+      productName = KeyboardTests;
+      productReference = D00000000000000000000003;
+      productType = "com.apple.product-type.bundle.ui-testing";
+    };
+    D00000000000000000000002 = { isa = PBXFileSystemSynchronizedRootGroup; path = KeyboardTests; sourceTree = "<group>"; };
+    D00000000000000000000003 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = KeyboardTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    D00000000000000000000004 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (D00000000000000000000008,D00000000000000000000009);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    D00000000000000000000005 = { isa = PBXSourcesBuildPhase; files = (); };
+    D00000000000000000000006 = { isa = PBXFrameworksBuildPhase; files = (); };
+    D00000000000000000000007 = { isa = PBXTargetDependency; target = A00000000000000000000005; };
+    D00000000000000000000008 = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.tests; PRODUCT_NAME = KeyboardTests; ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 2; TEST_TARGET_NAME = FleetFrog; }; name = Debug; };
+    D00000000000000000000009 = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.tests; PRODUCT_NAME = KeyboardTests; ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 2; TEST_TARGET_NAME = FleetFrog; }; name = Release; };
   };
   rootObject = A00000000000000000000001;
 }

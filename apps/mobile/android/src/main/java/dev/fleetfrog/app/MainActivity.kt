@@ -66,6 +66,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private var pending: SignIn? = null
     private var generation = 0
     var conversation: Reading? = null
+    var pullReading by mutableStateOf<Reading?>(null)
+    var usageReading by mutableStateOf<Reading?>(null)
     var usageRequest by mutableStateOf(0)
         private set
 
@@ -182,6 +184,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         problem = null
         expired = false
         conversation = null
+        usageReading = null
+        pullReading = null
         hubs = updated
         adding = false
         if (first == null) refresh()
@@ -230,6 +234,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
             if (generation == current) {
                 if ((error as? HubProblem)?.expired == true) {
                     conversation = null
+                    usageReading = null
+                    pullReading = null
                     expired = true
                     fleet = null
                     WeeklyLimits.save(getApplication(), emptyList())

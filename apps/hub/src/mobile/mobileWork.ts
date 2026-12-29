@@ -4,7 +4,13 @@ import { SqlClient } from "effect/sql";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { HistoryRead, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import {
+  HistoryRead,
+  HistoryTool,
+  ProjectId,
+  SessionId,
+  windowSize,
+} from "@fleetfrog/protocol/domain/history";
 import { TimeZoneName, totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { UserStore } from "../auth/userStore.ts";
@@ -12,8 +18,12 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
+import { readAppPrompt } from "../history/apps/sessionApps.ts";
+import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { readSessions } from "../history/listSessions.ts";
-import { readConversation } from "../history/readConversation.ts";
+import { readPromptSenders } from "../history/promptSenders.ts";
+import { readConversationPage } from "../history/readConversation.ts";
+import { withoutSetup } from "../history/sessionSummary.ts";
 import { historyReader } from "../history/visibleHistory.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { readPlanLimits } from "../limits/machineLimits.ts";
@@ -22,6 +32,7 @@ import { countOpenProblems, readRankedProblems } from "../projects/projectProble
 import { readRecords } from "../projects/projectRecords.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readUsage } from "../usage/readUsage.ts";
+import { mobileBlocks, mobileTitle } from "./mobileMarkdown.ts";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
 
@@ -118,7 +129,18 @@ export const usage = Effect.gen(function* () {
   );
 });
 
+const sessionQuery = HttpServerRequest.schemaSearchParams(
+  Schema.Struct({ tool: Schema.optionalKey(HistoryTool) }),
+);
+
 export const sessions = Effect.gen(function* () {
+  const input = yield* sessionQuery.pipe(Effect.option);
+
+  if (Option.isNone(input)) {
+    return null;
+  }
+
+  const { tool: filter } = input.value;
   const { role } = yield* CurrentCaller;
   const fleet = yield* FleetFeed.use((feed) => feed.current(role));
 
@@ -127,19 +149,32 @@ export const sessions = Effect.gen(function* () {
   );
 
   const page = yield* history((reader) =>
-    readSessions(reader, { order: "active", startedBy: null, limit: 30 }),
+    readSessions(reader, {
+      order: "active",
+      startedBy: null,
+      limit: 30,
+      ...(filter && { tools: [filter] }),
+    }),
   );
 
   return {
     sessions: page.sessions.map(({ session, title, tool, machine, activeAt }) => ({
       id: session,
-      title,
+      title: title && mobileTitle(title),
       tool,
       machine: names.get(machine) ?? "Unknown machine",
       activeAt,
     })),
   };
 });
+
+function checkoutState(parked: boolean | null | undefined) {
+  if (parked === true) {
+    return "Parked";
+  }
+
+  return parked === false ? "Checked out" : null;
+}
 
 const conversationPath = HttpRouter.schemaPathParams(
   Schema.Struct({
@@ -155,7 +190,24 @@ export const conversation = Effect.gen(function* () {
     return null;
   }
 
-  const page = yield* history((reader) => readConversation(reader, input.value));
+  const { page, senders, parentTool } = yield* history((reader) =>
+    Effect.gen(function* () {
+      const { page: part, header } = yield* readConversationPage(reader, input.value, true);
+
+      const sources = yield* readPromptSenders(
+        reader,
+        part.entries.flatMap((entry) =>
+          entry.kind === "user" ? [{ ordinal: entry.ordinal, at: entry.at, body: entry.text }] : [],
+        ),
+      );
+
+      return {
+        page: part,
+        senders: sources,
+        parentTool: header.startedBy?.kind === "subagent" ? header.tool : null,
+      };
+    }),
+  );
 
   return {
     steps: page.entries.flatMap((entry) =>
@@ -170,18 +222,45 @@ export const conversation = Effect.gen(function* () {
           ]
         : [],
     ),
-    messages: page.entries.flatMap((entry) =>
-      entry.kind === "user" || entry.kind === "assistant"
-        ? [
-            {
-              ordinal: entry.ordinal,
-              speaker: entry.kind,
-              text: entry.text,
-              truncated: Array.from(entry.text).length < entry.length,
-            },
-          ]
-        : [],
-    ),
+    messages: page.entries.flatMap((entry) => {
+      if (entry.kind !== "user" && entry.kind !== "assistant") {
+        return [];
+      }
+
+      const from = senders.get(entry.ordinal);
+      const original = Array.from(entry.text).slice(0, windowSize).join("");
+
+      const prompt = entry.kind === "user" ? withoutSetup(entry.text) : "";
+
+      const text =
+        prompt && (from || prompt !== entry.text.trim())
+          ? Array.from(from ? readAppPrompt(prompt).text : prompt)
+              .slice(0, windowSize)
+              .join("") || original
+          : original;
+
+      const fallback = entry.kind === "user" && parentTool ? { senderTool: parentTool } : {};
+
+      const sender =
+        from?.kind === "agent"
+          ? from.session
+            ? { senderTool: from.session.tool }
+            : { sender: "an agent in " + from.app }
+          : from
+            ? { sender: from.app }
+            : fallback;
+
+      return [
+        {
+          ordinal: entry.ordinal,
+          speaker: entry.kind,
+          ...sender,
+          text: original,
+          ...mobileBlocks(text),
+          truncated: entry.length > windowSize,
+        },
+      ];
+    }),
     next: page.next,
   };
 });
@@ -235,11 +314,13 @@ export const problems = Effect.gen(function* () {
   });
 
   return {
-    records: records.map(({ recordId, kind, title, explanation }) => ({
+    records: records.map(({ recordId, kind, title, explanation, recordedAt }) => ({
+      recordedAt,
       id: recordId,
       kind,
       title,
       explanation: explanation ?? null,
+      ...mobileBlocks(explanation ?? ""),
     })),
     links: [
       ...(project?.links ?? []).map(({ linkId, key, title, purpose }) => ({
@@ -253,13 +334,18 @@ export const problems = Effect.gen(function* () {
         detail: purpose,
       })),
     ],
-    problems: page.problems.map(({ problemId, title, description, workaround, reports }) => ({
-      id: problemId,
-      title,
-      description: description ?? null,
-      workaround,
-      reports,
-    })),
+    problems: page.problems.map(
+      ({ problemId, title, description, workaround, reports, reportedAt }) => ({
+        reportedAt,
+        descriptionBlocks: description ? (mobileBlocks(description).blocks ?? []) : [],
+        workaroundBlocks: workaround ? (mobileBlocks(workaround).blocks ?? []) : [],
+        id: problemId,
+        title,
+        description: description ?? null,
+        workaround,
+        reports,
+      }),
+    ),
     more: page.more,
   };
 });
@@ -298,9 +384,50 @@ export const pullRequests = Effect.gen(function* () {
     { demo: (yield* HubConfig).demo, watched: false },
   );
 
+  const linked = yield* history((reader) =>
+    SqlClient.SqlClient.use((sql) => withPullRequestSessions(sql, reader, page)),
+  );
+
   return {
-    rows: page.rows.map(
-      ({ label, number, title, author, branch, checks, draft, stale, section, url }) => ({
+    rows: linked.rows.map(
+      ({
+        label,
+        number,
+        title,
+        author,
+        branch,
+        checks,
+        draft,
+        stale,
+        section,
+        url,
+        status,
+        additions,
+        deletions,
+        updatedAt,
+        copies,
+      }) => ({
+        status,
+        additions,
+        deletions,
+        updatedAt: updatedAt && DateTime.formatIso(updatedAt),
+        copies: copies.map(({ name, parked, unavailable, awaitingScan, lastSession }) => ({
+          machine: name,
+          state: unavailable
+            ? "Unavailable"
+            : awaitingScan
+              ? "Waiting for a scan"
+              : checkoutState(parked),
+          session: lastSession
+            ? {
+                id: lastSession.session,
+                tool: lastSession.tool,
+                title: lastSession.title && mobileTitle(lastSession.title),
+                activeAt: DateTime.formatIso(lastSession.activeAt),
+                machine: name,
+              }
+            : null,
+        })),
         label,
         number,
         title,
