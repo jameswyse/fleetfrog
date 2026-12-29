@@ -298,6 +298,9 @@ test(
       assert.deepEqual(both?.limits, ["Week", "Fable"]);
       assert.deepEqual(yield* resets(stranger.options), []);
 
+      yield* sql`update limit_resets set kind='scheduled' where name is null`;
+      assert.match(yield* resets(), [{ kind: "unknown", limits: ["Week", "Fable"] }]);
+
       const sessions = (enabled: boolean) =>
         machines.setFeature({ machineId: laptop.id, feature: "sessions", enabled });
 

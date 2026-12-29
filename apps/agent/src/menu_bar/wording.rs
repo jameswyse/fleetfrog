@@ -638,6 +638,13 @@ mod tests {
                 "Week, Fable and Heron. Next reset Mon 5 Jan",
             ),
             (
+                "unknown",
+                &["Week", "Fable"],
+                true,
+                "Codex limits have reset!",
+                "Next reset Mon 5 Jan",
+            ),
+            (
                 "saved",
                 &["Week"],
                 true,
