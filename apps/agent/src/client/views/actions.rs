@@ -893,6 +893,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
     for request in &requests {
         let action = match request.action.as_str() {
             "CleanContainers" => "Delete",
+            "UpdateService" => "Change service",
             "Discard" => "Discard changes in",
             "DeleteLibraryItem" | "DeleteLibraryVersion" => "Permanently delete",
             "DeleteProject" => "Permanently delete the project",

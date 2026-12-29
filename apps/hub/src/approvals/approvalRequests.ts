@@ -20,6 +20,7 @@ import { cleanupReport } from "./cleanupReport.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import type { ServiceSelection } from "@fleetfrog/protocol/domain/serviceUpdate";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
@@ -129,7 +130,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly name: string;
     readonly machine?: string;
     readonly input:
-      | (CleanupSelection & { readonly reason?: never })
+      | ((CleanupSelection | ServiceSelection) & { readonly reason?: never })
       | { readonly reason?: string }
       | { readonly change: RequestedSetting; readonly reason?: never }
       | { readonly session: string; readonly reason?: never };
@@ -232,7 +233,10 @@ const deletion = Effect.gen(function* () {
     ? [...projects.value.removing.values()].filter((id) => id !== null)
     : [];
 
-  return sql`case when r.action='CleanContainers' then
+  return sql`case when r.action='UpdateService' then
+    case when r.cleanup_result is null and r.decided_at>now()-interval '12 minutes' then 'Running'
+      when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='CleanContainers' then
     case when r.cleanup_result is null and r.decided_at>now()-interval '2 minutes' then 'Running'
       when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
     when r.action='DeleteProject' then
@@ -246,6 +250,7 @@ const deletion = Effect.gen(function* () {
 export const listRequests = Effect.fn("Approvals.list")(function* (
   { owner, id: client }: Grant,
   canReadCleanup: boolean,
+  canUpdateService: boolean,
   target?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -257,7 +262,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
       r.cleanup_result,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action in ('DeleteProject','CleanContainers') or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
+        when r.action in ('DeleteProject','CleanContainers','UpdateService') or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -267,7 +272,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
         bool_and(status='Succeeded') as succeeded
       from action_runs where batch_id=r.batch_id
     ) runs on true
-    where r.owner=${owner} and r.client=${client} and (${canReadCleanup} or r.action<>'CleanContainers') ${target === undefined ? sql`` : sql`and r.id=${target}`}
+    where r.owner=${owner} and r.client=${client} and (${canReadCleanup} or r.action<>'CleanContainers') and (${canUpdateService} or r.action<>'UpdateService') ${target === undefined ? sql`` : sql`and r.id=${target}`}
     order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
 
   if (target !== undefined && !found.length) {
@@ -318,6 +323,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteRecord' then g.access='edit'
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
+        when 'UpdateService' then g.containers_read and g.container_control and u.role='admin'
         when 'CleanContainers' then g.containers_read and g.container_cleanup and u.role='admin'
         when 'EmptyTrashAutomatically' then g.settings_write
         when 'ChangeSettings' then case

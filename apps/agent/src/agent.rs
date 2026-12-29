@@ -80,6 +80,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         cleans_containers: true,
         reads_container_logs: true,
         checks_container_updates: true,
+        updates_services: true,
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
@@ -328,9 +329,8 @@ impl Session {
         operation: crate::containers::control::Operation,
     ) {
         let session = self.clone();
-        let mut tasks = self.container_changes.lock().unwrap();
-        tasks.retain(|task| !task.is_finished());
-        tasks.push(tokio::spawn(async move {
+        let preparing = operation.preparing();
+        let task = tokio::spawn(async move {
             let result = crate::containers::control::run(operation).await;
             let (done, reported) = oneshot::channel();
             if session.refresh_containers.try_send(done).is_ok() {
@@ -343,7 +343,14 @@ impl Session {
             {
                 log::warning("Could not report container control", error);
             }
-        }));
+        });
+        if preparing {
+            self.track(task);
+        } else {
+            let mut tasks = self.container_changes.lock().unwrap();
+            tasks.retain(|task| !task.is_finished());
+            tasks.push(task);
+        }
     }
 
     async fn handle(self: &Arc<Self>, received: Value) {
@@ -467,6 +474,13 @@ impl Session {
                     task.abort()
                 }
             }
+            HubCommand::UpdateService {
+                request_id,
+                request,
+            } => self.change_containers(
+                request_id,
+                crate::containers::control::Operation::Service(request),
+            ),
             HubCommand::ControlContainers { request_id, change } => self.change_containers(
                 request_id,
                 crate::containers::control::Operation::Control(change),
@@ -1014,10 +1028,26 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
         menu_bar: MenuBar::start(&config.agent_url, recovery.installed.clone()),
         recovery,
     };
-    let stopped = keep_connecting(&config, &stopping, &pending).await;
+    let stopped = connect_during_recovery(
+        crate::containers::service::recover_updates(),
+        keep_connecting(&config, &stopping, &pending),
+    )
+    .await;
 
     pending.menu_bar.stop().await;
     stopped
+}
+
+async fn connect_during_recovery<T>(
+    recovery: impl Future<Output = ()>,
+    connect: impl Future<Output = T>,
+) -> T {
+    tokio::pin!(connect);
+    tokio::select! {
+        biased;
+        ()=recovery=>connect.await,
+        result=&mut connect=>result,
+    }
 }
 
 async fn keep_connecting(
@@ -1070,6 +1100,26 @@ async fn keep_connecting(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn connects_before_recovery_finishes_and_recovers_without_the_hub() {
+        let (started, recovering) = oneshot::channel();
+        let (connected, ready) = oneshot::channel();
+        let recovery = async {
+            started.send(()).unwrap();
+            ready.await.unwrap();
+        };
+        let connect = async {
+            recovering.await.unwrap();
+            connected.send(()).unwrap();
+        };
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            connect_during_recovery(recovery, connect),
+        )
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn rejects_invalid_commands_and_identifies_runs_to_fail() {

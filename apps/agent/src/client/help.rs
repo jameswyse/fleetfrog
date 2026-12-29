@@ -303,7 +303,8 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "saidBy") => "Who wrote the words",
         ("containers-logs", "lines") => "Number of recent lines, from 1 to 500 (default 100)",
         ("containers-logs", "since") => "Show lines after this ISO 8601 timestamp",
-        ("containers-control" | "containers-logs", "container") => {
+        ("containers-update", "restore") => "Request recovery using the previous container ID",
+        ("containers-control" | "containers-logs" | "containers-update", "container") => {
             "Full container ID from containers list"
         }
         ("containers-cleanup", "ids") => {

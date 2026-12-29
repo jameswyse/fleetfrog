@@ -9,6 +9,7 @@ import { plural } from "#/ui/plural.ts";
 import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 
 import { cleanupDetails, cleanupSize } from "../containers/cleanupDetails.ts";
+import { serviceDetails } from "../containers/ServiceUpdate.ts";
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
 import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
@@ -271,6 +272,8 @@ function details<M>(
       ];
     case "Trash":
       return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
+    case "UpdateService":
+      return [serviceDetails(h, findings.review, findings.action)];
     case "CleanContainers":
       return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
@@ -325,6 +328,10 @@ export function whereItIs<M>(
   { machines, projects }: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = reviewLink(h, phase);
+
+  if (findings._tag === "UpdateService") {
+    return [];
+  }
 
   if (findings._tag === "CleanContainers") {
     const size = cleanupSize(findings.items);

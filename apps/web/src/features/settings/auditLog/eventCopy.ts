@@ -109,6 +109,7 @@ const askedToDo = {
   Trash: (name) => `move ${name} to the Trash and delete its caches`,
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
+  UpdateService: (name) => `change the service ${name}`,
   CleanContainers: (name) => `delete ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
   ChangeSettings: lowercaseFirst,
@@ -298,6 +299,13 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
     ContainerLogsOpened: ({ machineName, container }) =>
       "Opened logs for " + container + " on " + machineName,
+    ServiceUpdateRequested: ({ machineName, target, restore }) =>
+      "Requested " +
+      (restore ? "restoration" : "an update") +
+      " of " +
+      target +
+      " on " +
+      machineName,
     ContainerCleanupRequested: ({ machineName, targets }) =>
       "Requested deletion of " + targets.join(", ") + " on " + machineName,
     ContainerControlRequested: ({ machineName, action, target }) =>

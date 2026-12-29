@@ -410,6 +410,7 @@ pub struct AgentCapabilities {
     pub cleans_containers: bool,
     pub reads_container_logs: bool,
     pub checks_container_updates: bool,
+    pub updates_services: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
@@ -1215,6 +1216,10 @@ pub enum HubCommand {
         run_id: String,
     },
     CheckContainerUpdates {},
+    UpdateService {
+        request_id: String,
+        request: crate::containers::service::Request,
+    },
     ReadContainerLogs {
         request_id: String,
         window: crate::containers::logs::Window,

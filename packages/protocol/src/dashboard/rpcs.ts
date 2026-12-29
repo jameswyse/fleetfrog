@@ -52,6 +52,7 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { ServiceUpdate } from "../domain/serviceUpdate.ts";
 import { SharedArchivePage } from "../domain/sharedArchive.ts";
 import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
@@ -431,6 +432,7 @@ export const FleetRpcs = RpcGroup.make(
     success: LogPage,
     stream: true,
   }),
+  Rpc.make("UpdateService", { payload: ServiceUpdate.fields, success: ContainerOutcome }),
   Rpc.make("CleanContainers", { payload: CleanupSelection.fields, success: ContainerOutcome }),
   Rpc.make("ControlContainers", {
     payload: { ...ContainerControl.fields, expected: Schema.Array(ContainerMember) },

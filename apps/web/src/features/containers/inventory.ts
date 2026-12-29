@@ -104,6 +104,7 @@ export function machineInventory(
       status === "Ready" &&
       capabilities?.controlsContainers === true &&
       capabilities.allowedTiers.includes("container-control"),
+    updatesServices: capabilities?.updatesServices === true,
     checksUpdates:
       status === "Ready" &&
       capabilities?.checksContainerUpdates === true &&

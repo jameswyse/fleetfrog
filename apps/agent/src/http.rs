@@ -83,13 +83,13 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
-struct Head {
-    status: u16,
+pub(crate) struct Head {
+    pub status: u16,
     headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(found, _)| found.eq_ignore_ascii_case(name))
@@ -271,7 +271,7 @@ async fn read_line(
     Ok(String::from_utf8_lossy(&line).into_owned())
 }
 
-async fn read_head(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Head, String> {
+pub(crate) async fn read_head(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Head, String> {
     let malformed = || "The server sent a malformed response".to_string();
     let status_line = read_line(reader, MAXIMUM_HEAD).await?;
     let status = status_line

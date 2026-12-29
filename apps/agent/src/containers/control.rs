@@ -10,7 +10,7 @@ use crate::audit::{self, AuditEntry};
 use crate::config::load_policy;
 use crate::protocol::Tier;
 
-const PROTECTED: &str = "FleetFrog needs this container. Manage it on the machine.";
+pub(super) const PROTECTED: &str = "FleetFrog needs this container. Manage it on the machine.";
 const CHANGED: &str = "The containers changed. Check the list and try again.";
 const UNAVAILABLE: &str = "Couldn't check the containers. Check Docker on the machine.";
 
@@ -57,6 +57,8 @@ pub struct Change {
 
 #[derive(Deserialize, Serialize, Default)]
 pub struct Outcome {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) review: Option<super::service::Review>,
     pub(super) changed: Vec<String>,
     problem: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,6 +162,9 @@ fn select(change: &Change, containers: Vec<Container>) -> Result<Vec<Container>,
             continue;
         }
         let member = members.remove(&container.id).ok_or(CHANGED)?;
+        if container.replacement.is_some() {
+            return Err(super::service::BUSY);
+        }
         if container.protected {
             return Err(PROTECTED);
         }
@@ -196,6 +201,17 @@ pub(super) async fn check_stopped(path: &str, c: &Container) -> Result<(), &'sta
     if inspect(path, c).await?.state.status != "exited" {
         return Err(CHANGED);
     }
+    Ok(())
+}
+
+pub(super) fn check_service(c: &Container, value: &serde_json::Value) -> Result<(), &'static str> {
+    if c.protected {
+        return Err(PROTECTED);
+    }
+    verify(
+        c,
+        serde_json::from_value(value.clone()).map_err(|_| UNAVAILABLE)?,
+    )?;
     Ok(())
 }
 
@@ -320,14 +336,33 @@ async fn apply(change: Change, changed: &mut Vec<String>) -> Result<(), &'static
     Ok(())
 }
 
+pub(super) static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub enum Operation {
+    Service(super::service::Request),
     Control(Change),
     Cleanup(Vec<super::cleanup::Item>),
 }
 
+impl Operation {
+    pub fn preparing(&self) -> bool {
+        matches!(
+            self,
+            Self::Service(
+                super::service::Request::Inspect { .. } | super::service::Request::Review { .. }
+            )
+        )
+    }
+}
+
 pub async fn run(operation: Operation) -> Outcome {
-    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let Ok(_guard) = BUSY.try_lock() else {
+    static PREPARING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let lock = if operation.preparing() {
+        &PREPARING
+    } else {
+        &BUSY
+    };
+    let Ok(_guard) = lock.try_lock() else {
         return Outcome {
             problem: Some(
                 "Another container action is running. Try again when it finishes.".into(),
@@ -335,11 +370,22 @@ pub async fn run(operation: Operation) -> Outcome {
             ..Outcome::default()
         };
     };
-    timed(async |outcome| match operation {
-        Operation::Control(change) => apply(change, &mut outcome.changed).await,
-        Operation::Cleanup(items) => super::cleanup::apply(items, outcome).await,
-    })
-    .await
+    match operation {
+        Operation::Service(request) => {
+            let mut outcome = Outcome::default();
+            outcome.problem = super::service::run(request, &mut outcome)
+                .await
+                .err()
+                .map(str::to_owned);
+            outcome
+        }
+        Operation::Control(change) => {
+            timed(async |outcome| apply(change, &mut outcome.changed).await).await
+        }
+        Operation::Cleanup(items) => {
+            timed(async |outcome| super::cleanup::apply(items, outcome).await).await
+        }
+    }
 }
 
 pub(super) async fn timed(

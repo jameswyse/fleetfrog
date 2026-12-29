@@ -32,6 +32,7 @@ test(
         capabilities: {
           reportsContainers: true,
           checksContainerUpdates: true,
+          updatesServices: true,
           controlsContainers: true,
           readsContainerLogs: true,
           cleansContainers: true,
@@ -158,6 +159,16 @@ test(
       assert.match(JSON.parse(updates), {
         items: [{ container: { update: { status: "available", managedBy: "Watchtower" } } }],
       });
+
+      const managed = yield* spawner.string(
+        cliProcess(
+          ["containers", "update", "--machine", machineId, "--container", "web", "--json"],
+          { env },
+        ),
+        { includeStderr: true },
+      );
+
+      assert.match(managed, /Use Watchtower/);
 
       const restarting = yield* control().pipe(Effect.forkScoped);
 

@@ -374,7 +374,7 @@ function form(
                 .attrs({ type: "checkbox", name: "container-control" })
                 .checked(model.containerControl)
                 .on("change", ({ checked }) => ClientMessage.CheckedControl({ checked })),
-              "Allow starting, stopping and restarting Docker containers, reading logs and checking for image updates. Includes Docker read access. Logs can contain secrets.",
+              "Allow reading logs, starting, stopping and restarting containers, checking images and pulling updates for approval. Includes Docker read access. Logs can contain secrets.",
             ),
           admin &&
             client &&

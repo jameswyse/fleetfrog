@@ -43,6 +43,7 @@ import {
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { MachineId } from "../domain/machine.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { ServiceQuery } from "../domain/serviceUpdate.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
@@ -318,6 +319,11 @@ export const ProjectRpcs = RpcGroup.make(
     success: Schema.NullOr(Schema.String),
   }),
   Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
+  Rpc.make("RequestServiceUpdate", {
+    payload: ServiceQuery.fields,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }),
   Rpc.make("RequestDockerCleanup", {
     payload: CleanupQuery.fields,
     success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),

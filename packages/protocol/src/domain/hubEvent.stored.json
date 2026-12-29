@@ -1,6 +1,16 @@
 {
   "events": [
     {
+      "_tag": "ServiceUpdateRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "target": "web",
+      "restore": false
+    },
+    { "_tag": "ActionRequested", "action": "UpdateService" },
+    { "_tag": "ActionApproved", "action": "UpdateService" },
+    { "_tag": "ActionDeclined", "action": "UpdateService" },
+    {
       "_tag": "FileTransfer",
       "files": 1,
       "replacements": 0,

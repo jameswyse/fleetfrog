@@ -41,6 +41,25 @@ const rpc = (
   error: readonly unknown[] = [tag("Unauthorised")],
 ) => ({ payload, success, error: [...error, tag("StorageUnavailable")] });
 
+const serviceReview = {
+  id: "c",
+  name: "web",
+  tag: "app:latest",
+  previous: "old",
+  target: "new",
+  digest: "digest",
+  settings: "config",
+  volumes: ["data"],
+  files: {
+    count: 1,
+    paths: ["/app.conf"],
+    fingerprint: "files",
+    runtime: { count: 1, paths: ["/uploads/photo.jpg"] },
+  },
+  changes: ["Cmd"],
+  shared: ["site"],
+};
+
 const transfer = {
   id,
   source: path,
@@ -179,6 +198,7 @@ const capabilities = {
   controlsContainers: true,
   cleansContainers: true,
   readsContainerLogs: true,
+  updatesServices: true,
   checksContainerUpdates: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
@@ -292,6 +312,12 @@ const stream = [
     requestId,
     window: { container: "c", lines: 500, since: at, until: at },
   }),
+  ...["inspect", "review"].map((action) =>
+    tag("UpdateService", { requestId, request: { action, id: "c" } }),
+  ),
+  ...["update", "restore"].map((action) =>
+    tag("UpdateService", { requestId, request: { action, review: serviceReview } }),
+  ),
   tag("CancelContainerLogs", { requestId }),
   tag("CleanContainers", {
     requestId,
@@ -878,6 +904,7 @@ export const wireMessages = {
     })),
   ]),
   ReportContainerControl: rpc([
+    { requestId, result: { changed: [], problem: null, review: serviceReview } },
     { requestId, result: { changed: ["web"], problem: "No reply", unconfirmed: 1 } },
     { requestId, result: { changed: ["web"], problem: null } },
     { requestId, result: { changed: [], problem: "Changed" } },
@@ -898,6 +925,7 @@ export const wireMessages = {
             "rateLimited",
             "unavailable",
           ].map((status, i) => ({
+            replacement: ["updating", "previous", "failed", "blocked"][i % 4],
             id: `c${i}`,
             name: "web",
             image: "example:1",

@@ -18,6 +18,7 @@ use crate::protocol::{AgentRequest, Tier};
 pub mod cleanup;
 pub mod control;
 pub mod logs;
+pub mod service;
 pub mod updates;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
@@ -29,6 +30,12 @@ pub fn allowed() -> bool {
 
 #[derive(Deserialize, Default)]
 struct Compose {
+    #[serde(rename = "io.fleetfrog.image-tag")]
+    source: Option<String>,
+    #[serde(rename = "io.fleetfrog.replacement")]
+    replacement: Option<String>,
+    #[serde(rename = "io.fleetfrog.previous-id")]
+    previous_id: Option<String>,
     #[serde(rename = "com.getarcaneapp.arcane.updater")]
     arcane: Option<String>,
     #[serde(rename = "com.centurylinklabs.watchtower.enable")]
@@ -91,8 +98,12 @@ struct Summary {
 struct Container {
     #[serde(skip_serializing_if = "Option::is_none")]
     update: Option<updates::Check>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<service::State>,
     #[serde(skip)]
     manager: Option<String>,
+    #[serde(skip)]
+    previous_id: Option<String>,
     id: String,
     name: String,
     image: String,
@@ -151,7 +162,14 @@ impl From<Summary> for Container {
         volumes.dedup();
         Self {
             update: None,
+            replacement: labels.replacement.as_deref().and_then(|token| {
+                row.names
+                    .first()
+                    .is_some_and(|name| name.ends_with(&format!("-new-{token}")))
+                    .then_some(service::State::Blocked)
+            }),
             manager: updates::manager(&labels),
+            previous_id: labels.previous_id.clone(),
             one_off: labels
                 .one_off
                 .is_some_and(|value| value.eq_ignore_ascii_case("true")),
@@ -175,7 +193,11 @@ impl From<Summary> for Container {
                 .map(|s| s.trim_start_matches('/').to_owned())
                 .unwrap_or_else(|| row.id.clone()),
             id: row.id,
-            image: row.image,
+            image: if row.image == row.image_id && labels.replacement.is_some() {
+                labels.source.unwrap_or(row.image)
+            } else {
+                row.image
+            },
             image_id: row.image_id,
             created: row.created,
             exit_code: row
@@ -332,6 +354,18 @@ async fn request(socket: &str, method: &str, path: &str) -> Result<crate::http::
 }
 
 async fn open(socket: &str, method: &str, path: &str) -> Result<BufReader<UnixStream>, Reading> {
+    open_with_body(socket, method, path, &[]).await
+}
+
+async fn open_with_body(
+    socket: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Result<BufReader<UnixStream>, Reading> {
+    if !path.starts_with('/') || path.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+        return Err(Reading::Unavailable);
+    }
     let mut stream = UnixStream::connect(socket).await.map_err(|e| {
         if e.kind() == ErrorKind::PermissionDenied {
             Reading::Denied
@@ -339,11 +373,20 @@ async fn open(socket: &str, method: &str, path: &str) -> Result<BufReader<UnixSt
             Reading::Unavailable
         }
     })?;
+    let content_type = if body.is_empty() {
+        ""
+    } else {
+        "Content-Type: application/json\r\n"
+    };
     stream
         .write_all(
-            format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{content_type}Content-Length: {}\r\nConnection: close\r\n\r\n",body.len())
                 .as_bytes(),
         )
+        .await
+        .map_err(|_| Reading::Unavailable)?;
+    stream
+        .write_all(body)
         .await
         .map_err(|_| Reading::Unavailable)?;
     Ok(BufReader::new(stream))
@@ -366,6 +409,7 @@ async fn list(socket: &str) -> Result<Vec<Container>, Reading> {
         .collect();
     containers.sort_by(|a, b| a.id.cmp(&b.id));
     control::mark_protected(&mut containers);
+    service::mark(&mut containers);
     Ok(containers)
 }
 
