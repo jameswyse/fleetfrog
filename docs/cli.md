@@ -38,6 +38,20 @@ fleetfrog library search 'bed drawing'
 
 Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles, descriptions and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
 
+The list includes the latest update on each problem. Use `--problem` to read every update on one problem. Post only information the next person or agent can act on. Skip progress logs. Use `problems report` if you hit the problem again.
+
+```sh
+fleetfrog problems update <problem-id> 'Try the fix in #41 on a fresh checkout.' --project <project>
+fleetfrog problems <project> --problem <problem-id> --json
+```
+
+Use the `updateId` and `version` from that list to correct or delete your own update.
+
+```sh
+fleetfrog problems edit-update <update-id> 'Try #42 instead.' --project <project> --version 1
+fleetfrog problems delete-update <update-id> --project <project> --version 2
+```
+
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
 `fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` to include alerts that have ended. It needs an admin's token that can change settings in all projects.

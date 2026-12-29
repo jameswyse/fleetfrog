@@ -107,7 +107,7 @@ With **Allow editing projects and saving to the Library**, a client can ask you 
 A client with the same permission can also ask you to delete your own data for good. These requests skip the Trash.
 
 - Deleting a project removes its records, problems and links. Your files, Library items and sessions stay.
-- Deleting a problem removes every report of it. Deleting the latest decision or result brings back the previous one, if any.
+- Deleting a problem removes all its reports and updates. Deleting the latest decision or result brings back the previous one, if any.
 - Deleting a Library item erases all its versions. To keep the others, ask for just one version.
 - Deleting a session also needs **Allow reading sessions**. The hub deletes its copies, subagents and token counts. It stops collecting them even if work continues on your machines.
 
@@ -155,6 +155,7 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 | `projects-order-services`                                                        | Put services first by link ID at the project revision             |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
+| `problems-update`, `problems-edit-update`, `problems-delete-update`              | Post, edit and delete your own updates                            |
 | `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
 | `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly         |
@@ -167,6 +168,8 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 | `library-save`, `library-download`                                               | Save and download files                                           |
 | `library-edit`                                                                   | Rename a folder, edit an item or set a saved page value           |
 | `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back            |
+
+Use `problems-update` only for something the next agent would act on. Skip progress logs. If you hit the problem again, use `problems-report`. Both `projects-show` and `problems-list` include the latest update. Pass the problem ID as `problem` to `problems-list` to read every update, including the `updateId` and `version` needed to edit or delete one.
 
 Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `project-groups` for groups and icons, and `move-session` to request a move.
 

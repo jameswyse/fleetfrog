@@ -301,11 +301,17 @@ impl Account {
             }
         }
         if let Some(name) = input["problem"].as_str().map(str::to_owned)
-            && (!config::is_uuid(&name) || input.get("project").is_none())
+            && (!config::is_uuid(&name)
+                || (command != "problems-list" && input.get("project").is_none()))
         {
             let mut query = json!({"limit":2147483647});
             if let Some(project) = input.get("project") {
                 query["project"] = project.clone();
+            }
+            if command == "problems-list"
+                && let Some(status) = input.get("status")
+            {
+                query["status"] = status.clone();
             }
             let list = self.call("problems-list", query).await?;
             let list = rows(&list, "problems")?;
@@ -320,7 +326,8 @@ impl Account {
                 }
             }
             let id = choose(&matches, "problem", "title", "problemId")?;
-            if input.get("project").is_none()
+            if command != "problems-list"
+                && input.get("project").is_none()
                 && let Some(row) = list.iter().find(|row| row["problemId"] == id)
             {
                 input["project"] = row["projectId"].clone();

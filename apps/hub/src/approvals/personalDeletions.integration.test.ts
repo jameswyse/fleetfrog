@@ -206,7 +206,25 @@ test(
         "Pressure low (merged with Low\uFFFD pressure and 1 more merged problem)",
       );
       assert.match(expanded.findings, { reports: 4 });
-      yield* page.approve(requestId, expanded.revision);
+
+      const { recordId: updateId } = yield* editor.client("PostProblemUpdate", {
+        projectId,
+        commandId: randomUUID(),
+        problem: duplicate.recordId,
+        text: "Check the valve",
+      });
+
+      const posted = waiting(yield* page.approve(requestId, expanded.revision));
+      assert.match(posted.findings, { updateTexts: ["Check the valve"] });
+      yield* editor.client("EditProblemUpdate", {
+        projectId,
+        updateId,
+        version: 1,
+        text: "Check the pump",
+      });
+      const edited = waiting(yield* page.approve(requestId, posted.revision));
+      assert.match(edited.findings, { updateTexts: ["Check the pump"] });
+      yield* page.approve(requestId, edited.revision);
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
     }),
   ),

@@ -40,6 +40,7 @@ import {
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { Snapshot } from "./directoryModel.ts";
 import { ProblemDetails } from "./ProblemDetails.ts";
+import { ProblemUpdates } from "./ProblemUpdates.ts";
 import { projectTitle } from "./projectLabels.ts";
 import { closingLine, lists, nothingListed } from "./ProjectProblems.ts";
 import { OverviewRoute } from "./projectSelection.ts";
@@ -287,9 +288,7 @@ export const ProblemsOverview = Html.component({
     related: {
       query: ReadProblems,
       args: ({ props: { owner }, model }) =>
-        model.expanded && model.merging
-          ? { owner, projectId: model.expanded.projectId }
-          : undefined,
+        model.expanded ? { owner, projectId: model.expanded.projectId } : undefined,
     },
     icons: { query: MachineIcons, args: ({ model }) => (model.expanded ? {} : undefined) },
     clients: {
@@ -434,6 +433,13 @@ export const ProblemsOverview = Html.component({
         const last =
           at && RelativeTime(h, { key: "mobile-" + projectId + problemId, props: { at } });
 
+        const updates = expanded
+          ? loadedValue(h.queries.related)?.find((p) => p.problemId === problemId)?.updates
+          : undefined;
+
+        const missingUpdates =
+          (problem.updateCount ?? 0) > (problem.updates?.length ?? 0) && !updates;
+
         const related =
           expanded && model.merging
             ? loadedValue(h.queries.related)?.filter(
@@ -470,7 +476,16 @@ export const ProblemsOverview = Html.component({
                 )
                 .children(
                   Icon(h, expanded ? ChevronDown : ChevronRight, "text-ink-muted max-lg:hidden"),
-                  h.span.children(withInlineCode(h, title)),
+                  h.span.children(
+                    withInlineCode(h, title),
+                    problem.updateCount
+                      ? h.span
+                          .class(
+                            "ms-2 inline-block text-[0.8125rem] font-normal text-ink-muted max-lg:hidden",
+                          )
+                          .children(plural(problem.updateCount, "update"))
+                      : null,
+                  ),
                 ),
               h.a
                 .attr(
@@ -485,15 +500,21 @@ export const ProblemsOverview = Html.component({
                   }),
                 )
                 .class(
-                  "flex min-w-0 items-center gap-2 hover:text-accent-text hover:underline max-lg:col-span-2 max-lg:row-start-2 max-lg:text-[0.8125rem] max-lg:text-ink-muted",
+                  "flex min-w-0 flex-wrap items-center gap-x-2 hover:text-accent-text hover:underline max-lg:col-span-2 max-lg:row-start-2 max-lg:text-[0.8125rem] max-lg:text-ink-muted",
                 )
                 .children(
                   h.span
                     .class("truncate")
                     .children(ProjectLabel(h, projectId + problemId, rowProject)),
                   h.span
-                    .class("shrink-0 text-ink-muted lg:hidden")
-                    .children("· ", plural(reports, "report"), " · ", last),
+                    .class("text-ink-muted lg:hidden")
+                    .children(
+                      "· ",
+                      plural(reports, "report"),
+                      problem.updateCount ? " · " + plural(problem.updateCount, "update") : null,
+                      " · ",
+                      last,
+                    ),
                 ),
               h.span
                 .class("text-end font-semibold tabular-nums max-lg:hidden")
@@ -543,6 +564,28 @@ export const ProblemsOverview = Html.component({
                     problem.cameBack &&
                       h.span.class("text-changes").children("Came back after a fix"),
                   ),
+                !model.merging &&
+                  (missingUpdates
+                    ? h.p
+                        .attr("role", "status")
+                        .class("text-ink-muted")
+                        .children(
+                          describeLoadFailure(failureOf(h.queries.related), "updates") ??
+                            "Loading updates…",
+                        )
+                    : ProblemUpdates(h, {
+                        key: problemId,
+                        props: {
+                          owner: h.props.owner,
+                          projectId,
+                          problem: problemId,
+                          title,
+                          expanded: true,
+                          row: false,
+                          updates: updates ?? problem.updates ?? [],
+                        },
+                        slots: { actions: [], manage: [] },
+                      })),
                 model.merging
                   ? mergeChoices(
                       h,

@@ -843,12 +843,14 @@ test("the four personal deletion requests distinguish what goes from what stays"
     confirmed: false,
     reports: 3,
     mergedTitles: ["Low pressure", "Check the valves"],
+    updateTexts: ["Read the pump manual"],
     previous: null,
     recordedAt,
   });
 
   assert(problem.query(dangerButton("Delete record")));
-  assert(seen(problem, "The problem and 3 reports will be lost for good"));
+  assert(seen(problem, "1 update will be lost for good"));
+  assert(seen(problem, "Read the pump manual"));
   assert(seen(problem, "Low pressure"));
   assert(seen(problem, "Check the valves"));
 

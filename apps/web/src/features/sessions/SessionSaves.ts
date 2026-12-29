@@ -15,6 +15,7 @@ const kindNames = {
   decision: "Decision",
   result: "Result",
   problem: "Problem",
+  update: "Problem update",
   fixed: "Problem fixed",
 } satisfies Record<SessionSave["kind"], string>;
 
@@ -43,10 +44,11 @@ function savedThing(save: SessionSave) {
           save.replaced && "Replaced since",
         ],
       };
+    case "update":
     case "problem":
     case "fixed":
       return {
-        key: save.problem,
+        key: save.kind === "update" ? save.record : save.problem,
         href: AppRoute.Project.href({
           params: { projectId: save.project },
           search: { tab: "problems", problem: save.problem },

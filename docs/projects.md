@@ -61,7 +61,9 @@ Name the symptom in a short title (up to 80 characters). Use the optional descri
 
 Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title, description or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
 
-When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
+Add an update when you have something the next person can act on, such as a proposed fix to test. An update can have up to 500 characters. It leaves the report count and status alone. You can edit or delete updates you wrote. Each connected client can change only its own updates.
+
+When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Updates appear together in the order they were posted. If you separate the problems, each gets its original updates back. New reports and updates made after the merge stay with the problem you kept.
 
 ## How agents use projects
 

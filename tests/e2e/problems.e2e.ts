@@ -65,3 +65,43 @@ test("[deterministic] browse and act on project problems without leaving the lis
     await hub.close();
   }
 });
+
+test("[deterministic] post, correct and delete a problem update without reporting it again", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.goto(hub.url + "/projects");
+    await screen.getByRole("link", { name: /^Problems 5$/ }).click();
+    const problem = screen.getByRole("button", { name: /^pnpm seed fails/ });
+    await problem.click();
+    await screen.getByRole("button", { name: /^Add update: pnpm seed/ }).click();
+    await screen.getByRole("textbox", { name: "New update" }).fill("Check the fix in #42");
+    await screen.getByRole("button", { name: "Post update" }).click();
+    await screen.getByRole("button", { name: "Edit update: Check the fix in #42" }).click();
+    await screen.getByRole("textbox", { name: "Edit update" }).fill("Check the fix in #43");
+    await screen.getByRole("button", { name: "Save changes" }).click();
+    await screen.getByRole("button", { name: "Delete update: Check the fix in #43" }).click();
+    await screen.getByRole("button", { name: "Delete update", exact: true }).click();
+    await expect(screen.getByText("Check the fix in #43", { exact: true })).toBeHidden();
+    await expect(screen.getByRole("button", { name: /^pnpm seed fails.*2 updates/ })).toBeVisible();
+    await expect(screen.getByRole("link", { name: /^Problems 5$/ })).toBeVisible();
+
+    await screen.getByRole("link", { name: "Lilypad", exact: true }).first().click();
+    const add = screen.getByRole("button", { name: /^Add update: The webhook/ });
+    await add.click();
+    await screen.getByRole("textbox", { name: "New update" }).fill("Try the new queue in #83.");
+    await screen.getByRole("button", { name: "Post update" }).click();
+    const remove = screen.getByRole("button", { name: /^Delete update: Try the new queue/ });
+    await expect(remove).toBeVisible();
+    await expect(add).toBeFocused();
+    await remove.click();
+    await screen.getByRole("button", { name: "Delete update", exact: true }).click();
+    await expect(remove).toBeHidden();
+    await expect(add).toBeFocused();
+  } finally {
+    await hub.close();
+  }
+});

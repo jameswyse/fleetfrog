@@ -2,10 +2,15 @@ import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
 import { SessionSource } from "../domain/history.ts";
-import { Id } from "./projectFields.ts";
+import { Id, Revision } from "./projectFields.ts";
 import { recordLimits, recordText } from "./projectRecord.ts";
 
-export const problemLimits = { title: 80, description: 2000, workaround: 1000 } as const;
+export const problemLimits = {
+  title: 80,
+  description: 2000,
+  workaround: 1000,
+  update: 500,
+} as const;
 
 export const shorterProblemTitle = `Keep the title to ${problemLimits.title} characters. Move the details to the description`;
 
@@ -73,8 +78,33 @@ const ProblemDetails = Schema.Struct({
   ),
 });
 
+export const UpdateVersion = Schema.Struct({ updateId: Id, version: Revision });
+export type UpdateVersion = typeof UpdateVersion.Type;
+
+export const PostProblemUpdate = Schema.Struct({
+  projectId: Id,
+  commandId: Id,
+  problem: Id,
+  text: recordText(problemLimits.update),
+});
+export type PostProblemUpdate = typeof PostProblemUpdate.Type;
+
+export const UpdateTarget = Schema.Struct({ projectId: Id, ...UpdateVersion.fields });
+export type UpdateTarget = typeof UpdateTarget.Type;
+
+export const ProblemUpdate = Schema.Struct({
+  ...UpdateVersion.fields,
+  text: PostProblemUpdate.fields.text,
+  author: Schema.NullOr(Id),
+  createdAt: Schema.String,
+  source: Schema.NullOr(SessionSource),
+});
+export type ProblemUpdate = typeof ProblemUpdate.Type;
+
 export const ProjectProblem = Schema.Struct({
   ...ProblemDetails.fields,
+  updates: Schema.optionalKey(Schema.Array(ProblemUpdate)),
+  updateCount: Schema.optionalKey(Count),
   kept: Schema.optionalKey(Schema.NullOr(ProblemOrigin)),
   merged: Schema.optionalKey(Schema.Array(ProblemDetails)),
 });
@@ -83,6 +113,7 @@ export type ProjectProblem = typeof ProjectProblem.Type;
 export const ProblemSort = Schema.Literals(["most", "least", "latest"]);
 
 export const ProblemQuery = Schema.Struct({
+  problem: Schema.optionalKey(Id),
   projectId: Schema.optionalKey(Id),
   status: Schema.optionalKey(ProjectProblem.fields.status),
   search: Schema.optionalKey(Schema.String),

@@ -596,6 +596,18 @@
     },
     {
       "name": "Garden",
+      "change": "ProblemUpdatePosted"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdateEdited"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemUpdateDeleted"
+    },
+    {
+      "name": "Garden",
       "change": "ProblemsMerged"
     },
     {
