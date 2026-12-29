@@ -11,6 +11,7 @@ import type { PromptMachineUsage } from "@fleetfrog/protocol/domain/history";
 const metrics = [
   { name: "cpu", label: "Machine CPU", colour: "stroke-chart-3" },
   { name: "memory", label: "Machine memory", colour: "stroke-chart-4" },
+  { name: "gpu", label: "Machine GPU", colour: "stroke-chart-5" },
 ] as const;
 
 export function machineUsage<M>(h: Html.H<M>, usage: PromptMachineUsage, scale: TimeScale | null) {

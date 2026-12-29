@@ -164,7 +164,7 @@ export function machineRow<M>(
 
   const marksStatus = columns.every(({ column }) => column !== "status");
 
-  const liveCell = (reading: ChartedMetric) =>
+  const liveCell = (reading: ChartedMetric & FleetColumn) =>
     LiveReadingCell(h, {
       key: `${reading}-${id}`,
       props: { machine: machine.machine, reading, compact, live, fahrenheit },

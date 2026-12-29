@@ -25,9 +25,9 @@ export function valuesOf(
 ): ReadonlyArray<number> {
   switch (metric) {
     case "cpu":
-      return known(reading.cpu);
     case "memory":
-      return known(reading.memory);
+    case "gpu":
+      return known(reading[metric]);
     case "network":
       return reading.network === null
         ? []

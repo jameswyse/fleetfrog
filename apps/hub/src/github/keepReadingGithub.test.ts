@@ -123,7 +123,7 @@ const setUp = Effect.fnUntraced(function* (
         yield* SubscriptionRef.get(connection),
         yield* SubscriptionRef.get(readings),
         yield* DateTime.now,
-        { demo: false },
+        { demo: false, watched: (yield* SubscriptionRef.get(presence.watchers)) > 0 },
       );
     });
 
@@ -224,7 +224,7 @@ test(
   "opening a dashboard waits for the saved interval once a fifth of GitHub's limit is left",
   testEffect(() =>
     Effect.gen(function* () {
-      const { allowance, answerReadsWith, open, polling, requests, settled } = yield* setUp([
+      const { allowance, answerReadsWith, open, page, polling, requests, settled } = yield* setUp([
         "orchard/pump",
       ]);
 
@@ -233,6 +233,7 @@ test(
       yield* open;
       yield* settled(1);
 
+      assert.equal((yield* page).limited, false);
       yield* TestClock.adjust("9 minutes");
       yield* open;
       yield* TestClock.adjust("59 seconds");
@@ -246,6 +247,112 @@ test(
       yield* open;
       yield* TestClock.adjust("59 seconds");
       assert.equal(requests.length, 3);
+    }),
+  ),
+);
+
+test(
+  "low quota only warns for old readings and shows when the hub will try again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { allowance, open, page, settled } = yield* setUp(
+        Array.from({ length: 81 }, (_, index) => `orchard/tree-${index}`),
+      );
+
+      allowance.remaining = 999;
+      yield* open;
+      yield* settled(1);
+      const first = yield* page;
+      assert.equal(first.limited, false);
+      assert.equal(first.retryAt, undefined);
+
+      yield* TestClock.adjust("45 minutes");
+      yield* settled(4);
+      const later = yield* page;
+      assert.equal(later.limited, true);
+      assert(first.latestReadAt);
+      assert.deepEqual(later.oldestStaleAt, first.latestReadAt);
+      assert.deepEqual(later.retryAt, DateTime.makeUnsafe(3600000));
+    }),
+  ),
+);
+
+test(
+  "a low allowance still refreshes busy repos and stops after one extra page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const path = "orchard/pump";
+      const { allowance, open, page, repositories, requests, settled } = yield* setUp([path]);
+
+      const setCount = (length: number) =>
+        repositories.set(path, {
+          open: Array.from({ length }, (_, index) => ({ number: index + 1, branch: "change" })),
+        });
+
+      setCount(11);
+      yield* open;
+      yield* settled(1);
+      assert.equal((yield* page).total, 11);
+      allowance.remaining = 999;
+      setCount(12);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* page).total, 12);
+      setCount(111);
+      yield* TestClock.adjust("15 minutes");
+      assert.equal(requests.length, 6);
+      assert.equal((yield* page).total, 12);
+    }),
+  ),
+);
+
+test(
+  "an idle hub tells clients the hourly check time when its allowance is low",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { allowance, page, requests, settled } = yield* setUp(["orchard/pump"]);
+      allowance.remaining = 999;
+      yield* settled(1);
+      yield* TestClock.adjust("45 minutes");
+
+      assert.equal((yield* page).limited, true);
+      assert.deepEqual((yield* page).retryAt, DateTime.makeUnsafe(3600000));
+      yield* TestClock.adjust("15 minutes");
+      assert.equal(requests.length, 2);
+    }),
+  ),
+);
+
+test(
+  "a batch of 20 repos costs about four points before paging only busy repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = Array.from({ length: 20 }, (_, index) => `orchard/tree-${index}`);
+      const { open, requests, repositories, settled, page } = yield* setUp(paths);
+
+      for (const [index, length] of [10, 11, 111].entries()) {
+        repositories.set(`orchard/tree-${index}`, {
+          open: Array.from({ length }, (_, number) => ({ number: number + 1, branch: "change" })),
+        });
+      }
+
+      yield* open;
+      yield* settled(1);
+
+      assert.deepEqual(
+        requests.map(({ pageSizes }) => pageSizes),
+        [paths.map(() => 10), [100, 100], [100]],
+      );
+      const [first, second, third] = requests;
+      assert(first && second && third);
+      assert.deepEqual(second.asked.toSorted(), ["orchard/tree-1", "orchard/tree-2"]);
+      assert.deepEqual(third.asked, ["orchard/tree-2"]);
+      const connections = first.query.match(/\b(?:first|last)\s*:/gu)?.length ?? 0;
+      const nested = connections - first.asked.length;
+      assert.deepEqual(
+        first.pageSizes.map((size) => 1 + size * nested),
+        paths.map(() => 21),
+      );
+      assert.equal((yield* page).total, 132);
     }),
   ),
 );
@@ -496,7 +603,7 @@ test(
   "the hub waits as long as GitHub asks",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, open, requests, settled } = yield* setUp(["orchard/pump"]);
+      const { answerReadsWith, open, page, requests, settled } = yield* setUp(["orchard/pump"]);
       answerReadsWith(() =>
         Response.json(
           { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] },
@@ -506,6 +613,11 @@ test(
       yield* open;
       const { failure } = yield* settled(1);
       assert.equal(failure?.reason, "RateLimited");
+      assert.match(yield* page, {
+        limited: true,
+        pending: 1,
+        retryAt: DateTime.makeUnsafe(3600000),
+      });
 
       yield* TestClock.adjust("30 minutes");
       yield* open;
@@ -1071,7 +1183,7 @@ test(
       repositories.set(path, {
         private: false,
         permission: "READ",
-        open: Array.from({ length: 101 }, (_, index) => ({
+        open: Array.from({ length: 111 }, (_, index) => ({
           number: index + 1,
           branch: "change",
           mine: index === 1,
@@ -1079,7 +1191,7 @@ test(
       });
       allowance.remaining = 999;
       yield* TestClock.adjust("2 minutes");
-      yield* settled(2);
+      yield* settled(3);
       assert.match(yield* reading(path), {
         onlyOwn: true,
         pullRequests: [{ number: 2 }],
@@ -1087,14 +1199,14 @@ test(
 
       allowance.remaining = 4999;
       yield* TestClock.adjust("15 minutes");
-      yield* settled(4);
+      yield* settled(6);
       repositories.set(path, {
         private: false,
         permission: "WRITE",
         open: [{ number: 1, branch: "other" }],
       });
       yield* TestClock.adjust("2 minutes");
-      yield* settled(5);
+      yield* settled(7);
       assert.match(yield* reading(path), {
         onlyOwn: false,
         pullRequests: [{ number: 1 }],
@@ -1120,7 +1232,7 @@ test(
           : null,
       );
       yield* TestClock.adjust("2 minutes");
-      yield* settled(7);
+      yield* settled(9);
       assert.match(yield* reading(path), {
         onlyOwn: true,
         pullRequests: [{ number: 2 }],

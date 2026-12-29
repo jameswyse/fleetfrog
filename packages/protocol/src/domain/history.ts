@@ -761,11 +761,13 @@ export const PromptMachineUsage = Schema.Struct({
   machineId: MachineId,
   cpu: sampledUsage,
   memory: sampledUsage,
+  gpu: sampledUsage,
   samples: Schema.NonEmptyArray(
     Schema.Struct({
       offsetMs: Count,
       cpu: Schema.NullOr(Share),
       memory: Schema.NullOr(Share),
+      gpu: Schema.NullOr(Share),
     }),
   ),
 });

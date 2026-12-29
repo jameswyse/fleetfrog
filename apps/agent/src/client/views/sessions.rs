@@ -449,6 +449,7 @@ struct Steps {
 struct MachineUsage {
     cpu: Option<Readings>,
     memory: Option<Readings>,
+    gpu: Option<Readings>,
 }
 
 #[derive(Deserialize)]
@@ -620,7 +621,11 @@ fn steps(page: &mut Page, prompt: Steps, input: &Value) -> Option<()> {
         );
     }
     if let Some(usage) = prompt.machine_usage {
-        for (name, readings) in [("CPU", usage.cpu), ("memory", usage.memory)] {
+        for (name, readings) in [
+            ("CPU", usage.cpu),
+            ("memory", usage.memory),
+            ("GPU", usage.gpu),
+        ] {
             if let Some(values) = readings {
                 let average = percent(values.average);
                 let detail = if values.readings == 1 {

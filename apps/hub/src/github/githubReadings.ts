@@ -42,6 +42,7 @@ export interface Readings {
   readonly failure: ConnectionFailure | null;
   readonly misses?: ReadonlyMap<RepositoryKey, number>;
   readonly nearLimit: boolean;
+  readonly retry?: { readonly watched: DateTime.Utc; readonly idle: DateTime.Utc };
 }
 
 const nothingRead: Readings = {
