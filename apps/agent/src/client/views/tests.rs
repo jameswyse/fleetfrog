@@ -2630,3 +2630,36 @@ fn library_receipts_describe_the_current_state_without_restarting_retention() {
         "{unavailable}"
     );
 }
+
+#[test]
+fn actions_shows_runner_minutes_and_both_prices_even_when_fully_discounted() {
+    let totals = json!({"minutes": 100, "grossAmount": 0.8, "discountAmount": 0.8, "netAmount": 0});
+    let mut answer = totals.clone();
+    answer["from"] = json!("2026-06-01");
+    answer["to"] = json!("2026-06-01");
+    answer["partial"] = json!(true);
+    let mut runner = totals.clone();
+    runner["sku"] = json!("Actions Linux");
+    let mut repo = totals.clone();
+    repo["repository"] = json!("orchard/pump");
+    repo["runners"] = json!([runner]);
+    answer["repositories"] = json!([repo]);
+    let mut day = totals;
+    day["day"] = answer["from"].clone();
+    answer["days"] = json!([day]);
+    let text = at(80, "usage-actions", &answer, json!({}));
+    for part in [
+        "orchard/pump",
+        "Actions Linux",
+        "100",
+        "$0.80",
+        "$0.00",
+        "BEFORE DISCOUNTS",
+        "DISCOUNTS",
+        "COST",
+        "DAY",
+        "missing",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+}

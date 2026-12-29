@@ -1,4 +1,4 @@
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Layer, Predicate, Result } from "effect";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { showFilesTool, shownFilesKey } from "@fleetfrog/protocol/library/shownItem";
@@ -58,7 +58,8 @@ const tools = everyOperation.map((operation) => {
   });
 });
 
-const readTools = tools.filter(({ name }) => name !== "actions-run");
+const usualTools = tools.filter(({ name }) => name !== "usage-actions");
+const readTools = usualTools.filter(({ name }) => name !== "actions-run");
 
 const text = (value: unknown) => [
   McpSchema.TextContent.make({ text: Predicate.isString(value) ? value : JSON.stringify(value) }),
@@ -72,9 +73,24 @@ export function clientTools<E extends ClientFailure, R>(
 ) {
   const source = McpServer.toolSource({
     list: connection.pipe(
-      Effect.flatMap(({ client }) => client("Actions", {})),
       Effect.timeout("5 seconds"),
-      Effect.map(({ areas }) => (areas.length > 0 ? tools : readTools)),
+      Effect.flatMap(
+        Effect.fnUntraced(function* ({ client }) {
+          const { areas } = yield* client("Actions", {}).pipe(Effect.timeout("5 seconds"));
+
+          if (!areas.includes("github")) {
+            return areas.length > 0 ? usualTools : readTools;
+          }
+
+          const access = yield* client("ReadActionsUsage", {}).pipe(
+            Effect.repeat({ while: (answer) => answer === "Loading" }),
+            Effect.timeout("5 seconds"),
+            Effect.result,
+          );
+
+          return Result.isSuccess(access) && access.success === "Available" ? tools : usualTools;
+        }),
+      ),
       Effect.catchCause(() => Effect.succeed(readTools)),
       Effect.scoped,
     ),
