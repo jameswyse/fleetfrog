@@ -10,6 +10,7 @@ const WEEK: u32 = 7 * 24 * 60;
 const NEAR_LIMIT: f64 = 90.0;
 const MOST_LETTERS: usize = 100;
 const NO_READING: &str = "No reading yet";
+const CANNOT_REACH_THE_HUB: &str = "Can't reach the hub";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -167,7 +168,7 @@ pub fn status(snapshot: &Snapshot, now: Utc) -> String {
     match (&snapshot.hub, &snapshot.activity) {
         (HubState::Unreachable { last_heard, .. }, _) => match last_heard {
             Some(at) => format!("Can't reach the hub. Last heard {}", describe_ago(*at, now)),
-            None => "Can't reach the hub".into(),
+            None => CANNOT_REACH_THE_HUB.into(),
         },
         (_, Some(activity)) => activity.clone(),
         (HubState::Connecting, None) => "Connecting to the hub".into(),
@@ -250,33 +251,35 @@ pub fn figure(
     describe_locally: impl Fn(Utc) -> String,
 ) -> Figure {
     let left = |limit: &LimitRow| limit.reading.as_ref().and_then(|reading| reading.left);
-    let lowest = accounts_of(snapshot, tool)
-        .filter_map(|account| {
-            let window = shared_week(&account.windows)
-                .or(main_window(&account.windows))
-                .or(first_longest(&account.windows))?;
+    let limits_from = |choose: fn(&[MenuBarWindow]) -> Option<&MenuBarWindow>| -> Vec<_> {
+        accounts_of(snapshot, tool)
+            .filter_map(|account| {
+                let window = Some(choose(&account.windows)?);
 
-            Some((
-                is_shared_week(window),
-                limit_row(
+                Some(limit_row(
                     account,
                     snapshot,
                     now,
                     &describe_locally,
                     None,
-                    Some(window),
-                ),
-            ))
-        })
-        .min_by(|(one_is_weekly, one), (other_is_weekly, other)| {
-            let left = |limit| left(limit).unwrap_or(f64::INFINITY);
+                    window,
+                ))
+            })
+            .collect()
+    };
+    let mut limits = limits_from(shared_week);
 
-            other_is_weekly
-                .cmp(one_is_weekly)
-                .then(left(one).total_cmp(&left(other)))
-                .then(one.muted.cmp(&other.muted))
-        })
-        .map(|(_, limit)| limit);
+    if limits.is_empty() {
+        limits = limits_from(|windows| main_window(windows).or(first_longest(windows)));
+    }
+
+    let lowest = limits.into_iter().min_by(|one, other| {
+        let left = |limit| left(limit).unwrap_or(f64::INFINITY);
+
+        left(one)
+            .total_cmp(&left(other))
+            .then(one.muted.cmp(&other.muted))
+    });
     let Some(limit) = lowest else {
         let text = format!("{}, {}", agent_name(tool), NO_READING.to_lowercase());
 
@@ -287,6 +290,10 @@ pub fn figure(
             spoken: text,
         };
     };
+
+    let unreachable = snapshot
+        .is_unreachable()
+        .then(|| CANNOT_REACH_THE_HUB.to_string());
 
     Figure {
         style: match (left(&limit), limit.tone) {
@@ -299,8 +306,8 @@ pub fn figure(
         text: limit
             .reading
             .map_or("–".into(), |reading| reading.percentage),
-        tooltip: limit.tooltip,
-        spoken: limit.spoken,
+        tooltip: join("\n", [Some(limit.tooltip), unreachable.clone()]),
+        spoken: join(", ", [Some(limit.spoken), unreachable]),
     }
 }
 
@@ -383,8 +390,7 @@ fn main_window(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
 fn shared_week(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
     windows
         .iter()
-        .filter(|window| is_shared_week(window))
-        .max_by_key(|window| window.minutes)
+        .find(|window| window.model.is_none() && window.minutes == Some(WEEK))
 }
 
 fn is_shared_week(window: &MenuBarWindow) -> bool {
@@ -509,7 +515,7 @@ fn describe_pace(old: bool, muted: bool, current: Option<&MenuBarWindow>) -> &'s
     if old {
         "Old reading"
     } else if muted {
-        "Can't reach the hub"
+        CANNOT_REACH_THE_HUB
     } else if current.is_some_and(|window| window.pace.is_some()) {
         "Lasts until it resets"
     } else {
@@ -926,6 +932,14 @@ mod tests {
             account("codex", 0, vec![window(40.0, 6000)]),
             account("codex", 0, vec![lasting(5 * 60, 95.0)]),
             account(
+                "codex",
+                0,
+                vec![MenuBarWindow {
+                    minutes: None,
+                    ..window(95.0, 6000)
+                }],
+            ),
+            account(
                 "antigravity",
                 0,
                 vec![for_model("Gemini", WEEK), window_used("Other", 90.0)],
@@ -965,6 +979,27 @@ mod tests {
         assert_eq!(shown_beside(40.0), ("20%".into(), FigureStyle::Old));
         assert_eq!(shown_beside(85.0), ("15%".into(), FigureStyle::Plain));
         assert_eq!(shown_beside(80.0), ("20%".into(), FigureStyle::Plain));
+    }
+
+    #[test]
+    fn a_figure_from_before_the_hub_went_away_says_so() {
+        let snapshot = Snapshot {
+            hub: HubState::Unreachable {
+                last_heard: None,
+                for_long: true,
+            },
+            ..connected(vec![account("codex", 0, vec![window(40.0, 6000)])])
+        };
+        let figure = figure(&snapshot, "codex", now(), |_| {
+            "Tue 6 Jan at 10:20 am".into()
+        });
+
+        assert_eq!(figure.style, FigureStyle::Old);
+        assert_eq!(
+            figure.tooltip,
+            "Codex\nResets Tue 6 Jan at 10:20 am\nCan't reach the hub"
+        );
+        assert!(figure.spoken.ends_with(", Can't reach the hub"));
     }
 
     #[test]
