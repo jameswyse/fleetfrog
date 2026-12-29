@@ -20,7 +20,7 @@ import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-import { createFolder, inspect, planAction } from "./demoActions.ts";
+import { createFolder, inspect, inspectArchive, planAction } from "./demoActions.ts";
 import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
@@ -58,6 +58,7 @@ const capabilities: AgentCapabilities = {
   measuresDiskUse: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  sharedArchive: true,
   checksGitState: true,
   checksDiscard: true,
   fastForwardsBranches: true,
@@ -143,6 +144,26 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
       const plan = planAction({ world, machine, request, now: yield* DateTime.now });
 
+      if (plan.outcome._tag === "Succeeded" && plan.outcome.result._tag === "SharedArchived") {
+        const confirmed = yield* send(
+          client.RegisterArchive({ runId, record: plan.outcome.result.record }),
+        );
+
+        if (!confirmed) {
+          yield* update(
+            runId,
+            ActionUpdate.cases.Finished.make({
+              outcome: ActionOutcome.cases.Failed.make({
+                message: "The hub couldn't confirm the archive.",
+              }),
+              output: [],
+            }),
+          );
+
+          return;
+        }
+      }
+
       plan.apply();
       yield* update(
         runId,
@@ -211,9 +232,14 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
-      Inspect: ({ requestId, path, worktree }) =>
+      Inspect: ({ requestId, path, worktree, sharedArchive }) =>
         send(
-          client.ReportInspection({ requestId, result: inspect(machine, { path, worktree }) }),
+          client.ReportInspection({
+            requestId,
+            result: sharedArchive
+              ? inspectArchive(machine, path)
+              : inspect(machine, { path, worktree }),
+          }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
       MeasureDiskUse: ({ requestId }) =>
         DateTime.now.pipe(

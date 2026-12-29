@@ -1,11 +1,13 @@
 import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { Button } from "#/ui/Button.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { SharedArchivePage } from "@fleetfrog/protocol/domain/sharedArchive";
 
 import {
   ActionForm,
@@ -17,10 +19,16 @@ import {
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { ArchiveFolderField } from "../fleet/ArchiveFolderField.ts";
 import { planArchive } from "./archiveAvailability.ts";
+import { ReviewSharedArchive, reviewFiles, usesSharedArchive } from "./SharedArchive.ts";
 
 import type { ArchivePlan } from "@fleetfrog/protocol/domain/archivePlan";
 
-const Message = UiSchema.TaggedEnum({ ...formMessages, ChangedSave: { state: SaveState } });
+const Message = UiSchema.TaggedEnum({
+  ...formMessages,
+  Picked: { shared: Schema.Boolean },
+  Checked: { page: SharedArchivePage },
+  ChangedSave: { state: SaveState },
+});
 
 function archiveMoves<M>(
   h: Html.H<M>,
@@ -67,17 +75,60 @@ export const ArchiveDialog = Html.component({
     checkout: Checkout,
     fromWorktree: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ ...submission, save: SaveState }),
+  model: Schema.Struct({
+    ...submission,
+    shared: Schema.Boolean,
+    page: Schema.NullOr(SharedArchivePage),
+    save: SaveState,
+  }),
   message: Message,
   events: ActionEvents,
 })
   .make({
-    init: () => ({ ...ready, save: SaveState.Idle() }),
+    init: ($) => {
+      const { machine, checkout } = $.props;
+      const shared = usesSharedArchive(machine);
+      const initial = { ...ready, shared, page: null, save: SaveState.Idle() };
+
+      return shared
+        ? $.set(initial).run(
+            ReviewSharedArchive.make({ machineId: machine.id, path: checkout.path }).pipe(
+              Command.map((page) => Message.Checked({ page })),
+            ),
+          )
+        : initial;
+    },
     update: {
       Closed: ($) => $.emit(ActionEvents.Closed()),
+      Picked: ($, { shared }) => $.evolve({ shared }),
+      Checked: ($, { page }) => $.evolve({ page }),
       ChangedSave: ($, { state }) => $.evolve({ save: state }),
       Submitted: ($) => {
         const { machine, checkout } = $.props;
+
+        if ($.model.shared) {
+          const { page, pending } = $.model;
+
+          if (pending || page?._tag !== "Available" || !page.review) {
+            return $.model;
+          }
+
+          return $.evolve({ pending: true, error: null }).run(
+            startBatch({
+              _tag: "Targeted",
+              runs: [
+                {
+                  machineId: machine.id,
+                  request: {
+                    _tag: "ShareArchive",
+                    path: checkout.path,
+                    fingerprint: page.review.fingerprint,
+                  },
+                },
+              ],
+            }),
+          );
+        }
 
         if ($.model.pending || planArchive({ machine, checkout })._tag !== "Ready") {
           return $.model;
@@ -99,6 +150,34 @@ export const ArchiveDialog = Html.component({
       const plan = planArchive({ machine, checkout });
       const id = `archive-folder-${machine.id}`;
 
+      if (model.shared) {
+        const { page } = model;
+        const review = page?._tag === "Available" ? page.review : null;
+
+        return ActionForm(h, {
+          ...model,
+          title: `Archive ${repository.label} from ${name}?`,
+          label: "Save to shared archive",
+          disabled: !review,
+          onClose: Message.Closed(),
+          onSubmit: Message.Submitted(),
+          body: [
+            h.p.class("font-mono text-xs break-all").children(checkout.path),
+            h.p
+              .attr("role", "status")
+              .children(
+                page === null ? "Checking files…" : page._tag === "Failed" ? page.message : null,
+              ),
+            review && reviewFiles(h, review, "archive"),
+            review && h.p(`The original moves to Trash on ${name} once the copy is checked.`),
+            machine.archiveFolder !== null &&
+              Button(h, { tone: "secondary", onPress: Message.Picked({ shared: false }) }).children(
+                "Use a local folder instead",
+              ),
+          ],
+        });
+      }
+
       return ActionForm(h, {
         ...model,
         title: `Archive ${repository.label} on ${name}?`,
@@ -107,6 +186,10 @@ export const ArchiveDialog = Html.component({
         onClose: Message.Closed(),
         onSubmit: Message.Submitted(),
         body: [
+          usesSharedArchive(machine) &&
+            Button(h, { tone: "quiet", onPress: Message.Picked({ shared: true }) }).children(
+              "Use the shared archive",
+            ),
           fromWorktree !== null &&
             h.p(
               h.span.class("font-mono break-all").children(fromWorktree),
@@ -144,4 +227,4 @@ export const ArchiveDialog = Html.component({
       });
     },
   })
-  .pipe(Component.provide(StartBatch.layer));
+  .pipe(Component.provide([StartBatch.layer, ReviewSharedArchive.layer]));

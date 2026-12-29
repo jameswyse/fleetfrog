@@ -164,6 +164,7 @@ impl Account {
                     | "disk-use"
                     | "disk-use-copies"
                     | "clear-build-files"
+                    | "restore-archive"
                     | "folders"
                     | "update-agent"
                     | "forget"
@@ -213,7 +214,7 @@ impl Account {
                         "Choose one with --target <batch-id>. Run fleetfrog actions activity to find it.",
                     ));
                 }
-                "trash" | "delete-copy" => {
+                "share-archive" | "trash" | "delete-copy" => {
                     return Err(invalid(
                         "Check what the copy holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
                     ));
@@ -435,7 +436,10 @@ impl Account {
                     "machines" | "rescan" | "disk-use" | "clear-build-files" | "folders" | "forget"
                     | "remove-machine",
                 ) => "machine-id",
-                Some("trash" | "delete-copy" | "remove-worktree") => "inspection-id",
+                Some("share-archive" | "trash" | "delete-copy" | "remove-worktree") => {
+                    "inspection-id"
+                }
+                Some("restore-archive") => "target",
                 Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",

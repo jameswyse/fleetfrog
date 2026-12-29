@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Array as Arr, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -27,6 +27,7 @@ import { actionStart, batchResults, StartBatch, startBatch } from "../actions/St
 import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
 import { UnavailableCheckout } from "../repositories/UnavailableCheckout.ts";
 import { archivedCheckouts, planUnarchive } from "./archiveAvailability.ts";
+import { SharedArchive, usesSharedArchive } from "./SharedArchive.ts";
 
 const Entry = Schema.Struct({ machine: Machine, label: Schema.String, checkout: Checkout });
 
@@ -177,13 +178,28 @@ export const ArchivePage = Html.component({
     const { hub, runs } = h.queries;
     const fleet = AsyncResult.isSuccess(hub) ? hub.value.snapshot?.fleet : null;
     const active = AsyncResult.isSuccess(runs) ? runs.value.active : [];
+    const machines = fleet?.machines.filter(usesSharedArchive) ?? [];
     const entries = fleet ? archivedCheckouts(fleet) : [];
+    const shared = machines.length > 0 || Boolean(fleet?.sharedArchiveCount);
+
+    const empty = shared
+      ? "No local archives."
+      : "Nothing is archived. Open a checkout in Repos and choose Archive.";
 
     return SidebarPage(h, {
       title: "Archive",
       parents: [{ label: "Repos", href: AppRoute.Repositories.href() }],
       content: [
         h.div.class("mx-auto w-full max-w-4xl").children(
+          shared &&
+            (Arr.isReadonlyArrayNonEmpty(machines)
+              ? SharedArchive(h, { key: "shared", props: { machines } })
+              : h.p
+                  .attr("role", "status")
+                  .class("mb-6 text-sm text-ink-muted")
+                  .children(
+                    "Shared archive offline. Connect a machine with the share mounted and Clean up allowed.",
+                  )),
           fleet
             ? h.section.attr("aria-labelledby", "archived-checkouts").children(
                 h.div
@@ -192,13 +208,13 @@ export const ArchivePage = Html.component({
                     h.h2
                       .attr("id", "archived-checkouts")
                       .class("text-base font-semibold")
-                      .children("Checkouts"),
+                      .children("Local archives"),
                   ),
                 entries.length === 0
                   ? h.p
                       .key("empty")
                       .class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`)
-                      .children("Nothing is archived. Open a checkout in Repos and choose Archive.")
+                      .children(empty)
                   : h.ul
                       .key("entries")
                       .class(`divide-y divide-line ${sectionBody}`)

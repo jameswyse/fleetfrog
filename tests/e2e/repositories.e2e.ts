@@ -267,6 +267,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     .click();
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
+  await screen.getByRole("button", { name: "Use a local folder instead" }).click();
   const dialog = screen.getByRole("dialog", { name: "Archive archive-project on E2E machine?" });
 
   await expect(dialog).toContainText("1 linked worktree");
@@ -438,3 +439,37 @@ testOwner(
     await expect.poll(pageTop).toBe(top);
   },
 );
+
+test("[deterministic] save a shared archive and restore its ignored files on another machine", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/repos/grid");
+  await screen
+    .getByRole("row", { name: /^shared-copy / })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await screen.getByRole("button", { name: "More actions for this checkout" }).click();
+  await screen.getByRole("button", { name: "Archive…", exact: true }).click();
+  const review = screen.getByRole("dialog");
+  await expect(review).toContainText("ignored.txt");
+  await review.getByRole("button", { name: "Save to shared archive" }).click();
+  await expect.poll(() => existsSync(path.join(fixtures.projects, "shared-copy"))).toBe(false);
+  await app.open("/repos/grid");
+
+  if (await browser.evaluate<boolean>("window.innerWidth < 640")) {
+    await screen.getByRole("button", { name: "View options" }).click();
+  }
+
+  await screen.getByRole("link", { name: /^Archived/ }).click();
+  await screen
+    .getByRole("combobox", { name: "Restore on" })
+    .selectOption({ label: "E2E clone machine" });
+  await expect(screen.getByText("shared-copy on E2E machine", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Restore…", exact: true }).click();
+  await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
+  const copy = path.join(fixtures.secondProjects, "shared-copy");
+  await expect.poll(() => readFileSync(path.join(copy, "ignored.txt"), "utf8")).toBe("Local notes");
+  await expect.poll(() => git(copy, "branch", "--show-current")).toBe("main");
+});

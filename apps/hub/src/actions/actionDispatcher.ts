@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand, type GitGuard } from "@fleetfrog/protocol/agent/rpcs";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { ActionOutcome, ActionUpdate, requestTier } from "@fleetfrog/protocol/domain/action";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
+import { SharedRecord } from "@fleetfrog/protocol/domain/sharedArchive";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { ActivityFeed } from "../activity/activityFeed.ts";
@@ -31,6 +32,8 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { UnfinishedRun } from "../activity/activityStore.ts";
+
+const encodeSharedRecord = Schema.encodeSync(Schema.fromJsonString(SharedRecord));
 
 export class ActionDispatcher extends Context.Service<
   ActionDispatcher,
@@ -190,6 +193,23 @@ export class ActionDispatcher extends Context.Service<
               } of runs) {
                 if (!queued.has(runId)) {
                   continue;
+                }
+
+                if (action._tag === "RestoreArchive") {
+                  const encoded = encodeSharedRecord(action.record);
+
+                  const records =
+                    yield* sql`select id from shared_archives where id = ${action.record.id} and record_json = ${encoded}`;
+
+                  if (!records.length) {
+                    yield* settle(
+                      { runId, machineId },
+                      ActionOutcome.cases.Failed.make({
+                        message: "Choose a verified archive from this hub.",
+                      }),
+                    );
+                    continue;
+                  }
                 }
 
                 const check = blocker?.(machineId, path, repositoryKey, action);

@@ -23,6 +23,7 @@ import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
+import { registerArchive } from "./sharedArchives.ts";
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -212,6 +213,11 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ).pipe(rpcStorage),
       ReportLiveUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
+      RegisterArchive: ({ runId, record }) =>
+        CurrentMachine.use(({ id }) => registerArchive(sql, { runId, machineId: id }, record)).pipe(
+          Effect.tap((saved) => (saved ? feed.invalidate : Effect.void)),
+          rpcStorage,
+        ),
       ReportAction: ({ runId, update }) =>
         CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
           rpcStorage,

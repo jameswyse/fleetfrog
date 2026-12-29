@@ -36,6 +36,8 @@ fn about(area: &str) -> &'static str {
         "folders" => "Where FleetFrog looks for repos on a machine",
         "archive" => "Move a copy to its machine's Archive folder",
         "unarchive" => "Move an archived copy back",
+        "share-archive" => "Save an inspected copy to the shared archive",
+        "restore-archive" => "Restore a shared copy on a machine",
         "trash" => "Move a copy you inspected to the Trash",
         "delete-copy" => "Ask to delete a copy you inspected for good",
         "delete-branches" => "Move local branches to the Trash",
@@ -104,6 +106,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "disk-use-copies" => disk_use::copies(page, current, input),
             "update-agent" => agent_updates::list(page, current, input),
             "folders" => folders::list(page, current),
+            "share-archive" | "restore-archive" => cleanup::shared(page, current, None).map(|_| ()),
             "archive" | "unarchive" => cleanup::places(page, current, area, input),
             "clear-build-files" => cleanup::build_files(page, current, input),
             "trash" => cleanup::trash(page, current, input),
@@ -122,6 +125,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         };
     }
     match area {
+        "share-archive" | "restore-archive" => cleanup::shared(page, current, None).map(|_| ()),
         "activity" => activity(page, current),
         "requests" => requests(page, current),
         "fetch" | "pull" | "clone" | "fast-forward" | "switch" | "stash" | "discard"

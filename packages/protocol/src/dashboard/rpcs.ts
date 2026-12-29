@@ -48,6 +48,7 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { SharedArchivePage } from "../domain/sharedArchive.ts";
 import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
@@ -448,6 +449,11 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("CheckForUpdates", {
     success: Schema.Struct({ newerVersion: Schema.NullOr(Schema.String) }),
     error: UpdateCheckFailed,
+  }),
+  Rpc.make("ReviewSharedArchive", {
+    payload: { machineId: MachineId, path: Schema.String },
+    success: SharedArchivePage,
+    error: MachineNotFound,
   }),
   Rpc.make("InspectCheckout", {
     payload: {

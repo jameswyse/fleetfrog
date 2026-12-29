@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { DateTime } from "effect";
 
 import {
@@ -187,6 +189,57 @@ const changesOf = ({ changed, untracked }: SimTree) => ({
   changed: namesOf(changed.map(({ path }) => path)),
   untracked: namesOf(untracked),
 });
+
+const share = uuidFrom("demo-archive");
+const archived = new Map<string, SimRepository>();
+
+function copyRepository(repo: SimRepository): SimRepository {
+  return {
+    ...repo,
+    main: { ...repo.main, changed: [...repo.main.changed], untracked: [...repo.main.untracked] },
+    linked: [],
+    branches: repo.branches.map((branch) => ({ ...branch })),
+    stashes: [...repo.stashes],
+    deletedBranches: [...repo.deletedBranches],
+    droppedStashes: [...repo.droppedStashes],
+    unpushed: [...repo.unpushed],
+  };
+}
+
+export function inspectArchive(machine: SimMachine, path: string) {
+  if (!path) {
+    return { _tag: "SharedArchive", share, review: null } as const;
+  }
+
+  const found = locate(machine, path);
+
+  if (!found) {
+    return InspectionResult.cases.Failed.make({ message: "Choose an available checkout." });
+  }
+
+  const { repository } = found;
+
+  if (repository.linked.length) {
+    return InspectionResult.cases.Failed.make({
+      message: "Remove linked worktrees before archiving.",
+    });
+  }
+
+  const beforeBytes = repository.sizeBytes;
+
+  return {
+    _tag: "SharedArchive",
+    share,
+    review: {
+      beforeBytes,
+      keptBytes: Math.floor(beforeBytes * 0.14),
+      files: 342,
+      excluded: ["dist", "node_modules"],
+      kept: [".env.local", "notes.md"],
+      fingerprint: digest(path, fingerprintOf(repository)).padEnd(64, "0"),
+    },
+  } as const;
+}
 
 export function inspect(
   machine: SimMachine,
@@ -817,6 +870,80 @@ export function planAction(options: {
           },
         },
       );
+    },
+    ShareArchive: ({ path, fingerprint }) => {
+      const found = locate(machine, path);
+      const result = inspectArchive(machine, path);
+
+      if (
+        !found ||
+        result._tag !== "SharedArchive" ||
+        !result.review ||
+        result.review.fingerprint !== fingerprint
+      ) {
+        return skip(SkipReason.cases.ChangedSinceInspection.make({}));
+      }
+
+      const { repository } = found;
+
+      const trash = planAction({
+        ...options,
+        request: {
+          _tag: "Trash",
+          path,
+          fingerprint: fingerprintOf(repository),
+          removeCaches: false,
+        },
+      });
+
+      if (trash.outcome._tag !== "Succeeded") {
+        return trash;
+      }
+
+      const id = randomUUID();
+
+      return succeed(
+        ActionResult.cases.SharedArchived.make({
+          record: {
+            id,
+            share,
+            originalPath: path,
+            archivedAt: now,
+            review: result.review,
+            filesHash: fingerprint,
+            bundleHash: fingerprint,
+            storedBytes: result.review.keptBytes * 2,
+          },
+        }),
+        {
+          millis: 1200,
+          apply: () => {
+            archived.set(id, copyRepository(repository));
+            trash.apply();
+          },
+        },
+      );
+    },
+
+    RestoreArchive: ({ path, record }) => {
+      const saved = archived.get(record.id);
+
+      if (!saved) {
+        return missing(record.originalPath);
+      }
+
+      if (pathTaken(machine, path)) {
+        return skip(SkipReason.cases.DestinationTaken.make({ path }));
+      }
+
+      return succeed(ActionResult.cases.Unarchived.make({ path, worktrees: [] }), {
+        millis: 800,
+        apply: () => {
+          const copy = copyRepository(saved);
+          copy.main.path = path;
+          machine.repositories.push(copy);
+        },
+      });
     },
     Archive: ({ path }) => {
       const found = locate(machine, path);

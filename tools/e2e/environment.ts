@@ -14,6 +14,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -295,6 +296,13 @@ export async function startEnvironment(
     const secondHome = path.join(directory, "second-home");
     const [programs, secondPrograms] = [directory, secondHome].map(hideT3Code);
     const initialRepositoryCount = createRepositories(directory, access);
+
+    if (access === "open") {
+      const shared = path.join(directory, "FleetFrog Archive");
+      mkdirSync(shared);
+      writeFileSync(path.join(shared, ".fleetfrog-archive"), randomUUID());
+      symlinkSync(shared, path.join(secondHome, "FleetFrog Archive"));
+    }
 
     const copy = path.join(fixtures.secondProjects, "clone-project");
 
