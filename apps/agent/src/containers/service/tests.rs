@@ -188,3 +188,42 @@ fn refuses_unset_defaults_reverse_links_and_long_timeouts_and_preserves_mac() {
             > 120
     );
 }
+
+#[test]
+fn verifies_removed_image_defaults_as_docker_returns_them() {
+    for (key, original, inspected) in [
+        ("User", json!("1000"), Some(json!(""))),
+        ("WorkingDir", json!("/old"), Some(json!(""))),
+        ("StopSignal", json!("SIGINT"), None),
+        ("Entrypoint", json!(["/app"]), Some(Value::Null)),
+        ("Cmd", json!(["serve"]), Some(Value::Null)),
+    ] {
+        let mut old = image('a', "1");
+        old["Config"][key] = original.clone();
+        let mut c = container(&old);
+        c["Config"][key] = original;
+        let mut new = image('b', "2");
+        new["Config"].as_object_mut().unwrap().remove(key);
+        let plan = definition::plan(&c, &old, &new, "app:stable").unwrap();
+        let mut staged = c.clone();
+        staged["Id"] = json!("2".repeat(64));
+        staged["Image"] = new["Id"].clone();
+        staged["State"] = json!({"Status":"created","Running":false});
+        let mut cfg = plan.create.clone();
+        staged["HostConfig"] = cfg.as_object_mut().unwrap().remove("HostConfig").unwrap();
+        staged["NetworkSettings"]["Networks"] = cfg
+            .as_object_mut()
+            .unwrap()
+            .remove("NetworkingConfig")
+            .unwrap()["EndpointsConfig"]
+            .clone();
+        cfg["Hostname"] = json!("2".repeat(12));
+        if let Some(value) = inspected {
+            cfg[key] = value
+        } else {
+            cfg.as_object_mut().unwrap().remove(key);
+        }
+        staged["Config"] = cfg;
+        assert_eq!(plan.verify(&c, &staged), Ok(()), "{key}");
+    }
+}

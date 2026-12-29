@@ -58,6 +58,7 @@ export function serviceDetails<M>(
 ) {
   const restore = action === "restore";
   const files = review.files;
+  const runtime = files?.runtime;
 
   const row = (label: string, value: string) =>
     h.div
@@ -80,6 +81,16 @@ export function serviceDetails<M>(
               ? short(review.previous)
               : short(review.previous) + " → " + short(review.target),
           ),
+          !restore &&
+            runtime &&
+            runtime.count > 0 &&
+            row(
+              "Also deleted",
+              runtime.paths.join(", ") +
+                (runtime.count > runtime.paths.length
+                  ? " and " + String(runtime.count - runtime.paths.length) + " more"
+                  : ""),
+            ),
           review.volumes.length > 0 && row("Mounts kept", review.volumes.join(", ")),
           !restore && review.changes.length > 0 && row("New defaults", review.changes.join(", ")),
         ),

@@ -521,9 +521,6 @@ pub async fn report(
         } else {
             None
         };
-        if cached.is_none() {
-            service::recover().await;
-        }
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let path = socket().await?;
             read(&path, cached)

@@ -50,7 +50,12 @@ const serviceReview = {
   digest: "digest",
   settings: "config",
   volumes: ["data"],
-  files: { count: 1, paths: ["/app.conf"], fingerprint: "files" },
+  files: {
+    count: 1,
+    paths: ["/app.conf"],
+    fingerprint: "files",
+    runtime: { count: 1, paths: ["/uploads/photo.jpg"] },
+  },
   changes: ["Cmd"],
   shared: ["site"],
 };

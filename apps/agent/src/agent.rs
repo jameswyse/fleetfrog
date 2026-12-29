@@ -1029,7 +1029,7 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
         recovery,
     };
     let stopped = connect_during_recovery(
-        crate::containers::service::recover_at_start(),
+        crate::containers::service::recover_updates(),
         keep_connecting(&config, &stopping, &pending),
     )
     .await;

@@ -140,6 +140,7 @@ fn response_timeout(message: &Value) -> Option<Duration> {
     let params = &message["params"];
     let input = &params["arguments"];
     match params["name"].as_str()? {
+        "containers-update" => Some(Duration::from_secs(13 * 60)),
         "containers-control" => Some(Duration::from_secs(110)),
         "actions-list"
             if input["target"].is_string()
@@ -382,4 +383,10 @@ impl Account {
 
 fn initialize() -> Value {
     json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fleetfrog","version":crate::machine::AGENT_VERSION}}})
+}
+
+#[test]
+fn service_update_waits_longer_than_the_hub_for_cli_and_mcp() {
+    let call = json!({"method":"tools/call","params":{"name":"containers-update","arguments":{"machine":"mac","container":"web"}}});
+    assert_eq!(response_timeout(&call), Some(Duration::from_secs(13 * 60)));
 }

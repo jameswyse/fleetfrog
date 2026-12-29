@@ -109,7 +109,7 @@ With collection and control enabled, Docker checks daily for updates with the re
 
 With control you can also update a Compose service that has one running container. FleetFrog uses Docker's current settings and leaves the Compose file alone. Review pulls the image without stopping the service. Docker can't tell whether you set a value that matches an image default. Check the listed settings before updating, because they will follow the new defaults.
 
-If Compose copies configuration files or secrets into the container, update the service with Compose. FleetFrog checks for files that predate the last start and lists up to ten paths for review. It cannot tell which files Compose added or copy them into the replacement.
+If Compose copies configuration files or secrets into the container, update the service with Compose. FleetFrog asks you to confirm the loss of files that predate the last start or that it cannot check. It also lists up to ten files written since startup outside mounts and temporary folders. Check for uploads or other data you need to keep.
 
 Back up the service's data first. The replacement uses the same mounts. Files stored only in the container disappear when Docker removes it. If the update stops before the new version starts, FleetFrog can bring back the previous version. Once the new version might have written to shared data, FleetFrog keeps both containers stopped if startup fails. Check the data and any database migrations before restoring the previous version. Restoring the container won't undo those writes.
 

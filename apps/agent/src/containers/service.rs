@@ -113,28 +113,17 @@ pub(super) fn mark(containers: &mut [Container]) {
     }
 }
 
-pub async fn recover_at_start() {
+pub async fn recover_updates() {
+    let file = path();
     loop {
-        recover().await;
-        if !matches!(Journal::load(&path()),Ok(Some(entry)) if entry.phase!=Phase::Failed) {
-            return;
+        if let Ok(_lock) = control::BUSY.try_lock()
+            && let Ok(Some(mut entry)) = Journal::load(&file)
+            && control::check_access().is_ok()
+            && let Ok(socket) = super::socket().await
+        {
+            let _ = entry.recover(&file, Docker(&socket)).await;
         }
         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-    }
-}
-
-pub async fn recover() {
-    let Ok(_lock) = control::BUSY.try_lock() else {
-        return;
-    };
-    if control::check_access().is_err() {
-        return;
-    }
-    let path = path();
-    if let Ok(Some(mut entry)) = Journal::load(&path)
-        && let Ok(socket) = super::socket().await
-    {
-        let _ = entry.recover(&path, Docker(&socket)).await;
     }
 }
 

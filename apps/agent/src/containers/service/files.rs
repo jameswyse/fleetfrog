@@ -12,7 +12,15 @@ const SECRETS: &str = "Use Compose to update this service. FleetFrog can't copy 
 const LIMIT: usize = 64;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeFiles {
+    pub count: usize,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Files {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeFiles>,
     pub count: usize,
     pub paths: Vec<String>,
     pub fingerprint: String,
@@ -92,28 +100,44 @@ pub(super) async fn check(docker: Docker<'_>, container: &Value) -> Result<Files
     }
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut risks = Vec::new();
+    let mut runtime = RuntimeFiles::default();
     for (index, path) in paths.into_iter().enumerate() {
         if index < LIMIT
             && tokio::time::Instant::now() < until
             && let Ok(Some(info)) = tokio::time::timeout_at(until, stat(docker, id, path)).await
             && let Some(mode) = info["mode"].as_u64()
-            && (mode & (1 << 31) != 0
-                || info["mtime"]
-                    .as_str()
-                    .is_some_and(|at| !at_start(started, at)))
         {
-            continue;
+            if mode & (1 << 31) != 0 {
+                continue;
+            }
+            if info["mtime"]
+                .as_str()
+                .is_some_and(|at| !at_start(started, at))
+            {
+                if !["/tmp", "/var/tmp", "/run", "/var/run", "/dev"]
+                    .iter()
+                    .any(|dir| std::path::Path::new(path).starts_with(dir))
+                {
+                    runtime.count += 1;
+                    if runtime.paths.len() < 10 {
+                        runtime.paths.push(path.to_owned());
+                    }
+                }
+                continue;
+            }
         }
         risks.push(path);
     }
-    if risks.is_empty() {
-        return Ok(Files::default());
-    }
-    let fingerprint = crate::sha256_hex(&serde_json::to_vec(&risks).map_err(|_| INCOMPLETE)?);
+    let fingerprint = if risks.is_empty() {
+        String::new()
+    } else {
+        crate::sha256_hex(&serde_json::to_vec(&risks).map_err(|_| INCOMPLETE)?)
+    };
     Ok(Files {
         count: risks.len(),
         paths: risks.into_iter().take(10).map(str::to_owned).collect(),
         fingerprint,
+        runtime: (runtime.count > 0).then_some(runtime),
     })
 }
 

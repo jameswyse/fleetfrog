@@ -49,7 +49,12 @@ test(
           digest: "digest",
           settings: "settings",
           volumes: ["records"],
-          files: { count: 11, paths: ["/custom/config"], fingerprint: "a" },
+          files: {
+            count: 11,
+            paths: ["/custom/config"],
+            fingerprint: "a",
+            runtime: { count: 2, paths: ["/photo.jpg"] },
+          },
           changes: ["Cmd"],
           shared: ["worker"],
         };
@@ -63,6 +68,8 @@ test(
         yield* TestHost.settle;
         yield* play.expect(Locator.text("records")).toExist();
         yield* play.expect(button("Update service")).toExist();
+        yield* play.expect(Locator.text("Also deleted")).toExist();
+        yield* play.expect(Locator.text("/photo.jpg and 1 more")).toExist();
         yield* play.expect(Locator.text("/custom/config")).toExist();
         yield* play.expect(button("Update service")).toBeDisabled();
         yield* play.click(HtmlLocator.role("checkbox"));

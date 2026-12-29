@@ -345,7 +345,12 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
             digest: "sha256:" + "ab1164e1".repeat(8),
             settings: id,
             volumes: c.volumes,
-            files: { count: 1, paths: ["/etc/nginx/conf.d/site.conf"], fingerprint: "demo" },
+            files: {
+              count: 1,
+              paths: ["/etc/nginx/conf.d/site.conf"],
+              fingerprint: "demo",
+              runtime: { count: 1, paths: ["/uploads/photo.jpg"] },
+            },
             changes: ["Env.NGINX_VERSION", "Env.NJS_VERSION"],
             shared: inventory.containers
               .filter((item) => item.image === c.image && item.id !== id)

@@ -5,6 +5,9 @@ use tokio::net::UnixListener;
 struct Fixture {
     daemon: String,
     exits: bool,
+    unhealthy: bool,
+    restart_on_tag: bool,
+    runtime: bool,
     entry: Journal,
     old: Value,
     new: Value,
@@ -58,6 +61,9 @@ impl Fixture {
         Self {
             daemon: "original".into(),
             exits: false,
+            unhealthy: false,
+            restart_on_tag: false,
+            runtime: false,
             old,
             new,
             entry,
@@ -125,6 +131,9 @@ impl Fixture {
                     self.entry.review.target
                 )
             );
+            if self.restart_on_tag {
+                self.new["State"]["StartedAt"] = json!("2026-12-30T09:59:00Z");
+            }
             self.tag = self.entry.review.target.clone();
             self.changes.push("tag".into());
             return (201, Value::Null);
@@ -152,7 +161,10 @@ impl Fixture {
             "start" => {
                 if next {
                     assert!(self.old.is_null() || self.old["State"]["Running"] == false);
-                    self.new["State"] = json!({"Status":"running","Running":true});
+                    self.new["State"] = json!({"Status":"running","Running":true,"StartedAt":"2026-12-30T06:00:00Z"});
+                    if self.unhealthy {
+                        self.new["State"]["Health"] = json!({"Status":"unhealthy"});
+                    }
                 } else {
                     assert!(self.new.is_null());
                     if !self.exits {
@@ -197,6 +209,18 @@ impl Fixture {
             } else {
                 serde_json::from_slice(&bytes).unwrap()
             };
+            if self.runtime && method == "HEAD" {
+                use base64::Engine;
+                let stat = base64::engine::general_purpose::STANDARD
+                    .encode(r#"{"mode":420,"mtime":"2026-12-29T23:14:17.123Z"}"#);
+                conn.write_all(
+                    format!("HTTP/1.1 200 OK\r\nX-Docker-Container-Path-Stat: {stat}\r\n\r\n")
+                        .as_bytes(),
+                )
+                .await
+                .unwrap();
+                continue;
+            }
             let (status, reply) = self.reply(method, path, data);
             let body = if reply.is_null() {
                 String::new()
@@ -511,4 +535,103 @@ async fn a_confirmed_restore_that_exits_does_not_repeat_forever() {
     f.new = Value::Null;
     assert!(f.resume(false).await.is_err());
     assert_eq!(f.changes.last().unwrap(), "old start");
+}
+
+#[tokio::test]
+async fn failed_commit_restart_cannot_delete_the_backup_on_a_later_pass() {
+    for manual in [true, false] {
+        let mut f = Fixture::new(Phase::Commit);
+        f.unhealthy = true;
+        if manual {
+            f.new["State"] = json!({"Running":true,"Status":"running","StartedAt":"2026-12-30T06:00:00Z","Health":{"Status":"unhealthy"}});
+            f.new["HostConfig"]["RestartPolicy"] = f.entry.restart.clone();
+        } else {
+            f.new["State"] = json!({"Running":false,"Status":"exited"});
+        }
+        let _ = f.resume(false).await;
+        let _ = f.resume(false).await;
+        assert_eq!(f.old["State"]["Running"], false);
+        assert_eq!(f.new["State"]["Running"], false);
+        assert_eq!(f.entry.phase, Phase::Failed);
+        assert_eq!(
+            f.changes.iter().filter(|s| *s == "new start").count(),
+            usize::from(!manual)
+        );
+    }
+}
+
+#[tokio::test]
+async fn runtime_uploads_are_listed_without_requiring_confirmation() {
+    let mut f = Fixture::new(Phase::Stage);
+    f.runtime = true;
+    f.paths = [
+        "/photos/a.jpg",
+        "/data/file",
+        "/var/tmp/db",
+        "/run/pid",
+        "/tmp/x",
+        "/var/run/y",
+        "/dev/log",
+        "/tmpfiles/item",
+    ]
+    .into_iter()
+    .map(|p| json!({"Kind":1,"Path":p}))
+    .collect();
+    let socket = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+    let listener = UnixListener::bind(&socket).unwrap();
+    let old = f.old.clone();
+    let result = tokio::select! {
+        ()=f.serve(listener)=>unreachable!(),
+        reply=files::check(Docker(&socket),&old)=>reply.unwrap(),
+    };
+    std::fs::remove_file(socket).unwrap();
+    assert_eq!(result.count, 0);
+    assert_eq!(result.fingerprint, "");
+    assert_eq!(
+        serde_json::to_value(result).unwrap()["runtime"],
+        json!({"count":2,"paths":["/photos/a.jpg","/tmpfiles/item"]})
+    );
+}
+
+#[tokio::test]
+async fn a_new_process_during_tagging_does_not_inherit_the_health_check() {
+    let mut f = Fixture::new(Phase::Commit);
+    f.restart_on_tag = true;
+    assert_eq!(f.resume(false).await, Err(RESTORE));
+    assert_eq!(f.entry.phase, Phase::Failed);
+    assert_eq!(f.old["State"]["Running"], false);
+    assert_eq!(f.new["State"]["Running"], false);
+}
+
+#[tokio::test]
+async fn commit_without_a_backup_keeps_the_only_copy_and_its_restart_policy() {
+    let mut f = Fixture::new(Phase::Commit);
+    f.old = Value::Null;
+    f.new["State"] = json!({"Running":false,"Status":"exited"});
+    f.resume(false).await.unwrap();
+    assert_eq!(f.new["HostConfig"]["RestartPolicy"], f.entry.restart);
+    assert_eq!(f.changes, ["new start", "new update"]);
+}
+
+#[tokio::test]
+async fn a_restart_loop_during_commit_stops_for_approved_restoration() {
+    for phase in [Phase::Starting, Phase::Commit] {
+        let mut f = Fixture::new(phase);
+        f.new["State"] = json!({"Status":"restarting","Running":true,"Restarting":true});
+        f.new["HostConfig"]["RestartPolicy"] = f.entry.restart.clone();
+        assert_eq!(f.resume(false).await, Err(RESTORE));
+        assert_eq!(f.entry.phase, Phase::Failed);
+        assert_eq!(f.changes, ["new update", "new stop"]);
+        assert_eq!(f.old["State"]["Running"], false);
+        assert_eq!(f.new["State"]["Running"], false);
+    }
+}
+
+#[tokio::test]
+async fn recovery_stays_active_between_updates_even_without_reports() {
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(25), recover_updates())
+            .await
+            .is_err()
+    );
 }

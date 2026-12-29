@@ -14,6 +14,18 @@ const IDLE: &str = "The previous service is still running.";
 fn running(value: &Value) -> bool {
     value["State"]["Running"] == true && value["State"]["Status"] == "running"
 }
+fn healthy(value: &Value, started: &str) -> bool {
+    let check = &value["Config"]["Healthcheck"]["Test"][0];
+    let health = &value["State"]["Health"]["Status"];
+    running(value)
+        && value["State"]["StartedAt"] == started
+        && (health == "healthy" || (health.is_null() && (check.is_null() || check == "NONE")))
+}
+
+fn restarting(value: &Value) -> bool {
+    value["State"]["Status"] == "restarting"
+}
+
 fn stopped(value: &Value) -> bool {
     value["State"]["Running"] == false
         && matches!(
@@ -50,7 +62,7 @@ impl Docker<'_> {
     async fn stop(&self, id: &str) -> Result<()> {
         let current = self.required(id).await?;
         if !stopped(&current) {
-            if !running(&current) || policy(&current) != &disabled() {
+            if (!running(&current) && !restarting(&current)) || policy(&current) != &disabled() {
                 return Err(BLOCKED);
             }
             self.post(&format!("/containers/{id}/stop"), None).await?;
@@ -143,7 +155,7 @@ impl Journal {
         {
             return Err(CHANGED);
         }
-        if super::files::check(docker, &old).await? != self.review.files {
+        if super::files::check(docker, &old).await?.fingerprint != self.review.files.fingerprint {
             return Err(CHANGED);
         }
         check_access()?;
@@ -154,62 +166,108 @@ impl Journal {
         docker.rename(&next, &self.review.name).await?;
         self.alone(docker).await?;
         definition.verify(original, &self.new_container(docker).await?)?;
-        self.record(path, Phase::Starting)?;
-        docker
-            .post(&format!("/containers/{next}/start"), None)
-            .await?;
-        self.startup(docker).await?;
-        self.alone(docker).await?;
-        self.record(path, Phase::Commit)?;
-        self.finish(path, docker).await
+        self.start_and_commit(path, docker, true).await
     }
 
-    pub(super) async fn startup(&self, docker: Docker<'_>) -> Result<()> {
+    async fn start_and_commit(
+        &mut self,
+        path: &str,
+        docker: Docker<'_>,
+        start: bool,
+    ) -> Result<()> {
+        self.record(path, Phase::Starting)?;
+        if start {
+            docker
+                .post(&format!("/containers/{}/start", self.candidate()?), None)
+                .await?;
+        }
+        let started = match self.startup(docker).await {
+            Ok(started) => started,
+            Err(_) => return self.failed_start(path, docker).await,
+        };
+        self.alone(docker).await?;
+        self.record(path, Phase::Commit)?;
+        self.finish(path, docker, &started).await
+    }
+
+    async fn failed_start(&mut self, path: &str, docker: Docker<'_>) -> Result<()> {
+        let new = self.new_container(docker).await?;
+        if docker.inspect(&self.review.id).await?.is_none() {
+            review::group(docker, self.candidate()?, None).await?;
+            if policy(&new) == &disabled() {
+                docker.policy(self.candidate()?, &self.restart).await?;
+            }
+            self.clear(path)?;
+            return Err(STARTUP);
+        }
+        if policy(&new) != &disabled() {
+            if policy(&new) != &self.restart {
+                return Err(BLOCKED);
+            }
+            docker.policy(self.candidate()?, &disabled()).await?;
+        }
+        if self.phase != Phase::Starting {
+            self.record(path, Phase::Starting)?;
+        }
+        docker.stop(self.candidate()?).await?;
+        self.record(path, Phase::Failed)?;
+        Err(RESTORE)
+    }
+
+    pub(super) async fn startup(&self, docker: Docker<'_>) -> Result<String> {
         let initial = self.new_container(docker).await?;
+        let started = text(&initial["State"]["StartedAt"])?;
         let window = super::definition::startup_window(&initial["Config"])?;
         let start = tokio::time::Instant::now();
         while start.elapsed() < Duration::from_secs(window) {
             sleep(Duration::from_secs(1)).await;
             let new = self.new_container(docker).await?;
-            if !running(&new) || policy(&new) != &disabled() {
-                return Err(STARTUP);
-            }
-            let health = &new["State"]["Health"]["Status"];
-            if health == "unhealthy" {
-                return Err(STARTUP);
-            }
-            let check = &new["Config"]["Healthcheck"]["Test"][0];
-            if start.elapsed() >= Duration::from_secs(10)
-                && (health == "healthy"
-                    || (health.is_null() && (check.is_null() || check == "NONE")))
+            if !running(&new)
+                || policy(&new) != &disabled()
+                || new["State"]["StartedAt"] != started
+                || new["State"]["Health"]["Status"] == "unhealthy"
             {
-                return Ok(());
+                return Err(STARTUP);
+            }
+            if start.elapsed() >= Duration::from_secs(10) && healthy(&new, started) {
+                return Ok(started.to_owned());
             }
         }
         Err(STARTUP)
     }
 
-    async fn finish(&self, path: &str, docker: Docker<'_>) -> Result<()> {
+    async fn resume_commit(&mut self, path: &str, docker: Docker<'_>) -> Result<()> {
         let new = self.new_container(docker).await?;
         if name(&new)? != self.review.name
             || (policy(&new) != &disabled() && policy(&new) != &self.restart)
         {
             return Err(BLOCKED);
         }
-        let previous = docker.inspect(&self.review.id).await?;
-        if previous.is_some() {
-            self.alone(docker).await?
-        } else {
+        if docker.inspect(&self.review.id).await?.is_none() {
             review::group(docker, self.candidate()?, None).await?;
-        }
-        if !running(&new) {
-            if !stopped(&new) || policy(&new) != &disabled() {
-                return Err(BLOCKED);
+            if stopped(&new) && policy(&new) == &disabled() {
+                docker
+                    .post(&format!("/containers/{}/start", self.candidate()?), None)
+                    .await?;
             }
-            docker
-                .post(&format!("/containers/{}/start", self.candidate()?), None)
-                .await?;
-            self.startup(docker).await?;
+            docker.policy(self.candidate()?, &self.restart).await?;
+            return self.clear(path);
+        }
+        self.alone(docker).await?;
+        if restarting(&new) {
+            return self.failed_start(path, docker).await;
+        }
+        if !running(&new) && !stopped(&new) {
+            return Err(BLOCKED);
+        }
+        docker.policy(self.candidate()?, &disabled()).await?;
+        self.start_and_commit(path, docker, stopped(&new)).await
+    }
+
+    async fn finish(&mut self, path: &str, docker: Docker<'_>, started: &str) -> Result<()> {
+        let new = self.new_container(docker).await?;
+        if !healthy(&new, started) {
+            return self.failed_start(path, docker).await;
         }
         docker.policy(self.candidate()?, &self.restart).await?;
         let (repo, reference) = updates::service_tag(&self.review.tag)?;
@@ -227,13 +285,11 @@ impl Journal {
                 return Err(BLOCKED);
             }
         }
-        if previous.is_some() {
-            self.alone(docker).await?;
-            if !running(&self.new_container(docker).await?) {
-                return Err(BLOCKED);
-            }
-            docker.remove_stopped(&self.review.id).await?;
+        self.alone(docker).await?;
+        if !healthy(&self.new_container(docker).await?, started) {
+            return self.failed_start(path, docker).await;
         }
+        docker.remove_stopped(&self.review.id).await?;
         self.clear(path)
     }
 
@@ -341,17 +397,9 @@ impl Journal {
                 self.clear(path)
             }
             Phase::Swap | Phase::Restore | Phase::Restart => self.restore(path, docker).await,
-            Phase::Starting => {
-                let new = self.new_container(docker).await?;
-                if policy(&new) != &disabled() {
-                    return Err(BLOCKED);
-                }
-                docker.stop(self.candidate()?).await?;
-                self.record(path, Phase::Failed)?;
-                Err(RESTORE)
-            }
+            Phase::Starting => self.failed_start(path, docker).await,
             Phase::Failed => Err(RESTORE),
-            Phase::Commit => self.finish(path, docker).await,
+            Phase::Commit => self.resume_commit(path, docker).await,
         }
     }
 
@@ -416,7 +464,8 @@ impl Journal {
 
 pub(super) async fn update(path: &str, docker: Docker<'_>, review: Review) -> Result<()> {
     let service = review::Service::inspect(docker, &review.id).await?;
-    let (expected, definition) = service.plan(docker, &review.digest).await?;
+    let (mut expected, definition) = service.plan(docker, &review.digest).await?;
+    expected.files.runtime = review.files.runtime.clone();
     if expected != review {
         return Err(CHANGED);
     }

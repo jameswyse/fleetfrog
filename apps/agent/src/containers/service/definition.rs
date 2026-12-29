@@ -328,6 +328,25 @@ impl Definition {
         if expected["Hostname"] == "" {
             expected["Hostname"] = json!(text(&staged["Id"])?.get(..12).ok_or(INCOMPLETE)?);
         }
+        for key in ["User", "WorkingDir", "StopSignal", "Entrypoint", "Cmd"] {
+            if !expected[key].is_null() {
+                continue;
+            }
+            match staged["Config"].get(key) {
+                None => {
+                    expected.as_object_mut().ok_or(INCOMPLETE)?.remove(key);
+                }
+                Some(value)
+                    if match key {
+                        "Entrypoint" | "Cmd" => value.as_array().is_some_and(Vec::is_empty),
+                        _ => value == "",
+                    } =>
+                {
+                    expected[key] = value.clone()
+                }
+                _ => (),
+            }
+        }
         if expected != staged["Config"] || host != staged["HostConfig"] {
             return Err(SETTINGS);
         }

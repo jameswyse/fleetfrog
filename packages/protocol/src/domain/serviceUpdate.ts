@@ -15,7 +15,12 @@ export const ServiceReview = Schema.Struct({
   digest: Schema.NonEmptyString,
   settings: Schema.NonEmptyString,
   files: Schema.optionalKey(
-    Schema.Struct({ count: Schema.Int, paths: names, fingerprint: Schema.String }),
+    Schema.Struct({
+      count: Schema.Int,
+      paths: names,
+      fingerprint: Schema.String,
+      runtime: Schema.optionalKey(Schema.Struct({ count: Schema.Int, paths: names })),
+    }),
   ),
   volumes: names,
   changes: names,
