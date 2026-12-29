@@ -85,7 +85,8 @@ test("[deterministic] post, correct and delete a problem update without reportin
     await screen.getByRole("button", { name: "Save changes" }).click();
     await screen.getByRole("button", { name: "Delete update: Check the fix in #43" }).click();
     await screen.getByRole("button", { name: "Delete update", exact: true }).click();
-    await expect(screen.getByText("Check the fix in #43", { exact: true })).toBeHidden();
+    const updates = screen.getByRole("list", { name: "Updates" });
+    await expect(updates.getByText("Check the fix in #43", { exact: true })).toBeHidden();
     await expect(screen.getByRole("button", { name: /^pnpm seed fails.*2 updates/ })).toBeVisible();
     await expect(screen.getByRole("link", { name: /^Problems 5$/ })).toBeVisible();
 
