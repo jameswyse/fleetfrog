@@ -14,6 +14,7 @@ pub struct Snapshot {
     pub activity: Option<String>,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
+    pub refreshing: bool,
     pub alerts: Option<Vec<Alert>>,
     pub resets: Vec<Reset>,
     pub notifies_about: BTreeSet<Topic>,
@@ -21,6 +22,12 @@ pub struct Snapshot {
     pub dashboard: Option<String>,
     pub hub_name: String,
     pub agent_process: u32,
+}
+
+impl Snapshot {
+    pub fn is_unreachable(&self) -> bool {
+        matches!(self.hub, HubState::Unreachable { .. })
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -61,6 +68,7 @@ pub enum Event {
     Started,
     Opened,
     Closed,
+    Refresh,
     ChoseVisible(bool),
     ChoseIcon(IconStyle),
     ChoseNotifications(Topic, bool),

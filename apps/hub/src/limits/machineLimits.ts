@@ -257,18 +257,21 @@ export const recordLimits = Effect.fnUntraced(
 
     const { tool, home } = next.home;
 
-    yield* save([
-      ...held.filter((other) => other !== next.held),
-      {
-        tool,
-        home,
-        failures: 0,
-        reading: null,
-        ...next.held,
-        triedAt: now,
-        pending: { step: "reading", since: now },
-      },
-    ]);
+    const asking: HeldLimits = {
+      tool,
+      home,
+      failures: 0,
+      reading: null,
+      ...next.held,
+      triedAt: now,
+      pending: { step: "reading", since: now },
+    };
+
+    yield* save(
+      next.held === null
+        ? [...held, asking]
+        : held.map((other) => (other === next.held ? asking : other)),
+    );
 
     return LimitsTurn.cases.Read.make({ home: homes.indexOf(next.home) });
   },

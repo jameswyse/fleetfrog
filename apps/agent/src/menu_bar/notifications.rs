@@ -13,7 +13,7 @@ use objc2_user_notifications::{
     UNUserNotificationCenterDelegate,
 };
 
-use super::local_time::MacClock;
+use super::local_time::describe_day;
 use super::messages::{Alert, Event, Reset, Snapshot};
 use super::settings::Topic;
 use super::wording;
@@ -113,14 +113,12 @@ impl Listed for Reset {
     }
 
     fn messages(resets: &[&Self], dashboard: Option<&str>) -> Vec<Message> {
-        let clock = MacClock::new();
-
         resets
             .iter()
             .map(|Reset { reset, .. }| Message {
                 id: reset.id.clone(),
                 title: wording::reset_title(reset),
-                body: wording::reset_body(reset, &clock),
+                body: wording::reset_body(reset, &describe_day),
                 address: page(dashboard, "/limits"),
                 covers: vec![reset.id.clone()],
             })

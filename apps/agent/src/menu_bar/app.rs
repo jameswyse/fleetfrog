@@ -25,7 +25,8 @@ use objc2_user_notifications::{
 
 use super::application;
 use super::drawing::{Mood, Text, alert_mark};
-use super::local_time::MacClock;
+use super::limits_footer::LimitsFooter;
+use super::local_time::describe_locally;
 use super::messages::{Alert, Event, HubState, Snapshot};
 use super::notifications::{self, MOST_SHOWN_SEPARATELY, Notifications};
 use super::rows::{self, RowView};
@@ -69,6 +70,7 @@ impl Drop for OpenSettings {
 struct State {
     menu: Retained<NSMenu>,
     rows: RefCell<Vec<Retained<RowView>>>,
+    limits_footer: OnceCell<LimitsFooter>,
     opens_dashboard: Cell<bool>,
     alerts: RefCell<Vec<Alert>>,
     menu_open: Cell<bool>,
@@ -180,6 +182,11 @@ define_class!(
             }
         }
 
+        #[unsafe(method(refreshLimits:))]
+        fn refresh_limits(&self, _: Option<&AnyObject>) {
+            send(Event::Refresh);
+        }
+
         #[unsafe(method(openSettings:))]
         fn open_settings(&self, _: Option<&AnyObject>) {
             let mtm = self.mtm();
@@ -264,6 +271,7 @@ impl Controller {
         let this = Self::alloc(mtm).set_ivars(State {
             menu: menu.clone(),
             rows: RefCell::default(),
+            limits_footer: OnceCell::new(),
             opens_dashboard: Cell::new(false),
             alerts: RefCell::default(),
             menu_open: Cell::new(false),
@@ -365,7 +373,9 @@ impl Controller {
         let Some(snapshot) = &*snapshot else {
             return;
         };
-        let rows = wording::rows(snapshot, Utc::now(), &MacClock::new());
+        let now = Utc::now();
+        let rows = wording::rows(snapshot, now, describe_locally);
+        let name_width = rows::name_width(&rows);
         let opens_dashboard = snapshot.dashboard.is_some();
         let alerts = snapshot.alerts.as_deref().unwrap_or_default();
         let same_shape = state.opens_dashboard.get() == opens_dashboard
@@ -378,35 +388,53 @@ impl Controller {
                 .zip(&rows)
                 .all(|(view, row)| view.frame().size.height == rows::height(row));
 
+        if let Some(freshness) = wording::freshness(snapshot, now) {
+            self.limits_footer().show(&freshness);
+        }
+
         if same_shape {
             for (view, row) in state.rows.borrow().iter().zip(rows) {
-                view.show(row);
+                view.show(row, name_width);
             }
         } else {
-            self.fill_menu(rows, alerts, opens_dashboard);
+            self.fill_menu(rows, name_width, alerts, opens_dashboard);
         }
     }
 
-    fn fill_menu(&self, rows: Vec<Row>, alerts: &[Alert], opens_dashboard: bool) {
+    fn limits_footer(&self) -> &LimitsFooter {
+        self.ivars()
+            .limits_footer
+            .get_or_init(|| LimitsFooter::new(self.mtm(), self, sel!(refreshLimits:)))
+    }
+
+    fn fill_menu(&self, rows: Vec<Row>, name_width: f64, alerts: &[Alert], opens_dashboard: bool) {
         let state = self.ivars();
         let mtm = self.mtm();
         let menu = &state.menu;
         let mut views = Vec::with_capacity(rows.len());
+        let shows_limits = rows.iter().any(|row| matches!(row, Row::Limit(_)));
 
         menu.removeAllItems();
 
         for row in rows {
-            let follows_account = matches!(row, Row::Account { .. }) && views.len() > 2;
-            let view = RowView::new(mtm, row);
+            let starts_group = row.starts_group();
+            let view = RowView::new(mtm, row, name_width);
             let item = NSMenuItem::new(mtm);
 
-            if !views.is_empty() && !follows_account {
+            if !views.is_empty() && starts_group {
                 menu.addItem(&NSMenuItem::separatorItem(mtm));
             }
 
             item.setView(Some(&view));
             menu.addItem(&item);
             views.push(view);
+        }
+
+        if shows_limits {
+            let item = NSMenuItem::new(mtm);
+
+            item.setView(Some(self.limits_footer().view()));
+            menu.addItem(&item);
         }
 
         if !alerts.is_empty() {

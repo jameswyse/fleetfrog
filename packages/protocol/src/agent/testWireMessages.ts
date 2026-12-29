@@ -664,17 +664,19 @@ const replies = (position: WireFields) => [
 ];
 
 const ahead = {
-  name: "Week",
+  minutes: 10_080,
+  model: null,
   usedPercent: 62.5,
   resetsAt: at,
-  pace: { passed: 0.5, difference: 13, runsOutAt: at },
+  pace: { passed: 0.5, runsOutAt: at },
 };
 
 const behind = {
-  name: "5 hours",
+  minutes: 300,
+  model: "Spark",
   usedPercent: 10.5,
   resetsAt: at,
-  pace: { passed: 0.5, difference: -40, runsOutAt: null },
+  pace: { passed: 0.5, runsOutAt: null },
 };
 
 export const wireMessages = {
@@ -973,7 +975,8 @@ export const wireMessages = {
           tool,
           plan: null,
           readAt: at,
-          windows: [{ name: "Limit", usedPercent: 99.5, resetsAt: null, pace: null }],
+          checking: false,
+          windows: [{ minutes: null, model: null, usedPercent: 99.5, resetsAt: null, pace: null }],
         })),
       },
       {
@@ -1001,9 +1004,10 @@ export const wireMessages = {
             tool: "codex",
             plan: "ChatGPT Pro 200",
             readAt: at,
+            checking: true,
             windows: [ahead, behind, { ...behind, resetsAt: null, pace: null }],
           },
-          { tool: "codex", plan: null, readAt: at, windows: [behind, ahead] },
+          { tool: "codex", plan: null, readAt: at, checking: false, windows: [behind, ahead] },
         ],
       },
     ],

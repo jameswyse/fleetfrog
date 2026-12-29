@@ -2,7 +2,7 @@ import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
 import { ReadingPosition } from "../preview/readingPosition.ts";
-import { dropDraft, keepDraft } from "./drafts.ts";
+import { dropDraft, isDiscardFor, keepDraft } from "./drafts.ts";
 import { Base } from "./editText.ts";
 import { resumeReading } from "./selectText.ts";
 
@@ -72,8 +72,15 @@ export const keepTyped = Mount.makeStream(
           element.addEventListener("blur", keep, { signal });
           window.addEventListener(
             "storage",
-            ({ key, newValue }) => {
-              if (key === draftKey && newValue === null && element instanceof HTMLTextAreaElement) {
+            (event) => {
+              if (isDiscardFor(draftKey, event)) {
+                typed = false;
+                dropDraft({ draftKey });
+              } else if (
+                event.key === draftKey &&
+                event.newValue === null &&
+                element instanceof HTMLTextAreaElement
+              ) {
                 store(element);
               }
             },

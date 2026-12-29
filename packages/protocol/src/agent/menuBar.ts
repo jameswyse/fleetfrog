@@ -4,13 +4,13 @@ import { ActiveAlert } from "../domain/alert.ts";
 import { LimitTool, LimitWindow, ResetKind } from "../domain/limits.ts";
 
 export const MenuBarWindow = Schema.Struct({
-  name: Schema.String,
+  minutes: LimitWindow.fields.minutes,
+  model: LimitWindow.fields.name,
   usedPercent: LimitWindow.fields.usedPercent,
   resetsAt: LimitWindow.fields.resetsAt,
   pace: Schema.NullOr(
     Schema.Struct({
       passed: Schema.Finite,
-      difference: Schema.Int,
       runsOutAt: Schema.NullOr(Schema.DateTimeUtc),
     }),
   ),
@@ -36,6 +36,7 @@ export const MenuBarReading = Schema.Struct({
       tool: LimitTool,
       plan: Schema.NullOr(Schema.String),
       readAt: Schema.DateTimeUtc,
+      checking: Schema.Boolean,
       windows: Schema.NonEmptyArray(MenuBarWindow),
     }),
   ),

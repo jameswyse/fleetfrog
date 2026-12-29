@@ -13,6 +13,9 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { countDrafts, keepDraft, newDraftKey } from "../library/editing/drafts.ts";
+import { rememberDrafts } from "../library/editing/testDrafts.ts";
+import { itemId } from "../library/testLibrary.ts";
 import { PreferencesService } from "../preferences/PreferencesService.ts";
 import { UserMenu } from "./UserMenu.ts";
 
@@ -38,7 +41,7 @@ const signedIn = {
   },
 };
 
-function sessions(logout: () => Effect.Effect<void>, read = () => signedIn) {
+function sessions(logout: () => Effect.Effect<unknown>, read = () => signedIn) {
   const client = HttpClient.make((request, url) => {
     if (url.pathname === "/auth/session") {
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(read())));
@@ -104,6 +107,18 @@ test(
   ),
 );
 
+const menuServices = (session: ReturnType<typeof sessions>) =>
+  Layer.mergeAll(
+    session,
+    Layer.mock(Hub, {}),
+    Layer.succeed(PreferencesService, {
+      current: Effect.succeed(defaultPreferences),
+      changes: Stream.empty,
+      loaded: Stream.empty,
+      change: () => Effect.void,
+    }),
+  ).pipe(Layer.provideMerge(TestHost.layer()));
+
 test(
   "an unanswered sign-out can be retried after dismissing the menu",
   testEffect(() => {
@@ -145,18 +160,7 @@ test(
       assert(!play.root.query(noticeSaying(failure)));
       assert.deepEqual(yield* session.current, before);
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          sessions(() => (++attempts === 1 ? Effect.never : Effect.void)),
-          Layer.mock(Hub, {}),
-          Layer.succeed(PreferencesService, {
-            current: Effect.succeed(defaultPreferences),
-            changes: Stream.empty,
-            loaded: Stream.empty,
-            change: () => Effect.void,
-          }),
-        ).pipe(Layer.provideMerge(TestHost.layer())),
-      ),
+      Effect.provide(menuServices(sessions(() => (++attempts === 1 ? Effect.never : Effect.void)))),
     );
   }),
 );
@@ -215,4 +219,136 @@ test(
       ]),
     ),
   ),
+);
+
+const button = (name: string) => HtmlLocator.role("button", { name });
+const someoneElse = "another-account";
+
+const writeDraft = (owner: string, item: number) =>
+  keepDraft(newDraftKey({ owner, item: itemId(item), path: "report.md" }), {
+    text: "Not saved yet\n",
+    form: { marked: false, newline: "\n" },
+    sha256: "0",
+  });
+
+const askToSignOut = Effect.gen(function* () {
+  const { user } = yield* currentUser;
+
+  const play = yield* playWithToasts((h) =>
+    UserMenu(h, { props: { ...unknownVersion, user, colorScheme: "system" } }),
+  );
+
+  yield* play.click(HtmlLocator.role("button", { name: /Account menu/ }));
+  yield* play.click(button("Sign out"));
+
+  return play;
+});
+
+for (const { answer, atSignOut, afterwards } of [
+  { answer: "Keep and sign out", atSignOut: 2, afterwards: 2 },
+  { answer: "Discard and sign out", atSignOut: 0, afterwards: 0 },
+  { answer: "Stay signed in", atSignOut: null, afterwards: 2 },
+]) {
+  test(
+    `signing out with unsaved drafts asks first, and "${answer}" does what it says`,
+    testEffect(() => {
+      let draftsAtSignOut: number | null = null;
+
+      return Effect.gen(function* () {
+        const kept = yield* rememberDrafts;
+        const { id } = signedIn.user;
+        writeDraft(id, 1);
+        writeDraft(id, 2);
+        writeDraft(someoneElse, 1);
+
+        const play = yield* askToSignOut;
+        yield* play.expect(Locator.text("You have 2 unsaved Library drafts.")).toExist();
+        assert.equal(draftsAtSignOut, null);
+
+        yield* play.click(button(answer));
+        yield* TestHost.settle;
+        assert.equal(draftsAtSignOut, atSignOut);
+        assert.equal(countDrafts(id), afterwards);
+        assert.equal(countDrafts(someoneElse), 1);
+        assert.equal(kept.size, afterwards + 1);
+      }).pipe(
+        Effect.provide(
+          menuServices(
+            sessions(() =>
+              Effect.sync(() => {
+                draftsAtSignOut = countDrafts(signedIn.user.id);
+              }),
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+test(
+  "another account's drafts don't hold up signing out",
+  testEffect(() => {
+    let signOuts = 0;
+
+    return Effect.gen(function* () {
+      yield* rememberDrafts;
+      writeDraft(someoneElse, 1);
+      yield* askToSignOut;
+      yield* TestHost.settle;
+      assert.equal(signOuts, 1);
+      assert.equal(countDrafts(someoneElse), 1);
+    }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+  }),
+);
+
+test(
+  "drafts that can't be discarded don't sign out until the person says so",
+  testEffect(() => {
+    let signOuts = 0;
+
+    return Effect.gen(function* () {
+      const kept = yield* rememberDrafts;
+      writeDraft(signedIn.user.id, 1);
+      const play = yield* askToSignOut;
+
+      kept.delete = () => {
+        throw new Error("The storage is read-only.");
+      };
+
+      yield* play.click(button("Discard and sign out"));
+      yield* TestHost.settle;
+      assert.equal(signOuts, 0);
+      yield* play.expect(Locator.text("Couldn't discard your draft.")).toExist();
+      yield* play.click(button("Sign out anyway"));
+      yield* TestHost.settle;
+      assert.equal(signOuts, 1);
+    }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+  }),
+);
+
+test(
+  "a draft added after the question opened isn't discarded unseen",
+  testEffect(() => {
+    let signOuts = 0;
+
+    return Effect.gen(function* () {
+      yield* rememberDrafts;
+      const { id } = signedIn.user;
+      writeDraft(id, 1);
+      const play = yield* askToSignOut;
+      yield* play.expect(Locator.text("You have an unsaved Library draft.")).toExist();
+      writeDraft(id, 2);
+
+      yield* play.click(button("Discard and sign out"));
+      yield* play.expect(Locator.text("You have 2 unsaved Library drafts.")).toExist();
+      assert.equal(countDrafts(id), 2);
+      assert.equal(signOuts, 0);
+
+      yield* play.click(button("Discard and sign out"));
+      yield* TestHost.settle;
+      assert.equal(countDrafts(id), 0);
+      assert.equal(signOuts, 1);
+    }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+  }),
 );
