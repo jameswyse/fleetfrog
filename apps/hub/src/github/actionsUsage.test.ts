@@ -35,7 +35,7 @@ const linux = {
 const settings = { connections: [{ owner, token, login: "Gardener" }], ignored: [] };
 
 const upgrade = upgradedTestDatabase(
-  "0155_actionsUsage",
+  "0154_actionsUsage",
   SqlClient.SqlClient.use(
     (sql) => sql`insert into settings(id, github_json) values (1, ${JSON.stringify(settings)})`,
   ).pipe(Effect.asVoid),

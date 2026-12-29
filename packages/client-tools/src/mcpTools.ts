@@ -84,7 +84,7 @@ export function clientTools<E extends ClientFailure, R>(
 
           const access = yield* client("ReadActionsUsage", {}).pipe(
             Effect.repeat({ while: (answer) => answer === "Loading" }),
-            Effect.timeout("15 seconds"),
+            Effect.timeout("5 seconds"),
             Effect.result,
           );
 
