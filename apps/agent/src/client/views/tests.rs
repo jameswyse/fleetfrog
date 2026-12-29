@@ -1831,6 +1831,26 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
     ] {
         assert!(listed.contains(detail), "{detail:?} missing from {listed}");
     }
+    let barn = "aaaaaaaa-0000-4000-8000-000000000001";
+    let root = format!("{barn}//");
+    let archive = format!("{barn}//archive");
+    let turned_off = json!([
+        {"condition":"disk-nearly-full","subject":root,"title":"Disk nearly full on barn"},
+        {"condition":"disk-nearly-full","subject":archive,"title":"Disk nearly full on barn"},
+        {"condition":"server-offline","subject":"press","title":null},
+    ]);
+    let disks = at(
+        80,
+        "settings-list",
+        &json!({"current":{"alerts":[],"turnedOff":turned_off}}),
+        json!({"area":"alerts"}),
+    );
+    for ending in [root.as_str(), &archive, "press"] {
+        assert!(
+            disks.lines().any(|line| line.ends_with(ending)),
+            "{ending:?} missing from {disks}"
+        );
+    }
     assert!(alerts(json!([]), json!([])).contains("Nothing needs attention."));
     let github = list(
         "github",

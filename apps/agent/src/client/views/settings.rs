@@ -202,16 +202,21 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                             cell(if everywhere {
                                 "Everywhere".into()
                             } else {
-                                written(&each["title"])
+                                one_line(each["title"].as_str().unwrap_or_default())
                             })
                             .strong(),
                             cell(written(&each["condition"])),
+                            cell(each["subject"].as_str().unwrap_or_default()),
                         ]
                     })
                     .collect();
                 page.table(
                     0,
-                    &[column("ALERT").shrinks_to(16), column("CONDITION")],
+                    &[
+                        column("ALERT").shrinks_to(16),
+                        column("CONDITION").shrinks_to(12),
+                        column("SUBJECT").keeps_end(),
+                    ],
                     &rows,
                 );
             }
