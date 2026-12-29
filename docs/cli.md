@@ -57,6 +57,13 @@ fleetfrog containers list --compose-project photos
 fleetfrog containers list --kind images --status unused
 ```
 
+To start, stop or restart containers, allow control on the machine and in the CLI's client access. Use the full ID from `fleetfrog containers list --json` for one container. For a Compose project, use its name and the machine ID. Restart leaves stopped containers alone.
+
+```sh
+fleetfrog containers control start --machine <machine-id> --container <container-id>
+fleetfrog containers control restart --machine <machine-id> --compose-project photos
+```
+
 ## Make changes
 
 ```sh

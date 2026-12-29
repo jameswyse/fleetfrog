@@ -202,6 +202,7 @@ function describeClientChange({
   sessionAccess,
   settingsAccess,
   containersAccess,
+  containerControlAccess,
   fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
@@ -219,6 +220,14 @@ function describeClientChange({
       sessionAccess
         ? `Allowed ${client} to read sessions`
         : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  if (containerControlAccess !== undefined) {
+    changes.push((client) =>
+      containerControlAccess
+        ? `Allowed ${client} to control containers`
+        : `Stopped ${client} from controlling containers`,
     );
   }
 
@@ -269,6 +278,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     CancellationRequested: ({ runId }) =>
       runId ? "Asked to cancel a run" : "Asked to cancel the rest of a batch",
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
+    ContainerControlRequested: ({ machineName, action, target }) =>
+      `Requested to ${action} ${target} on ${machineName}`,
     MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
     MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
     DiscoveryRootsChanged: ({ machineName, roots }) =>

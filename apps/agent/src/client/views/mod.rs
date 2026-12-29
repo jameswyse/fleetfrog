@@ -125,6 +125,7 @@ fn view(command: &str) -> Option<View> {
         "repos-local" => repos::local,
         "repos-pulls" => repos::pulls,
         "machines-list" => machines::list,
+        "containers-control" => containers::control,
         "containers-list" => containers::list,
         "alerts-list" => alerts::list,
         "machines-show" => machines::show,

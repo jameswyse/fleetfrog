@@ -17,6 +17,7 @@ import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { ContainerControls } from "../machines/containerControl.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import {
@@ -78,6 +79,7 @@ const equivalent = Schema.toEquivalence(LiveProjects);
 export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
+    const controls = yield* ContainerControls;
     const feed = yield* FleetFeed;
     const alerts = yield* Alerts;
     const users = yield* UserStore;
@@ -185,6 +187,16 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadAlerts: () => Effect.flatMap(alertReader, alerts.withDismissed),
       ReadPastAlerts: (query) =>
         Effect.flatMap(alertReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
+      ControlDocker: (input) =>
+        CurrentCaller.use((caller) => {
+          if (caller.role !== "admin" || caller._tag !== "Grant") {
+            return Effect.fail(new Denied());
+          }
+
+          return caller.containerControl.pipe(
+            Effect.andThen(controls.run(input, caller.owner, caller.id)),
+          );
+        }).pipe(rpcStorage),
       ReadContainers: (query) => listContainers(feed, query).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(

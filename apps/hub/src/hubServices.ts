@@ -36,6 +36,7 @@ import { VisitorAddress } from "./http/visitorAddress.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { ContainerControls } from "./machines/containerControl.ts";
 import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
@@ -115,6 +116,7 @@ const Requests = Layer.mergeAll(
   SaveWriters.layer,
   UsageCounter.layer,
   ActionDispatcher.layer,
+  ContainerControls.layer,
   FolderRequests.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,

@@ -38,6 +38,7 @@ test(
           historyRead: true,
           settingsWrite: false,
           containersRead: false,
+          containerControl: false,
           fleetActions: false,
           revision: 1,
           projects: "all",

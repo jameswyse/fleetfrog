@@ -207,7 +207,7 @@ export function page<M>(
       ContainersPage(h, {
         fallback,
         key: `${revision}:containers:${route.search.kind ?? "containers"}`,
-        props: { route },
+        props: { route, admin: user?.role === "admin" },
       }),
     Repositories: (route) =>
       RepositoriesPage(h, {

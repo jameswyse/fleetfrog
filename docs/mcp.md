@@ -144,6 +144,8 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 
 Use `containers-list` to find Docker containers, images, volumes and networks. An admin must [enable collection](fleet.md#see-docker-containers) and allow Docker in **Settings > Clients > Edit access** with **All projects**. Check each machine's status and reading time. Only `Ready` is current.
 
+Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`) and either a full `container` ID or a `composeProject` name. Both the machine and the client need control enabled. Restart leaves stopped containers alone. If only some containers changed, check `changed` and `problem` before trying again.
+
 | Tool                                                                             | What it does                                                      |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | `actions-list`, `actions-run`                                                    | Check settings, repos and machines, and run or ask for one action |

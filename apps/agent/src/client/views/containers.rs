@@ -61,3 +61,14 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     }
     Some(())
 }
+
+pub fn control(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let changed: Vec<String> = read(&answer["changed"])?;
+    for name in changed {
+        page.prose(0, Tone::Plain, &one_line(&name), None);
+    }
+    if let Some(problem) = answer["problem"].as_str() {
+        page.note(one_line(problem));
+    }
+    Some(())
+}
