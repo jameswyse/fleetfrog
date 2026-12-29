@@ -80,7 +80,8 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
         sign_on_this_mac(&next).await?;
     }
 
-    remove(&application)
+    std::fs::set_permissions(&next, PermissionsExt::from_mode(0o700))
+        .and_then(|()| remove(&application))
         .and_then(|()| std::fs::rename(&next, &application))
         .and_then(|()| remove(&folder))
         .map_err(|error| error.to_string())?;
