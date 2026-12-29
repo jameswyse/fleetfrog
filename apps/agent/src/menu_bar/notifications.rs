@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -16,6 +17,8 @@ use super::application;
 use super::messages::{Alert, Event, Snapshot};
 
 pub const MOST_SHOWN_SEPARATELY: usize = 3;
+
+static PROMPT_WAITS: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Message {
@@ -33,7 +36,7 @@ fn messages(alerts: &[&Alert], dashboard: &str) -> Vec<Message> {
         return vec![Message {
             id: alerts[0].id.clone(),
             title: format!("{} new alerts", alerts.len()),
-            body: titles.join(", "),
+            body: titles.join("\n"),
             address: format!("{}/alerts", dashboard.trim_end_matches('/')),
             alerts: alerts.iter().map(|alert| alert.id.clone()).collect(),
         }];
@@ -94,7 +97,8 @@ impl Notifications {
         let turned_on = snapshot.notifications && !self.on.replace(snapshot.notifications);
 
         if turned_on {
-            ask(|_| {});
+            PROMPT_WAITS.store(true, Ordering::Relaxed);
+            ask(|_| PROMPT_WAITS.store(false, Ordering::Relaxed));
         }
 
         let Some(alerts) = &snapshot.alerts else {
@@ -140,7 +144,10 @@ fn ask(then: impl Fn(bool) + 'static) {
 
 pub fn read_blocked(then: impl Fn(bool) + 'static) {
     let read = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
-        then(unsafe { settings.as_ref() }.authorizationStatus() == UNAuthorizationStatus::Denied);
+        let denied =
+            unsafe { settings.as_ref() }.authorizationStatus() == UNAuthorizationStatus::Denied;
+
+        then(denied && !PROMPT_WAITS.load(Ordering::Relaxed));
     });
 
     UNUserNotificationCenter::currentNotificationCenter()
