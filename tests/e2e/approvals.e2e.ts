@@ -456,6 +456,20 @@ testOwner(
     };
 
     try {
+      await ask("account", "LinkGithub", { link: true });
+      await screen.getByRole("textbox", { name: "GitHub username" }).fill("@gardener");
+      await button(screen, "Approve").click();
+      await expect(screen.getByText("Settings saved")).toBeVisible();
+      await browser.goto(fleet.url + "/account");
+      await expect(screen.getByText("@Gardener", { exact: true })).toBeVisible();
+      await button(screen, "Remove username").click();
+      const username = screen.getByRole("textbox", { name: "GitHub username" });
+      await expect(username).toBeFocused();
+      await username.fill("gardener");
+      await username.press("Enter");
+      await expect(screen.getByText("@Gardener", { exact: true })).toBeVisible();
+      await expect(button(screen, "Remove username")).toBeFocused();
+
       await ask("github", "ConnectGithub", { owner: null });
       await expect(
         screen.getByRole("link", { name: "Create a token on GitHub (opens in a new tab)" }),

@@ -66,6 +66,7 @@ const profile: SettingsPage = {
   settings: [
     { name: "Picture", synonyms: "photo avatar" },
     { name: "Name" },
+    { name: "GitHub username", synonyms: "pull requests reviews" },
     ...sharedPreferences,
     { name: "Run scripts in Library pages", synonyms: "javascript html" },
   ],

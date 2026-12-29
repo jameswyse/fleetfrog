@@ -18,7 +18,7 @@ import { adminChange } from "../dashboard/adminChange.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
-import { readAccount } from "./githubApi.ts";
+import { lookupGithubUser } from "./githubApi.ts";
 import { GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
 import { GithubStore, saveIgnoredOwners } from "./githubStore.ts";
@@ -36,7 +36,7 @@ export const GithubHandlers = GithubRpcs.toLayer(
     const { demo } = yield* HubConfig;
 
     return {
-      LinkGithub: ({ token }) =>
+      LinkGithub: ({ username }) =>
         Effect.gen(function* () {
           const viewer = yield* CurrentViewer;
 
@@ -49,9 +49,9 @@ export const GithubHandlers = GithubRpcs.toLayer(
           }
 
           const account =
-            token === null
+            username === null
               ? null
-              : yield* readAccount(token).pipe(
+              : yield* lookupGithubUser(viewer.userId, username).pipe(
                   Effect.mapError(({ message }) => new GithubRejected({ message })),
                 );
 
