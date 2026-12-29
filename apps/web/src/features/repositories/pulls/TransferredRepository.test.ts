@@ -22,6 +22,13 @@ test(
       const link = HtmlLocator.role("link", { name: "orchard/pump on GitHub", hidden: true });
 
       assert.equal(play.root.get(link).attrs?.href, "https://github.com/orchard/pump");
+      yield* play
+        .expect(
+          Locator.text(
+            "After FleetFrog rescans, use Edit repo in each linked project to select the new GitHub path.",
+          ),
+        )
+        .toExist();
       yield* play.expect(copy).toBeAbsent();
 
       for (const url of [
