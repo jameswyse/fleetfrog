@@ -40,7 +40,7 @@ Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing)
 
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
-`fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` to include alerts that have ended. It needs an admin's token that can change settings in all projects.
+`fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` for ended alerts. To see older ones, pass the returned `next` ID to `--before`. Use `--machines` or `--conditions` to filter both lists. It needs an admin's token that can change settings in all projects.
 
 Run `fleetfrog machines` for total CPU cores, memory and disk space across the machines you can see. To exclude a guest whose host already counts, run `fleetfrog settings set machines --target studio include-in-fleet-stats=false`. This changes the totals for everyone.
 
@@ -133,7 +133,9 @@ For `pull`, use a repo name or key, a machine name or ID, or `all`. It only fast
 
 For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 
-For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
+For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches. Add `stash-changes=true` to stash tracked changes before switching. Untracked files stay in place. If switching fails after Git saves the stash, look under **Stashes** in the repo panel or run `git stash list` in that copy. Look for `Stashed from FleetFrog before switching`. The separate `stash` action includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
+
+Run `fleetfrog actions list activity` for the audit log. For example, add `--kinds Git,Machines --limit 20` for the latest 20 Git and machine entries. For older entries, pass the returned `next` value to `--before` with the same filters. You can also give an ISO timestamp to include entries up to that time. See [client permissions](mcp.md) for who can see the full log.
 
 `actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `clear-build-files`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
@@ -167,11 +169,11 @@ fleetfrog actions run remove-machine --target studio
 ```
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
-- `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
+- `disk-use` measures what fills a machine's main disk. Use `change=Copies` to measure just the repo folders and read the result in `disk-use-copies`. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `disk-use-copies` lists working copies by size. **Private** estimates how much belongs to the copy alone, excluding shared files. Snapshots can keep that space in use after deletion.
 - `clear-build-files` keeps the code. Measure the disk first, then list the build folders. Pass the paths of the copies or worktrees in `paths`. One approval covers the whole selection and permanently deletes everything in those build folders. You may need to reinstall dependencies or rebuild.
 - `update-agent` takes a machine name or ID, or `all` for older agents. Name a machine to retry a failed update. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
-- `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. If a scan changes which copies only one folder covers, list the folders again before changing them. The result lists the copies FleetFrog stops tracking until you add the folder again.
+- `folders` changes where FleetFrog looks for repos. Use `change=Create` with the path of a missing folder already on the list or the configured Archive folder. Removing a folder deletes no files. If a scan changes which copies only one folder covers, list the folders again before changing them. The result lists the copies FleetFrog stops tracking until you add the folder again.
 - `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. When one copy is ready, give its repo or machine as `--target`. To pick from several, pass the choices from the list, such as `'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'`. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
 - `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes. When one item is ready, give its repo or machine as `--target`. To pick from several, pass `items` from the list.
 - `delete-copy` asks to delete the copy you inspected for good, skipping the Trash. Remove its linked worktrees first.

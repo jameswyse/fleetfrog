@@ -829,6 +829,10 @@ pub fn review(
                 "discard" => {
                     "Ask to discard these changes? Nothing changes until you approve it.".into()
                 }
+                "switch" if change["stashChanges"] == true => format!(
+                    "Stash tracked changes and switch this copy to {}?",
+                    change["branch"].as_str().unwrap_or_default()
+                ),
                 _ => format!(
                     "Switch this copy to {}?",
                     change["branch"].as_str().unwrap_or_default()

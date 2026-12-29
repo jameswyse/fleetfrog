@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { DateTime, Duration, Effect } from "effect";
+import { DateTime, Duration, Effect, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -78,6 +78,30 @@ test(
       const [{ dismissed: _, ...ended }] = answer.alerts;
       const withPast = { alerts: [], past: [{ ...ended, endedBecause: "removed" }] };
       assert.match(JSON.parse(yield* read(env, "--past", "--json")), withPast);
+      yield* alerts.settle([failed]);
+
+      yield* alerts.settle([]);
+
+      const pastPage = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(
+          Schema.Struct({
+            past: Schema.Array(Schema.Struct({ id: Schema.String })),
+            next: Schema.optionalKey(Schema.String),
+          }),
+        ),
+      );
+
+      const recent = yield* pastPage(
+        yield* read(env, "--conditions", "backup-failed", "--limit", "1", "--json"),
+      );
+
+      assert.equal(recent.past.length, 1);
+      assert(recent.next);
+      assert.equal(recent.past[0]?.id, recent.next);
+      const older = yield* pastPage(yield* read(env, "--before", recent.next, "--json"));
+      assert.equal(older.past.length, 1);
+      assert(older.past[0]?.id !== recent.next);
+      assert.equal(older.next, undefined);
       yield* alerts.settle([failed]);
 
       const mcp = yield* connectToHub(env);

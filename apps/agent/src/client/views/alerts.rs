@@ -9,6 +9,7 @@ use serde_json::Value;
 struct Alerts {
     alerts: Vec<Alert>,
     past: Option<Vec<Alert>>,
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -25,10 +26,15 @@ struct Alert {
     dismissed: bool,
 }
 
-pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
-    let Alerts { alerts, past } = read(answer)?;
+pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let Alerts { alerts, past, next } = read(answer)?;
+    let filtered = input.get("conditions").is_some() || input.get("machines").is_some();
     if alerts.is_empty() {
-        page.note("Nothing needs attention.");
+        page.note(if filtered {
+            "No active alerts match."
+        } else {
+            "Nothing needs attention."
+        });
     }
     for alert in &alerts {
         let tone = match alert.level.as_str() {
@@ -48,12 +54,21 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     };
     page.heading("Past");
     if past.is_empty() {
-        page.note("No alerts have ended yet.");
+        page.note(if input.get("before").is_some() {
+            "No older alerts match."
+        } else if filtered {
+            "No past alerts match."
+        } else {
+            "No alerts have ended yet."
+        });
     }
     for alert in &past {
         let ended = format!("ended {}", when(page, alert.ended_at));
         page.prose(0, Tone::Plain, &one_line(&alert.title), None);
         page.facts(2, &[&one_line(&alert.detail), &ended], None);
+    }
+    if let Some(id) = next {
+        page.hint("For older alerts, repeat with", format!("--before {id}"));
     }
     Some(())
 }

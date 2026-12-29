@@ -206,6 +206,12 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("library-search" | "library-list" | "sessions-list" | "insights-failures", "text") => {
             "Words to look for"
         }
+        ("actions-list", "before") => "Audit log page token or inclusive ISO timestamp",
+        ("actions-list", "kinds") => "Comma-separated audit categories",
+        ("actions-list", "userIds") => "Comma-separated user IDs",
+        ("actions-list", "machineIds") => "Comma-separated machine IDs",
+        ("actions-list", "repositoryKeys") => "Comma-separated repo keys",
+        ("actions-list", "outcomes") => "Comma-separated run outcomes",
         (_, "before" | "after") => "Continue from an earlier page",
         ("problems-list", "status") => "Show only problems with this status",
         ("problems-list", "search") => "Search project names, titles, descriptions and workarounds",
@@ -236,6 +242,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "library") => "Saved item it's about, as {\"item\":\"<id>\",\"version\":1}",
         (_, "confirmed") => "Find items with a confirmed result",
         (_, "archived") => "Look through archived items instead",
+        ("alerts-list", "conditions") => "Comma-separated alert conditions",
         (_, "past") => "Include alerts that have ended",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
@@ -258,7 +265,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("sessions-list", "projects") => {
             "Comma-separated project IDs, including null for unassigned"
         }
-        ("sessions-list", "machines") => "Comma-separated machine IDs",
+        ("sessions-list" | "alerts-list", "machines") => "Comma-separated machine IDs",
         ("sessions-list", "agents") => "Comma-separated agent names",
         (_, "activeFrom" | "activeTo") => "Day of activity, as YYYY-MM-DD",
         ("sessions-list", "lastCommand") => {

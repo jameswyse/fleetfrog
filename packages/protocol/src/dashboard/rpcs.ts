@@ -3,6 +3,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import {
   ActivityFilter,
+  ActivityLimit,
   ActivityPage,
   BatchDetail,
   BatchId,
@@ -270,7 +271,7 @@ export const CancelTarget = Schema.TaggedUnion({
 export type CancelTarget = typeof CancelTarget.Type;
 
 export const activityPageSize = 50;
-export const activityLimit = 1000;
+export { activityLimit } from "../domain/activity.ts";
 
 export const RefreshTarget = Schema.TaggedUnion({
   All: {},
@@ -507,7 +508,7 @@ export const ActivityRpcs = RpcGroup.make(
   Rpc.make("WatchActivity", {
     payload: {
       filter: ActivityFilter,
-      limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: activityLimit })),
+      limit: ActivityLimit,
       before: Schema.optionalKey(Schema.DateTimeUtc),
     },
     success: ActivityPage,

@@ -50,7 +50,7 @@ fn about(area: &str) -> &'static str {
         "day" => "Its readings from the last day",
         "week" => "Its readings from the last week",
         "disks" => "How its disks filled up over the last week",
-        "activity" => "What ran recently",
+        "activity" => "Audit log",
         "batch" => "How one action went on each machine",
         _ => "",
     }
@@ -290,7 +290,12 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
                     if others.is_empty() {
                         "no other branches".into()
                     } else {
-                        others.join(", ")
+                        let names = others.join(", ");
+                        if area == "switch" && copy.changes.is_some() {
+                            format!("{names} (stash-changes=true)")
+                        } else {
+                            names
+                        }
                     }
                 }
                 _ => match upstream {
@@ -1206,8 +1211,11 @@ impl Batch {
 
 fn activity(page: &mut Page, current: &Value) -> Option<()> {
     let entries = current["entries"].as_array()?;
+    if current["partial"] == true {
+        page.note("Only Git and machine entries are visible. To see the full log, use an admin's client with access to settings, sessions, repos and machines across all projects.");
+    }
     if entries.is_empty() {
-        page.title("Nothing has run yet.");
+        page.title("No matching entries.");
         return Some(());
     }
     let mut last = None;
@@ -1233,7 +1241,10 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
             last = last.or(Some(batch.id));
         } else {
             let event = &entry["event"];
-            let name = event["machineName"].as_str().unwrap_or_default();
+            let name = event["machineName"]
+                .as_str()
+                .or_else(|| entry["detail"]["name"].as_str())
+                .unwrap_or_default();
             let mut text = words(event["_tag"].as_str()?);
             text[..1].make_ascii_uppercase();
             page.line(0, &[cell(text).strong(), cell(name)]);
@@ -1245,6 +1256,9 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
                 None,
             );
         }
+    }
+    if let Some(next) = current["next"].as_str() {
+        page.hint("For older entries, repeat with", format!("--before {next}"));
     }
     if let Some(id) = last {
         page.hint(
