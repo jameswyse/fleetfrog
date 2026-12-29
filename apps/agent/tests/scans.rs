@@ -9,6 +9,51 @@ use serde_json::{Value, json};
 use support::World;
 
 #[tokio::test]
+async fn a_busy_policy_lock_does_not_withdraw_management_after_a_refused_change() {
+    let mut world = World::new().await;
+    assert!(
+        world
+            .command(&["agent", "allow", "management"])
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    world.start();
+    world
+        .until("the agent connects", |state| {
+            state.requests.iter().any(|r| r == "Heartbeat")
+        })
+        .await;
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .open(world.path("config/policy.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    world.send(json!({
+        "_tag":"AgentSettings",
+        "requestId":"stale",
+        "actor":"Admin",
+        "revision":"stale",
+        "operation":{"_tag":"Exclude","path":"/work"}
+    }));
+    world
+        .until("the stale change is refused", |state| {
+            state.requests.iter().any(|r| r == "ReportAgentSettings")
+        })
+        .await;
+    drop(lock);
+    assert!(
+        world
+            .state()
+            .advertised
+            .iter()
+            .all(|caps| caps["settings"].is_object())
+    );
+    world.stop().await;
+}
+
+#[tokio::test]
 async fn keeps_reporting_its_scans_while_nothing_changes() {
     let mut world = World::new().await;
     world.repository("Projects/orchard", None);

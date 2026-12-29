@@ -154,6 +154,7 @@ struct Schedule {
 
 struct Session {
     client: Arc<HubClient>,
+    advertised: tokio::sync::Mutex<AgentCapabilities>,
     scanner: Arc<Scanner>,
     runner: ActionRunner,
     folders: Arc<Mutex<Folders>>,
@@ -186,6 +187,26 @@ struct Session {
 }
 
 impl Session {
+    async fn advertise(&self) {
+        let mut advertised = self.advertised.lock().await;
+        let current = read_capabilities(&self.menu_bar);
+        if current == *advertised || (current.policy_readable && current.settings.is_none()) {
+            return;
+        }
+
+        warn_if_unreadable(&current);
+        match self
+            .client
+            .call(AgentRequest::Advertise {
+                capabilities: current.clone(),
+            })
+            .await
+        {
+            Ok(_) => *advertised = current,
+            Err(error) => log::warning("Could not tell the hub what this machine allows", error),
+        }
+    }
+
     /// Keeps a task the session started, so ending the session stops it.
     fn track<T>(&self, task: JoinHandle<T>) -> JoinHandle<T> {
         let mut tasks = self.tasks.lock().unwrap();
@@ -497,7 +518,7 @@ impl Session {
                 operation,
             } => {
                 let client = self.client.clone();
-                let menu_bar = self.menu_bar.clone();
+                let session = self.clone();
                 self.track(tokio::spawn(async move {
                     let result = tokio::task::spawn_blocking(move || {
                         crate::management::apply(&revision, actor, operation)
@@ -508,14 +529,8 @@ impl Session {
                         Ok(Err(problem)) => (None, Some(problem)),
                         Err(_) => (None, Some("Check the settings on the machine.".into())),
                     };
-                    if folders.is_none()
-                        && let Err(error) = client
-                            .call(AgentRequest::Advertise {
-                                capabilities: read_capabilities(&menu_bar),
-                            })
-                            .await
-                    {
-                        log::warning("Could not report agent permissions", error);
+                    if folders.is_none() {
+                        session.advertise().await;
                     }
                     if let Err(error) = client
                         .call(AgentRequest::ReportAgentSettings {
@@ -811,7 +826,10 @@ async fn run_session(
         pending.menu_bar.clone(),
     );
     let (refresh_containers, refreshes) = mpsc::channel(1);
+    let capabilities = read_capabilities(&pending.menu_bar);
+    warn_if_unreadable(&capabilities);
     let session = Arc::new(Session {
+        advertised: tokio::sync::Mutex::new(capabilities.clone()),
         client: client.clone(),
         scanner,
         runner,
@@ -851,9 +869,6 @@ async fn run_session(
     session.track(tokio::spawn(
         async move { recovery.report(&reporting).await },
     ));
-    let capabilities = read_capabilities(&pending.menu_bar);
-
-    warn_if_unreadable(&capabilities);
     session.track(tokio::spawn(Collector::start(
         collected.clone(),
         client.clone(),
@@ -931,7 +946,7 @@ async fn run_session(
         let client = client.clone();
         let restart = session.restart.clone();
         let schedule = session.schedule.clone();
-        let mut advertised = capabilities.clone();
+        let session = session.clone();
         let recovery = pending.recovery.clone();
         let menu_bar = pending.menu_bar.clone();
 
@@ -954,23 +969,7 @@ async fn run_session(
                     Err(error) => log::warning("Could not send a heartbeat", error),
                 }
 
-                let current = read_capabilities(&menu_bar);
-
-                if current != advertised {
-                    warn_if_unreadable(&current);
-
-                    match client
-                        .call(AgentRequest::Advertise {
-                            capabilities: current.clone(),
-                        })
-                        .await
-                    {
-                        Ok(_) => advertised = current,
-                        Err(error) => {
-                            log::warning("Could not tell the hub what this machine allows", error)
-                        }
-                    }
-                }
+                session.advertise().await;
 
                 tokio::select! {
                     () = tokio::time::sleep(HEARTBEAT) => {}
