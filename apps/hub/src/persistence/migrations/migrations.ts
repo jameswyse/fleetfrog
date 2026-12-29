@@ -159,6 +159,7 @@ import { trashCaches } from "./0160_trashCaches.ts";
 import { containerCleanup } from "./0161_containerCleanup.ts";
 import { serviceUpdates } from "./0162_serviceUpdates.ts";
 import { pullRequestColumns } from "./0163_pullRequestColumns.ts";
+import { receiptIndex } from "./0165_receiptIndex.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -322,4 +323,5 @@ export const migrations = {
   "0161_containerCleanup": containerCleanup,
   "0162_serviceUpdates": serviceUpdates,
   "0163_pullRequestColumns": pullRequestColumns,
+  "0165_receiptIndex": receiptIndex,
 };

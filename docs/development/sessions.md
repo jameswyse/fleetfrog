@@ -145,6 +145,8 @@ Stop T3's command with SIGTERM, then wait for it. It signs in for each read and 
 
 The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. `source.from` is the place of that result or call in the session, and `sessions-show` takes it as `from`. The view `client_saves` says what text to look for.
 
+The hub adds receipt keys directly to the `history_records` index. The hub looks up receipts for each save in a list. A pending list of recent keys would make every lookup scan that list.
+
 A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 
 Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
