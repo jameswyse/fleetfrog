@@ -163,7 +163,8 @@ Sign in as an administrator, open **Fleet**, choose the sending machine and sele
 - Folder transfers leave out hidden items, links, FleetFrog settings and recognised keys and sign-in files. Check the review for the count and the first 100 paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
 - Both machines accept `.key` presentations in ZIP format. Keep other private material outside shared folders because the agents can't recognise every secret. Choose a different destination if the disk can't safely save or replace files.
 - Files retain their modification time and whether they're executable. Only the receiving account gets access to new files.
-- If the connection drops, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
+- If the connection drops when you select **Send**, the dashboard checks whether the transfer started. If the review returns, select **Send** again.
+- If the connection drops during a transfer, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
 
 To add another allowed folder or withdraw access, run these commands on the machine itself. Removing a folder leaves it shared if a parent folder still allows the same direction. The command tells you which parent to remove. Omit the path after `deny` to turn off that direction for every folder.
 

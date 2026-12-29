@@ -462,6 +462,28 @@ const copy = (
   ...change,
 });
 
+test("trashing with cache deletion distinguishes what can be restored", () => {
+  const scene = open(
+    waiting({
+      action: "Trash",
+      findings: {
+        _tag: "Trash",
+        ...folder,
+        linkedWorktrees: 1,
+        emptyTrashDays: 7,
+        caches: found("Cache", [{ name: "node_modules", sizeBytes: 40_000_000 }]),
+      },
+    }),
+  );
+
+  assert(scene.query(title("Move orchard on workshop to the Trash and delete its caches?")));
+  assert(seen(scene, "1 linked worktree"));
+  assert(seen(scene, "after 7 days"));
+  assert(seen(scene, "You can't restore anything in the cache folders."));
+  assert(seen(scene, "node_modules"));
+  assert(scene.query(button("Trash and delete caches")));
+});
+
 test("deleting a copy leads with everything only it has, by name", () => {
   const scene = open(waiting({ action: "DeleteCopy", findings: copy() }));
   assert(scene.query(title("Permanently delete orchard on workshop?")));

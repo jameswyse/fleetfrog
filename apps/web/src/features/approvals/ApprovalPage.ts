@@ -316,6 +316,7 @@ const approveLabels = {
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete version",
   ClearRebuildable: "Clear build files",
+  Trash: "Trash and delete caches",
   DeleteCopy: "Delete copy",
   RemoveWorktree: "Remove worktree",
   EmptyTrash: "Delete permanently",
@@ -466,6 +467,7 @@ const activeWords = {
   DeleteSession: "Deleting",
   DeleteLibraryVersion: "Deleting",
   ClearRebuildable: "Clearing build files",
+  Trash: "Moving to the Trash",
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
   EmptyTrash: "Deleting",
@@ -531,6 +533,10 @@ function doneWords({ action, findings }: WaitingApproval) {
 
   if (action === "RemoveMachine") {
     return { text: "Removed from FleetFrog", trash: false };
+  }
+
+  if (action === "Trash") {
+    return { text: "Moved to the Trash", trash: true };
   }
 
   if (action === "ClearRebuildable") {

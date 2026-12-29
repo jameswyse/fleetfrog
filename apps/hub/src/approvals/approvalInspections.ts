@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, PubSub, type Semaphore, Stream } from "effect";
+import { Clock, Deferred, Duration, Effect, PubSub, type Semaphore, Stream } from "effect";
 
 import { inspectInBackground } from "../agents/inspectCheckout.ts";
 
@@ -29,7 +29,7 @@ export const approvalInspections = Effect.gen(function* () {
   const start = Effect.fnUntraced(function* (
     request: string,
     { scan, selection }: FolderCheck,
-    opened: boolean,
+    opened: boolean | "confirm",
     limit?: Semaphore.Semaphore,
   ) {
     const now = yield* Clock.currentTimeMillis;
@@ -47,9 +47,10 @@ export const approvalInspections = Effect.gen(function* () {
     }
 
     const tryAgain =
-      opened &&
-      last !== undefined &&
-      (last.result?._tag === "Failed" || now - last.startedAt > freshFor);
+      opened === "confirm" ||
+      (opened &&
+        last !== undefined &&
+        (last.result?._tag === "Failed" || now - last.startedAt > freshFor));
 
     if (last?.scan === scan && !tryAgain) {
       return;
@@ -58,16 +59,25 @@ export const approvalInspections = Effect.gen(function* () {
     const check = { scan, startedAt: now };
     held.set(request, { ...check, running: true, result: last?.result ?? null });
 
+    const confirmed = opened === "confirm" ? yield* Deferred.make<void>() : undefined;
     yield* inspect(
       selection,
       (result) =>
         Effect.suspend(() => {
           held.set(request, { ...check, running: false, result });
 
-          return PubSub.publish(finished, undefined);
+          const notify = PubSub.publish(finished, undefined);
+
+          return confirmed
+            ? Effect.andThen(notify, Deferred.succeed(confirmed, undefined))
+            : notify;
         }),
       limit,
     );
+
+    if (confirmed) {
+      yield* Deferred.await(confirmed);
+    }
   });
 
   return {

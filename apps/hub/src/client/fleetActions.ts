@@ -166,7 +166,7 @@ const descriptions = {
   ShareArchive: "Save an inspected copy to the shared archive and move the original to Trash.",
   RestoreArchive: "Restore a verified shared archive to a new folder on a machine.",
   Unarchive: "Move one or more archived copies back.",
-  Trash: "Move an inspected copy to the Trash on its machine. It can be restored.",
+  Trash: "Move an inspected copy to the Trash. Deleting its caches needs approval.",
   DeleteCopy:
     "Ask your person to approve deleting an inspected copy for good, skipping the Trash. Nothing changes until your person approves.",
   DeleteBranches: "Move one or more local branches to the Trash on their machine.",

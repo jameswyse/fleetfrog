@@ -1,4 +1,5 @@
 import { describeOutcome } from "#/features/actions/actionCopy.ts";
+import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
@@ -82,6 +83,14 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     return `${deletes} the ${kind} “${asked.name}”${end}`;
   }
 
+  if (asked.action === "Trash") {
+    const copy = asked.name + onMachine(asked);
+
+    return phase === "Waiting"
+      ? `Move ${copy} to the Trash and delete its caches?`
+      : `${phase === "Done" ? "Moved" : "Moving"} ${copy} to the Trash`;
+  }
+
   if (asked.action === "RemoveWorktree") {
     return `${removes} the worktree ${asked.name}${onMachine(asked)}${end}`;
   }
@@ -135,6 +144,10 @@ function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
 }
 
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "Trash") {
+    return "Cache folders to delete permanently";
+  }
+
   if (findings._tag === "ClearRebuildable") {
     return "Build folders";
   }
@@ -234,6 +247,23 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 }
 
 export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
+  if (findings._tag === "Trash") {
+    const { linkedWorktrees, emptyTrashDays } = findings;
+
+    const copy = linkedWorktrees
+      ? `The copy and ${plural(linkedWorktrees, "linked worktree")} go`
+      : "The copy goes";
+
+    const target = linkedWorktrees ? "them" : "it";
+
+    const deadline =
+      emptyTrashDays === null
+        ? `You can restore ${target} until the Trash is emptied.`
+        : `FleetFrog deletes ${target} after ${plural(emptyTrashDays, "day")}.`;
+
+    return `${copy} to the Trash. ${deadline} You can't restore anything in the cache folders.`;
+  }
+
   if (findings._tag === "ClearRebuildable") {
     return phase === "Waiting"
       ? "Everything in these folders will be deleted for good, including any files you saved there."
@@ -328,9 +358,17 @@ export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
       : `FleetFrog can't find ${plural(findings.alreadyGone, "item")} ${client} asked about, so ${findings.alreadyGone === 1 ? "it isn't" : "they aren't"} included.`;
   }
 
-  if (findings._tag === "DeleteCopy" || findings._tag === "RemoveWorktree") {
+  if (
+    findings._tag === "DeleteCopy" ||
+    findings._tag === "RemoveWorktree" ||
+    findings._tag === "Trash"
+  ) {
     const groups =
-      findings._tag === "DeleteCopy" ? findings.lost : [...findings.lost, ...findings.changes];
+      findings._tag === "Trash"
+        ? [findings.caches]
+        : findings._tag === "DeleteCopy"
+          ? findings.lost
+          : [...findings.lost, ...findings.changes];
 
     const marked = groups.some(({ items }) => items.some(({ isNew }) => isNew));
 
@@ -370,6 +408,7 @@ const nothingTitles = {
   DeleteSession: "Nothing was deleted",
   DeleteLibraryVersion: "Nothing was deleted",
   ClearRebuildable: "No build files were cleared",
+  Trash: "Nothing moved to the Trash",
   DeleteCopy: "Nothing was deleted",
   RemoveWorktree: "Nothing was removed",
   EmptyTrash: "Nothing was deleted",
@@ -386,6 +425,7 @@ const mayBePartDone = {
   DeleteSession: "Check whether it was deleted.",
   DeleteLibraryVersion: "Check whether it was deleted.",
   ClearRebuildable: "Some build files may already be gone.",
+  Trash: "The copy may be in the Trash and some caches may be gone.",
   DeleteCopy: "Some files may already be gone.",
   RemoveWorktree: "It may be partly removed.",
   EmptyTrash: "Some files may already be gone.",
@@ -395,6 +435,12 @@ const mayBePartDone = {
 } satisfies Record<Asked["action"], string>;
 
 function describeDone(result: ActionResult, { action, machine }: Finished) {
+  if (result._tag === "Trashed") {
+    return result.freedBytes > 0
+      ? `Deleted ${formatBytes(result.freedBytes)} of caches. Restoring the copy won't bring those files back.`
+      : "No cache space was freed.";
+  }
+
   if (result._tag === "Switched") {
     return `The changes are in the Trash, and the repo is on ${result.branch}.`;
   }
@@ -511,8 +557,8 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   const unclear = (lead: string) => ({
     title: `Check ${name}${onMachine(finished)}`,
     lead,
-    text: `${mayBePartDone[action]} Check ${action === "EmptyTrash" ? "the Trash" : "the folder"} before you ask ${client} again.`,
-    trash: action === "Discard" || action === "EmptyTrash",
+    text: `${mayBePartDone[action]} Check ${action === "EmptyTrash" || action === "Trash" ? "the Trash" : "the folder"} before you ask ${client} again.`,
+    trash: action === "Discard" || action === "Trash" || action === "EmptyTrash",
   });
 
   return ActionOutcome.match(outcome, {
@@ -521,7 +567,9 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
       lead: approved,
       text: describeDone(result, finished),
       trash:
-        action === "Discard" || (result._tag === "WorktreeRemoved" && result.discardedFiles > 0),
+        action === "Discard" ||
+        action === "Trash" ||
+        (result._tag === "WorktreeRemoved" && result.discardedFiles > 0),
     }),
     Skipped: ({ reason }) =>
       unchangedSince.includes(reason._tag)
@@ -545,6 +593,7 @@ const untouched = {
   Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,
   DeleteLibraryItem: () => "This request didn't delete the item",
   ClearRebuildable: () => "No build files were cleared",
+  Trash: () => "This request didn't move the copy or delete its caches",
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
   RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,
   EmptyTrash: () => "Nothing was deleted from the Trash",

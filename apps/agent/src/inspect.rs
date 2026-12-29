@@ -434,6 +434,11 @@ fn digest_saved_files(root: &Path, files: &[PathBuf]) -> FileSnapshot {
     }
 }
 
+pub fn cache_deletion_fingerprint(contents: &str, sizes: &[u64]) -> String {
+    let sizes = serde_json::to_string(sizes).expect("sizes encode as JSON");
+    format!("caches:{}", digest(&[contents, &sizes]))
+}
+
 fn digest(parts: &[&str]) -> String {
     sha256_hex(parts.join("\0").as_bytes())
 }
@@ -996,6 +1001,7 @@ pub async fn inspect_checkout(
     let other = sized(&other, &other_sizes);
     Ok(Inspection {
         fingerprint: format!("{fingerprint}.{unsaved}.{on_no_remote}"),
+        cache_deletion_fingerprint: cache_deletion_fingerprint(&fingerprint, &cache_sizes),
         size_bytes: total.first().copied().unwrap_or(0),
         remote,
         unpushed_branches,

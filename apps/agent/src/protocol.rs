@@ -742,6 +742,8 @@ pub struct UnpushedBranch {
 #[serde(rename_all = "camelCase")]
 pub struct Inspection {
     pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cache_deletion_fingerprint: String,
     pub size_bytes: Count,
     pub remote: RemoteCheck,
     pub unpushed_branches: Vec<UnpushedBranch>,

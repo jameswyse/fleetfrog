@@ -888,6 +888,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             "DeleteRecord" => "Permanently delete the project record",
             "DeleteSession" => "Permanently delete the session",
             "ClearRebuildable" => "Clear",
+            "Trash" => "Trash and delete caches",
             "DeleteCopy" => "Delete for good",
             "RemoveWorktree" => "Remove the worktree",
             "EmptyTrash" => "Delete for good from the Trash:",

@@ -1294,11 +1294,27 @@ fn trashing_names_everything_only_that_copy_holds() {
         "Linked worktrees that go with it\n  /home/kit/src/pears  feat/pears",
         "It has a linked worktree, which this didn't check.",
         "FleetFrog deletes it for good after 30\ndays.",
+        "remove-caches=true",
         "fleetfrog actions run trash --target i-1",
         "fleetfrog actions restore --target m-1",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
+}
+
+#[test]
+fn clearing_caches_when_trashing_requests_approval() {
+    let shown = settings::review(
+        &plain(200),
+        "trash",
+        &json!({"current": inspected()}),
+        &json!({"inspectionId": "i-1", "removeCaches":true}),
+        &Value::Null,
+    );
+    assert!(
+        shown.contains("Ask to move this copy to the Trash and permanently delete its caches?"),
+        "{shown}"
+    );
 }
 
 fn inspected_to_delete() -> Value {

@@ -102,6 +102,7 @@ const askedToDo = {
   Discard: (name) => `discard changes in ${name}`,
   DeleteLibraryItem: (name) => `permanently delete “${name}”`,
   ClearRebuildable: () => "permanently clear build files",
+  Trash: (name) => `move ${name} to the Trash and delete its caches`,
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,

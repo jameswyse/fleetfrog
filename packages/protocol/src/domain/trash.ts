@@ -55,6 +55,7 @@ export type WorktreeNames = typeof WorktreeNames.Type;
 
 export const Inspection = Schema.Struct({
   fingerprint: ReportedText,
+  cacheDeletionFingerprint: Schema.optionalKey(ReportedText),
   sizeBytes: Count,
   remote: RemoteCheck,
   unpushedBranches: ReportedList(Schema.Struct({ name: ReportedText, commits: Count })),

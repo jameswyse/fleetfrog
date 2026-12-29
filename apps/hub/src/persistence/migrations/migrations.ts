@@ -155,6 +155,7 @@ import { containerControl } from "./0155_containerControl.ts";
 import { sharedArchives } from "./0156_sharedArchives.ts";
 import { fileTransfers } from "./0157_fileTransfers.ts";
 import { containerLogs } from "./0159_containerLogs.ts";
+import { trashCaches } from "./0160_trashCaches.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -314,4 +315,5 @@ export const migrations = {
   "0156_sharedArchives": sharedArchives,
   "0157_fileTransfers": fileTransfers,
   "0159_containerLogs": containerLogs,
+  "0160_trashCaches": trashCaches,
 };

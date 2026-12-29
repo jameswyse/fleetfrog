@@ -469,6 +469,12 @@ pub fn build_question(page: &mut Page, current: &Value, change: &Value) -> Optio
 pub fn trash(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     trash_contents(page, current)?;
     if current["blocked"].is_null() {
+        if current["caches"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            page.note("To ask for approval to delete caches when moving the copy, add remove-caches=true.");
+        }
         page.hint(
             "Move it there with",
             format!(
@@ -487,9 +493,14 @@ pub fn trash(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     Some(())
 }
 
-pub fn trash_question(page: &mut Page, current: &Value) -> Option<String> {
+pub fn trash_question(page: &mut Page, current: &Value, change: &Value) -> Option<String> {
     trash_contents(page, current)?;
     page.gap();
+    if change["removeCaches"] == true {
+        return Some(
+            "Ask to move this copy to the Trash and permanently delete its caches?".into(),
+        );
+    }
     Some(format!(
         "Move {} on {} to the Trash?",
         one_line(current["path"].as_str()?),
