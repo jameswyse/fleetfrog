@@ -229,8 +229,8 @@ export const ContainerCleanup = Html.component({
                         .attrs({
                           type: "button",
                           "aria-expanded": open ? "true" : "false",
-                          "aria-label": label + " on " + name + " details",
-                          ...(total && { "aria-description": total }),
+                          "aria-label":
+                            label + " on " + name + " details" + (total ? ", " + total : ""),
                         })
                         .on("click", Message.Expand({ key }))
                         .children(total, Icon(h, ChevronDown, open ? "rotate-180" : "")),

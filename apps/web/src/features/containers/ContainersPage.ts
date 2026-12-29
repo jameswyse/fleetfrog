@@ -712,7 +712,11 @@ export const ContainersPage = Html.component({
                   .class(
                     "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
                   )
-                  .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
+                  .children(
+                    h.span.class("sr-only").children("Clear machine filter for "),
+                    focus ? machineCell(h, focus, "filter") : "All machines",
+                    Icon(h, X),
+                  ),
               note,
               h.div.class("contents").children(!panel && notice),
               total > 0 &&

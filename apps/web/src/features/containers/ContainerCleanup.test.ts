@@ -45,7 +45,7 @@ test(
       yield* play.expect(button("Delete 1 item")).toExist();
       yield* play.click(button("Clear selection"));
       yield* play.expect(button("Delete")).toHaveAttribute("disabled", "");
-      yield* play.click(button("Unused volumes on Studio details"));
+      yield* play.click(button("Unused volumes on Studio details, 123 MB"));
       yield* play
         .expect(Locator.text("Created " + dateOnly.format(Date.parse(volume.createdAt))))
         .toExist();
