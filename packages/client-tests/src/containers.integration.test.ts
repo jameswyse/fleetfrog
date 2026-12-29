@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Stream, Option } from "effect";
+import { Effect, Stream, Option, Redacted, Fiber } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -32,6 +32,7 @@ test(
         capabilities: {
           reportsContainers: true,
           controlsContainers: true,
+          readsContainerLogs: true,
           allowedTiers: ["containers"],
           updatesItself: false,
           policyReadable: true,
@@ -117,6 +118,84 @@ test(
         historyRead: false,
       });
       assert.match(yield* control(), /Allow container control on the machine/);
+      yield* hub.agent.Advertise(
+        {
+          capabilities: {
+            reportsContainers: true,
+            controlsContainers: true,
+            readsContainerLogs: true,
+            allowedTiers: ["containers", "container-control"],
+            updatesItself: false,
+            policyReadable: true,
+          },
+        },
+        hub.asMachine,
+      );
+      const restarting = yield* control().pipe(Effect.forkScoped);
+
+      const restart = Option.getOrThrow(
+        yield* commands.pipe(
+          Stream.filter((command) => command._tag === "ControlContainers"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        ),
+      );
+
+      const problem =
+        "FleetFrog couldn't confirm what changed. Check the containers before trying again.";
+
+      yield* hub.agent.ReportContainerControl(
+        { requestId: restart.requestId, result: { changed: [], problem } },
+        hub.asMachine,
+      );
+      assert.match(yield* Fiber.join(restarting), /Check the containers before trying again/);
+      const at = "2026-01-01T00:00:00.000000001Z";
+
+      const logs = yield* spawner
+        .string(
+          cliProcess(
+            [
+              "containers",
+              "logs",
+              "--machine",
+              machineId,
+              "--container",
+              "web",
+              "--lines",
+              "100",
+              "--since",
+              at,
+              "--json",
+            ],
+            { env },
+          ),
+        )
+        .pipe(Effect.forkScoped);
+
+      const request = Option.getOrThrow(
+        yield* commands.pipe(
+          Stream.filter((c) => c._tag === "ReadContainerLogs"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        ),
+      );
+
+      assert.match(request.window, { lines: 100, since: at, container: "web" });
+
+      const entries = [
+        { at, stderr: false, text: "KEY=orchard_sample_27" },
+        { at, stderr: true, text: "Authorization: Bearer orchard_sample_29" },
+        { at, stderr: false, text: "https://user:orchard_sample_30@example.test/path" },
+      ];
+
+      yield* hub.agent.ReportContainerLogs(
+        {
+          requestId: request.requestId,
+          page: { entries: Redacted.make(entries), limited: false, problem: null, running: true },
+        },
+        hub.asMachine,
+      );
+      assert.match(JSON.parse(yield* Fiber.join(logs)), { entries });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

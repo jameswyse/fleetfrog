@@ -17,6 +17,7 @@ test(
         machine: machine.id,
         machineName: "Studio",
         project: "photos",
+        pending: false,
         members: [
           { id: "a", name: "web", state: "running" },
           { id: "b", name: "db", state: "running" },

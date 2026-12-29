@@ -131,6 +131,7 @@ fn view(command: &str) -> Option<View> {
         "repos-pulls" => repos::pulls,
         command if command.starts_with("files-") => transfers::show,
         "machines-list" => machines::list,
+        "containers-logs" => containers::logs,
         "containers-control" => containers::control,
         "containers-list" => containers::list,
         "alerts-list" => alerts::list,

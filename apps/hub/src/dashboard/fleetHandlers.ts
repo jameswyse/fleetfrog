@@ -9,6 +9,7 @@ import {
   isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
+import { logProblem } from "@fleetfrog/protocol/domain/containerLogs";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -25,6 +26,7 @@ import { folderSessions, withFolderSessions } from "../history/folderSessions.ts
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
+import { ContainerLogs } from "../machines/containerLogs.ts";
 import { watchContainers } from "../machines/containers.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
@@ -47,6 +49,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const controls = yield* ContainerControls;
+    const logs = yield* ContainerLogs;
     const feed = yield* FleetFeed;
     const alerts = yield* Alerts;
     const checkouts = yield* CheckoutStore;
@@ -240,6 +243,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
       SetMenuBar: setMenuBar,
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
+      WatchContainerLogs: (input) =>
+        Stream.unwrap(
+          CurrentViewer.use((viewer) =>
+            isSignedInAdmin(viewer)
+              ? logs.open(input, viewer.userId)
+              : Effect.succeed(Stream.succeed(logProblem("Denied"))),
+          ),
+        ).pipe(streamStorage),
       ControlContainers: (input) =>
         CurrentViewer.use((viewer) =>
           isSignedInAdmin(viewer)

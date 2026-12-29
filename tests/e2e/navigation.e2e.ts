@@ -191,8 +191,25 @@ test("[deterministic] container detail returns focus to the matching service", a
     await expect(screen.getByRole("link", { name: "media_data", exact: true })).toBeVisible();
     await screen.getByRole("button", { name: "Stop", exact: true }).press("Enter");
     await expect(screen.getByRole("button", { name: "Start", exact: true })).toBeFocused();
+    await screen.getByRole("link", { name: "Logs", exact: true }).click();
+    await expect(screen.getByText(/^Stopped · /)).toBeVisible();
     await screen.getByRole("button", { name: "Start", exact: true }).click();
     await expect(screen.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await expect(screen.getByText(/^Live · /)).toBeVisible();
+    const output = screen.getByRole("region", { name: "Log output" });
+    await expect(output).toContainText("Retrying connection");
+    await expect(screen.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+    const find = screen.getByRole("searchbox", { name: "Find in logs" });
+    await find.fill("retrying");
+    await find.press("Enter");
+    await expect(screen.getByText(/^2 of /)).toBeVisible();
+    await find.press("Shift+Enter");
+    await expect(screen.getByText(/^1 of /)).toBeVisible();
+    await screen.getByRole("button", { name: "Jump to latest" }).click();
+    await expect(find).toHaveValue("");
+    await screen.getByRole("link", { name: "Full width" }).click();
+    await expect(screen.getByRole("link", { name: "Show in panel" })).toBeVisible();
+    await screen.getByRole("link", { name: "Details", exact: true }).click();
     await back.press("Enter");
     await expect(service).toBeFocused();
     await expect(search).toHaveValue("media-db");
@@ -208,6 +225,17 @@ test("[deterministic] container detail returns focus to the matching service", a
     await screen.getByRole("button", { name: "Restart 5 containers" }).click();
     await confirmation.getByRole("button", { name: "Restart 5 containers" }).click();
     await expect(screen.getByText(/Restarted media-api-1/)).toBeVisible();
+    await search.fill("");
+    await screen.getByRole("button", { name: "Problems only" }).click();
+    const lilypad = screen.getByRole("button", { name: /^Actions for lilypad on / });
+    await lilypad.click();
+    await screen.getByRole("button", { name: "Stop 5 containers" }).click();
+    await confirmation.getByRole("button", { name: "Stop 5 containers" }).click();
+    await expect(lilypad).toHaveCount(0);
+    const stopped = screen.getByText(/Stopped lilypad-api-1/);
+    await expect(stopped).toBeVisible();
+    await screen.getByRole("button", { name: "Dismiss result" }).click();
+    await expect(stopped).toHaveCount(0);
 
     const summary = screen.getByRole("link", { name: "Summary", exact: true });
 

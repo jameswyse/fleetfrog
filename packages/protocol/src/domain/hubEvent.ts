@@ -78,6 +78,11 @@ export const HubEvent = Schema.TaggedUnion({
   RescanRequested: { machineId: MachineId, machineName: Schema.String },
   CancellationRequested: { batchId: Schema.String, runId: Schema.optionalKey(Schema.String) },
   MachinePaired: { machineId: MachineId, machineName: Schema.String },
+  ContainerLogsOpened: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    container: Schema.String,
+  },
   ContainerControlRequested: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -287,6 +292,7 @@ const eventRules = {
   RescanRequested: { kind: "Machines", audience: "Everyone" },
   CancellationRequested: { kind: "Machines", audience: "Owner" },
   MachinePaired: { kind: "Machines", audience: "Everyone" },
+  ContainerLogsOpened: { kind: "Machines", audience: "Admins" },
   ContainerControlRequested: { kind: "Machines", audience: "Admins" },
   MachineRemoved: { kind: "Machines", audience: "Everyone" },
   MachineRenamed: { kind: "Machines", audience: "Everyone" },

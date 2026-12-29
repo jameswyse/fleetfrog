@@ -6,6 +6,7 @@ import { CleanupWorktree, GitGuard, RunId } from "../domain/activity.ts";
 import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { ContainerChange, ContainerOutcome } from "../domain/containerControl.ts";
+import { AgentLogPage, LogWindow } from "../domain/containerLogs.ts";
 import { ContainerReading } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { CleanupTarget, DiskUseResult } from "../domain/diskUse.ts";
@@ -81,6 +82,8 @@ export const HubCommand = Schema.TaggedUnion({
     target: CleanupTarget,
   },
   CancelAction: { runId: RunId },
+  ReadContainerLogs: { requestId: Schema.String, window: LogWindow },
+  CancelContainerLogs: { requestId: Schema.String },
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
@@ -152,6 +155,7 @@ export class AgentRpcs extends RpcGroup.make(
       readyToMeasureDisk: Schema.optionalKey(Schema.Boolean),
     },
   }),
+  Rpc.make("ReportContainerLogs", { payload: { requestId: Schema.String, page: AgentLogPage } }),
   Rpc.make("ReportContainerControl", {
     payload: { requestId: Schema.String, result: ContainerOutcome },
   }),

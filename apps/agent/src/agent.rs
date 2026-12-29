@@ -77,6 +77,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         reports_live_usage: true,
         reports_containers: true,
         controls_containers: true,
+        reads_container_logs: true,
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
@@ -168,6 +169,7 @@ struct Session {
     watching_containers: watch::Sender<Option<bool>>,
     refresh_containers: mpsc::Sender<oneshot::Sender<()>>,
     container_changes: Mutex<Vec<JoinHandle<()>>>,
+    log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
@@ -418,6 +420,26 @@ impl Session {
                 target,
             } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::ReadContainerLogs { request_id, window } => {
+                let mut reads = self.log_reads.lock().unwrap();
+                reads.retain(|_, task| !task.is_finished());
+                let client = self.client.clone();
+                let id = request_id.clone();
+                let task = self.track(tokio::spawn(async move {
+                    let page = crate::containers::logs::read(window).await;
+                    let _ = client
+                        .call(AgentRequest::ReportContainerLogs { request_id, page })
+                        .await;
+                }));
+                if let Some(old) = reads.insert(id, task.abort_handle()) {
+                    old.abort()
+                }
+            }
+            HubCommand::CancelContainerLogs { request_id } => {
+                if let Some(task) = self.log_reads.lock().unwrap().remove(&request_id) {
+                    task.abort()
+                }
+            }
             HubCommand::ControlContainers { request_id, change } => {
                 let session = self.clone();
                 let mut tasks = self.container_changes.lock().unwrap();
@@ -742,6 +764,7 @@ async fn run_session(
         watching_containers: watch::channel(None).0,
         refresh_containers,
         container_changes: Mutex::default(),
+        log_reads: Mutex::default(),
         reads_t3_threads: watch::channel(false).0,
         saves_session_titles: watch::channel(false).0,
         records_coding_agents: watch::channel(false).0,

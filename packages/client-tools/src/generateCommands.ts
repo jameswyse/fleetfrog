@@ -44,6 +44,7 @@ const usage = {
   "repos-list": ["List repos across your machines", []],
   "repos-pulls": ["List open pull requests", []],
   "repos-local": ["Find uncommitted or unpushed work", []],
+  "containers-logs": ["Read recent container logs", []],
   "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
   "containers-list": ["List Docker containers, images, volumes or networks", []],
   "files-list": ["List files or receiving folders on a machine", ["machine"]],

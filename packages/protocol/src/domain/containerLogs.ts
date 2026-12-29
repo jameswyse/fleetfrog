@@ -1,0 +1,63 @@
+import { Redacted, Schema } from "effect";
+
+import { MachineId } from "./machine.ts";
+
+export const LogQuery = Schema.Struct({
+  machine: MachineId,
+  container: Schema.NonEmptyString,
+  lines: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  since: Schema.optionalKey(Schema.NonEmptyString),
+});
+export type LogQuery = typeof LogQuery.Type;
+
+export const LogWindow = Schema.Struct({
+  container: Schema.NonEmptyString,
+  lines: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+  since: Schema.NullOr(Schema.String),
+  until: Schema.NullOr(Schema.String),
+});
+export type LogWindow = typeof LogWindow.Type;
+
+export const LogEntry = Schema.Struct({
+  at: Schema.String.check(
+    Schema.isMaxLength(40),
+    Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u),
+    Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
+  ),
+  stderr: Schema.Boolean,
+  text: Schema.String.check(Schema.isMaxLength(32768)),
+});
+export type LogEntry = typeof LogEntry.Type;
+
+export const AgentLogPage = Schema.Struct({
+  entries: Schema.RedactedFromValue(Schema.Array(LogEntry).check(Schema.isMaxLength(500))),
+  limited: Schema.Boolean,
+  running: Schema.Boolean,
+  problem: Schema.NullOr(
+    Schema.Literals(["Denied", "Missing", "Unavailable", "Busy", "Timeout", "Invalid"]),
+  ),
+});
+
+export const LogPage = Schema.Struct({
+  ...AgentLogPage.fields,
+  problem: Schema.Union([AgentLogPage.fields.problem, Schema.Literal("Update")]),
+});
+export type LogPage = typeof LogPage.Type;
+
+export const logProblem = (problem: NonNullable<LogPage["problem"]>): LogPage => ({
+  entries: Redacted.make([]),
+  limited: false,
+  running: false,
+  problem,
+});
+
+export const logProblems = {
+  Denied: "To read logs, allow container control on the machine and for this client.",
+  Missing: "This container is no longer available.",
+  Unavailable:
+    "Docker couldn't read these logs. Check the container's logging driver on the machine.",
+  Busy: "Too many log requests. Try again shortly.",
+  Timeout: "The machine didn't respond. Check its connection.",
+  Update: "Update the agent to read container logs.",
+  Invalid: "Choose 1 to 500 lines and a valid date and time.",
+} as const;

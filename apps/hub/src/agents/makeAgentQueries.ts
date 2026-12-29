@@ -8,6 +8,7 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 export function makeAgentQueries<Answer>(options: {
   readonly timeout: Duration.Input;
+  readonly timeoutMessage?: string;
   readonly unanswered: (message: string) => Answer;
 }) {
   const pending = new Map<
@@ -16,7 +17,11 @@ export function makeAgentQueries<Answer>(options: {
   >();
 
   return {
-    ask: (machineId: MachineId, send: (requestId: string) => Effect.Effect<string | null>) =>
+    ask: (
+      machineId: MachineId,
+      send: (requestId: string) => Effect.Effect<string | null>,
+      cancel?: (requestId: string) => Effect.Effect<unknown>,
+    ) =>
       Effect.gen(function* () {
         const requestId = randomUUID();
         const answer = yield* Deferred.make<Answer>();
@@ -35,13 +40,18 @@ export function makeAgentQueries<Answer>(options: {
                     orElse: () =>
                       Effect.succeed(
                         options.unanswered(
-                          "The machine didn't respond in time. Check its connection.",
+                          options.timeoutMessage ??
+                            "The machine didn't respond in time. Check its connection.",
                         ),
                       ),
                   }),
                 ),
           ),
-          Effect.ensuring(Effect.sync(() => pending.delete(requestId))),
+          Effect.ensuring(
+            Effect.suspend(() =>
+              pending.delete(requestId) && cancel ? cancel(requestId) : Effect.void,
+            ),
+          ),
         );
       }),
     answer: (answer: {

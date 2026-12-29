@@ -29,6 +29,14 @@ export function refused(problem: string): ContainerOutcome {
   return { changed: [], problem };
 }
 
+export const makeControlQueries = () =>
+  makeAgentQueries<ContainerOutcome>({
+    timeout: "95 seconds",
+    timeoutMessage:
+      "FleetFrog couldn't confirm what changed. Check the containers before trying again.",
+    unanswered: refused,
+  });
+
 type Request = ContainerControl & { readonly expected?: readonly ContainerMember[] };
 
 export class ContainerControls extends Context.Service<
@@ -60,10 +68,7 @@ export class ContainerControls extends Context.Service<
 
       const databaseHost = database ? URL.parse(Redacted.value(database))?.hostname : undefined;
 
-      const queries = makeAgentQueries<ContainerOutcome>({
-        timeout: "95 seconds",
-        unanswered: refused,
-      });
+      const queries = makeControlQueries();
 
       const run = Effect.fn("ContainerControls.run")(function* (
         { machine: id, action, container, composeProject, expected }: Request,

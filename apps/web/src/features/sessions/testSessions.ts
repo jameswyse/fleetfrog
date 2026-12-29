@@ -476,6 +476,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
   const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).of({
+      ReadDockerLogs: () => Effect.fail(new Denied()),
       ReadActionsUsage: () => Effect.fail(new Denied()),
       TransferFiles: () => Effect.fail(new Denied()),
       ReadContainers: () => Effect.fail(new Denied()),

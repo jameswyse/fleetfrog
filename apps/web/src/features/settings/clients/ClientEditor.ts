@@ -371,7 +371,7 @@ function form(
                 .attrs({ type: "checkbox", name: "container-control" })
                 .checked(model.containerControl)
                 .on("change", ({ checked }) => ClientMessage.CheckedControl({ checked })),
-              "Allow starting, stopping and restarting Docker containers. Includes Docker read access.",
+              "Allow starting, stopping and restarting Docker containers and reading their logs. Includes Docker read access. Logs can contain secrets.",
             ),
           model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
           model.scope === "all" && fleetChoice(h, model, ClientMessage.CheckedFleetActions),

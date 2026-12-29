@@ -40,6 +40,7 @@ import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
 import { ContainerControls } from "./machines/containerControl.ts";
+import { ContainerLogs } from "./machines/containerLogs.ts";
 import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
@@ -121,6 +122,7 @@ const Requests = Layer.mergeAll(
   UsageCounter.layer,
   ActionDispatcher.layer,
   ContainerControls.layer,
+  ContainerLogs.layer,
   FolderRequests.layer,
   FileTransfers.layer,
   InspectionRequests.layer,

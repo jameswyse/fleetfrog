@@ -128,7 +128,7 @@ pub(super) fn mark_protected(containers: &mut [Container]) {
     }
 }
 
-fn check_access() -> Result<(), &'static str> {
+pub(super) fn check_access() -> Result<(), &'static str> {
     if load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerControl)) {
         Ok(())
     } else {

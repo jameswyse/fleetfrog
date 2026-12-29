@@ -103,9 +103,13 @@ Run `fleetfrog agent allow containers` on each machine you want to include. The 
 
 Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It uses Compose labels to identify projects, services, one-off jobs and dependencies.
 
-To let admins start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
+To let admins read logs and start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
 
-Run `fleetfrog agent deny container-control` to return to read-only access. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+If FleetFrog loses contact with the machine during an action, Docker may still finish it. Check the containers before trying again.
+
+Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
+
+Run `fleetfrog agent deny container-control` to return to inventory only. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 
 ## See cloud sandboxes
 
@@ -188,7 +192,7 @@ You decide what the hub can ask each computer's agent to do. Docker inventory, c
 | `cleanup`           | Archive, move to the trash and delete                                            |
 | `update`            | Update the agent to the hub's version                                            |
 | `containers`        | Read the local Docker inventory                                                  |
-| `container-control` | Start, stop and restart Docker containers. Requires `containers`.                |
+| `container-control` | Read logs and start, stop and restart Docker containers. Requires `containers`.  |
 | `send`              | Send files from locally allowed folders to a machine in the transfer group       |
 | `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
 | `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
