@@ -35,10 +35,10 @@ export function WindowReading<M>(
         window.resetsAt && text && ResetTime(h, { key, props: { at: window.resetsAt, text } }),
       ),
     over
-      ? h.p.class("mt-2 text-ink-muted").children("Waiting for a new reading")
+      ? h.p.class("mt-1 text-ink-muted").children("Waiting for a new reading")
       : h.div
           .class(
-            "limit-reading mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 tabular-nums @min-[30rem]/window:mt-3",
+            "limit-reading mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums @min-[30rem]/window:mt-1.5",
           )
           .style({
             "--limit-left": String(left),
@@ -55,7 +55,7 @@ export function WindowReading<M>(
                 .children(
                   h.span
                     .class(
-                      "limit-number text-3xl leading-tight font-semibold tracking-tight @min-[30rem]/window:text-4xl",
+                      "limit-number text-3xl leading-none font-semibold tracking-tight @min-[30rem]/window:text-4xl/none",
                     )
                     .children(h.span.children(remaining)),
                   "left",
@@ -77,7 +77,7 @@ export function WindowReading<M>(
     (pace || near) &&
       h.div
         .class(
-          "mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[0.9375rem] font-medium @min-[30rem]/window:text-base",
+          "mt-1 flex flex-wrap items-baseline justify-between gap-x-4 text-[0.9375rem] font-medium @min-[30rem]/window:text-base",
         )
         .children(
           near &&

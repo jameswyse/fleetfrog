@@ -247,7 +247,7 @@ export const LimitsView = Html.component({
         TooltipProvider(h, {
           props: {},
           view: () =>
-            h.ul.class("grid grid-cols-1 gap-4").children(
+            h.ul.class("grid grid-cols-1 gap-3").children(
               rows.map(({ account, status, place, state }) =>
                 AccountRow(h, account, {
                   now: now.value,

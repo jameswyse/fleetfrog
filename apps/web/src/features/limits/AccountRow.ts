@@ -109,7 +109,7 @@ export function AccountRow<M>(
   const extra = tool === "claude-code";
 
   return h.li.class("@container rounded-xl border border-line bg-surface wrap-anywhere").children(
-    h.div.class("flex flex-wrap items-center justify-between gap-x-3 px-4 py-3 sm:px-5").children(
+    h.div.class("flex flex-wrap items-center justify-between gap-x-3 px-4 py-2 sm:px-5").children(
       h.h2
         .class("flex flex-wrap items-center gap-x-2 text-lg font-semibold")
         .children(
@@ -145,7 +145,7 @@ export function AccountRow<M>(
       windows.map(({ window, key }) =>
         WindowReading(h, window, account, now, { muted, key })
           .class(
-            `@container/window min-w-0 border-t border-line py-4 ${muted ? "text-ink-muted" : ""}`,
+            `@container/window min-w-0 border-t border-line py-3 ${muted ? "text-ink-muted" : ""}`,
           )
           .key(key),
       ),
@@ -153,7 +153,7 @@ export function AccountRow<M>(
     (credits || spending || resetInfo.available > 0) &&
       h.div
         .class(
-          "flex flex-wrap items-center gap-x-6 gap-y-2 rounded-b-xl border-t border-line bg-surface-raised px-4 py-3 text-sm text-ink-muted tabular-nums sm:px-5",
+          "flex flex-wrap items-center gap-x-6 gap-y-1 rounded-b-xl border-t border-line bg-surface-raised px-4 py-2 text-sm text-ink-muted tabular-nums sm:px-5",
         )
         .children(
           credits &&
