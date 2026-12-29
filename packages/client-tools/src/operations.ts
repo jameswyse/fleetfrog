@@ -4,6 +4,7 @@ import {
   containersList,
   containersLogs,
   containersCleanup,
+  containersCheckUpdates,
   containersControl,
 } from "./containerOperations.ts";
 import { dashboardOperations } from "./dashboardOperations.ts";
@@ -46,6 +47,7 @@ export const operations = [
   projectsList,
   reposLocal,
   machinesList,
+  containersCheckUpdates,
   containersList,
   containersControl,
   containersCleanup,
@@ -117,6 +119,7 @@ export const previousToolNames = {
   "containers-logs": "containers-logs",
   "containers-cleanup": "containers-cleanup",
   "containers-control": "containers-control",
+  "containers-check-updates": "containers-check-updates",
   "containers-list": "containers-list",
   "files-list": "files-list",
   "files-review": "files-review",

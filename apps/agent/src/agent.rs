@@ -79,6 +79,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         controls_containers: true,
         cleans_containers: true,
         reads_container_logs: true,
+        checks_container_updates: true,
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
@@ -168,6 +169,7 @@ struct Session {
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
     watching_containers: watch::Sender<Option<bool>>,
+    check_updates: Arc<Notify>,
     refresh_containers: mpsc::Sender<oneshot::Sender<()>>,
     container_changes: Mutex<Vec<JoinHandle<()>>>,
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
@@ -444,6 +446,7 @@ impl Session {
                 target,
             } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::CheckContainerUpdates {} => self.check_updates.notify_one(),
             HubCommand::ReadContainerLogs { request_id, window } => {
                 let mut reads = self.log_reads.lock().unwrap();
                 reads.retain(|_, task| !task.is_finished());
@@ -775,6 +778,7 @@ async fn run_session(
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
         watching_containers: watch::channel(None).0,
+        check_updates: Arc::default(),
         refresh_containers,
         container_changes: Mutex::default(),
         log_reads: Mutex::default(),
@@ -808,6 +812,7 @@ async fn run_session(
         client.clone(),
         session.watching_containers.subscribe(),
         refreshes,
+        session.check_updates.clone(),
     )));
     session.track(tokio::spawn(live_usage::report(
         client.clone(),

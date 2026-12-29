@@ -85,6 +85,8 @@ fleetfrog containers list --compose-project photos
 fleetfrog containers list --kind images --status unused
 ```
 
+Run `fleetfrog containers list --status update` to see which containers have a newer image. To check again, run `fleetfrog containers check-updates <machine-id>` and list the containers once the check finishes. Requesting a check needs control on the machine and in the CLI's client access.
+
 To read logs or start, stop or restart containers, allow control on the machine and in the CLI's client access. Use the full ID from `fleetfrog containers list --json` for one container. For a Compose project, use its name and the machine ID. Restart leaves stopped containers alone.
 
 The CLI returns the last 100 log lines by default. Use `--lines` to request up to 500, or `--since` to read after an ISO 8601 timestamp.

@@ -104,6 +104,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     controlsContainers: true,
     cleansContainers: true,
     readsContainerLogs: true,
+    checksContainerUpdates: true,
     ...(machine.spec.key !== "dns-backup" && {
       allowedTiers: [
         ...capabilities.allowedTiers,
@@ -246,6 +247,27 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       RunCleanup: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
+      CheckContainerUpdates: () =>
+        Effect.gen(function* () {
+          if (reading._tag !== "Ready") {
+            return;
+          }
+
+          yield* send(
+            client.ReportContainers({
+              reading: { ...reading, inventory: { ...reading.inventory, checkingUpdates: true } },
+            }),
+          );
+          yield* Effect.sleep("1 second");
+          const checkedAt = yield* DateTime.now;
+
+          const containers = reading.inventory.containers.map((c) =>
+            c.update ? { ...c, update: { ...c.update, checkedAt } } : c,
+          );
+
+          reading = { _tag: "Ready", inventory: { ...reading.inventory, containers } };
+          yield* send(client.ReportContainers({ reading }));
+        }).pipe(Effect.forkScoped, Effect.asVoid),
       CancelContainerLogs: () => Effect.void,
       ReadContainerLogs: ({ requestId, window }) =>
         Effect.gen(function* () {

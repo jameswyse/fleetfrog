@@ -104,6 +104,10 @@ export function machineInventory(
       status === "Ready" &&
       capabilities?.controlsContainers === true &&
       capabilities.allowedTiers.includes("container-control"),
+    checksUpdates:
+      status === "Ready" &&
+      capabilities?.checksContainerUpdates === true &&
+      capabilities.allowedTiers.includes("container-control"),
     readsLogs:
       capabilities?.readsContainerLogs === true &&
       capabilities.allowedTiers.includes("container-control"),
@@ -143,7 +147,7 @@ export function groupedResources(
   hosts: Host[],
   kind: ResourceKind,
   search: string,
-  { problemsOnly }: { problemsOnly: boolean },
+  { problemsOnly, updatesOnly }: { problemsOnly: boolean; updatesOnly?: boolean },
 ) {
   const q = search.trim().toLowerCase();
 
@@ -154,6 +158,7 @@ export function groupedResources(
 
     const rows = resources(host.inventory, kind).filter(
       (r) =>
+        (!updatesOnly || r.container?.update?.status === "available") &&
         (!problemsOnly || (host.status === "Ready" && problem(r.status))) &&
         (!q ||
           [
@@ -178,6 +183,7 @@ export function groupedResources(
         host,
         project,
         items,
+        updates: items.filter((item) => item.container?.update?.status === "available").length,
         problems: host.status === "Ready" ? items.filter((item) => problem(item.status)).length : 0,
       }),
     );

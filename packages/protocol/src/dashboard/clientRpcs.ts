@@ -41,6 +41,7 @@ import {
   SkillInsights,
 } from "../domain/insights.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
+import { MachineId } from "../domain/machine.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
@@ -312,6 +313,10 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
+  Rpc.make("CheckDockerUpdates", {
+    payload: { machine: MachineId },
+    success: Schema.NullOr(Schema.String),
+  }),
   Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
   Rpc.make("RequestDockerCleanup", {
     payload: CleanupQuery.fields,

@@ -20,6 +20,8 @@ struct Machine {
     name: String,
     status: String,
     sampled_at: Option<Utc>,
+    #[serde(default)]
+    checking_updates: bool,
 }
 
 #[derive(Deserialize)]
@@ -29,6 +31,27 @@ struct Item {
     name: String,
     status: String,
     id: String,
+    container: Option<Container>,
+}
+
+#[derive(Deserialize)]
+struct Container {
+    update: Option<Update>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Update {
+    status: String,
+    checked_at: Utc,
+    managed_by: Option<String>,
+}
+
+pub fn check_updates(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    answer["requested"].as_bool()?.then_some(())?;
+    page.title("Image update check requested.");
+    page.hint("Check the results with", "fleetfrog containers list");
+    Some(())
 }
 
 pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
@@ -42,15 +65,40 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             .iter()
             .filter(|i| i.machine_id == machine.machine_id)
             .collect();
-        if rows.is_empty() && machine.status == "Ready" {
+        if rows.is_empty() && machine.status == "Ready" && !machine.checking_updates {
             continue;
         }
         page.heading(one_line(&machine.name));
         let sampled = when(page, machine.sampled_at);
         page.facts(0, &[&machine.status, &sampled], None);
+        if machine.checking_updates {
+            page.note("Checking for updates…");
+        }
         for item in rows {
             page.prose(2, Tone::Plain, &one_line(&item.name), None);
             page.facts(4, &[&one_line(&item.status)], Some(&one_line(&item.id)));
+            if let Some(update) = item.container.as_ref().and_then(|c| c.update.as_ref()) {
+                let status = match update.status.as_str() {
+                    "available" => "Update available",
+                    "current" => "Up to date",
+                    "signIn" => "Cannot check images that require registry sign-in",
+                    "rateLimited" => "Registry rate limit reached",
+                    "local" => "Built on this machine",
+                    "unverified" => "Cannot check for image updates",
+                    "pinned" => "Image pinned by digest",
+                    _ => "Couldn't check for updates",
+                };
+                let managed = update
+                    .managed_by
+                    .as_ref()
+                    .map(|tool| format!("Managed by {}", one_line(tool)))
+                    .unwrap_or_default();
+                page.facts(
+                    4,
+                    &[status, &when(page, Some(update.checked_at)), &managed],
+                    None,
+                );
+            }
         }
     }
     if items.is_empty() {

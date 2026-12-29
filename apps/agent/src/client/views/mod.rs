@@ -133,6 +133,7 @@ fn view(command: &str) -> Option<View> {
         "machines-list" => machines::list,
         "containers-logs" => containers::logs,
         "containers-control" => containers::control,
+        "containers-check-updates" => containers::check_updates,
         "containers-list" => containers::list,
         "alerts-list" => alerts::list,
         "machines-show" => machines::show,

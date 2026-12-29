@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  CircleArrowUp,
   CircleCheck,
   CircleStop,
   ClipboardList,
@@ -39,6 +40,7 @@ import { fileSize } from "../repositories/folderSize.ts";
 import { ContainerCleanup } from "./ContainerCleanup.ts";
 import { ContainerControls, Control, Request, controlResult } from "./ContainerControls.ts";
 import { ContainerLogs } from "./ContainerLogs.ts";
+import { ImageUpdates } from "./ImageUpdates.ts";
 import {
   Inventories,
   groupedResources,
@@ -56,6 +58,7 @@ const actionResult = { subject: Schema.String, ...controlResult };
 const Message = UiSchema.TaggedEnum({
   Searched: { q: Schema.String },
   Filtered: {},
+  UpdatesFiltered: {},
   More: {},
   Submitted: { request: Request, subject: Schema.String },
   Finished: actionResult,
@@ -205,13 +208,15 @@ function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
     ? h.p
         .class("text-ink-muted wrap-anywhere")
         .children(
-          "To control containers and read logs on ",
+          "To control containers, read logs and check for image updates on ",
           host.name,
           ", run ",
           h.code.class("select-all").children("fleetfrog agent allow container-control"),
           ".",
         )
-    : h.p.class("text-ink-muted").children("Update the agent to control containers and read logs.");
+    : h.p
+        .class("text-ink-muted")
+        .children("Update the agent to control containers, read logs and check images.");
 }
 
 function detail(
@@ -265,6 +270,18 @@ function detail(
             .children("Details"),
           h.a.class("py-2 hover:underline").attr("href", logsHref).children("Logs"),
         ),
+    c &&
+      admin &&
+      host.checksUpdates &&
+      ImageUpdates(h, {
+        key: host.id,
+        props: {
+          machine: host.id,
+          name: host.name,
+          update: c.update ?? null,
+          checking: host.inventory?.checkingUpdates === true,
+        },
+      }),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
       .children(
@@ -425,6 +442,7 @@ export const ContainersPage = Html.component({
   model: Schema.Struct({
     q: Schema.String,
     problems: Schema.Boolean,
+    updates: Schema.Boolean,
     limit: Schema.Int,
     result: Schema.NullOr(Schema.Struct(actionResult)),
   }),
@@ -436,10 +454,11 @@ export const ContainersPage = Html.component({
   },
 })
   .make({
-    init: () => ({ q: "", problems: false, limit: 100, result: null }),
+    init: () => ({ q: "", problems: false, updates: false, limit: 100, result: null }),
     update: {
       Searched: ($, { q }) => $.evolve({ q, limit: 100 }),
-      Filtered: ($) => $.evolve({ problems: !$.model.problems, limit: 100 }),
+      Filtered: ($) => $.evolve({ problems: !$.model.problems, updates: false, limit: 100 }),
+      UpdatesFiltered: ($) => $.evolve({ updates: !$.model.updates, problems: false, limit: 100 }),
       More: ($) => $.evolve({ limit: $.model.limit + 100 }),
       Submitted: ($, { request, subject }) =>
         $.run(
@@ -449,7 +468,7 @@ export const ContainersPage = Html.component({
         $.evolve({ result: { subject, status, problem: failure } }),
       Dismissed: ($) => $.evolve({ result: null }),
     },
-    view: (h, { q, problems, limit, result: outcome }) => {
+    view: (h, { q, problems, updates, limit, result: outcome }) => {
       const fleet = currentFleet(h.queries.fleet);
 
       if (!fleet || !AsyncResult.isSuccess(h.queries.inventories)) {
@@ -529,6 +548,7 @@ export const ContainersPage = Html.component({
         : undefined;
 
       const groups = groupedResources(shown, kind, q, {
+        updatesOnly: kind === "containers" && updates,
         problemsOnly: kind === "containers" && problems,
       });
 
@@ -536,7 +556,7 @@ export const ContainersPage = Html.component({
       const total = groups.reduce((n, g) => n + g.items.length, 0);
       const panel = Boolean(showSummary) || Boolean(item);
 
-      const filtering = problems || Boolean(q.trim());
+      const filtering = (kind === "containers" && (problems || updates)) || Boolean(q.trim());
 
       const focus = shown[0];
 
@@ -569,45 +589,64 @@ export const ContainersPage = Html.component({
             )
             .children(
               h.h1.class("sr-only").children("Containers"),
-              h.div.class("flex flex-wrap items-center gap-2").children(
-                ViewSwitch(h, {
-                  label: "Docker resources",
-                  views: ResourceKind.literals.map((k) => ({
-                    label: labels[k],
-                    href: href({ search: { ...base, kind: k } }),
-                    isShown: k === kind,
-                  })),
-                }),
-                h.div.class("min-w-28 flex-1").children(
-                  overviewSearch(h, {
-                    inputRef,
-                    label: "Search " + kind,
-                    value: q,
-                    shortcut: false,
-                    onSearch: (value) => Message.Searched({ q: value }),
-                    onClear: Message.Searched({ q: "" }),
+              h.div
+                .class(
+                  "flex flex-wrap items-center gap-1 sm:gap-2 [&_button]:scroll-mt-20 [&_a]:scroll-mt-20 [&_input]:scroll-mt-20",
+                )
+                .children(
+                  ViewSwitch(h, {
+                    label: "Docker resources",
+                    views: ResourceKind.literals.map((k) => ({
+                      label: labels[k],
+                      href: href({ search: { ...base, kind: k } }),
+                      isShown: k === kind,
+                    })),
                   }),
-                ),
-                kind === "containers" &&
-                  h.button
-                    .class(toolClass(problems))
+                  h.div.class("min-w-24 flex-1").children(
+                    overviewSearch(h, {
+                      inputRef,
+                      label: "Search " + kind,
+                      value: q,
+                      shortcut: false,
+                      onSearch: (value) => Message.Searched({ q: value }),
+                      onClear: Message.Searched({ q: "" }),
+                    }),
+                  ),
+                  kind === "containers" &&
+                    (updates || shown.some((host) => host.checksUpdates)) &&
+                    h.button
+                      .class(toolClass(updates))
+                      .attrs({
+                        type: "button",
+                        "aria-pressed": updates ? "true" : "false",
+                        "aria-label": "Updates only",
+                        title: "Updates only",
+                      })
+                      .on("click", Message.UpdatesFiltered())
+                      .children(
+                        Icon(h, CircleArrowUp),
+                        h.span.class("max-sm:text-xs").children("Updates"),
+                      ),
+                  kind === "containers" &&
+                    h.button
+                      .class(toolClass(problems))
+                      .attrs({
+                        type: "button",
+                        "aria-pressed": problems ? "true" : "false",
+                        "aria-label": "Problems only",
+                        title: "Problems only",
+                      })
+                      .on("click", Message.Filtered())
+                      .children(Icon(h, TriangleAlert), problems && "Problems only"),
+                  h.a
+                    .class(toolClass(false) + " lg:hidden")
                     .attrs({
-                      type: "button",
-                      "aria-pressed": problems ? "true" : "false",
-                      "aria-label": "Problems only",
-                      title: "Problems only",
+                      href: href({ search: { ...base, kind, summary: true } }),
+                      "aria-label": "Summary",
+                      title: "Summary",
                     })
-                    .on("click", Message.Filtered())
-                    .children(Icon(h, TriangleAlert), problems && "Problems only"),
-                h.a
-                  .class(toolClass(false) + " lg:hidden")
-                  .attrs({
-                    href: href({ search: { ...base, kind, summary: true } }),
-                    "aria-label": "Summary",
-                    title: "Summary",
-                  })
-                  .children(Icon(h, ClipboardList), "Summary"),
-              ),
+                    .children(Icon(h, ClipboardList), "Summary"),
+                ),
               machine &&
                 h.a
                   .attr("href", href({ search: { kind } }))
@@ -696,18 +735,30 @@ export const ContainersPage = Html.component({
                           .children(
                             h.summary
                               .class(
-                                "section-heading flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold",
+                                "section-heading flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold md:gap-2",
                                 actions && "pe-11",
                               )
                               .children(
                                 Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
                                 kind === "containers"
                                   ? [
-                                      Icon(h, Layers),
+                                      Icon(h, Layers, "max-md:hidden"),
                                       h.span.class("truncate").children(project ?? "Standalone"),
                                     ]
                                   : machineCell(h, host, groupKey),
                                 h.span.class(badge).children(String(items.length)),
+                                group.updates > 0 &&
+                                  h.span
+                                    .class(
+                                      "inline-flex shrink-0 items-center gap-1 text-xs text-accent-text",
+                                    )
+                                    .children(
+                                      Icon(h, CircleArrowUp, "size-3.5"),
+                                      String(group.updates),
+                                      h.span
+                                        .class("sr-only")
+                                        .children(group.updates === 1 ? " update" : " updates"),
+                                    ),
                                 group.problems > 0 &&
                                   h.span
                                     .class("flex items-center gap-1 text-xs text-danger")
@@ -739,13 +790,24 @@ export const ContainersPage = Html.component({
                                   h.span
                                     .class("flex min-w-0 flex-1 items-center gap-2")
                                     .children(
-                                      Icon(h, icons[kind], "text-ink-muted"),
+                                      r.container?.update?.status === "available"
+                                        ? h.span
+                                            .class("text-accent-text")
+                                            .attr("title", "Update available")
+                                            .children(Icon(h, CircleArrowUp))
+                                        : Icon(h, icons[kind], "text-ink-muted"),
                                       h.span
                                         .class("min-w-0")
                                         .children(
                                           h.span
                                             .class("block truncate font-medium")
-                                            .children(r.name),
+                                            .children(
+                                              r.name,
+                                              r.container?.update?.status === "available" &&
+                                                h.span
+                                                  .class("sr-only")
+                                                  .children(" Update available"),
+                                            ),
                                           h.span
                                             .class(
                                               "block truncate text-xs text-ink-muted md:hidden",

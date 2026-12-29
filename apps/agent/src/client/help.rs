@@ -311,7 +311,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         }
         ("containers-control", "action") => "Action to run",
         ("containers-list" | "containers-control", "composeProject") => "Compose project name",
-        ("containers-list", "status") => "Container state, unhealthy, used or unused",
+        ("containers-list", "status") => "Container state, unhealthy, update, used or unused",
         ("containers-list", "offset") => "Start at this result offset",
         (_, "offset") => "Where to start in a long entry",
         (_, "prompt") => "Show the steps of this prompt",

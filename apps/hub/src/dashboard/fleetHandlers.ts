@@ -27,7 +27,7 @@ import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
 import { ContainerLogs } from "../machines/containerLogs.ts";
-import { watchContainers } from "../machines/containers.ts";
+import { checkContainerUpdates, watchContainers } from "../machines/containers.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -243,6 +243,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
       SetMenuBar: setMenuBar,
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
+      CheckContainerUpdates: ({ machine }) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? checkContainerUpdates(sessions, machine)
+            : Effect.succeed("Sign in as an admin to check for updates."),
+        ),
       WatchContainerLogs: (input) =>
         Stream.unwrap(
           CurrentViewer.use((viewer) =>

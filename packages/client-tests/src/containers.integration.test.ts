@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Stream, Option, Redacted, Fiber } from "effect";
+import { DateTime, Effect, Stream, Option, Redacted, Fiber } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -31,6 +31,7 @@ test(
         machineId,
         capabilities: {
           reportsContainers: true,
+          checksContainerUpdates: true,
           controlsContainers: true,
           readsContainerLogs: true,
           cleansContainers: true,
@@ -58,6 +59,11 @@ test(
                   state: "running",
                   imageId: "i",
                   image: "web:1",
+                  update: {
+                    status: "available",
+                    checkedAt: DateTime.makeUnsafe(0),
+                    managedBy: "Watchtower",
+                  },
                   created: 1,
                   ports: [],
                   networks: [],
@@ -110,6 +116,12 @@ test(
           { includeStderr: true },
         );
 
+      const check = () =>
+        spawner.string(cliProcess(["containers", "check-updates", machineId, "--json"], { env }), {
+          includeStderr: true,
+        });
+
+      assert.match(yield* check(), /doesn't have access/);
       assert.match(yield* control(), /doesn't have access/);
       yield* hub.rpc(owner, {
         _tag: "Update",
@@ -126,6 +138,7 @@ test(
         {
           capabilities: {
             reportsContainers: true,
+            checksContainerUpdates: true,
             controlsContainers: true,
             readsContainerLogs: true,
             cleansContainers: true,
@@ -136,6 +149,16 @@ test(
         },
         hub.asMachine,
       );
+      assert.match(JSON.parse(yield* check()), { requested: true });
+
+      const updates = yield* spawner.string(
+        cliProcess(["containers", "list", "--status", "update"], { env }),
+      );
+
+      assert.match(JSON.parse(updates), {
+        items: [{ container: { update: { status: "available", managedBy: "Watchtower" } } }],
+      });
+
       const restarting = yield* control().pipe(Effect.forkScoped);
 
       const restart = Option.getOrThrow(
