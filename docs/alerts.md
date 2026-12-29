@@ -1,6 +1,6 @@
 # Alerts
 
-The hub checks your machines, integrations and backups even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose an alert to open the place to fix it. An alert ends by itself once its cause clears.
+The hub checks your machines, integrations and backups even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose an alert to open the place to fix it. They're also in a Mac's [menu bar](fleet.md#see-fleetfrog-in-a-macs-menu-bar). An alert ends by itself once its cause clears.
 
 | Alert                                  | When it starts                                                                            |
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |

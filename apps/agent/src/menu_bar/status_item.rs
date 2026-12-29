@@ -101,16 +101,15 @@ impl Drop for StatusItem {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Icon {
     pub style: IconStyle,
-    pub unreachable: bool,
+    pub mood: Mood,
     pub busy: bool,
 }
 
 impl Icon {
     fn image(self) -> Retained<NSImage> {
-        match (self.style, self.unreachable) {
-            (IconStyle::Mono, _) => mono_icon(),
-            (IconStyle::Colour, false) => colour_icon(Mood::Well),
-            (IconStyle::Colour, true) => colour_icon(Mood::Unreachable),
+        match self.style {
+            IconStyle::Mono => mono_icon(),
+            IconStyle::Colour => colour_icon(self.mood),
         }
     }
 }
