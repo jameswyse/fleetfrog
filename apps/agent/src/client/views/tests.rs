@@ -2306,6 +2306,22 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
 }
 
 #[test]
+fn a_transferred_repo_explains_missing_pull_requests_even_on_an_empty_page() {
+    let answer = json!({
+        "total":0, "connected":true, "failed":false, "rows":[], "transferred":["orchard/pump"]
+    });
+    let shown = at(120, "repos-pulls", &answer, json!({}));
+    assert!(shown.contains("orchard/pump changed owners"), "{shown}");
+    assert!(shown.contains("git remote set-url origin"), "{shown}");
+    assert!(shown.contains("No open pull requests to show"), "{shown}");
+    let mut several = answer;
+    several["transferred"] = json!(["orchard/pump", "orchard/well"]);
+    let shown = at(120, "repos-pulls", &several, json!({}));
+    assert!(shown.contains("orchard/pump, orchard/well"), "{shown}");
+    assert_eq!(shown.matches("git remote set-url origin").count(), 1);
+}
+
+#[test]
 fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
     let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
     let answer = json!({

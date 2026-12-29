@@ -40,6 +40,7 @@ import { LiveProjects } from "../../projects/projectCommands.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { columns, pullRequestRows } from "./pullRequestRows.ts";
+import { TransferredRepository } from "./TransferredRepository.ts";
 
 export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   "web/LivePullRequests",
@@ -299,7 +300,13 @@ export const PullRequestsPage = Html.component({
       const link = (number: number) =>
         AppRoute.PullRequests.href({ search: { ...search, page: number } });
 
-      const warning = page && (!page.connected || page.limited || page.failed || page.unavailable);
+      const transfers = page?.transferred?.map((path) =>
+        TransferredRepository(h, { key: path, props: { path } }),
+      );
+
+      const warning =
+        page &&
+        (!page.connected || page.limited || page.failed || page.unavailable || transfers?.length);
 
       const pending = page?.failed ? 0 : (page?.pending ?? 0);
 
@@ -455,6 +462,16 @@ export const PullRequestsPage = Html.component({
             h.div
               .class("space-y-1 rounded-md bg-changes-soft px-3 py-2 text-sm text-changes")
               .children(
+                transfers && transfers.length > 1
+                  ? h.details.children(
+                      h.summary
+                        .class("cursor-pointer py-1 underline")
+                        .children(
+                          `${transfers.length} repos changed owners. Update their remotes to see pull requests`,
+                        ),
+                      h.div.class("ps-3").children(transfers),
+                    )
+                  : transfers,
                 !page.connected &&
                   h.p.children(
                     "Only pull requests reported by machines are available. ",

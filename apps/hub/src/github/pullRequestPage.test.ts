@@ -237,6 +237,22 @@ function pageWithHead(
   );
 }
 
+test("a transfer names only the old repo, within the caller's scope and filters", () => {
+  const fleet = buildFleet(
+    testFleet([
+      testMachine(laptop),
+      [{ ...copy([pull(1, "other/pump")], -5), githubTransferred: true }],
+    ]),
+  );
+
+  const page = pageFromAgents(fleet);
+  assert.deepEqual(page.rows, []);
+  assert.deepEqual(page.transferred, [path]);
+  assert.equal(pageFromAgents(fleet, new Set()).transferred, undefined);
+  assert.equal(pageFromAgents(fleet, undefined, desktop).transferred, undefined);
+  assert.equal(pageWithHead(fleet, { selected: [] }).transferred, undefined);
+});
+
 test("the newest draft flag wins when a checkout reveals a pull request outside the hub's own list", () => {
   for (const restrictedDraft of [true, false]) {
     const machine = { ...pull(2), draft: !restrictedDraft };
