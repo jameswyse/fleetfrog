@@ -71,6 +71,7 @@ const UsageTotal = Schema.Struct({
   ...TokenCounts.fields,
   cost: Schema.NullOr(Amount),
   cacheSaving: Schema.NullOr(Schema.Finite),
+  cacheHitRate: Schema.NullOr(Schema.Finite),
   unpriced: Amount,
 });
 export type UsageTotal = typeof UsageTotal.Type;

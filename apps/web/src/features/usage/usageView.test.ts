@@ -23,6 +23,7 @@ const nothing = {
   reasoning: null,
   cost: null,
   cacheSaving: null,
+  cacheHitRate: null,
   unpriced: 0,
 };
 

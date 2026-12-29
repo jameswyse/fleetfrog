@@ -137,18 +137,18 @@ const usageReport = Effect.fnUntraced(function* (
 
   const grouped = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
       s.tool as agent,${groupings[by]} as id,
-      to_char(date_trunc(${step},${local}),${format}) as bucket,
+      to_char(date_trunc(${step},${local}),${format}) as bucket,u.cache_reported,
       sum(u.input) as input,sum(u.cache_read) as cache_read,sum(u.cache_write) as cache_write,
       sum(u.output) as output,sum(u.reasoning) as reasoning,
       bool_or(${fast}) as fast,
       ${by === "speed" ? sql`sum(u.cost-u.cost/u.factor) filter (where ${fast})` : sql`null::numeric`} as extra,
       sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced${parts}
     from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
-    where ${where} group by ${split ? sql`grouping sets ((1,2,3,4),(4,5))` : sql`1,2,3,4,5`}`;
+    where ${where} group by u.cache_reported,${split ? sql`grouping sets ((1,2,3,4),(4,5))` : sql`1,2,3,4,5`}`;
 
   const rows =
     by === "type"
-      ? sql`select session,conversation,agent,bucket,fast,extra,t.*,
+      ? sql`select session,conversation,agent,bucket,cache_reported,fast,extra,t.*,
       t.price/1000000 as cost,t.saved/1000000 as saving,coalesce(t.unknown,0) as unpriced
     from (${grouped}) g cross join lateral (values
       ('input',g.input,0,0,0,null,g.input_cost,0*g.input_cost,g.input_unpriced),
@@ -169,6 +169,10 @@ const usageReport = Effect.fnUntraced(function* (
         coalesce(sum(input),0) as input,
         coalesce(sum(cache_read),0) as "cacheRead",
         coalesce(sum(cache_write),0) as "cacheWrite",
+        case when ${by === "type"} and grouping(id)=0 then null else
+          sum(cache_read) filter (where cache_reported) /
+          nullif(sum(input+cache_read+cache_write) filter (where cache_reported),0)
+        end as "cacheHitRate",
         coalesce(sum(output),0) as output,
         sum(reasoning) as reasoning,
         sum(cost) as cost,sum(saving) as "cacheSaving",coalesce(sum(unpriced),0) as unpriced

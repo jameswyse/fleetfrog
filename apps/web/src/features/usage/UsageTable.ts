@@ -16,6 +16,8 @@ import {
   GroupPicture,
   measureLabels,
   money,
+  notReported,
+  percent,
   shareText,
   shortMoney,
   wholeNumber,
@@ -49,14 +51,12 @@ function columnFigure<M>(h: Html.H<M>, column: UsageColumn, row: UsageTotal) {
   if (amount === null) {
     return {
       title: undefined,
-      figure:
-        column === "cacheSaving"
-          ? "Unpriced"
-          : [
-              h.span.attr("aria-hidden", "true").children("–"),
-              h.span.class("sr-only").children("Not reported"),
-            ],
+      figure: column === "cacheSaving" ? "Unpriced" : notReported(h),
     };
+  }
+
+  if (column === "cacheHitRate") {
+    return { title: undefined, figure: percent.format(amount) };
   }
 
   return column === "cacheSaving"
