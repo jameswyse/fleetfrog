@@ -44,6 +44,12 @@ fn at_start(started: &str, modified: &str) -> bool {
     time <= start || (time % 1_000_000_000 == 0 && time - start <= 1_000_000_000)
 }
 
+pub(super) fn temporary(path: &str) -> bool {
+    ["/tmp", "/var/tmp", "/run", "/var/run", "/dev"]
+        .iter()
+        .any(|dir| std::path::Path::new(path).starts_with(dir))
+}
+
 async fn stat(docker: Docker<'_>, id: &str, path: &str) -> Option<Value> {
     let args = docker::query(&[("path", path)]);
     let mut conn = super::super::open(
@@ -75,9 +81,11 @@ fn mounted(path: &str, mounts: &[Value]) -> bool {
     })
 }
 
-pub(super) async fn check(docker: Docker<'_>, container: &Value) -> Result<Files> {
+pub(super) async fn changed_paths(
+    docker: Docker<'_>,
+    container: &Value,
+) -> Result<BTreeSet<String>> {
     let id = docker::id(text(&container["Id"])?)?;
-    let started = text(&container["State"]["StartedAt"])?;
     let mounts = array(&container["Mounts"])?;
     for mount in mounts {
         if secret(text(&mount["Destination"])?) {
@@ -95,13 +103,33 @@ pub(super) async fn check(docker: Docker<'_>, container: &Value) -> Result<Files
             return Err(SECRETS);
         }
         if change["Kind"] != 2 && !mounted(path, mounts) {
-            paths.insert(path);
+            paths.insert(path.to_owned());
         }
     }
+    Ok(paths)
+}
+
+pub(super) async fn check(docker: Docker<'_>, container: &Value) -> Result<Files> {
+    let paths = changed_paths(docker, container).await?;
+    review_paths(docker, container, &paths).await
+}
+
+pub(super) async fn review_paths(
+    docker: Docker<'_>,
+    container: &Value,
+    paths: &BTreeSet<String>,
+) -> Result<Files> {
+    let id = docker::id(text(&container["Id"])?)?;
+    let started = text(&container["State"]["StartedAt"])?;
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    let changed: Vec<_> = paths
+        .iter()
+        .map(String::as_str)
+        .filter(|path| !temporary(path))
+        .collect();
     let mut risks = Vec::new();
     let mut runtime = RuntimeFiles::default();
-    for (index, path) in paths.into_iter().enumerate() {
+    for (index, path) in paths.iter().map(String::as_str).enumerate() {
         if index < LIMIT
             && tokio::time::Instant::now() < until
             && let Ok(Some(info)) = tokio::time::timeout_at(until, stat(docker, id, path)).await
@@ -114,10 +142,7 @@ pub(super) async fn check(docker: Docker<'_>, container: &Value) -> Result<Files
                 .as_str()
                 .is_some_and(|at| !at_start(started, at))
             {
-                if !["/tmp", "/var/tmp", "/run", "/var/run", "/dev"]
-                    .iter()
-                    .any(|dir| std::path::Path::new(path).starts_with(dir))
-                {
+                if !temporary(path) {
                     runtime.count += 1;
                     if runtime.paths.len() < 10 {
                         runtime.paths.push(path.to_owned());
@@ -128,10 +153,10 @@ pub(super) async fn check(docker: Docker<'_>, container: &Value) -> Result<Files
         }
         risks.push(path);
     }
-    let fingerprint = if risks.is_empty() {
+    let fingerprint = if changed.is_empty() && risks.is_empty() {
         String::new()
     } else {
-        crate::sha256_hex(&serde_json::to_vec(&risks).map_err(|_| INCOMPLETE)?)
+        crate::sha256_hex(&serde_json::to_vec(&(changed, &risks)).map_err(|_| INCOMPLETE)?)
     };
     Ok(Files {
         count: risks.len(),

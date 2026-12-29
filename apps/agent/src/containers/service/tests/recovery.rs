@@ -7,6 +7,9 @@ struct Fixture {
     exits: bool,
     unhealthy: bool,
     restart_on_tag: bool,
+    interrupt_retag: bool,
+    upload_on_stop: bool,
+    tidy_on_stop: bool,
     runtime: bool,
     entry: Journal,
     old: Value,
@@ -63,6 +66,9 @@ impl Fixture {
             exits: false,
             unhealthy: false,
             restart_on_tag: false,
+            interrupt_retag: false,
+            upload_on_stop: false,
+            tidy_on_stop: false,
             runtime: false,
             old,
             new,
@@ -123,6 +129,24 @@ impl Fixture {
         if path == "/images/docker.io/library/app:stable/json" {
             return (200, json!({"Id":self.tag}));
         }
+        if path == format!("/images/{}/json", self.entry.review.previous) {
+            return (200, json!({"Id":self.entry.review.previous}));
+        }
+        if path
+            == format!(
+                "/images/{}/tag?repo=docker.io%2Flibrary%2Fapp&tag=stable",
+                self.entry.review.previous
+            )
+        {
+            assert_eq!(method, "POST");
+            assert_eq!(self.tag, self.entry.review.target);
+            self.tag = self.entry.review.previous.clone();
+            self.changes.push("restore tag".into());
+            if self.interrupt_retag {
+                return (500, Value::Null);
+            }
+            return (201, Value::Null);
+        }
         if path.starts_with("/images/") {
             assert_eq!(
                 path,
@@ -157,7 +181,16 @@ impl Fixture {
             .push(format!("{} {}", if next { "new" } else { "old" }, action));
         match action {
             "update" => item["HostConfig"]["RestartPolicy"] = data["RestartPolicy"].clone(),
-            "stop" => item["State"] = json!({"Status":"exited","Running":false}),
+            "stop" => {
+                if self.tidy_on_stop && !next {
+                    self.paths.retain(|change| change["Path"] != "/service.pid");
+                    self.runtime = true;
+                }
+                if self.upload_on_stop && !next {
+                    self.paths.push(json!({"Path":"/photo.jpg","Kind":1}));
+                }
+                item["State"] = json!({"Status":"exited","Running":false});
+            }
             "start" => {
                 if next {
                     assert!(self.old.is_null() || self.old["State"]["Running"] == false);
@@ -345,10 +378,29 @@ async fn a_failed_health_check_cannot_commit() {
 }
 
 #[tokio::test]
+async fn removing_a_pid_file_on_shutdown_allows_the_update() {
+    swap_after_shutdown(Some("/service.pid")).await;
+}
+
+#[tokio::test]
+async fn rewriting_an_acknowledged_file_on_shutdown_allows_the_update() {
+    swap_after_shutdown(Some("/state.db")).await;
+}
+
+#[tokio::test]
 async fn stages_and_verifies_before_stopping_then_starts_only_the_replacement() {
+    swap_after_shutdown(None).await;
+}
+
+async fn swap_after_shutdown(file_at_start: Option<&str>) {
     let mut f = Fixture::new(Phase::Stage);
     let mut entry = Fixture::new(Phase::Stage).entry;
     f.new = Value::Null;
+    if let Some(path) = file_at_start {
+        f.tidy_on_stop = true;
+        f.runtime = path == "/service.pid";
+        f.paths.push(json!({"Path":path,"Kind":1}));
+    }
     let old = f.old.clone();
     let plan = definition::plan(&old, &image('a', "1"), &image('b', "2"), "app:stable").unwrap();
     let dir = crate::test_support::Sandbox::new();
@@ -357,7 +409,10 @@ async fn stages_and_verifies_before_stopping_then_starts_only_the_replacement() 
     let listener = UnixListener::bind(&socket).unwrap();
     tokio::select! {
         ()=f.serve(listener)=>unreachable!(),
-        reply=entry.swap(&file,Docker(&socket),&old,plan,||Ok(()))=>reply.unwrap(),
+        reply=async{
+            entry.review.files=files::check(Docker(&socket),&old).await?;
+            entry.swap(&file,Docker(&socket),&old,plan,||Ok(())).await
+        }=>reply.unwrap(),
     }
     std::fs::remove_file(socket).unwrap();
     assert!(Journal::load(&file).unwrap().is_none());
@@ -586,7 +641,7 @@ async fn runtime_uploads_are_listed_without_requiring_confirmation() {
     };
     std::fs::remove_file(socket).unwrap();
     assert_eq!(result.count, 0);
-    assert_eq!(result.fingerprint, "");
+    assert!(!result.fingerprint.is_empty());
     assert_eq!(
         serde_json::to_value(result).unwrap()["runtime"],
         json!({"count":2,"paths":["/photos/a.jpg","/tmpfiles/item"]})
@@ -601,6 +656,10 @@ async fn a_new_process_during_tagging_does_not_inherit_the_health_check() {
     assert_eq!(f.entry.phase, Phase::Failed);
     assert_eq!(f.old["State"]["Running"], false);
     assert_eq!(f.new["State"]["Running"], false);
+    assert_eq!(f.tag, f.entry.review.target);
+    f.resume(true).await.unwrap();
+    assert_eq!(f.tag, f.entry.review.previous);
+    assert_eq!(f.old["State"]["Running"], true);
 }
 
 #[tokio::test]
@@ -634,4 +693,97 @@ async fn recovery_stays_active_between_updates_even_without_reports() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_new_upload_during_review_or_shutdown_prevents_replacement() {
+    for during_stop in [false, true] {
+        let mut f = Fixture::new(Phase::Stage);
+        let mut entry = Fixture::new(Phase::Stage).entry;
+        f.new = Value::Null;
+        f.runtime = true;
+        f.upload_on_stop = during_stop;
+        if !during_stop {
+            f.paths.push(json!({"Path":"/photo.jpg","Kind":1}));
+        }
+        let old = f.old.clone();
+        let plan =
+            definition::plan(&old, &image('a', "1"), &image('b', "2"), "app:stable").unwrap();
+        let dir = crate::test_support::Sandbox::new();
+        let file = dir.path("journal");
+        let socket = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+        let listener = UnixListener::bind(&socket).unwrap();
+        tokio::select! {
+            ()=f.serve(listener)=>unreachable!(),
+            reply=entry.swap(&file,Docker(&socket),&old,plan,||Ok(()))=>assert_eq!(reply,Err("Files changed in the container. Review the update again.")),
+        }
+        std::fs::remove_file(socket).unwrap();
+        assert_eq!(f.old["State"]["Running"], !during_stop);
+        assert_eq!(f.new["State"]["Status"], "created");
+        f.entry = Journal::load(&file).unwrap().unwrap();
+        f.resume(false).await.unwrap();
+        assert_eq!(f.old["State"]["Running"], true);
+        assert!(f.new.is_null());
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_restore_does_not_repeat_the_completed_tag_change() {
+    let mut f = Fixture::new(Phase::Failed);
+    f.entry.moving_tag = true;
+    f.tag = f.entry.review.target.clone();
+    f.interrupt_retag = true;
+    assert!(f.resume(true).await.is_err());
+    assert_eq!(f.entry.phase, Phase::Restore);
+    assert_eq!(f.tag, f.entry.review.previous);
+    assert_eq!(f.changes, ["restore tag"]);
+    f.resume(false).await.unwrap();
+    assert_eq!(f.old["State"]["Running"], true);
+    assert!(f.new.is_null());
+}
+
+#[tokio::test]
+async fn restore_leaves_unrelated_or_unrecorded_tags_alone() {
+    let mut f = Fixture::new(Phase::Failed);
+    let target = f.entry.review.target.clone();
+    let original = f.entry.tagged.clone();
+    let elsewhere = format!("sha256:{}", "c".repeat(64));
+    for (moved, previous, current) in [
+        (false, original.clone(), target.clone()),
+        (true, None, target.clone()),
+        (true, original, elsewhere),
+    ] {
+        f = Fixture::new(Phase::Failed);
+        f.entry.moving_tag = moved;
+        f.entry.tagged = previous;
+        f.tag = current.clone();
+        f.resume(true).await.unwrap();
+        assert_eq!(f.tag, current);
+        assert!(!f.changes.iter().any(|s| s == "restore tag"));
+    }
+}
+
+#[tokio::test]
+async fn changing_an_upload_beyond_the_first_ten_invalidates_the_review() {
+    let mut f = Fixture::new(Phase::Stage);
+    f.runtime = true;
+    f.paths = (0..10)
+        .map(|i| json!({"Kind":1,"Path":format!("/photo-{i}")}))
+        .collect();
+    let old = f.old.clone();
+    let mut reviews = vec![];
+    for name in ["/z1", "/z1", "/z2"] {
+        f.paths.truncate(10);
+        f.paths.push(json!({"Path":name,"Kind":1}));
+        let socket = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+        let listener = UnixListener::bind(&socket).unwrap();
+        reviews.push(tokio::select! {
+            ()=f.serve(listener)=>unreachable!(),
+            reply=files::check(Docker(&socket),&old)=>reply.unwrap(),
+        });
+        std::fs::remove_file(socket).unwrap();
+    }
+    assert_eq!(reviews[0], reviews[1]);
+    assert_eq!(reviews[0].runtime, reviews[2].runtime);
+    assert_ne!(reviews[0].fingerprint, reviews[2].fingerprint);
 }

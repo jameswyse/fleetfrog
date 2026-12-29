@@ -2,12 +2,13 @@ use std::time::Duration;
 
 use super::{
     BLOCKED, CHANGED, Definition, Docker, Journal, Phase, RESTORE, Result, Review, SOURCE, control,
-    docker, mounts, review, text, updates,
+    docker, files, mounts, review, text, updates,
 };
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use super::TOKEN;
+const FILES_CHANGED: &str = "Files changed in the container. Review the update again.";
 const STARTUP: &str = "The new service didn't start cleanly.";
 const IDLE: &str = "The previous service is still running.";
 
@@ -44,6 +45,20 @@ fn name(value: &Value) -> Result<&str> {
 }
 
 impl Docker<'_> {
+    async fn set_tag(&self, image: &str, repo: &str, reference: &str) -> Result<()> {
+        if !updates::valid_digest(image) {
+            return Err(BLOCKED);
+        }
+        let (_, tag) = reference.rsplit_once(':').ok_or(CHANGED)?;
+        let args = docker::query(&[("repo", repo), ("tag", tag)]);
+        self.post(&format!("/images/{image}/tag?{args}"), None)
+            .await?;
+        if review::tagged(*self, reference).await?.as_deref() != Some(image) {
+            return Err(BLOCKED);
+        }
+        Ok(())
+    }
+
     async fn policy(&self, id: &str, policy_value: &Value) -> Result<()> {
         let value = self.required(id).await?;
         if policy(&value) != policy_value {
@@ -155,13 +170,25 @@ impl Journal {
         {
             return Err(CHANGED);
         }
-        if super::files::check(docker, &old).await?.fingerprint != self.review.files.fingerprint {
-            return Err(CHANGED);
+        let before = files::changed_paths(docker, &old).await?;
+        if files::review_paths(docker, &old, &before)
+            .await?
+            .fingerprint
+            != self.review.files.fingerprint
+        {
+            return Err(FILES_CHANGED);
         }
         check_access()?;
         self.record(path, Phase::Swap)?;
         docker.policy(&self.review.id, &disabled()).await?;
         docker.stop(&self.review.id).await?;
+        if files::changed_paths(docker, &old)
+            .await?
+            .difference(&before)
+            .any(|path| !files::temporary(path))
+        {
+            return Err(FILES_CHANGED);
+        }
         docker.rename(&self.review.id, &self.backup()).await?;
         docker.rename(&next, &self.review.name).await?;
         self.alone(docker).await?;
@@ -273,17 +300,19 @@ impl Journal {
         let (repo, reference) = updates::service_tag(&self.review.tag)?;
         let tagged = review::tagged(docker, &reference).await?;
         if tagged.as_ref() != Some(&self.review.target) {
-            if tagged != self.tagged || !updates::valid_digest(&self.review.target) {
+            if tagged != self.tagged {
                 return Err(BLOCKED);
             }
-            let (_, tag) = reference.rsplit_once(':').ok_or(CHANGED)?;
-            let args = docker::query(&[("repo", &repo), ("tag", tag)]);
+            if !self.moving_tag && tagged.as_ref() == Some(&self.review.previous) {
+                self.moving_tag = true;
+                self.record(path, Phase::Commit)?;
+                if review::tagged(docker, &reference).await? != tagged {
+                    return Err(BLOCKED);
+                }
+            }
             docker
-                .post(&format!("/images/{}/tag?{args}", self.review.target), None)
+                .set_tag(&self.review.target, &repo, &reference)
                 .await?;
-            if review::tagged(docker, &reference).await?.as_ref() != Some(&self.review.target) {
-                return Err(BLOCKED);
-            }
         }
         self.alone(docker).await?;
         if !healthy(&self.new_container(docker).await?, started) {
@@ -291,6 +320,23 @@ impl Journal {
         }
         docker.remove_stopped(&self.review.id).await?;
         self.clear(path)
+    }
+
+    async fn restore_tag(&self, docker: Docker<'_>) -> Result<()> {
+        let Some(previous) = &self.tagged else {
+            return Ok(());
+        };
+        if !self.moving_tag || previous != &self.review.previous || !updates::valid_digest(previous)
+        {
+            return Ok(());
+        }
+        let (repo, reference) = updates::service_tag(&self.review.tag)?;
+        if review::tagged(docker, previous).await?.as_ref() == Some(previous)
+            && review::tagged(docker, &reference).await?.as_ref() == Some(&self.review.target)
+        {
+            docker.set_tag(previous, &repo, &reference).await?;
+        }
+        Ok(())
     }
 
     async fn restore(&mut self, path: &str, docker: Docker<'_>) -> Result<()> {
@@ -304,6 +350,9 @@ impl Journal {
         {
             self.record(path, Phase::Failed)?;
             return Err(CHANGED);
+        }
+        if self.phase == Phase::Restore {
+            self.restore_tag(docker).await?;
         }
         if let Some(new) = new {
             self.verify_new(&new)?;
@@ -464,8 +513,10 @@ impl Journal {
 
 pub(super) async fn update(path: &str, docker: Docker<'_>, review: Review) -> Result<()> {
     let service = review::Service::inspect(docker, &review.id).await?;
-    let (mut expected, definition) = service.plan(docker, &review.digest).await?;
-    expected.files.runtime = review.files.runtime.clone();
+    let (expected, definition) = service.plan(docker, &review.digest).await?;
+    if expected.files != review.files {
+        return Err(FILES_CHANGED);
+    }
     if expected != review {
         return Err(CHANGED);
     }
@@ -495,6 +546,7 @@ pub(super) async fn update(path: &str, docker: Docker<'_>, review: Review) -> Re
     saved.recover(path, docker).await?;
     match phase {
         Phase::Commit => Ok(()),
+        Phase::Swap if error == FILES_CHANGED => Err(FILES_CHANGED),
         Phase::Swap => Err("The update failed. The previous service is running again."),
         Phase::Stage if error == docker::FAILED => Err(IDLE),
         _ => Err(error),

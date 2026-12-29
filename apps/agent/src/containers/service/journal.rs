@@ -30,6 +30,8 @@ pub(super) struct Journal {
     pub next: Option<String>,
     pub restart: Value,
     pub tagged: Option<String>,
+    #[serde(default)]
+    pub moving_tag: bool,
 }
 
 fn sync(path: &str) -> Result<()> {
@@ -54,6 +56,7 @@ impl Journal {
             next: None,
             restart: definition.restart.clone(),
             tagged,
+            moving_tag: false,
         }
     }
 
