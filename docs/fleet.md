@@ -58,6 +58,8 @@ Each limit shows how much is left and when it resets. The mark on its bar shows 
 
 FleetFrog checks your limits when you open the menu. Click **Refresh** to check again, up to once a minute.
 
+You can also keep a provider's limit in the menu bar. Open **Settings…** and tick the provider under **Limits in menu bar**. It appears to the right of the frog and shows how much of its main weekly limit is left, or the lower one if you have two accounts. Hold Command and drag it to move it. Click it to see every limit and whether each will run out early. A line under the number means 10% or less is left, and dots mean the reading is old.
+
 Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
 
 To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Each Mac has its own switch. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.

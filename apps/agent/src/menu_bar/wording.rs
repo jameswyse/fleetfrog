@@ -9,6 +9,7 @@ const DAY: i64 = 24 * HOUR;
 const WEEK: u32 = 7 * 24 * 60;
 const NEAR_LIMIT: f64 = 90.0;
 const MOST_LETTERS: usize = 100;
+const NO_READING: &str = "No reading yet";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -33,21 +34,48 @@ pub struct LimitRow {
     pub reading: Option<Reading>,
     pub tone: Tone,
     pub muted: bool,
+    pub pace: String,
+    pub resets: String,
     pub tooltip: String,
     spoken: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FigureStyle {
+    Plain,
+    Near,
+    Reached,
+    Old,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Figure {
+    pub text: String,
+    pub style: FigureStyle,
+    pub tooltip: String,
+    pub spoken: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    Status { detail: String, unreachable: bool },
+    Status {
+        detail: String,
+        unreachable: bool,
+    },
     Machine(Machine),
     LimitHeadings,
     Limit(LimitRow),
+    Account {
+        tool: String,
+        name: String,
+        detail: String,
+    },
+    LimitDetail(LimitRow),
 }
 
 impl Row {
     pub fn starts_group(&self) -> bool {
-        !matches!(self, Row::Limit(_))
+        !matches!(self, Row::Limit(_) | Row::LimitDetail(_))
     }
 
     pub fn spoken(&self) -> String {
@@ -63,7 +91,8 @@ impl Row {
                 .collect::<Vec<_>>()
                 .join(". "),
             Row::LimitHeadings => "Plan limits".into(),
-            Row::Limit(limit) => limit.spoken.clone(),
+            Row::Limit(limit) | Row::LimitDetail(limit) => limit.spoken.clone(),
+            Row::Account { name, detail, .. } => format!("{name}. {detail}"),
         }
     }
 }
@@ -169,10 +198,122 @@ pub fn rows(snapshot: &Snapshot, now: Utc, describe_locally: impl Fn(Utc) -> Str
     rows
 }
 
-pub fn freshness(snapshot: &Snapshot, now: Utc) -> Option<Freshness> {
+pub fn limits_rows(
+    snapshot: &Snapshot,
+    tool: &str,
+    now: Utc,
+    describe_locally: impl Fn(Utc) -> String,
+) -> Vec<Row> {
+    let mut accounts = accounts_of(snapshot, tool).peekable();
+
+    if accounts.peek().is_none() {
+        return vec![Row::Account {
+            tool: tool.into(),
+            name: agent_name(tool).into(),
+            detail: NO_READING.into(),
+        }];
+    }
+
+    accounts
+        .flat_map(|account| {
+            let header = Row::Account {
+                tool: tool.into(),
+                name: account_name(account, &snapshot.limits),
+                detail: account.plan.clone().unwrap_or("Plan unknown".into()),
+            };
+            let main = main_window(&account.windows);
+            let limits = main.into_iter().chain(other_windows(account, main));
+            let limits: Vec<_> = limits
+                .map(|window| {
+                    let name = Some(limit_name(window));
+
+                    Row::LimitDetail(limit_row(
+                        account,
+                        snapshot,
+                        now,
+                        &describe_locally,
+                        name,
+                        Some(window),
+                    ))
+                })
+                .collect();
+
+            std::iter::once(header).chain(limits)
+        })
+        .collect()
+}
+
+pub fn figure(
+    snapshot: &Snapshot,
+    tool: &str,
+    now: Utc,
+    describe_locally: impl Fn(Utc) -> String,
+) -> Figure {
+    let left = |limit: &LimitRow| limit.reading.as_ref().and_then(|reading| reading.left);
+    let lowest = accounts_of(snapshot, tool)
+        .filter_map(|account| {
+            let window = main_window(&account.windows).or(first_longest(&account.windows))?;
+
+            Some(limit_row(
+                account,
+                snapshot,
+                now,
+                &describe_locally,
+                None,
+                Some(window),
+            ))
+        })
+        .min_by(|one, other| {
+            let order = |limit: &LimitRow| (left(limit).is_none(), limit.muted);
+
+            order(one).cmp(&order(other)).then(
+                left(one)
+                    .unwrap_or(0.0)
+                    .total_cmp(&left(other).unwrap_or(0.0)),
+            )
+        });
+    let Some(limit) = lowest else {
+        let text = format!("{}, {}", agent_name(tool), NO_READING.to_lowercase());
+
+        return Figure {
+            text: "–".into(),
+            style: FigureStyle::Plain,
+            tooltip: text.clone(),
+            spoken: text,
+        };
+    };
+
+    Figure {
+        style: match (left(&limit), limit.tone) {
+            (None, _) => FigureStyle::Plain,
+            _ if limit.muted => FigureStyle::Old,
+            (Some(0.0), _) => FigureStyle::Reached,
+            (_, Tone::Danger) => FigureStyle::Near,
+            _ => FigureStyle::Plain,
+        },
+        text: limit
+            .reading
+            .map_or("–".into(), |reading| reading.percentage),
+        tooltip: limit.tooltip,
+        spoken: limit.spoken,
+    }
+}
+
+fn accounts_of<'a>(
+    snapshot: &'a Snapshot,
+    tool: &'a str,
+) -> impl Iterator<Item = &'a MenuBarAccount> {
+    snapshot
+        .limits
+        .iter()
+        .filter(move |account| account.tool == tool)
+}
+
+pub fn freshness(snapshot: &Snapshot, tool: Option<&str>, now: Utc) -> Option<Freshness> {
     let (old, recent): (Vec<_>, Vec<_>) = snapshot
         .limits
         .iter()
+        .filter(|account| tool.is_none_or(|tool| account.tool == tool))
         .partition(|account| is_old(account, now));
     let oldest = |accounts: &[&MenuBarAccount]| {
         accounts
@@ -237,7 +378,7 @@ fn main_window(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
 fn limit_name(window: &MenuBarWindow) -> String {
     let length = window
         .minutes
-        .filter(|minutes| *minutes != WEEK)
+        .filter(|minutes| *minutes != WEEK || window.model.is_none())
         .map(describe_length);
 
     match (length, &window.model) {
@@ -248,12 +389,44 @@ fn limit_name(window: &MenuBarWindow) -> String {
     }
 }
 
+fn first_longest(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
+    windows.iter().rev().max_by_key(|window| window.minutes)
+}
+
+fn other_windows<'a>(
+    account: &'a MenuBarAccount,
+    main: Option<&'a MenuBarWindow>,
+) -> impl Iterator<Item = &'a MenuBarWindow> {
+    account
+        .windows
+        .iter()
+        .filter(move |window| !main.is_some_and(|main| std::ptr::eq(main, *window)))
+}
+
 fn account_rows(
     account: &MenuBarAccount,
     snapshot: &Snapshot,
     now: Utc,
     describe_locally: &impl Fn(Utc) -> String,
 ) -> Vec<LimitRow> {
+    let row = |name, window| limit_row(account, snapshot, now, describe_locally, name, window);
+    let main = main_window(&account.windows);
+
+    std::iter::once(row(None, main))
+        .chain(
+            other_windows(account, main).map(|window| row(Some(limit_name(window)), Some(window))),
+        )
+        .collect()
+}
+
+fn limit_row(
+    account: &MenuBarAccount,
+    snapshot: &Snapshot,
+    now: Utc,
+    describe_locally: &impl Fn(Utc) -> String,
+    own_name: Option<String>,
+    window: Option<&MenuBarWindow>,
+) -> LimitRow {
     let provider = account_name(account, &snapshot.limits);
     let plan = account
         .plan
@@ -262,77 +435,79 @@ fn account_rows(
     let old = is_old(account, now);
     let muted = old || snapshot.is_unreachable();
     let updated = old.then(|| format!("Updated {}", describe_ago(account.read_at, now)));
-
-    let row = |own_name: Option<String>, window: Option<&MenuBarWindow>| {
-        let resets_at = window.and_then(|window| window.resets_at);
-        let has_reset = resets_at.is_some_and(|at| at.millis() <= now.millis());
-        let current = window.filter(|_| !muted && !has_reset);
-        let shortfall = current.and_then(|window| describe_shortfall(window, now));
-        let reading = window.map(|window| read(window, has_reset, current, now));
-        let left = reading
-            .as_ref()
+    let resets_at = window.and_then(|window| window.resets_at);
+    let has_reset = resets_at.is_some_and(|at| at.millis() <= now.millis());
+    let current = window.filter(|_| !muted && !has_reset);
+    let shortfall = current.and_then(|window| describe_shortfall(window, now));
+    let reading = window.map(|window| read(window, has_reset, current, now));
+    let left = reading
+        .as_ref()
+        .filter(|_| !has_reset)
+        .map(|reading| format!("{} left", reading.percentage));
+    let title = join(
+        ", ",
+        [
+            Some(provider.clone()),
+            plan,
+            own_name
+                .clone()
+                .or_else(|| window.and_then(|window| window.model.clone())),
+        ],
+    );
+    let waiting = has_reset.then(|| "Waiting for a new reading".to_string());
+    let shortfall_note = shortfall.as_ref().map(|(text, _)| text.clone());
+    let pace = waiting
+        .clone()
+        .or(shortfall_note.clone())
+        .unwrap_or_else(|| describe_pace(old, muted, current).into());
+    let note = join(", ", [waiting, shortfall_note, updated]);
+    let note = Some(note).filter(|note| !note.is_empty());
+    let resets = |describe: &dyn Fn(Utc) -> String| {
+        resets_at
             .filter(|_| !has_reset)
-            .map(|reading| format!("{} left", reading.percentage));
-        let title = join(
-            ", ",
-            [
-                Some(provider.clone()),
-                plan.clone(),
-                own_name
-                    .clone()
-                    .or_else(|| window.and_then(|window| window.model.clone())),
-            ],
-        );
-        let note = join(
-            ", ",
-            [
-                has_reset.then(|| "Waiting for a new reading".into()),
-                shortfall.as_ref().map(|(text, _)| text.clone()),
-                updated.clone(),
-            ],
-        );
-        let note = Some(note).filter(|note| !note.is_empty());
-        let resets =
-            |describe: &dyn Fn(Utc) -> String| resets_at.filter(|_| !has_reset).map(describe);
-
-        LimitRow {
-            tool: account.tool.clone(),
-            is_provider: own_name.is_none(),
-            name: own_name.unwrap_or_else(|| provider.clone()),
-            tone: shortfall.as_ref().map_or(Tone::Plain, |(_, tone)| *tone),
-            muted: muted || has_reset,
-            tooltip: join(
-                "\n",
-                [
-                    Some(title.clone()),
-                    note.clone(),
-                    resets(&|at| format!("Resets {}", describe_locally(at))),
-                ],
-            ),
-            spoken: join(
-                ", ",
-                [
-                    Some(title),
-                    left,
-                    note,
-                    resets(&|at| {
-                        format!("Resets in {}", describe_span(at.millis() - now.millis()))
-                    }),
-                ],
-            ),
-            reading,
-        }
+            .map(|at| format!("Resets {}", describe(at)))
     };
+    let exactly = resets(&|at| describe_locally(at));
 
-    let main = main_window(&account.windows);
-    let others = account
-        .windows
-        .iter()
-        .filter(|window| !main.is_some_and(|main| std::ptr::eq(main, *window)));
+    LimitRow {
+        tool: account.tool.clone(),
+        is_provider: own_name.is_none(),
+        name: own_name.unwrap_or(provider),
+        tone: shortfall.map_or(Tone::Plain, |(_, tone)| tone),
+        muted: muted || has_reset,
+        pace,
+        resets: exactly.clone().unwrap_or_else(|| {
+            if has_reset {
+                "Reset due"
+            } else {
+                "No reset time"
+            }
+            .into()
+        }),
+        tooltip: join("\n", [Some(title.clone()), note.clone(), exactly]),
+        spoken: join(
+            ", ",
+            [
+                Some(title),
+                left,
+                note,
+                resets(&|at| format!("in {}", describe_span(at.millis() - now.millis()))),
+            ],
+        ),
+        reading,
+    }
+}
 
-    std::iter::once(row(None, main))
-        .chain(others.map(|window| row(Some(limit_name(window)), Some(window))))
-        .collect()
+fn describe_pace(old: bool, muted: bool, current: Option<&MenuBarWindow>) -> &'static str {
+    if old {
+        "Old reading"
+    } else if muted {
+        "Can't reach the hub"
+    } else if current.is_some_and(|window| window.pace.is_some()) {
+        "Lasts until it resets"
+    } else {
+        "Pace unknown"
+    }
 }
 
 fn join<const COUNT: usize>(separator: &str, parts: [Option<String>; COUNT]) -> String {
@@ -400,6 +575,10 @@ fn describe_span(millis: i64) -> String {
 }
 
 fn describe_length(minutes: u32) -> String {
+    if minutes == WEEK {
+        return "Week".into();
+    }
+
     let minutes = i64::from(minutes);
 
     if minutes % (24 * 60) == 0 {
@@ -495,6 +674,7 @@ mod tests {
             hub_name: "hub.example.test".into(),
             agent_process: 1,
             refreshing: false,
+            shown_limits: Vec::new(),
         }
     }
 
@@ -715,6 +895,148 @@ mod tests {
         assert_eq!(shown(vec![on("Max")]), [("Codex".into(), "Codex".into())]);
     }
 
+    fn figure_of(snapshot: &Snapshot, tool: &str) -> (String, FigureStyle) {
+        let figure = figure(snapshot, tool, now(), |_| "Tue 6 Jan at 10:20 am".into());
+
+        (figure.text, figure.style)
+    }
+
+    #[test]
+    fn the_menu_bar_shows_the_main_limit_of_the_account_with_least_left() {
+        let snapshot = connected(vec![
+            account(
+                "codex",
+                0,
+                vec![
+                    window(20.0, 6000),
+                    for_model("Spark", 5 * 60),
+                    MenuBarWindow {
+                        minutes: Some(5 * 60),
+                        ..window(95.0, 60)
+                    },
+                ],
+            ),
+            account("codex", 0, vec![window(40.0, 6000)]),
+            account("codex", 60, vec![window(80.0, 6000)]),
+            account(
+                "antigravity",
+                0,
+                vec![for_model("Gemini", WEEK), window_used("Other", 90.0)],
+            ),
+        ]);
+
+        assert_eq!(
+            figure_of(&snapshot, "codex"),
+            ("60%".into(), FigureStyle::Plain)
+        );
+        assert_eq!(
+            figure_of(&snapshot, "antigravity"),
+            ("70%".into(), FigureStyle::Plain)
+        );
+        assert_eq!(
+            figure_of(&snapshot, "grok-build"),
+            ("–".into(), FigureStyle::Plain)
+        );
+    }
+
+    fn window_used(model: &str, used_percent: f64) -> MenuBarWindow {
+        MenuBarWindow {
+            used_percent,
+            ..for_model(model, WEEK)
+        }
+    }
+
+    #[test]
+    fn the_menu_bar_marks_a_limit_that_is_low_used_up_or_out_of_date() {
+        for (used, age, resets_in, expected) in [
+            (0.0, 0, 6000, ("100%", FigureStyle::Plain)),
+            (90.0, 0, 6000, ("10%", FigureStyle::Near)),
+            (99.4, 0, 6000, ("<1%", FigureStyle::Near)),
+            (100.0, 0, 6000, ("0%", FigureStyle::Reached)),
+            (95.0, 60, 6000, ("5%", FigureStyle::Old)),
+            (95.0, 0, -1, ("–", FigureStyle::Plain)),
+        ] {
+            let limits = vec![account("codex", age, vec![window(used, resets_in)])];
+            let (text, style) = expected;
+
+            assert_eq!(figure_of(&connected(limits), "codex"), (text.into(), style));
+        }
+    }
+
+    #[test]
+    fn a_providers_menu_always_says_how_each_limit_is_going_and_when_it_resets() {
+        let details = |snapshot: &Snapshot| {
+            limits_rows(snapshot, "codex", now(), |_| "Tue 6 Jan at 10:20 am".into())
+                .into_iter()
+                .map(|row| match row {
+                    Row::Account { name, detail, .. } => format!("{name}: {detail}"),
+                    Row::LimitDetail(limit) => {
+                        format!("{} | {} | {}", limit.name, limit.pace, limit.resets)
+                    }
+                    _ => String::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let pace = |runs_out_at| MenuBarWindow {
+            pace: Some(MenuBarPace {
+                passed: 0.4,
+                runs_out_at,
+            }),
+            ..window(50.0, 6000)
+        };
+        let resets = "Resets Tue 6 Jan at 10:20 am";
+        let codex = MenuBarAccount {
+            plan: Some("Pro".into()),
+            ..account(
+                "codex",
+                0,
+                vec![
+                    for_model("Spark", WEEK),
+                    pace(Some(from_now(6000 - 7 * 60))),
+                    MenuBarWindow {
+                        minutes: Some(5 * 60),
+                        resets_at: None,
+                        ..window(10.0, 0)
+                    },
+                ],
+            )
+        };
+        let snapshot = connected(vec![
+            codex,
+            account("antigravity", 0, vec![window(1.0, 60)]),
+        ]);
+
+        assert_eq!(
+            details(&snapshot),
+            [
+                "Codex: Pro".to_string(),
+                format!("Week | Runs out 7 hours early | {resets}"),
+                format!("Spark | Pace unknown | {resets}"),
+                "5 hours | Pace unknown | No reset time".into(),
+            ]
+        );
+        assert_eq!(
+            details(&connected(vec![account(
+                "codex",
+                0,
+                vec![pace(None), window(50.0, -1)]
+            )])),
+            [
+                "Codex: Plan unknown".to_string(),
+                "Week | Waiting for a new reading | Reset due".into(),
+                format!("Week | Lasts until it resets | {resets}"),
+            ]
+        );
+        assert_eq!(
+            details(&connected(vec![account("codex", 60, vec![pace(None)])])),
+            [
+                "Codex: Plan unknown".to_string(),
+                format!("Week | Old reading | {resets}"),
+            ]
+        );
+        assert_eq!(details(&connected(Vec::new())), ["Codex: No reading yet"]);
+    }
+
     #[test]
     fn an_old_reading_makes_no_prediction() {
         let muted = |tool, age| {
@@ -738,7 +1060,7 @@ mod tests {
                 .map(|(tool, age)| account(tool, *age, vec![window(30.0, 6000)]))
                 .collect();
 
-            freshness(&connected(accounts), now()).map(|freshness| freshness.updated)
+            freshness(&connected(accounts), None, now()).map(|freshness| freshness.updated)
         };
 
         for (ages, expected) in [
@@ -773,7 +1095,7 @@ mod tests {
                 ..connected(vec![account("codex", 0, vec![window(30.0, 1440)])])
             };
 
-            freshness(&snapshot, now()).unwrap().can_refresh
+            freshness(&snapshot, None, now()).unwrap().can_refresh
         };
 
         assert!(can_refresh(HubState::Connected));

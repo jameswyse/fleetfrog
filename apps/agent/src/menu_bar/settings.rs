@@ -28,11 +28,21 @@ pub struct Settings {
     pub notifications: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notified_alerts: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub shown_limits: BTreeSet<String>,
 }
 
 impl Settings {
     pub fn runs(&self) -> bool {
         self.visible || self.notifications
+    }
+
+    pub fn show_limit(&mut self, tool: String, shown: bool) {
+        if shown {
+            self.shown_limits.insert(tool);
+        } else {
+            self.shown_limits.remove(&tool);
+        }
     }
 
     pub fn turn_notifications(&mut self, on: bool) {
@@ -71,6 +81,7 @@ impl Default for Settings {
             seen_alerts: Vec::new(),
             notifications: false,
             notified_alerts: None,
+            shown_limits: BTreeSet::new(),
         }
     }
 }
@@ -110,7 +121,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_from_before_notifications_keep_their_choices_and_start_with_them_off() {
+    fn settings_from_the_first_menu_bar_keep_their_choices_and_start_with_the_rest_off() {
         let settings: Settings = serde_json::from_str(
             r#"{"visible":false,"icon":"mono","dashboard":{"hub":"hub.example.test","address":"https://frogs.example.test"},"seen_alerts":["cedar"]}"#,
         )
@@ -120,6 +131,7 @@ mod tests {
         assert_eq!(settings.icon, IconStyle::Mono);
         assert_eq!(settings.seen_alerts, ["cedar"]);
         assert!(!settings.notifications);
+        assert!(settings.shown_limits.is_empty());
     }
 
     #[test]

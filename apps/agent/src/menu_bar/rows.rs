@@ -5,13 +5,15 @@ use objc2::runtime::NSObjectProtocol;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityStaticTextRole, NSAppearanceCustomization,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSColor,
-    NSCompositingOperation, NSFont, NSFontWeight, NSFontWeightRegular, NSFontWeightSemibold,
-    NSRectFillUsingOperation, NSView,
+    NSAutoresizingMaskOptions, NSColor, NSCompositingOperation, NSFont, NSFontWeight,
+    NSFontWeightRegular, NSFontWeightSemibold, NSMenu, NSMenuItem, NSRectFillUsingOperation,
+    NSView,
 };
-use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSString};
 
-use super::drawing::{Mood, Text, brand, draw_bar, draw_colour_frog, draw_tool_mark, hex, rect};
+use super::drawing::{
+    Mood, Text, brand, draw_bar, draw_colour_frog, draw_tool_mark, hex, is_dark, rect,
+};
 use super::messages::Machine;
 use super::wording::{LimitRow, Reading, Row, Tone, describe_share, readings};
 
@@ -51,6 +53,7 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _: NSRect) {
             let width = self.bounds().size.width;
+            let dark = is_dark(&self.effectiveAppearance());
 
             let Shown { row, name_width } = &*self.ivars().borrow();
 
@@ -59,8 +62,10 @@ define_class!(
                 Row::Machine(machine) => draw_machine(machine, width),
                 Row::LimitHeadings => draw_limit_headings(&Columns::new(*name_width, width)),
                 Row::Limit(limit) => {
-                    draw_limit(limit, &Columns::new(*name_width, width), self.is_dark());
+                    draw_limit(limit, &Columns::new(*name_width, width), dark);
                 }
+                Row::Account { tool, name, detail } => draw_account(tool, name, detail, width, dark),
+                Row::LimitDetail(limit) => draw_limit_detail(limit, width, dark),
             }
         }
     }
@@ -98,14 +103,45 @@ impl RowView {
             self.setToolTip(Some(&NSString::from_str(&limit.tooltip)));
         }
     }
+}
 
-    fn is_dark(&self) -> bool {
-        let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+pub fn show_in_place(views: &[Retained<RowView>], rows: &[Row], name_width: f64) -> bool {
+    let same_shape = views.len() == rows.len()
+        && views
+            .iter()
+            .zip(rows)
+            .all(|(view, row)| view.frame().size.height == height(row));
 
-        self.effectiveAppearance()
-            .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[light, dark]))
-            .is_some_and(|name| &*name == dark)
+    if same_shape {
+        for (view, row) in views.iter().zip(rows) {
+            view.show(row.clone(), name_width);
+        }
     }
+
+    same_shape
+}
+
+pub fn add_to_menu(
+    mtm: MainThreadMarker,
+    menu: &NSMenu,
+    rows: Vec<Row>,
+    name_width: f64,
+) -> Vec<Retained<RowView>> {
+    rows.into_iter()
+        .map(|row| {
+            let starts_group = row.starts_group();
+            let view = RowView::new(mtm, row, name_width);
+            let item = NSMenuItem::new(mtm);
+
+            if menu.numberOfItems() > 0 && starts_group {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
+
+            item.setView(Some(&view));
+            menu.addItem(&item);
+            view
+        })
+        .collect()
 }
 
 pub fn height(row: &Row) -> f64 {
@@ -114,6 +150,8 @@ pub fn height(row: &Row) -> f64 {
         Row::Machine(_) => 54.0,
         Row::LimitHeadings => 20.0,
         Row::Limit(_) => LINE,
+        Row::Account { .. } => 40.0,
+        Row::LimitDetail(_) => 56.0,
     }
 }
 
@@ -167,7 +205,7 @@ pub fn regular(size: f64) -> Retained<NSFont> {
     font(size, unsafe { NSFontWeightRegular })
 }
 
-fn semibold(size: f64) -> Retained<NSFont> {
+pub fn semibold(size: f64) -> Retained<NSFont> {
     font(size, unsafe { NSFontWeightSemibold })
 }
 
@@ -230,40 +268,106 @@ fn draw_limit_headings(columns: &Columns) {
     Text::new("Resets in", &regular(11.0), &quiet).draw_right(columns.reset_end, 4.0);
 }
 
-fn draw_limit(limit: &LimitRow, columns: &Columns, dark: bool) {
+fn draw_account(tool: &str, name: &str, detail: &str, width: f64, dark: bool) {
+    let x = INSET + 40.0;
+    let widest = width - INSET - x;
+
+    draw_tool_mark(
+        tool,
+        NSPoint::new(INSET + 2.0, 8.0),
+        24.0,
+        &brand(tool, dark),
+    );
+    Text::new(name, &semibold(13.0), &NSColor::labelColor()).draw_left(x, 4.0, widest);
+    Text::new(detail, &regular(11.0), &NSColor::secondaryLabelColor()).draw_left(x, 21.0, widest);
+}
+
+fn draw_limit_detail(limit: &LimitRow, width: f64, dark: bool) {
     let quiet = NSColor::secondaryLabelColor();
-    let brand = brand(&limit.tool, dark);
-    let (ink, fill) = if limit.muted {
-        (quiet.clone(), NSColor::tertiaryLabelColor())
-    } else {
-        (NSColor::labelColor(), brand.clone())
-    };
-
-    if limit.is_provider {
-        draw_tool_mark(&limit.tool, NSPoint::new(INSET, 5.5), 15.0, &brand);
-    }
-
-    Text::new(&limit.name, &name_font(limit), &ink).draw_left(NAME, 5.0, columns.name_width);
+    let Inks { name, fill, figure } = inks(limit, dark);
+    let end = width - INSET;
+    let resets = Text::new(&limit.resets, &regular(11.0), &quiet);
+    let resets_start = end - resets.width().ceil();
 
     if let Some(reading) = &limit.reading {
-        let left = match (limit.tone, dark) {
-            (Tone::Plain, _) => ink,
+        let percentage = if reading.left.is_some() {
+            format!("{} left", reading.percentage)
+        } else {
+            reading.percentage.clone()
+        };
+        let start = Text::new(&percentage, &semibold(13.0), &figure).draw_right(end, 4.0);
+
+        Text::new(&limit.name, &semibold(13.0), &name).draw_left(INSET, 4.0, start - GAP - INSET);
+        draw_reading(reading, INSET, end - INSET, 26.0, &fill);
+    }
+
+    Text::new(&limit.pace, &regular(11.0), &quiet).draw_left(
+        INSET,
+        37.0,
+        resets_start - GAP - INSET,
+    );
+    resets.draw_right(end, 37.0);
+}
+
+struct Inks {
+    name: Retained<NSColor>,
+    fill: Retained<NSColor>,
+    figure: Retained<NSColor>,
+}
+
+fn inks(limit: &LimitRow, dark: bool) -> Inks {
+    let (name, fill) = if limit.muted {
+        (
+            NSColor::secondaryLabelColor(),
+            NSColor::tertiaryLabelColor(),
+        )
+    } else {
+        (NSColor::labelColor(), brand(&limit.tool, dark))
+    };
+
+    Inks {
+        figure: match (limit.tone, dark) {
+            (Tone::Plain, _) => name.clone(),
             (Tone::Ahead, false) => hex(0x9a5b06),
             (Tone::Ahead, true) => hex(0xe8b04f),
             (Tone::Danger, false) => hex(0xb3261e),
             (Tone::Danger, true) => hex(0xf0857c),
-        };
+        },
+        name,
+        fill,
+    }
+}
 
-        draw_reading(reading, columns, &fill);
-        Text::new(&reading.percentage, &semibold(13.0), &left).draw_right(columns.left_end, 5.0);
+fn draw_limit(limit: &LimitRow, columns: &Columns, dark: bool) {
+    let Inks { name, fill, figure } = inks(limit, dark);
+
+    if limit.is_provider {
+        draw_tool_mark(
+            &limit.tool,
+            NSPoint::new(INSET, 5.5),
+            15.0,
+            &brand(&limit.tool, dark),
+        );
+    }
+
+    Text::new(&limit.name, &name_font(limit), &name).draw_left(NAME, 5.0, columns.name_width);
+
+    if let Some(reading) = &limit.reading {
+        let quiet = NSColor::secondaryLabelColor();
+
+        draw_reading(
+            reading,
+            columns.bar,
+            columns.bar_width,
+            (LINE - BAR) / 2.0,
+            &fill,
+        );
+        Text::new(&reading.percentage, &semibold(13.0), &figure).draw_right(columns.left_end, 5.0);
         Text::new(&reading.reset, &regular(11.0), &quiet).draw_right(columns.reset_end, 6.5);
     }
 }
 
-fn draw_reading(reading: &Reading, columns: &Columns, fill: &NSColor) {
-    let Columns { bar, bar_width, .. } = *columns;
-    let top = (LINE - BAR) / 2.0;
-
+fn draw_reading(reading: &Reading, bar: f64, bar_width: f64, top: f64, fill: &NSColor) {
     draw_bar(
         rect(bar, top, bar_width, BAR),
         &NSColor::quaternaryLabelColor(),

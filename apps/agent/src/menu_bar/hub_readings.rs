@@ -5,12 +5,14 @@ use serde::Deserialize;
 use url::{Host, Url};
 
 use super::MenuBar;
+use super::state::State;
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::protocol::{AgentRequest, MenuBarReading};
 
 const WHILE_OPEN: Duration = Duration::from_secs(3);
 const WHILE_NOTIFYING: Duration = Duration::from_secs(60);
+const WHILE_SHOWING_LIMITS: Duration = Duration::from_secs(2 * 60);
 const WHILE_CLOSED: Duration = Duration::from_secs(10 * 60);
 
 impl MenuBar {
@@ -50,17 +52,7 @@ impl MenuBar {
                 Err(_) => {}
             }
 
-            let interval = {
-                let state = state.borrow();
-
-                if state.menu_open {
-                    WHILE_OPEN
-                } else if state.settings.notifications {
-                    WHILE_NOTIFYING
-                } else {
-                    WHILE_CLOSED
-                }
-            };
+            let interval = until_next_reading(&state.borrow());
             let needs_reading =
                 state.wait_for(|state| !state.settings.runs() || state.wants_refresh);
 
@@ -87,6 +79,18 @@ impl MenuBar {
     }
 }
 
+fn until_next_reading(state: &State) -> Duration {
+    if state.open_menu.is_some() {
+        WHILE_OPEN
+    } else if state.settings.notifications {
+        WHILE_NOTIFYING
+    } else if state.shows_limits() {
+        WHILE_SHOWING_LIMITS
+    } else {
+        WHILE_CLOSED
+    }
+}
+
 fn is_loopback(address: &Url) -> bool {
     match address.host() {
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
@@ -108,6 +112,22 @@ fn opens_from_here(address: &str, hub_address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu_bar::state::Menu;
+
+    #[test]
+    fn limits_in_the_menu_bar_are_read_more_often_until_it_is_hidden() {
+        let mut state = State::default();
+
+        assert_eq!(until_next_reading(&state), WHILE_CLOSED);
+        state.settings.show_limit("codex".into(), true);
+        assert_eq!(until_next_reading(&state), WHILE_SHOWING_LIMITS);
+        state.settings.visible = false;
+        assert_eq!(until_next_reading(&state), WHILE_CLOSED);
+        state.settings.notifications = true;
+        assert_eq!(until_next_reading(&state), WHILE_NOTIFYING);
+        state.open_menu = Some(Menu::Limits);
+        assert_eq!(until_next_reading(&state), WHILE_OPEN);
+    }
 
     #[test]
     fn a_dashboard_address_must_open_from_this_mac() {

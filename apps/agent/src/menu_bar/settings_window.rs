@@ -4,24 +4,33 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightRegular,
-    NSFontWeightSemibold, NSImageView, NSLineBreakMode, NSSegmentedControl, NSSwitch, NSTextField,
-    NSTitlePosition, NSView, NSWindow, NSWindowStyleMask,
+    NSAccessibility, NSAppearance, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
+    NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightRegular,
+    NSFontWeightSemibold, NSImage, NSImageView, NSLineBreakMode, NSSegmentedControl, NSSwitch,
+    NSTextField, NSTitlePosition, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSSize, NSString, ns_string};
 
-use super::drawing::{Mood, colour_icon, draw_colour_frog, image, mono_icon, rect};
-use super::messages::Snapshot;
+use super::drawing::{
+    Mood, brand, colour_icon, draw_colour_frog, draw_tool_mark, image, is_dark, mono_icon, rect,
+};
+use super::messages::{LIMIT_TOOLS, Snapshot};
 use super::settings::IconStyle;
+use crate::client::views::agent_name;
 use crate::machine::agent_build;
 use crate::process_memory::footprint;
 
 const WIDTH: f64 = 440.0;
-const HEIGHT: f64 = 400.0;
+const HEIGHT_WITHOUT_LIMITS: f64 = 400.0;
+const LIMITS_TOP: f64 = 252.0;
+const LIMITS_HEADING: f64 = 38.0;
+const LIMITS_LINE: f64 = 28.0;
+const BETWEEN_GROUPS: f64 = 16.0;
 const EDGE: f64 = 20.0;
 const PAD: f64 = 14.0;
 const GAP: f64 = 8.0;
+const MARK: NSSize = NSSize::new(16.0, 16.0);
+const SPACE_FOR_MARK: &str = "      ";
 const FROG: NSSize = NSSize::new(64.0, 49.0);
 
 pub struct SettingsWindow {
@@ -33,6 +42,7 @@ pub struct SettingsWindow {
     hub: Retained<NSTextField>,
     agent_memory: Retained<NSTextField>,
     menu_bar_memory: Retained<NSTextField>,
+    limits: Vec<(&'static str, Retained<NSButton>)>,
     agent_process: Cell<Option<u32>>,
 }
 
@@ -42,10 +52,12 @@ pub struct Actions {
     pub icon: Sel,
     pub notifications: Sel,
     pub allow_notifications: Sel,
+    pub limit: Sel,
 }
 
 struct Sheet {
     root: Retained<NSView>,
+    height: f64,
     mtm: MainThreadMarker,
 }
 
@@ -75,7 +87,7 @@ impl Sheet {
     fn left(&self, view: &NSView, x: f64, top: f64) {
         let height = view.frame().size.height;
 
-        view.setFrameOrigin(NSPoint::new(x, HEIGHT - top - height));
+        view.setFrameOrigin(NSPoint::new(x, self.height - top - height));
         self.root.addSubview(view);
     }
 
@@ -90,7 +102,7 @@ impl Sheet {
     }
 
     fn group(&self, top: f64, height: f64, lines: &[f64]) {
-        let area = rect(EDGE, HEIGHT - top - height, WIDTH - 2.0 * EDGE, height);
+        let area = rect(EDGE, self.height - top - height, WIDTH - 2.0 * EDGE, height);
         let group = NSBox::initWithFrame(NSBox::alloc(self.mtm), area);
 
         group.setBoxType(NSBoxType::Custom);
@@ -103,7 +115,7 @@ impl Sheet {
         for line in lines {
             let area = rect(
                 EDGE + PAD,
-                HEIGHT - top - line,
+                self.height - top - line,
                 WIDTH - 2.0 * (EDGE + PAD),
                 1.0,
             );
@@ -133,14 +145,93 @@ impl Sheet {
         self.right(&value, middle);
         value
     }
+
+    fn limits(
+        &self,
+        tools: &[&'static str],
+        actions: &Actions,
+    ) -> Vec<(&'static str, Retained<NSButton>)> {
+        if tools.is_empty() {
+            return Vec::new();
+        }
+
+        self.group(LIMITS_TOP, limits_height(tools.len()) - BETWEEN_GROUPS, &[]);
+        self.left(
+            &self.label("Limits in menu bar", 13.0, true, false),
+            EDGE + PAD,
+            LIMITS_TOP + 13.0,
+        );
+
+        tools
+            .iter()
+            .enumerate()
+            .map(|(index, tool)| {
+                let x = EDGE + PAD + (index % 2) as f64 * (WIDTH / 2.0 - EDGE - PAD);
+                let middle = LIMITS_TOP + LIMITS_HEADING + LIMITS_LINE * ((index / 2) as f64 + 0.5);
+
+                (*tool, self.limit(tool, x, middle, actions))
+            })
+            .collect()
+    }
+
+    fn limit(
+        &self,
+        tool: &'static str,
+        x: f64,
+        middle: f64,
+        actions: &Actions,
+    ) -> Retained<NSButton> {
+        let name = NSString::from_str(agent_name(tool));
+        let mark = NSImageView::imageViewWithImage(&mark(tool), self.mtm);
+        let checkbox = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(&format!("{SPACE_FOR_MARK}{name}")),
+                Some(&actions.target),
+                Some(actions.limit),
+                self.mtm,
+            )
+        };
+
+        checkbox.sizeToFit();
+        checkbox.setAccessibilityLabel(Some(&name));
+        checkbox.setTag(
+            LIMIT_TOOLS
+                .iter()
+                .position(|known| *known == tool)
+                .map_or(-1, |index| index as isize),
+        );
+        mark.setFrameSize(MARK);
+        mark.setAccessibilityElement(false);
+        self.left(&checkbox, x, middle - checkbox.frame().size.height / 2.0);
+        self.left(&mark, x + 24.0, middle - MARK.height / 2.0);
+        checkbox
+    }
+}
+
+fn limits_height(count: usize) -> f64 {
+    if count == 0 {
+        0.0
+    } else {
+        LIMITS_HEADING + LIMITS_LINE * count.div_ceil(2) as f64 + PAD / 2.0 + BETWEEN_GROUPS
+    }
+}
+
+fn mark(tool: &'static str) -> Retained<NSImage> {
+    image(MARK, move |_| {
+        let dark = is_dark(&NSAppearance::currentDrawingAppearance());
+
+        draw_tool_mark(tool, NSPoint::ZERO, MARK.width, &brand(tool, dark));
+    })
 }
 
 impl SettingsWindow {
-    pub fn new(mtm: MainThreadMarker, actions: &Actions) -> Self {
+    pub fn new(mtm: MainThreadMarker, actions: &Actions, limits: &[&'static str]) -> Self {
+        let limits_height = limits_height(limits.len());
+        let height = HEIGHT_WITHOUT_LIMITS + limits_height;
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                rect(0.0, 0.0, WIDTH, HEIGHT),
+                rect(0.0, 0.0, WIDTH, height),
                 NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
                 NSBackingStoreType::Buffered,
                 false,
@@ -148,6 +239,7 @@ impl SettingsWindow {
         };
         let sheet = Sheet {
             root: NSView::new(mtm),
+            height,
             mtm,
         };
 
@@ -240,11 +332,14 @@ impl SettingsWindow {
             icon.setAction(Some(actions.icon));
         }
 
-        sheet.group(252.0, 126.0, &[42.0, 84.0]);
+        let limits = sheet.limits(limits, actions);
+        let top = LIMITS_TOP + limits_height;
 
-        let hub = sheet.value("Hub", 273.0);
-        let agent_memory = sheet.value("Agent memory", 315.0);
-        let menu_bar_memory = sheet.value("Menu bar memory", 357.0);
+        sheet.group(top, 126.0, &[42.0, 84.0]);
+
+        let hub = sheet.value("Hub", top + 21.0);
+        let agent_memory = sheet.value("Agent memory", top + 63.0);
+        let menu_bar_memory = sheet.value("Menu bar memory", top + 105.0);
 
         window.center();
 
@@ -257,6 +352,7 @@ impl SettingsWindow {
             hub,
             agent_memory,
             menu_bar_memory,
+            limits,
             agent_process: Cell::new(None),
         }
     }
@@ -306,6 +402,17 @@ impl SettingsWindow {
         } else {
             NSControlStateValueOff
         });
+
+        for (tool, checkbox) in &self.limits {
+            let shown = snapshot.shown_limits.iter().any(|shown| shown == tool);
+
+            checkbox.setState(if shown {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+        }
+
         self.icon
             .setSelectedSegment(isize::from(snapshot.icon == IconStyle::Mono));
         self.hub

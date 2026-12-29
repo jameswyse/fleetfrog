@@ -11,8 +11,8 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSColor, NSFont, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSWindowDelegate, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSButton, NSColor, NSControlStateValueOn, NSFont,
+    NSMenu, NSMenuDelegate, NSMenuItem, NSWindowDelegate, NSWorkspace,
     NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
 use objc2_foundation::{
@@ -25,13 +25,14 @@ use objc2_user_notifications::{
 
 use super::application;
 use super::drawing::{Mood, Text, alert_mark};
+use super::frog_item::Icon;
 use super::limits_footer::LimitsFooter;
 use super::local_time::describe_locally;
-use super::messages::{Alert, Event, HubState, Snapshot};
+use super::menu_bar_items::{MenuBarItems, MenuBarMenus};
+use super::messages::{Alert, Event, HubState, LIMIT_TOOLS, Snapshot};
 use super::notifications::{self, MOST_SHOWN_SEPARATELY, Notifications};
 use super::rows::{self, RowView};
 use super::settings_window::{Actions, SettingsWindow};
-use super::status_item::{Icon, StatusItem};
 use super::wording::{self, Row};
 use crate::time::Utc;
 
@@ -73,9 +74,9 @@ struct State {
     limits_footer: OnceCell<LimitsFooter>,
     opens_dashboard: Cell<bool>,
     alerts: RefCell<Vec<Alert>>,
-    menu_open: Cell<bool>,
+    open_menu: RefCell<Option<Retained<NSMenu>>>,
     snapshot: RefCell<Option<Snapshot>>,
-    item: RefCell<Option<StatusItem>>,
+    items: RefCell<Option<MenuBarItems>>,
     settings: RefCell<Option<OpenSettings>>,
     notifications: Notifications,
 }
@@ -94,19 +95,23 @@ define_class!(
 
     unsafe impl NSMenuDelegate for Controller {
         #[unsafe(method(menuNeedsUpdate:))]
-        fn menu_needs_update(&self, _: &NSMenu) {
-            self.refresh_menu();
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            self.refresh_menu(menu);
         }
 
         #[unsafe(method(menuWillOpen:))]
-        fn menu_will_open(&self, _: &NSMenu) {
-            self.ivars().menu_open.set(true);
-            send(Event::Opened);
+        fn menu_will_open(&self, menu: &NSMenu) {
+            self.ivars().open_menu.replace(Some(menu.retain()));
+            send(if self.is_frogs(menu) {
+                Event::Opened
+            } else {
+                Event::OpenedLimits
+            });
         }
 
         #[unsafe(method(menuDidClose:))]
         fn menu_did_close(&self, _: &NSMenu) {
-            self.ivars().menu_open.set(false);
+            self.ivars().open_menu.take();
             send(Event::Closed);
         }
     }
@@ -191,11 +196,14 @@ define_class!(
         fn open_settings(&self, _: Option<&AnyObject>) {
             let mtm = self.mtm();
             let mut settings = self.ivars().settings.borrow_mut();
-            let open = settings.get_or_insert_with(|| self.create_settings());
+            let snapshot = self.ivars().snapshot.borrow();
+            let Some(snapshot) = &*snapshot else {
+                return;
+            };
+            let open = settings
+                .get_or_insert_with(|| self.create_settings(&snapshot.choices_of_limits()));
 
-            if let Some(snapshot) = &*self.ivars().snapshot.borrow() {
-                open.window.show(snapshot);
-            }
+            open.window.show(snapshot);
 
             show_blocked();
 
@@ -223,6 +231,18 @@ define_class!(
             }
         }
 
+        #[unsafe(method(chooseLimit:))]
+        fn choose_limit(&self, checkbox: &NSButton) {
+            let chosen = usize::try_from(checkbox.tag()).ok();
+
+            if let Some(tool) = chosen.and_then(|chosen| LIMIT_TOOLS.get(chosen)) {
+                send(Event::ChoseLimit {
+                    tool: (*tool).into(),
+                    shown: checkbox.state() == NSControlStateValueOn,
+                });
+            }
+        }
+
         #[unsafe(method(allowNotifications:))]
         fn allow_notifications(&self, _: Option<&AnyObject>) {
             open_page(&format!(
@@ -233,7 +253,7 @@ define_class!(
 
         #[unsafe(method(displayOptionsChanged:))]
         fn display_options_changed(&self, _: &NSNotification) {
-            self.refresh_item();
+            self.refresh_items();
         }
 
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
@@ -244,14 +264,22 @@ define_class!(
             _: Option<&NSDictionary>,
             _: *mut std::ffi::c_void,
         ) {
-            let removed = self
-                .ivars()
-                .item
-                .try_borrow()
-                .is_ok_and(|item| item.as_ref().is_some_and(|item| !item.is_visible()));
+            let Ok(items) = self.ivars().items.try_borrow() else {
+                return;
+            };
+            let Some(items) = &*items else {
+                return;
+            };
 
-            if removed {
+            if !items.frog.is_visible() {
                 send(Event::ChoseVisible(false));
+            }
+
+            for item in items.limits.iter().filter(|item| !item.is_visible()) {
+                send(Event::ChoseLimit {
+                    tool: item.tool.clone(),
+                    shown: false,
+                });
             }
         }
     }
@@ -266,9 +294,9 @@ impl Controller {
             limits_footer: OnceCell::new(),
             opens_dashboard: Cell::new(false),
             alerts: RefCell::default(),
-            menu_open: Cell::new(false),
+            open_menu: RefCell::default(),
             snapshot: RefCell::default(),
-            item: RefCell::default(),
+            items: RefCell::default(),
             settings: RefCell::default(),
             notifications: Notifications::default(),
         });
@@ -306,25 +334,58 @@ impl Controller {
         state.snapshot.replace(Some(snapshot));
 
         if !visible {
-            let removed = state.item.take();
+            let removed = state.items.take();
 
             drop(removed);
             self.leave_when_unused();
             return;
         }
 
-        if state.item.borrow().is_none() {
-            let observer = self.retain().into_super();
-            let item = StatusItem::new(&state.menu, observer);
+        self.arrange_items();
+        self.refresh_items();
 
-            state.item.replace(Some(item));
+        let open = state.open_menu.borrow().clone();
+
+        if let Some(menu) = open {
+            self.refresh_menu(&menu);
+        }
+    }
+
+    fn is_frogs(&self, menu: &NSMenu) -> bool {
+        std::ptr::eq(&*self.ivars().menu, menu)
+    }
+
+    fn arrange_items(&self) {
+        let state = self.ivars();
+        let snapshot = state.snapshot.borrow();
+        let Some(Snapshot { shown_limits, .. }) = &*snapshot else {
+            return;
+        };
+
+        if let Some(items) = &mut *state.items.borrow_mut() {
+            items.remove_all_except(shown_limits);
+
+            if items.has_all(shown_limits) {
+                return;
+            }
         }
 
-        self.refresh_item();
+        let before = state.items.take();
 
-        if state.menu_open.get() {
-            self.refresh_menu();
-        }
+        drop(before);
+
+        let items = MenuBarItems::new(
+            self.mtm(),
+            shown_limits,
+            MenuBarMenus {
+                frog: &state.menu,
+                delegate: ProtocolObject::from_ref(self),
+                target: self.retain().into_super(),
+                refresh: sel!(refreshLimits:),
+            },
+        );
+
+        state.items.replace(Some(items));
     }
 
     fn leave_when_unused(&self) {
@@ -336,15 +397,15 @@ impl Controller {
             .as_ref()
             .is_some_and(|snapshot| snapshot.notifications);
 
-        if state.item.borrow().is_none() && state.settings.borrow().is_none() && !notifies {
+        if state.items.borrow().is_none() && state.settings.borrow().is_none() && !notifies {
             std::process::exit(0);
         }
     }
 
-    fn refresh_item(&self) {
+    fn refresh_items(&self) {
         let state = self.ivars();
 
-        if let (Some(item), Some(snapshot)) = (&*state.item.borrow(), &*state.snapshot.borrow()) {
+        if let (Some(items), Some(snapshot)) = (&*state.items.borrow(), &*state.snapshot.borrow()) {
             let icon = Icon {
                 style: snapshot.icon,
                 mood: match snapshot.hub {
@@ -355,40 +416,47 @@ impl Controller {
                 busy: snapshot.activity.is_some(),
             };
 
-            item.show(self.mtm(), &icon, &wording::icon(snapshot, Utc::now()));
+            items
+                .frog
+                .show(self.mtm(), &icon, &wording::icon(snapshot, Utc::now()));
+
+            for item in &items.limits {
+                item.show(self.mtm(), snapshot);
+            }
         }
     }
 
-    fn refresh_menu(&self) {
+    fn refresh_menu(&self, menu: &NSMenu) {
         let state = self.ivars();
         let snapshot = state.snapshot.borrow();
         let Some(snapshot) = &*snapshot else {
             return;
         };
+
+        if self.is_frogs(menu) {
+            self.refresh_frogs_menu(snapshot);
+        } else if let Some(items) = &*state.items.borrow()
+            && let Some(item) = items.limits.iter().find(|item| item.opens(menu))
+        {
+            item.show_menu(self.mtm(), snapshot);
+        }
+    }
+
+    fn refresh_frogs_menu(&self, snapshot: &Snapshot) {
+        let state = self.ivars();
         let now = Utc::now();
         let rows = wording::rows(snapshot, now, describe_locally);
         let name_width = rows::name_width(&rows);
         let opens_dashboard = snapshot.dashboard.is_some();
         let alerts = snapshot.alerts.as_deref().unwrap_or_default();
-        let same_shape = state.opens_dashboard.get() == opens_dashboard
-            && *state.alerts.borrow() == alerts
-            && state.rows.borrow().len() == rows.len()
-            && state
-                .rows
-                .borrow()
-                .iter()
-                .zip(&rows)
-                .all(|(view, row)| view.frame().size.height == rows::height(row));
+        let same_items =
+            state.opens_dashboard.get() == opens_dashboard && *state.alerts.borrow() == alerts;
 
-        if let Some(freshness) = wording::freshness(snapshot, now) {
+        if let Some(freshness) = wording::freshness(snapshot, None, now) {
             self.limits_footer().show(&freshness);
         }
 
-        if same_shape {
-            for (view, row) in state.rows.borrow().iter().zip(rows) {
-                view.show(row, name_width);
-            }
-        } else {
+        if !same_items || !rows::show_in_place(&state.rows.borrow(), &rows, name_width) {
             self.fill_menu(rows, name_width, alerts, opens_dashboard);
         }
     }
@@ -403,24 +471,11 @@ impl Controller {
         let state = self.ivars();
         let mtm = self.mtm();
         let menu = &state.menu;
-        let mut views = Vec::with_capacity(rows.len());
         let shows_limits = rows.iter().any(|row| matches!(row, Row::Limit(_)));
 
         menu.removeAllItems();
 
-        for row in rows {
-            let starts_group = row.starts_group();
-            let view = RowView::new(mtm, row, name_width);
-            let item = NSMenuItem::new(mtm);
-
-            if !views.is_empty() && starts_group {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-            }
-
-            item.setView(Some(&view));
-            menu.addItem(&item);
-            views.push(view);
-        }
+        let views = rows::add_to_menu(mtm, menu, rows, name_width);
 
         if shows_limits {
             let item = NSMenuItem::new(mtm);
@@ -500,7 +555,7 @@ impl Controller {
         item
     }
 
-    fn create_settings(&self) -> OpenSettings {
+    fn create_settings(&self, limits: &[&'static str]) -> OpenSettings {
         let window = SettingsWindow::new(
             self.mtm(),
             &Actions {
@@ -509,7 +564,9 @@ impl Controller {
                 icon: sel!(chooseIcon:),
                 notifications: sel!(chooseNotifications:),
                 allow_notifications: sel!(allowNotifications:),
+                limit: sel!(chooseLimit:),
             },
+            limits,
         );
         let measure = RcBlock::new(|_: std::ptr::NonNull<NSTimer>| {
             with_controller(|controller| {

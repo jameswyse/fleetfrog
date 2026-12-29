@@ -8,7 +8,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use url::Url;
 
-use super::messages::{Alert, HubState, Machine, Snapshot};
+use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings};
 use super::supervisor;
 use crate::log;
@@ -29,10 +29,16 @@ enum Work {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    Frog,
+    Limits,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     pub settings: Settings,
-    pub menu_open: bool,
+    pub open_menu: Option<Menu>,
     pub wants_refresh: bool,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
@@ -64,6 +70,11 @@ impl State {
             limits: self.limits.clone(),
             refreshing: self.hub() == HubState::Connected
                 && (self.wants_refresh || self.limits.iter().any(|account| account.checking)),
+            shown_limits: LIMIT_TOOLS
+                .into_iter()
+                .filter(|tool| self.settings.shown_limits.contains(*tool))
+                .map(String::from)
+                .collect(),
             alerts: self.alerts.as_ref().map(|alerts| {
                 alerts
                     .iter()
@@ -114,6 +125,10 @@ impl State {
             (None, Some(_)) => HubState::Connected,
             (None, None) => HubState::Connecting,
         }
+    }
+
+    pub fn shows_limits(&self) -> bool {
+        self.settings.visible && !self.settings.shown_limits.is_empty()
     }
 
     pub fn until_unreachable_for_long(&self) -> Option<Duration> {
@@ -212,10 +227,10 @@ impl MenuBar {
         self.change_settings(|settings| settings.dashboard = Some(Dashboard { hub, address }));
     }
 
-    pub fn open_menu(&self, open: bool) {
+    pub fn open_menu(&self, menu: Option<Menu>) {
         self.update(|state| {
-            state.menu_open = open;
-            state.wants_refresh |= open;
+            state.open_menu = menu;
+            state.wants_refresh |= menu.is_some();
         });
         self.see_alerts();
     }
@@ -250,6 +265,11 @@ impl MenuBar {
         self.0.outdated.notify_one();
     }
 
+    pub fn show_limit(&self, tool: String, shown: bool) {
+        self.change_settings(|settings| settings.show_limit(tool, shown));
+        self.0.outdated.notify_one();
+    }
+
     fn start_notifying(&self) {
         let already_active: Vec<_> = {
             let state = self.0.state.borrow();
@@ -278,7 +298,7 @@ impl MenuBar {
         let seen = {
             let state = self.0.state.borrow();
 
-            if !state.menu_open || !state.snapshot().unseen_alert {
+            if state.open_menu != Some(Menu::Frog) || !state.snapshot().unseen_alert {
                 return;
             }
 
@@ -554,12 +574,32 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_providers_limits_checks_them_and_leaves_alerts_unseen() {
+        let menu_bar = MenuBar::default();
+
+        menu_bar.update(|state| {
+            state.alerts = Some(vec![MenuBarAlert {
+                id: "disk".into(),
+                title: String::new(),
+                detail: String::new(),
+                path: String::new(),
+            }]);
+        });
+        menu_bar.open_menu(Some(Menu::Limits));
+
+        let state = menu_bar.0.state.borrow();
+
+        assert!(state.wants_refresh);
+        assert!(state.snapshot().unseen_alert);
+    }
+
+    #[test]
     fn limits_are_refreshing_until_every_machine_has_answered() {
         let menu_bar = MenuBar::default();
         let refreshing = || menu_bar.0.state.borrow().snapshot().refreshing;
         let answer = |checking| menu_bar.finish_reading(true, Some(&[account(checking)]));
 
-        menu_bar.open_menu(true);
+        menu_bar.open_menu(Some(Menu::Frog));
         assert!(!refreshing());
         menu_bar.heard_from_hub();
         assert!(refreshing());
@@ -569,7 +609,7 @@ mod tests {
         assert!(!refreshing());
         menu_bar.refresh_limits();
         assert!(refreshing());
-        menu_bar.open_menu(false);
+        menu_bar.open_menu(None);
         assert!(refreshing());
         menu_bar.lost_hub();
         assert!(!refreshing());
