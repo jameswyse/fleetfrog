@@ -13,6 +13,7 @@ import { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval"
 import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -138,6 +139,13 @@ test("the page leads with what would go and keeps the agent's words apart", () =
     Locator.textOf(scene.get(Locator.tag("blockquote"))),
     "Start again from the last commit.",
   );
+});
+
+test("the footer says when each pending request expires", () => {
+  for (const action of ApprovalAction.literals) {
+    const scene = open(waiting({ action, findings: null }));
+    assert(seen(scene, "Request expires "), action);
+  }
 });
 
 test("approving sends what the person reviewed, once", () => {
@@ -271,6 +279,7 @@ test("a link opened after the decision says how it ended and offers no buttons",
   ] as const) {
     const scene = open(value);
     assert(scene.query(title(heading)), heading);
+    assert(!seen(scene, "Request expires"), heading);
     assert.equal(scene.query(approve), undefined);
     assert.equal(scene.query(button("Decline")), undefined);
   }
