@@ -133,15 +133,18 @@ const onePage = 50;
 
 const pruneId = (index: number) => `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
 
-const testSessionPages = createOwnerTest((directory) => {
-  for (let index = 1; index <= onePage + 2; index += 1) {
+const recordRows = (count: number) => (directory: string) => {
+  for (let index = 1; index <= count; index += 1) {
     recordCodexSession(directory, {
       id: pruneId(index),
       startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
       prompt: `Prune row ${index}.`,
     });
   }
-});
+};
+
+const testSessionPages = createOwnerTest(recordRows(onePage + 2));
+const testFullPage = createOwnerTest(recordRows(onePage));
 
 testSessionPages(
   "[deterministic] the last page of sessions takes keyboard focus to its first new row, and deleting a session from its menu takes it to the next",
@@ -170,16 +173,18 @@ testSessionPages(
 );
 
 for (const input of ["pointer", "keyboard"] as const) {
-  testSessionPages(
+  testFullPage(
     `[deterministic] a new session waits for the menu and recent ${input} input, then appears without taking focus`,
     async ({ fleet, browser, screen }) => {
       await browser.clock.install();
       await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
       await waitUntilCollected(
         browser,
-        screen.getByRole("status").filter({ hasText: "52 sessions" }),
+        screen.getByRole("status").filter({ hasText: `${onePage} sessions` }),
       );
-      const row = screen.getByRole("link", { name: "Prune row 51" });
+      const more = screen.getByText("Show more sessions", { exact: true });
+      await expect(more).toHaveCount(0);
+      const row = screen.getByRole("link", { name: "Prune row 49" });
       const search = screen.getByRole("searchbox", { name: "Search sessions" });
       await row.press("Shift+F10");
       await expect(screen.getByRole("menuitem", { name: "Delete session…" })).toBeVisible();
@@ -196,7 +201,7 @@ for (const input of ["pointer", "keyboard"] as const) {
         };
 
         appendFileSync(
-          path.join(fleet.directory, ".codex/sessions", `rollout-${pruneId(51)}.jsonl`),
+          path.join(fleet.directory, ".codex/sessions", `rollout-${pruneId(49)}.jsonl`),
           JSON.stringify(next) + "\n",
         );
       }
@@ -207,9 +212,10 @@ for (const input of ["pointer", "keyboard"] as const) {
         startedAt: "2026-12-21T01:00",
         prompt: title + ".",
       });
-      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible({
-        timeout: 90_000,
-      });
+      await expect(more).toBeAttached({ timeout: 90_000 });
+      await expect(
+        screen.getByRole("status").filter({ hasText: `${onePage + 1} sessions` }),
+      ).toBeVisible();
       const added = browser.locator(`a[href="/sessions/${recorded.id}"]`);
       await browser.clock.runFor(6_000);
       await expect(added).toHaveCount(0);
@@ -244,7 +250,7 @@ for (const input of ["pointer", "keyboard"] as const) {
       if (input === "keyboard") {
         await expect(screen.getByRole("link", { name: /Prune row/ }).first()).toHaveAttribute(
           "aria-label",
-          "Prune row 51",
+          "Prune row 49",
         );
       }
     },
