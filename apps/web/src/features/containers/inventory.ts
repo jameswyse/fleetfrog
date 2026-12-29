@@ -83,6 +83,11 @@ export function machineInventory(
 
   return {
     machine,
+    allowed:
+      status === "Offline"
+        ? snapshot !== undefined && snapshot.status !== "Disabled"
+        : status !== "Disabled" && status !== "Update",
+    missing: snapshot?.status === "Missing",
     id: machine.id,
     name: machineLabel(machine),
     status,
@@ -95,6 +100,18 @@ export function machineInventory(
 }
 
 export type Host = ReturnType<typeof machineInventory>;
+
+export function inventoryView(all: Host[], machine?: MachineId) {
+  const allowed = all.filter((host) => host.allowed);
+  const hosts = allowed.filter((host) => !host.missing);
+
+  const shown = machine
+    ? all.filter((host) => host.id === machine)
+    : hosts.filter((host) => host.status === "Ready");
+
+  return { hosts, shown, empty: !machine && allowed.length === 0 };
+}
+
 export const problem = (status: string) => status === "unhealthy" || status === "restarting";
 
 export function groupedResources(

@@ -4,7 +4,7 @@ import { assert, test } from "ubqtest";
 import { resources, type ContainerSnapshot } from "@fleetfrog/protocol/domain/containers";
 
 import { at, machine, offline } from "../fleet/testFleet.ts";
-import { groupedResources, machineInventory, related } from "./inventory.ts";
+import { groupedResources, inventoryView, machineInventory, related } from "./inventory.ts";
 
 const online = {
   ...machine,
@@ -83,6 +83,55 @@ test("inactive machines stay out of problem lists and disallowed readings disapp
 
   assert.equal(disabled.status, "Disabled");
   assert.equal(disabled.inventory, null);
+});
+
+test("only machines with permission appear in Summary and only current readings appear together", () => {
+  const ready = machineInventory(online, snapshot, at);
+  const stopped = machineInventory(online, { ...snapshot, status: "Unavailable" }, at);
+  const disconnected = machineInventory(offline, snapshot, at);
+  const stale = machineInventory(online, snapshot, DateTime.addDuration(at, { minutes: 7 }));
+  const waiting = machineInventory(online, undefined, at);
+  const missing = machineInventory(online, { ...snapshot, status: "Missing" }, at);
+
+  const disabled = machineInventory(
+    {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: { ...online.connection.capabilities, allowedTiers: [] },
+      },
+    },
+    snapshot,
+    at,
+  );
+
+  const excluded = [
+    disabled,
+    machineInventory(machine, snapshot, at),
+    machineInventory(offline, undefined, at),
+    machineInventory(offline, { ...snapshot, status: "Disabled", inventory: null }, at),
+  ];
+
+  assert.equal(inventoryView(excluded).empty, true);
+  assert.equal(inventoryView([waiting]).empty, false);
+  assert.equal(inventoryView([missing]).empty, false);
+
+  const hosts = [ready, stopped, disconnected, stale, waiting];
+  const view = inventoryView([...hosts, missing, ...excluded]);
+  assert.deepEqual(view.hosts, hosts);
+  assert.deepEqual(view.shown, [ready]);
+});
+
+test("choosing a stopped or offline machine shows its last reading with the sample time", () => {
+  for (const host of [
+    machineInventory(online, { ...snapshot, status: "Unavailable" }, at),
+    machineInventory(offline, snapshot, at),
+  ]) {
+    const { shown } = inventoryView([host], host.id);
+    assert.equal(shown[0]?.at, at);
+    assert.deepEqual(shown[0]?.inventory, snapshot.inventory);
+    assert.equal(groupedResources(shown, "containers", "", { problemsOnly: false }).length, 2);
+  }
 });
 
 test("standalone problems come first and a stopped service still uses its volume", () => {

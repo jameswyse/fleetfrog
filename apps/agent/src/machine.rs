@@ -532,13 +532,7 @@ async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
             .ok()?
             .ok()?
     };
-    let (node, pnpm, docker) = tokio::join!(find("node"), find("pnpm"), async {
-        if crate::containers::allowed() {
-            find("docker").await
-        } else {
-            None
-        }
-    });
+    let (node, pnpm, docker) = tokio::join!(find("node"), find("pnpm"), find("docker"));
     let path = std::env::join_paths(
         node.as_deref()
             .and_then(Path::parent)

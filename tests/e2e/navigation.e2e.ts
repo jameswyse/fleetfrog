@@ -192,6 +192,19 @@ test("[deterministic] container detail returns focus to the matching service", a
     await back.press("Enter");
     await expect(service).toBeFocused();
     await expect(search).toHaveValue("media-db");
+
+    const summary = screen.getByRole("link", { name: "Summary", exact: true });
+
+    if (await summary.isVisible()) {
+      await summary.click();
+    }
+
+    await expect(screen.getByText("Docker offline")).toBeVisible();
+    await expect(screen.getByText("dns-backup")).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: "Copy command" })).toBeHidden();
+    await screen.getByText("Add a machine", { exact: true }).click();
+    await expect(screen.getByText("fleetfrog agent allow containers")).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Copy command" })).toBeVisible();
   } finally {
     await demo.close();
   }

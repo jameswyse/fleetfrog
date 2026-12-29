@@ -15,6 +15,7 @@ import {
   HardDrive,
   Layers,
   Monitor,
+  Plus,
   Network,
   TriangleAlert,
   X,
@@ -38,6 +39,7 @@ import {
   groupedResources,
   labels,
   machineInventory,
+  inventoryView,
   problem,
   related,
   statuses,
@@ -59,8 +61,14 @@ const href = AppRoute.Containers.href;
 
 const capitalise = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
-function state(h: H, item: Resource) {
-  const value = item.status;
+function state(h: H, host: Host, item: Resource) {
+  const value =
+    item.status === "exited" && item.container?.exitCode === 0 ? "stopped" : item.status;
+
+  if (host.status !== "Ready") {
+    return h.span.class("text-[0.8125rem] text-ink-muted").children("Was ", value);
+  }
+
   const running = value === "running";
 
   return h.span
@@ -70,7 +78,7 @@ function state(h: H, item: Resource) {
     )
     .children(
       Icon(h, problem(value) ? CircleAlert : running ? CircleCheck : CircleStop, "size-3.5"),
-      value === "exited" && item.container?.exitCode === 0 ? "Stopped" : capitalise(value),
+      capitalise(value),
     );
 }
 
@@ -103,11 +111,14 @@ const focusSelection = Mount.make(
     }),
 );
 
-function allowDocker(h: H, place: string) {
+function allowDocker(h: H, place?: string) {
   const command = "fleetfrog agent allow containers";
 
   return h.div.class("space-y-2 py-1").children(
-    h.h2.class("font-semibold wrap-anywhere").children("Allow FleetFrog to see Docker on ", place),
+    place &&
+      h.h2
+        .class("font-semibold wrap-anywhere")
+        .children("Allow FleetFrog to see Docker on ", place),
     h.div.class("flex flex-wrap items-center gap-3").children(
       h.code.class("select-all break-words").children(command),
       CopyButton(h, {
@@ -180,7 +191,7 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
       .class("flex items-start gap-2 text-lg font-semibold wrap-anywhere")
       .children(Icon(h, icons[kind], "mt-1 size-5"), item.name),
     host.status !== "Ready" && hostNote(h, host),
-    host.status === "Ready" && state(h, item),
+    state(h, host, item),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
       .children(
@@ -252,6 +263,18 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
             ),
         ),
       ),
+      h.details
+        .class("group border-t border-line")
+        .children(
+          h.summary
+            .class(row + " min-h-11 cursor-pointer list-none text-accent-text")
+            .children(
+              Icon(h, Plus, "group-open:hidden"),
+              Icon(h, ChevronDown, "hidden group-open:block"),
+              "Add a machine",
+            ),
+          h.div.class("px-3 pb-3").children(allowDocker(h)),
+        ),
     ),
     issues.length > 0 &&
       h.section.class("overflow-hidden rounded-xl border border-line").children(
@@ -337,12 +360,25 @@ export const ContainersPage = Html.component({
       const now = DateTime.makeUnsafe(AsyncResult.getOrElse(h.queries.now, () => Date.now()));
       const { machine, kind = "containers", on, item, summary: showSummary } = h.props.route.search;
 
-      const hosts = fleet.machines
-        .map((m) => machineInventory(m, snapshots.get(m.id), now))
-        .filter((host) => host.id === machine || snapshots.get(host.id)?.status !== "Missing");
+      const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
+      const { hosts, shown, empty } = inventoryView(all, machine);
 
-      const shown = hosts.filter((host) => !machine || machine === host.id);
-      const selected = hosts.find((host) => host.id === on);
+      if (empty) {
+        return h.div
+          .class("space-y-3 px-3 py-3 text-sm sm:px-6")
+          .children(
+            h.h1.class("sr-only").children("Containers"),
+            h.div
+              .class("rounded-lg border border-line bg-surface px-4 py-3")
+              .children(
+                allowDocker(h, "each machine you want to include"),
+                all.some((host) => host.status === "Update") &&
+                  h.p.class("text-ink-muted").children("Update older agents first."),
+              ),
+          );
+      }
+
+      const selected = shown.find((host) => host.id === on);
 
       const current = selected?.inventory
         ? resources(selected.inventory, kind).find((r) => r.id === item)
@@ -360,15 +396,7 @@ export const ContainersPage = Html.component({
 
       const focus = shown[0];
 
-      const note =
-        !filtering && focus && focus.status !== "Ready" && (machine || shown.length === 1)
-          ? hostNote(h, focus)
-          : null;
-
-      const offerAccess =
-        !filtering &&
-        !note &&
-        shown.some((host) => host.status === "Disabled" && host.policyReadable);
+      const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus) : null;
 
       let remaining = limit;
 
@@ -476,19 +504,20 @@ export const ContainersPage = Html.component({
                               h.span
                                 .class("flex items-center gap-1 text-xs text-danger")
                                 .children(Icon(h, TriangleAlert), String(group.problems)),
-                            h.span
-                              .class("ms-auto flex min-w-0 items-center gap-2 text-xs font-medium")
-                              .children(
-                                host.status !== "Ready" && statuses[host.status],
-                                kind === "containers" &&
+                            !machine &&
+                              kind === "containers" &&
+                              h.span
+                                .class(
+                                  "ms-auto flex min-w-0 items-center gap-2 text-xs font-medium",
+                                )
+                                .children(
                                   MachineArt(h, {
                                     machine: host.machine,
                                     key: host.id,
                                     className: "w-4",
                                   }),
-                                kind === "containers" &&
                                   h.span.class("truncate").children(host.name),
-                              ),
+                                ),
                           ),
                         page.map((r) => {
                           const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
@@ -538,11 +567,9 @@ export const ContainersPage = Html.component({
                               h.span
                                 .class("flex shrink-0 items-center justify-end gap-2 md:w-32")
                                 .children(
-                                  host.status !== "Ready"
-                                    ? statuses[host.status]
-                                    : r.container
-                                      ? state(h, r)
-                                      : String(r.containers.length || "Unused"),
+                                  r.container
+                                    ? state(h, host, r)
+                                    : String(r.containers.length || "Unused"),
                                   Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
                                 ),
                             );
@@ -552,14 +579,9 @@ export const ContainersPage = Html.component({
                 ),
               total > limit &&
                 h.button.class(button).on("click", Message.More()).children("Show more"),
-              offerAccess &&
-                h.div
-                  .class("rounded-lg border border-line bg-surface px-4 py-3")
-                  .children(allowDocker(h, "each machine you want to include")),
               total === 0 &&
                 !note &&
-                !offerAccess &&
-                (!filtering && shown.some((host) => host.status !== "Ready")
+                (!filtering && !machine && !shown.length
                   ? h.div.class("py-4 text-ink-muted").children(
                       "No " + kind + " reported yet. ",
                       h.a

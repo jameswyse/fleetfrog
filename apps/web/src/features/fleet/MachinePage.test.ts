@@ -236,6 +236,55 @@ test(
 );
 
 test(
+  "the machine Overview links to its containers while permission is granted",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const state = yield* SubscriptionRef.make(live(fleet));
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: AppRoute.Machine({ params: { machineId: machine.id }, search: {} }),
+          owner: null,
+          rescanning: false,
+          removing: null,
+        });
+
+        const link = HtmlLocator.role("link", { name: "Open Containers" });
+        assert.equal(play.root.query(link), undefined);
+        assert(machine.connection._tag === "Online");
+        const connection = machine.connection;
+        yield* SubscriptionRef.set(
+          state,
+          live({
+            ...fleet,
+            machines: [
+              {
+                ...machine,
+                connection: {
+                  ...connection,
+                  capabilities: {
+                    ...connection.capabilities,
+                    reportsContainers: true,
+                    allowedTiers: ["containers"],
+                  },
+                },
+              },
+            ],
+          }),
+        );
+        yield* TestHost.settle;
+        yield* play
+          .expect(link)
+          .toHaveAttribute("href", AppRoute.Containers.href({ search: { machine: machine.id } }));
+        yield* SubscriptionRef.set(state, live(fleet));
+        yield* TestHost.settle;
+        assert.equal(play.root.query(link), undefined);
+      }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state), Stream.never)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a server without features shows only what it has, even from an old link to its Repos",
   testEffect(() =>
     Effect.gen(function* () {
@@ -260,7 +309,6 @@ test(
       assert.deepEqual(play.root.all(HtmlLocator.role("heading")).map(Locator.textOf), [
         "studio",
         "CPU",
-        "Docker",
         "Recent actions",
         "System",
         "Tailscale",
