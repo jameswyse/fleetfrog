@@ -7,6 +7,7 @@ mod checkout_disks;
 mod client;
 mod coding_agents;
 mod config;
+mod containers;
 mod cpu_temperature;
 mod cpu_usage;
 mod discovery;
@@ -114,10 +115,11 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update or sessions.",
+            "Missing the tier: git, cleanup, update, sessions or containers.",
         )),
-        Some(value) => Tier::parse(value)
-            .ok_or_else(|| usage_error("Unknown tier. Expected git, cleanup, update or sessions.")),
+        Some(value) => Tier::parse(value).ok_or_else(|| {
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions or containers.")
+        }),
     }
 }
 

@@ -38,6 +38,7 @@ const Model = Schema.Struct({
   scope: Scope,
   selected: Schema.Array(Schema.String),
   historyRead: Schema.Boolean,
+  containersRead: Schema.Boolean,
   settingsWrite: Schema.Boolean,
   fleetActions: Schema.Boolean,
   stage: Stage,
@@ -51,6 +52,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   CheckedProject: { id: Schema.String, checked: Schema.Boolean },
   CheckedSettings: { checked: Schema.Boolean },
   CheckedFleetActions: { checked: Schema.Boolean },
+  CheckedContainers: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   Submitted: {},
   Issued: { token: Schema.Redacted(Schema.String) },
@@ -128,6 +130,7 @@ function start(task: ClientTask): Model {
     scope: projects === "all" ? "all" : "selected",
     selected: projects === "all" ? [] : projects,
     historyRead: client?.historyRead ?? false,
+    containersRead: client?.containersRead ?? false,
     settingsWrite: client?.settingsWrite ?? false,
     fleetActions: client?.fleetActions ?? false,
     stage: { _tag: "Editing", validate: false },
@@ -289,7 +292,13 @@ function saveButtons(h: H, { stage }: Model, label: string, tone: "primary" | "d
   );
 }
 
-function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGrant | null) {
+function form(
+  h: H,
+  model: Model,
+  data: ProjectSnapshot | null,
+  client: ClientGrant | null,
+  admin: boolean,
+) {
   const labelError = showsErrors(model) && !validName(model.label.trim());
 
   return h.form
@@ -339,6 +348,17 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
                 .children(
                   "It can’t read sessions. To allow that, edit it after you create the token.",
                 ),
+          admin &&
+            client &&
+            model.scope === "all" &&
+            h.label.class(choice + " font-medium").children(
+              h.input
+                .class(control)
+                .attrs({ type: "checkbox", name: "containers" })
+                .checked(model.containersRead)
+                .on("change", ({ checked }) => ClientMessage.CheckedContainers({ checked })),
+              "Allow reading Docker containers, images, volumes and networks",
+            ),
           model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
           model.scope === "all" && fleetChoice(h, model, ClientMessage.CheckedFleetActions),
         ),
@@ -350,6 +370,7 @@ export const ClientEditor = Html.component({
   name: "ClientEditor",
   props: Schema.Struct({
     owner: Schema.String,
+    admin: Schema.optionalKey(Schema.Boolean),
     origin: Schema.String,
     task: ClientTask,
     data: Schema.NullOr(ProjectSnapshot),
@@ -366,6 +387,7 @@ export const ClientEditor = Html.component({
         $.evolve({
           scope,
           settingsWrite: scope === "all" && $.model.settingsWrite,
+          containersRead: scope === "all" && $.model.containersRead,
           fleetActions: scope === "all" && $.model.fleetActions,
         }),
       CheckedProject: ($, { id, checked }) =>
@@ -376,6 +398,7 @@ export const ClientEditor = Html.component({
         }),
       CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
       CheckedFleetActions: ($, { checked }) => $.evolve({ fleetActions: checked }),
+      CheckedContainers: ($, { checked }) => $.evolve({ containersRead: checked }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
         const { task, owner } = $.props;
@@ -421,6 +444,9 @@ export const ClientEditor = Html.component({
                 label,
                 projects,
                 historyRead,
+                ...((task.grant.containersRead || $.model.containersRead) && {
+                  containersRead: $.props.admin === true && $.model.containersRead,
+                }),
                 ...(($.model.settingsWrite || task.grant.settingsWrite) && {
                   settingsWrite: $.model.settingsWrite,
                 }),
@@ -585,7 +611,10 @@ export const ClientEditor = Html.component({
 
       const client = task._tag === "Edit" ? task.grant : null;
 
-      return dialog(client ? "Edit access" : "Create a token", form(h, model, data, client));
+      return dialog(
+        client ? "Edit access" : "Create a token",
+        form(h, model, data, client, h.props.admin === true),
+      );
     },
   })
   .pipe(Component.provide(SaveAccess.layer));

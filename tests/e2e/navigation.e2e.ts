@@ -1,6 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+import { startDemoHub } from "../../tools/demo/demoHub.ts";
 import { mainNavigation, openCheckout, openPage, stateFilter } from "./testFleet.ts";
 
 test("[deterministic] search shortcut, empty results and URL survive reload", async ({
@@ -169,6 +170,33 @@ test("[deterministic] repository panel shows checkouts and machine menus", async
   await expect(screen.getByRole("link", { name: "Machine settings", exact: true })).toBeVisible();
 });
 
+test("[deterministic] container detail returns focus to the matching service", async ({
+  browser,
+  screen,
+}) => {
+  const demo = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.goto(demo.url + "/containers");
+    const search = screen.getByRole("searchbox", { name: "Search containers" });
+    await search.fill("media-db");
+    const service = screen.getByRole("link", { name: /^media-db-1/ }).first();
+    await service.press("Enter");
+
+    const back = screen
+      .getByRole("complementary")
+      .getByRole("link", { name: "Containers", exact: true });
+
+    await expect(back).toBeFocused();
+    await expect(screen.getByRole("link", { name: "media_data", exact: true })).toBeVisible();
+    await back.press("Enter");
+    await expect(service).toBeFocused();
+    await expect(search).toHaveValue("media-db");
+  } finally {
+    await demo.close();
+  }
+});
+
 test("[deterministic] all dashboard sections load through their route", async ({ app, screen }) => {
   for (const [route, heading] of [
     ["/activity", "Audit log"],
@@ -181,6 +209,7 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/", "Fleet"],
     ["/repos", "Repos"],
     ["/fleet", "Fleet"],
+    ["/containers", "Containers"],
     ["/settings/scanning", "Scanning"],
     ["/account", "Appearance"],
   ] as const) {

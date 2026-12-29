@@ -1,0 +1,164 @@
+import { Effect, Schema, Stream } from "effect";
+import { Query } from "effect/ui";
+
+import { Hub, watchResult } from "#/rpc/Hub.ts";
+import { tabVisible } from "#/rpc/tabVisible.ts";
+import {
+  ContainerSnapshot,
+  inventoryStatus,
+  resources,
+  type Resource,
+  type ResourceKind,
+} from "@fleetfrog/protocol/domain/containers";
+import { machineLabel, type Machine } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import type { DateTime } from "effect";
+
+export class Inventories extends Query.StreamService<Inventories>()("web/Inventories", {
+  args: {},
+  success: watchResult(Schema.ReadonlyMap(MachineId, ContainerSnapshot)),
+  idleTimeToLive: 0,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(Hub, (hub) => () => {
+      const readings = hub.watch((client) =>
+        client.WatchContainers().pipe(
+          Stream.scan(
+            () => new Map<MachineId, ContainerSnapshot>(),
+            (prior, rows) => {
+              if (!rows.length) {
+                return prior;
+              }
+
+              const next = new Map(prior);
+
+              for (const row of rows) {
+                next.set(row.machineId, row);
+              }
+
+              return next;
+            },
+          ),
+          Stream.drop(1),
+        ),
+      );
+
+      return tabVisible.pipe(
+        Stream.changes,
+        Stream.switchMap((visible) => (visible ? readings : Stream.empty)),
+      );
+    }),
+  );
+}
+
+export const labels = {
+  containers: "Containers",
+  images: "Images",
+  volumes: "Volumes",
+  networks: "Networks",
+};
+
+export const statuses = {
+  Update: "Update agent",
+  Disabled: "Allow Docker",
+  Waiting: "Waiting for agent",
+  Offline: "Offline",
+  Denied: "Access denied",
+  Unavailable: "Docker offline",
+  Missing: "No Docker",
+  Remote: "Remote Docker",
+  TooLarge: "Inventory too large",
+  Stale: "Last reading",
+  Ready: "Online",
+};
+
+export function machineInventory(
+  machine: Machine,
+  snapshot: ContainerSnapshot | undefined,
+  now: DateTime.Utc,
+) {
+  const status = inventoryStatus(machine, snapshot, now);
+  const inventory = status === "Disabled" || status === "Update" ? null : snapshot?.inventory;
+
+  return {
+    machine,
+    id: machine.id,
+    name: machineLabel(machine),
+    status,
+    inventory,
+    at: snapshot?.sampledAt,
+    online: machine.connection._tag === "Online",
+    policyReadable:
+      machine.connection._tag === "Online" && machine.connection.capabilities.policyReadable,
+  } as const;
+}
+
+export type Host = ReturnType<typeof machineInventory>;
+export const problem = (status: string) => status === "unhealthy" || status === "restarting";
+
+export function groupedResources(
+  hosts: Host[],
+  kind: ResourceKind,
+  search: string,
+  { problemsOnly }: { problemsOnly: boolean },
+) {
+  const q = search.trim().toLowerCase();
+
+  const groups = hosts.flatMap((host) => {
+    if (!host.inventory) {
+      return [];
+    }
+
+    const rows = resources(host.inventory, kind).filter(
+      (r) =>
+        (!problemsOnly || (host.status === "Ready" && problem(r.status))) &&
+        (!q ||
+          [
+            host.name,
+            r.name,
+            r.id,
+            r.status,
+            r.driver,
+            r.container?.project,
+            r.container?.service,
+            r.container?.image,
+            r.container?.ports.join(" "),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(q)),
+    );
+
+    return Array.from(
+      Map.groupBy(rows, (item) => item.container?.project ?? null),
+      ([project, items]) => ({
+        host,
+        project,
+        items,
+        problems: host.status === "Ready" ? items.filter((item) => problem(item.status)).length : 0,
+      }),
+    );
+  });
+
+  return groups.toSorted((a, b) => Number(b.problems > 0) - Number(a.problems > 0));
+}
+
+export function related(host: Host, kind: ResourceKind, item: Resource) {
+  const inventory = host.inventory;
+
+  if (!inventory) {
+    return [];
+  }
+
+  const matches = new Set(item.containers);
+
+  const kinds: ResourceKind[] =
+    kind === "containers" ? ["images", "volumes", "networks"] : ["containers"];
+
+  return kinds.flatMap((k) =>
+    resources(inventory, k)
+      .filter((row) => row.containers.some((id) => matches.has(id)))
+      .map((row) => ({ kind: k, row })),
+  );
+}

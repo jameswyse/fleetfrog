@@ -207,6 +207,10 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
   compare("Change settings", client && on(client.settingsWrite), on(next.settingsWrite));
   compare("Repo and machine actions", client && on(client.fleetActions), on(next.fleetActions));
 
+  if (client?.containersRead) {
+    compare("Read Docker inventory", on(true), on(all));
+  }
+
   return [...changed, ...rows];
 }
 

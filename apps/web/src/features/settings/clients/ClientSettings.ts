@@ -54,7 +54,7 @@ function isDenied(result: AsyncResult.AsyncResult<unknown, ClientError>) {
 
 export const ClientSettings = Html.component({
   name: "ClientSettings",
-  props: Schema.Struct({ owner: Schema.String }),
+  props: Schema.Struct({ owner: Schema.String, admin: Schema.optionalKey(Schema.Boolean) }),
   model: Schema.Struct({
     client: Schema.NullOr(Schema.Redacted(ClientTask)),
     lastResult: Schema.String,
@@ -151,7 +151,13 @@ export const ClientSettings = Html.component({
           }),
           client &&
             ClientEditor(h, {
-              props: { owner: h.props.owner, origin, task: Redacted.value(client), data },
+              props: {
+                admin: h.props.admin === true,
+                owner: h.props.owner,
+                origin,
+                task: Redacted.value(client),
+                data,
+              },
               onEmit: {
                 Closed: ({ result }) => Message.ClosedClient({ result }),
                 Denied: () => Message.Denied(),

@@ -65,21 +65,20 @@ fn group(mut parts: Vec<DiskUsePart>, incomplete: bool) -> DiskUseGroup {
 }
 
 pub async fn measure(home: &str, disk: &HomeDisk) -> Option<DiskUseGroup> {
-    let docker = async |arguments: &[&str]| run_tool("docker", home, arguments).await.ok();
-    let host = docker(&[
-        "context",
-        "inspect",
-        "--format",
-        "{{.Endpoints.docker.Host}}",
-    ])
-    .await?;
-
-    if !host.starts_with("unix://") {
+    if !crate::containers::allowed() {
         return None;
     }
+    let host = format!("--host=unix://{}", crate::containers::socket().await.ok()?);
 
-    let Some(root) = docker(&["info", "--format", "{{.DockerRootDir}}"]).await else {
-        return Some(group(Vec::new(), true));
+    let docker = async |arguments: &[&str]| {
+        let mut args = vec![host.as_str()];
+        args.extend_from_slice(arguments);
+        run_tool("docker", home, &args).await
+    };
+    let root = match docker(&["info", "--format", "{{.DockerRootDir}}"]).await {
+        Ok(root) => root,
+        Err(error) if error.message == "spawn docker ENOENT" => return None,
+        Err(_) => return Some(group(Vec::new(), true)),
     };
     let in_virtual_machine = cfg!(target_os = "macos");
 
@@ -97,7 +96,7 @@ pub async fn measure(home: &str, disk: &HomeDisk) -> Option<DiskUseGroup> {
             "{{range .BuildCache}}{{.Shared}}\t{{.Size}}\n{{end}}",
         ]),
     );
-    let incomplete = in_virtual_machine || used.is_none() || build_cache.is_none();
+    let incomplete = in_virtual_machine || used.is_err() || build_cache.is_err();
     let mut parts = parse_parts(&used.unwrap_or_default());
 
     parts.extend(parse_unshared_build_cache(&build_cache.unwrap_or_default()));

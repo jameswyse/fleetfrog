@@ -75,6 +75,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
         reports_live_usage: true,
+        reports_containers: true,
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
@@ -158,6 +159,7 @@ struct Session {
     limit_tools: watch::Sender<Vec<HistoryTool>>,
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
+    watching_containers: watch::Sender<Option<bool>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
@@ -343,6 +345,10 @@ impl Session {
                     .send_replace(next.saves_session_titles);
                 self.records_coding_agents
                     .send_replace(next.records_coding_agents);
+                self.watching_containers.send_if_modified(|watching| {
+                    std::mem::replace(watching, next.watching_containers)
+                        != next.watching_containers
+                });
                 self.live_usage_seconds.send_if_modified(|seconds| {
                     std::mem::replace(seconds, next.schedule.live_usage_seconds)
                         != next.schedule.live_usage_seconds
@@ -678,6 +684,7 @@ async fn run_session(
         limit_tools: watch::channel(Vec::new()).0,
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
+        watching_containers: watch::channel(None).0,
         reads_t3_threads: watch::channel(false).0,
         saves_session_titles: watch::channel(false).0,
         records_coding_agents: watch::channel(false).0,
@@ -703,6 +710,10 @@ async fn run_session(
         session.collected_tools.subscribe(),
         session.dashboard_visible.subscribe(),
         session.saves_session_titles.subscribe(),
+    )));
+    session.track(tokio::spawn(crate::containers::report(
+        client.clone(),
+        session.watching_containers.subscribe(),
     )));
     session.track(tokio::spawn(live_usage::report(
         client.clone(),

@@ -24,7 +24,7 @@ export const hashGrant = (token: string) => createHash("sha256").update(token).d
 export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select id,label,access,revision,history_read as "historyRead",settings_write as "settingsWrite",fleet_actions as "fleetActions",
+  return yield* sql`select id,label,access,revision,history_read as "historyRead",containers_read as "containersRead",settings_write as "settingsWrite",fleet_actions as "fleetActions",
       coalesce(to_json(project_ids),'"all"'::json) as projects,
       case when resource is null then null
         else json_build_object('through',signed_in_through,'at',signed_in_at) end as "signedIn",
@@ -160,6 +160,13 @@ export const updateGrant = Effect.fnUntraced(function* (
     return yield* conflict;
   }
 
+  const containersRead =
+    change.containersRead ?? (change.projects === "all" && grant.containersRead === true);
+
+  if (containersRead && (caller.role !== "admin" || change.projects !== "all")) {
+    return yield* new InvalidSelection();
+  }
+
   const fleetActions =
     change.fleetActions ?? (change.projects === "all" && grant.fleetActions === true);
 
@@ -176,6 +183,7 @@ export const updateGrant = Effect.fnUntraced(function* (
   const label = change.label ?? grant.label;
   const renamed = grant.label !== label;
   const sessionAccessChanged = grant.historyRead !== change.historyRead;
+  const containersChanged = (grant.containersRead === true) !== containersRead;
   const fleetChanged = grant.fleetActions !== fleetActions;
   const settingsChanged = grant.settingsWrite !== settingsWrite;
   const added = selected?.filter((id) => !previous?.includes(id)) ?? [];
@@ -189,7 +197,7 @@ export const updateGrant = Effect.fnUntraced(function* (
       yield* write;
 
       const [updated] = yield* sql`update project_grants
-        set label=${label},project_ids=${selected}::text[],history_read=${change.historyRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
+        set label=${label},project_ids=${selected}::text[],history_read=${change.historyRead},containers_read=${containersRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
         and access=${grant.access} and project_ids is not distinct from ${previous}::text[]
         returning id`;
@@ -200,7 +208,14 @@ export const updateGrant = Effect.fnUntraced(function* (
 
       yield* validateSelection(owner, added);
 
-      if (renamed || reselected || sessionAccessChanged || settingsChanged || fleetChanged) {
+      if (
+        renamed ||
+        reselected ||
+        sessionAccessChanged ||
+        settingsChanged ||
+        fleetChanged ||
+        containersChanged
+      ) {
         yield* audit.recordForOwner({
           owner,
           by: requesterOf(caller),
@@ -211,6 +226,7 @@ export const updateGrant = Effect.fnUntraced(function* (
             ...(reselected && { projectsChanged: true }),
             ...(sessionAccessChanged && { sessionAccess: change.historyRead }),
             ...(settingsChanged && { settingsAccess: settingsWrite }),
+            ...(containersChanged && { containersAccess: containersRead }),
             ...(fleetChanged && { fleetAccess: fleetActions }),
           },
         });

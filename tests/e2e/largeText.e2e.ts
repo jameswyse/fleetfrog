@@ -76,6 +76,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
     const pages = [
       { address: `${hub.url}/fleet`, shows: "Fleet" },
+      { address: `${hub.url}/containers`, shows: "Containers" },
       { address: machine, shows: "MacBook Pro" },
       {
         address: `${hub.url}/fleet/versions`,

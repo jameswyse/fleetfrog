@@ -36,7 +36,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
 
 const everyonesSettings: ReadonlyArray<AppRoute["_tag"]> = ["About", "AuditLog", "Running"];
 
-const adminPath = /^\/(alerts|settings|fleet|repos\/(archive|clean-up))(\/|$)/u;
+const adminPath = /^\/(alerts|settings|fleet|containers|repos\/(archive|clean-up))(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();

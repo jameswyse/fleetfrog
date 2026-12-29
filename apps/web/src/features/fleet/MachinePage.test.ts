@@ -260,6 +260,7 @@ test(
       assert.deepEqual(play.root.all(HtmlLocator.role("heading")).map(Locator.textOf), [
         "studio",
         "CPU",
+        "Docker",
         "Recent actions",
         "System",
         "Tailscale",

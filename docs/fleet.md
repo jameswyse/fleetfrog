@@ -81,6 +81,14 @@ When you first pair a machine, the agent looks for `~/code`, `~/src`, `~/dev` an
 
 To archive repos you're finished with, set an **Archive folder** there too.
 
+## See Docker containers
+
+Run `fleetfrog agent allow containers` on each machine you want to include. The agent needs access to the local Docker socket. On a Mac it can use Docker Desktop or OrbStack. Remote Docker contexts are skipped.
+
+Admins can open **Containers** to see Compose projects across the fleet. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It only reads the Compose project and service from labels.
+
+Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+
 ## See cloud sandboxes
 
 Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
@@ -113,14 +121,15 @@ FleetFrog recognises a machine by the device its agent reports, not by name, so 
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
+You decide what the hub can ask each computer's agent to do. Docker access is off by default. The other permissions start on.
 
-| Permission | What it allows                                                                   |
-| ---------- | -------------------------------------------------------------------------------- |
-| `git`      | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`  | Archive, move to the trash and delete                                            |
-| `update`   | Update the agent to the hub's version                                            |
-| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission   | What it allows                                                                   |
+| ------------ | -------------------------------------------------------------------------------- |
+| `git`        | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`    | Archive, move to the trash and delete                                            |
+| `update`     | Update the agent to the hub's version                                            |
+| `containers` | Read the local Docker inventory, disk use and CLI version                        |
+| `sessions`   | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 
