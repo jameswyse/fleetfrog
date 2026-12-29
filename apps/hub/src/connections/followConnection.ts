@@ -6,8 +6,8 @@ import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
 
-const unwatchedInterval = Duration.hours(1);
-const unwatchedRetry = Duration.minutes(10);
+export const unwatchedDelay = ({ failing }: { readonly failing: boolean }) =>
+  failing ? Duration.minutes(10) : Duration.hours(1);
 
 export const retryDelay = (failure: ConnectionFailure) =>
   Duration.max(failure.wait, Duration.minutes(1));
@@ -56,7 +56,7 @@ export const followConnection = Effect.fnUntraced(function* <
 
   const dueUnwatched = Effect.fnUntraced(function* (readAt: DateTime.Utc) {
     const failing = isFailing(yield* SubscriptionRef.get(readings));
-    const due = DateTime.addDuration(readAt, failing ? unwatchedRetry : unwatchedInterval);
+    const due = DateTime.addDuration(readAt, unwatchedDelay({ failing }));
     const remaining = DateTime.distance(yield* DateTime.now, due);
     yield* Effect.sleep(Duration.max(remaining, Duration.zero));
   });

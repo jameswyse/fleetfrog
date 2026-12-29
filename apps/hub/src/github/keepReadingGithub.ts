@@ -5,7 +5,7 @@ import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { sameSecret } from "../auth/sameSecret.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { unavailable } from "../connections/connectionFailure.ts";
-import { followConnection } from "../connections/followConnection.ts";
+import { followConnection, retryDelay, unwatchedDelay } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
@@ -15,11 +15,14 @@ import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
-import type { RepositoryReading } from "./githubReadings.ts";
+import type { Readings, RepositoryReading } from "./githubReadings.ts";
 import type { GithubConnection, GithubSettings } from "./githubStore.ts";
 
 const batchesPerPass = 3;
-const shortestInterval = Duration.minutes(1);
+
+const savedInterval = (seconds: number) =>
+  Duration.max(Duration.seconds(seconds), Duration.minutes(1));
+
 const longestWhileOpen = Duration.minutes(2);
 
 interface KnownRepository {
@@ -382,6 +385,23 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     checkedAt = yield* DateTime.now;
   }
 
+  const conserving = nearLimit || (earlier.nearLimit && (failure !== null || misses.size > 0));
+  let retry: Readings["retry"];
+
+  if (conserving || failure?.reason === "RateLimited") {
+    const { githubSeconds } = yield* SubscriptionRef.get((yield* PollingStore).settings);
+    const pause = failure ? retryDelay(failure) : Duration.zero;
+
+    const now = yield* DateTime.now;
+    const delay = Duration.max(savedInterval(githubSeconds), pause);
+    const idle = unwatchedDelay({ failing: failure !== null || misses.size > 0 });
+
+    retry = {
+      watched: DateTime.addDuration(now, delay),
+      idle: DateTime.addDuration(now, Duration.max(delay, idle)),
+    };
+  }
+
   yield* SubscriptionRef.set(readings, {
     repositories,
     rejected: [...rejected],
@@ -392,7 +412,8 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     checkedAt,
     misses,
     failure,
-    nearLimit: nearLimit || (earlier.nearLimit && (failure !== null || misses.size > 0)),
+    nearLimit: conserving,
+    ...(retry && { retry }),
   });
 
   if (!nearLimit) {
@@ -420,7 +441,7 @@ export const keepReadingGithub = Effect.gen(function* () {
     read: readEveryRepository,
     interval: Effect.gen(function* () {
       const { githubSeconds } = yield* SubscriptionRef.get(settings);
-      const saved = Duration.max(Duration.seconds(githubSeconds), shortestInterval);
+      const saved = savedInterval(githubSeconds);
 
       return (yield* requestsToSpare) ? Duration.min(saved, longestWhileOpen) : saved;
     }),
