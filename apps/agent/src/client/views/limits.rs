@@ -13,6 +13,13 @@ const PAST_RESETS: usize = 5;
 const HOUR_MILLIS: i64 = 60 * 60 * 1000;
 const DAY_MILLIS: i64 = 24 * HOUR_MILLIS;
 
+pub fn refresh(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    answer["requested"].as_bool()?.then_some(())?;
+    page.title("Plan limit refresh requested.");
+    page.hint("Check the latest readings with", "fleetfrog limits");
+    Some(())
+}
+
 #[derive(Deserialize)]
 struct Limits {
     accounts: Vec<Account>,

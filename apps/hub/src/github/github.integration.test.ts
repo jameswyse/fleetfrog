@@ -415,6 +415,7 @@ test(
   liveEffect(() => {
     const { fetch, repositories } = github();
     repositories.set("orchard/pump", {
+      id: "pump",
       open: [
         { number: 3, branch: "other" },
         { number: 2, branch: "mine", mine: true },
@@ -493,6 +494,14 @@ test(
         ],
       );
       assert.equal(linked.total, 3);
+      assert.equal(linked.rows[0]?.status, "your-review");
+      assert.match(linked.rows[1], {
+        status: "ready",
+        reviewDecision: "APPROVED",
+        mergeStateStatus: "CLEAN",
+        additions: 120,
+        deletions: 35,
+      });
       assert.deepEqual(
         (yield* page(user, machineId)).rows.map((row) => row.number),
         [1, 2],
@@ -511,6 +520,7 @@ test(
       assert.deepEqual<unknown>(reply(result), result.structuredContent);
       assert(pulls.latestReadAt !== null);
       assert.equal(pulls.total, 3);
+      assert.deepEqual(pulls.rows[1], linked.rows[1]);
       assert.deepEqual(
         pulls.rows.map((row) => [row.number, row.copies.map((copy) => copy.machine)]),
         [

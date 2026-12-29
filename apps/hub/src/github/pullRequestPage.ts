@@ -8,6 +8,7 @@ import {
   type PullMatches,
 } from "@fleetfrog/protocol/domain/github";
 
+import { sameSecret } from "../auth/sameSecret.ts";
 import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
 import { githubAccount, isReadable, personalPullRequests, readingsFrom } from "./githubReadings.ts";
 
@@ -18,6 +19,7 @@ import type {
   PullRequestPage,
   PullRequestQuery,
   PullRequestRow,
+  PullRequestStatus,
 } from "@fleetfrog/protocol/dashboard/pullRequests";
 import type { LinkedWorktree, PullRequest } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -151,6 +153,61 @@ function branchCopies(
   return copies;
 }
 
+export function pullRequestStatus({
+  draft,
+  section,
+  checks,
+  reviewDecision,
+  mergeStateStatus,
+  stale,
+}: Pick<
+  PullRequestRow,
+  "draft" | "section" | "checks" | "reviewDecision" | "mergeStateStatus" | "stale"
+>): PullRequestStatus {
+  if (draft) {
+    return "draft";
+  }
+
+  if (mergeStateStatus === "DIRTY") {
+    return "conflicts";
+  }
+
+  if (section === "review") {
+    return "your-review";
+  }
+
+  if (reviewDecision === "CHANGES_REQUESTED") {
+    return "changes-requested";
+  }
+
+  if (reviewDecision === "REVIEW_REQUIRED") {
+    return "awaiting-review";
+  }
+
+  if (mergeStateStatus === "BEHIND") {
+    return "behind";
+  }
+
+  if (mergeStateStatus === "BLOCKED") {
+    return "blocked";
+  }
+
+  if (!mergeStateStatus || mergeStateStatus === "UNKNOWN") {
+    return "unknown";
+  }
+
+  if (
+    mergeStateStatus === "CLEAN" &&
+    !stale &&
+    (reviewDecision === "APPROVED" || reviewDecision === null) &&
+    (checks === "SUCCESS" || checks === null)
+  ) {
+    return "ready";
+  }
+
+  return reviewDecision === "APPROVED" ? "approved" : "open";
+}
+
 export function pullRequestPage(
   fleet: Fleet,
   input: PullRequestQuery,
@@ -226,6 +283,12 @@ export function pullRequestPage(
     const reading = repositories.get(hub?.key ?? repo.key);
     const details = reading?.details;
 
+    const current =
+      demo ||
+      (reading?.readable &&
+        details?.repositoryId &&
+        !rejected.some(({ token }) => sameSecret(token, reading.token)));
+
     const personalExtras = personalPullRequests(details, id);
 
     const summary = openPullRequests(
@@ -267,9 +330,9 @@ export function pullRequestPage(
     for (const { pull: pr, readAt } of summary.pullRequests) {
       const url = `https://github.com/${path}/pull/${pr.number}`;
 
-      const detail = demo ? demoPullRequest(path, pr) : details?.byNumber.get(pr.number);
+      const detail = demo ? demoPullRequest(path, pr, readAt) : details?.byNumber.get(pr.number);
 
-      const section =
+      const section: PullRequestRow["section"] =
         id && detail?.reviewers.includes(id)
           ? "review"
           : id && detail?.authorId === id
@@ -323,16 +386,29 @@ export function pullRequestPage(
 
       const at = detail && hub ? hub.readAt : readAt;
       includeReading(at);
+
+      const state = {
+        draft: detail && at.epochMilliseconds > readAt.epochMilliseconds ? detail.draft : pr.draft,
+        section,
+        checks: detail?.checks ?? null,
+        stale: old(at),
+        mergeStateStatus: current ? (detail?.mergeStateStatus ?? null) : null,
+        reviewDecision: detail?.reviewDecision ?? null,
+      };
+
       sections[section].push({
         ...pr,
         url,
         repository: repo.key,
         label: path,
-        section,
+        ...state,
         author,
-        checks: detail?.checks ?? null,
+        status: pullRequestStatus(state),
+        additions: detail?.additions ?? null,
+        deletions: detail?.deletions ?? null,
+        createdAt: detail?.createdAt ?? null,
+        updatedAt: detail?.updatedAt ?? null,
         readAt: at,
-        stale: old(at),
         copies,
       });
     }

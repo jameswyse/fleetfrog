@@ -59,7 +59,7 @@ To reconnect after access expires or you revoke it, use the server name you chos
 
 A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
 
-- **Allow reading sessions** lets it read your prompts, tool results, usage and, with **All projects**, plan limits.
+- **Allow reading sessions** lets it read your prompts, tool results and usage. With **All projects**, it can also read and refresh plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items. To grant this access later, sign in again from the client and select this option.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
@@ -72,7 +72,7 @@ To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` wit
 
 Look in `current.providers` for each connection. Check `failure` first. A failed refresh can leave a previous `reading` with its original `readAt` time, or no reading at all. A successful reading groups sandboxes into `awake`, `notAwake` and `ended`. Usage shares are fractions. Fly.io costs are estimates. A null cost means no amount was reported.
 
-For compact Fleet rows or a different column order in Sessions, call `actions-list` with area `preferences`. It lists your saved settings and the options for Fleet, Projects, Sessions, Library, Local work and Usage. Call `actions-run` with `SetDisplay`, the revision and just the fields to change, such as `{"fleet":{"compact":true}}`.
+For compact Fleet rows or a different column order in Sessions, call `actions-list` with area `preferences`. It lists your saved settings and the options for Fleet, Projects, Sessions, Library, Local work, Pull requests and Usage. Call `actions-run` with `SetDisplay`, the revision and just the fields to change, such as `{"fleet":{"compact":true}}`.
 
 To clone a GitHub repo even when no machine has a copy, call `actions-list` with area `clone` and target `github:owner/repo`. Use the returned revision, repo key and machine IDs with `actions-run` for `Clone`. Give the same target and a new destination folder for each machine.
 
@@ -157,9 +157,9 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 | `projects-record`                                                                | Saves a decision or result                                        |
 | `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
-| `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly         |
-| `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls              |
-| `usage-show`, `limits-show`                                                      | Show usage and plan limits                                        |
+| `sessions-show`, `sessions-outline`, `sessions-timeline`                         | Read events, saves, copies, edits and prompt costs                |
+| `insights-show`, `insights-failures`                                             | Compare periods, inspect skill use and find failed calls          |
+| `usage-show`, `limits-show`, `limits-refresh`                                    | Read usage and plan limits or ask for new readings                |
 | `repos-pulls`                                                                    | List open pull requests and direct review requests                |
 | `alerts-list`                                                                    | List what needs attention across the fleet                        |
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
@@ -170,9 +170,15 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 
 Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `project-groups` for groups and icons, and `move-session` to request a move.
 
+Use `sessions-outline` to find prompts, saved work, other copies and the session a fork came from. Set `view` to `files` for edits or `totals` for prompt and child session costs. Set `lastCommand` on a `sessions-list` text search in one project to preview a matching prompt's last successful shell command. Leave out `saidBy` and `startedBy` for this lookup. If the lookup times out, the session results still come back.
+
+For a dashboard report, set `section` on `insights-show` to `overview`, `tools`, `turns` or `skills`. The first three compare the selected days with the same number of days immediately before them.
+
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
 With both **Allow reading sessions** and **Allow repo and machine actions**, pass a prompt's ordinal as `prompt` to `sessions-timeline` to see CPU, memory and GPU use across the machine while it ran. While a prompt is still running, the readings stop at its last recorded step. The answer omits `machineUsage` if there are none.
+
+Call `machines-list` without a machine ID for `fleetStats`. `cpuCores` counts logical CPUs available to the agents. Each total counts the visible machines that reported that figure, including offline machines. To exclude a guest whose host already counts, use `SetMachineFleetStats` with `includeInFleetStats` set to `false` in the machine's settings.
 
 Check the sample time when comparing disk and memory use on offline machines. Disk usage treats purgeable space as free.
 

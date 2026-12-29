@@ -8,6 +8,10 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
+Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see how many machines count towards the totals. FleetFrog remembers your choice. Filters don't change the totals. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
+
+If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone.
+
 Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Sessions and Usage.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
@@ -68,7 +72,7 @@ Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns ye
 
 To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
 
-**Limit reset notifications** tell you when one of your plan limits resets, on time or early. They leave out limits shorter than a day. Each Mac has its own switches.
+**Limit reset notifications** tell you when one of your plan limits resets, on time or early. If you have several accounts with a provider, the notification uses the same account number as the menu. Notifications leave out limits shorter than a day. Each Mac has its own switches.
 
 To hide the frog, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
 

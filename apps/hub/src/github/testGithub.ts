@@ -53,37 +53,50 @@ const answerFor = (
     },
     nodes: open
       .slice(after, after + first)
-      .map(({ number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" }) => ({
-        author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
-        headRefOid: sha,
-        headRepository: {
-          nameWithOwner: fork ? (canonical ?? path).replace(/^[^/]+/u, fork) : (canonical ?? path),
-        },
-        reviewRequests: fieldError
-          ? null
-          : {
-              pageInfo: { hasNextPage: false },
-              nodes: review ? [{ requestedReviewer: { id: "gardener-id" } }] : [],
-            },
-        commits: {
-          nodes:
-            commitError === "nodes"
-              ? null
-              : [
-                  commitError
-                    ? null
-                    : { commit: { oid: sha, statusCheckRollup: { state: checks } } },
-                ],
-        },
-        number,
-        title: `Pull request ${number}`,
-        url: `https://github.com/${canonical ?? path}/pull/${number}`,
-        headRefName: branch,
-        isDraft: false,
-        isCrossRepository: fork !== undefined,
-        viewerDidAuthor: mine,
-        headRepositoryOwner: { login: fork ?? "orchard" },
-      })),
+      .map(
+        (
+          { number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" },
+          index,
+        ) => ({
+          author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
+          headRefOid: sha,
+          mergeStateStatus: review ? "BLOCKED" : "CLEAN",
+          reviewDecision: review ? "REVIEW_REQUIRED" : "APPROVED",
+          additions: 120,
+          deletions: 35,
+          createdAt: "2026-01-01T10:00:00Z",
+          updatedAt: "2026-01-02T10:00:00Z",
+          headRepository: {
+            nameWithOwner: fork
+              ? (canonical ?? path).replace(/^[^/]+/u, fork)
+              : (canonical ?? path),
+          },
+          reviewRequests: fieldError
+            ? null
+            : {
+                pageInfo: { hasNextPage: false },
+                nodes: review ? [{ requestedReviewer: { id: "gardener-id" } }] : [],
+              },
+          commits: {
+            nodes:
+              index === 0 && commitError === "nodes"
+                ? null
+                : [
+                    index === 0 && commitError
+                      ? null
+                      : { commit: { oid: sha, statusCheckRollup: { state: checks } } },
+                  ],
+          },
+          number,
+          title: `Pull request ${number}`,
+          url: `https://github.com/${canonical ?? path}/pull/${number}`,
+          headRefName: branch,
+          isDraft: false,
+          isCrossRepository: fork !== undefined,
+          viewerDidAuthor: mine,
+          headRepositoryOwner: { login: fork ?? "orchard" },
+        }),
+      ),
   },
 });
 

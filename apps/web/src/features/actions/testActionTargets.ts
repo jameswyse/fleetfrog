@@ -53,6 +53,7 @@ export const machine: RepositoryMachine = {
   lastStatusAt: null,
   pairedAt: at("2026-09-01T00:00:00Z"),
   usage: null,
+  includeInFleetStats: true,
   diskFigure: { _tag: "AllDisks" },
   update: null,
   purpose: null,

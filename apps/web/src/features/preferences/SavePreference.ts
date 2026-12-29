@@ -26,7 +26,15 @@ export class SavePreference extends Command.Service<SavePreference>()("web/SaveP
   );
 }
 
-type View = "fleet" | "projects" | "sessions" | "library" | "gridColumns" | "localWork" | "usage";
+type View =
+  | "fleet"
+  | "projects"
+  | "sessions"
+  | "library"
+  | "gridColumns"
+  | "localWork"
+  | "pullRequests"
+  | "usage";
 
 export function saveView<K extends View>(
   preferences: AsyncResult.AsyncResult<Preferences, unknown>,

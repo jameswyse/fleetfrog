@@ -298,6 +298,45 @@ fn an_empty_answer_says_what_is_empty_and_what_to_do_next() {
 }
 
 #[test]
+fn activity_order_shows_when_the_session_was_last_active() {
+    let mut answer = sessions("Check the pond filter");
+    answer["sessions"][0]["activeAt"] = json!("2026-06-10T01:45:00Z");
+    let active = at(80, "sessions-list", &answer, json!({"order": "active"}));
+    assert!(active.contains("15m ago"), "{active}");
+    let started = at(80, "sessions-list", &answer, json!({}));
+    assert!(started.contains("1h ago"), "{started}");
+}
+
+#[test]
+fn search_shows_group_names_and_the_last_successful_command() {
+    let mut answer = sessions("Check the pond filter");
+    answer["counts"] = json!([{
+        "projectName": "Orchard", "machineName": "Studio", "sessions": 2, "tool": "codex"
+    }]);
+    answer["lastCommand"] =
+        json!({"summary": "pnpm test filter", "link": "https://hub.test/sessions/one?at=2"});
+    let shown = at(80, "sessions-list", &answer, json!({"text": "pond filter"}));
+    for text in [
+        "2 sessions",
+        "Orchard",
+        "Studio",
+        "Last successful command (preview)",
+        "See the full command at",
+        "pnpm test filter",
+        "https://hub.test/sessions/one?at=2",
+    ] {
+        assert!(shown.contains(text), "{shown}");
+    }
+}
+
+#[test]
+fn a_refresh_request_points_to_the_latest_readings() {
+    let shown = at(80, "limits-refresh", &json!({"requested": true}), json!({}));
+    assert!(shown.contains("refresh requested"), "{shown}");
+    assert!(shown.contains("fleetfrog limits"), "{shown}");
+}
+
+#[test]
 fn a_view_fits_the_terminal() {
     for (command, answer) in [
         ("problems-list", problems()),
@@ -532,6 +571,26 @@ potting-shed
   https://hub.example/approve/r
 "
     );
+}
+
+#[test]
+fn machine_totals_show_partial_coverage_and_the_machine_setting() {
+    let answer = json!({
+        "machines": [{"label": "shed", "connection": {"_tag": "Offline"}, "includeInFleetStats": false}],
+        "fleetStats": {
+            "machines": 2,
+            "cpuCores": {"machines": 2, "total": 16},
+            "memoryBytes": {"machines": 1, "total": 17179869184_u64},
+            "diskBytes": {"machines": 0, "total": null}
+        }
+    });
+    let list = at(100, "machines-list", &answer, json!({}));
+    assert!(
+        list.contains("2 machines · 16 CPU cores · 16 GB (1/2) memory · – disk"),
+        "{list}"
+    );
+    let detail = at(80, "machines-show", &answer, json!({}));
+    assert!(detail.contains("Excluded"), "{detail}");
 }
 
 #[test]
@@ -2244,4 +2303,36 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
     for line in at(60, "limits-show", &answer, json!({})).lines() {
         assert!(width(line) <= 60, "{line}");
     }
+}
+
+#[test]
+fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
+    let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "copies":[{"name":"Alex's MacBook Pro","matches":false,"lastSession":{"session":session,"title":"Repair valve"}}]}]
+    });
+    let shown = at(120, "repos-pulls", &answer, json!({}));
+    for part in [
+        "ready to merge",
+        "+25 −8",
+        "checks passed",
+        "Alex's MacBook Pro",
+        "local commit differs",
+        "Repair valve",
+        session,
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+    let narrow = at(80, "repos-pulls", &answer, json!({}));
+    assert!(
+        narrow.contains("Alex's MacBook Pro · local commit differs"),
+        "{narrow}"
+    );
+    assert!(
+        narrow.lines().any(|line| line.trim() == session),
+        "{narrow}"
+    );
 }
