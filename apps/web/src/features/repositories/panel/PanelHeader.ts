@@ -58,12 +58,12 @@ export function PanelHeader<M, R = never>(
   return h.div
     .class(
       page
-        ? "mb-4 border-b border-line px-4 pt-4 sm:px-6"
+        ? "mb-4 border-b border-line px-4 pt-4 sm:px-6 max-md:pt-1 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11"
         : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 max-xs:px-3 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
     )
     .children(
       h.div
-        .class("flex items-center gap-2 max-xs:flex-wrap")
+        .class("flex items-center gap-2 max-xs:flex-wrap", page && "max-md:items-start")
         .children(
           h.div
             .class(
@@ -76,7 +76,9 @@ export function PanelHeader<M, R = never>(
                 : heading.key(focusKey).onMount(focusPanel({ target: "Heading" }))
               ).children(title),
               subtitle !== undefined &&
-                h.div.class("mt-0.5 truncate text-sm text-ink-muted").children(subtitle),
+                h.div
+                  .class("mt-0.5 text-sm text-ink-muted", page ? "md:truncate" : "truncate")
+                  .children(subtitle),
             ),
           actions,
           onClose !== undefined &&
@@ -88,6 +90,6 @@ export function PanelHeader<M, R = never>(
               )
               .children(Icon(h, X)),
         ),
-      tabs !== undefined && h.div.class("mt-2").children(tabs),
+      tabs !== undefined && h.div.class("mt-2", page && "max-md:mt-0").children(tabs),
     );
 }

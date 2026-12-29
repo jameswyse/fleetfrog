@@ -6,7 +6,14 @@ import { viewCopy } from "../preferences/preferenceCopy.ts";
 
 export const phoneWidth = "(width < 47rem)";
 
-const PhonePage = Schema.Literals(["fleet", "projects", "sessions", "usage", "pullRequests"]);
+const PhonePage = Schema.Literals([
+  "fleet",
+  "projects",
+  "sessions",
+  "usage",
+  "pullRequests",
+  "localWork",
+]);
 
 export const PhoneView = Schema.Struct({
   phone: Schema.Boolean,

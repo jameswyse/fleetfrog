@@ -236,7 +236,13 @@ test("[deterministic] worktree removal stashes changes and preserves its branch"
     })
     .click();
   await expect(selectedWorkingTree(screen, "feature/e2e")).toBeVisible();
-  await screen.getByRole("button", { name: "Remove worktree…", exact: true }).click();
+  const remove = screen.getByRole("button", { name: "Remove worktree…", exact: true });
+
+  if (!(await remove.isVisible())) {
+    await screen.getByRole("button", { name: "More actions for this checkout" }).click();
+  }
+
+  await remove.click();
   const dialog = screen.getByRole("dialog", { name: "Remove this worktree?", exact: true });
   await expect(dialog).toContainText("ignored.txt");
   await expect(dialog.getByRole("radio", { name: /Stash them/ })).toBeChecked();
