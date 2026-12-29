@@ -747,6 +747,10 @@ fn main() -> ExitCode {
         .unwrap_or_default();
     let option = options.iter().position(|arg| arg == "--json");
     let json = option.is_some();
+    #[cfg(target_os = "macos")]
+    if arguments.is_empty() && menu_bar::is_application() {
+        return menu_bar::open_notification();
+    }
     if arguments.is_empty()
         || options
             .iter()

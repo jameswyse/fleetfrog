@@ -35,7 +35,7 @@ pub struct State {
     pub menu_open: bool,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
-    pub alerts: Vec<MenuBarAlert>,
+    pub alerts: Option<Vec<MenuBarAlert>>,
     pub hub_address: String,
     last_heard: Option<Utc>,
     unreachable_since: Option<Instant>,
@@ -61,24 +61,44 @@ impl State {
             activity: describe_work(&self.work),
             machine: self.machine.clone(),
             limits: self.limits.clone(),
-            alerts: self
-                .alerts
-                .iter()
-                .map(|alert| Alert {
-                    title: alert.title.clone(),
-                    detail: alert.detail.clone(),
-                    address: dashboard.map(|dashboard| {
-                        format!("{}{}", dashboard.trim_end_matches('/'), alert.path)
-                    }),
-                })
-                .collect(),
+            alerts: self.alerts.as_ref().map(|alerts| {
+                alerts
+                    .iter()
+                    .map(|alert| Alert {
+                        id: alert.id.clone(),
+                        title: alert.title.clone(),
+                        detail: alert.detail.clone(),
+                        address: dashboard.map(|dashboard| {
+                            format!("{}{}", dashboard.trim_end_matches('/'), alert.path)
+                        }),
+                        notify: self.should_notify(&alert.id),
+                    })
+                    .collect()
+            }),
+            notifications: self.settings.notifications,
             unseen_alert: self
-                .alerts
-                .iter()
-                .any(|alert| !self.settings.seen_alerts.contains(&alert.id)),
+                .alert_ids()
+                .any(|alert| !self.settings.seen_alerts.contains(alert)),
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
         }
+    }
+
+    fn alert_ids(&self) -> impl Iterator<Item = &String> {
+        self.alerts.iter().flatten().map(|alert| &alert.id)
+    }
+
+    fn waits_for_first_alerts(&self) -> bool {
+        self.settings.notifications && self.settings.notified_alerts.is_none()
+    }
+
+    fn should_notify(&self, alert: &String) -> bool {
+        self.settings.notifications
+            && self
+                .settings
+                .notified_alerts
+                .as_ref()
+                .is_some_and(|notified| !notified.contains(alert))
     }
 
     fn hub(&self) -> HubState {
@@ -190,8 +210,36 @@ impl MenuBar {
     }
 
     pub fn show_alerts(&self, alerts: Vec<MenuBarAlert>) {
-        self.update(|state| state.alerts = alerts);
+        self.update(|state| state.alerts = Some(alerts));
         self.see_alerts();
+        self.start_notifying();
+    }
+
+    pub fn set_notifications(&self, on: bool) {
+        self.change_settings(|settings| settings.turn_notifications(on));
+        self.start_notifying();
+    }
+
+    fn start_notifying(&self) {
+        let already_active: Vec<_> = {
+            let state = self.0.state.borrow();
+
+            if !state.waits_for_first_alerts() || state.alerts.is_none() {
+                return;
+            }
+
+            state.alert_ids().cloned().collect()
+        };
+
+        self.change_settings(|settings| settings.notified_alerts = Some(already_active));
+    }
+
+    pub fn record_notified(&self, alerts: Vec<String>) {
+        self.change_settings(|settings| settings.record_notified(alerts));
+    }
+
+    pub fn see(&self, alerts: Vec<String>) {
+        self.change_settings(|settings| settings.seen_alerts.extend(alerts));
     }
 
     fn see_alerts(&self) {
@@ -202,7 +250,7 @@ impl MenuBar {
                 return;
             }
 
-            state.alerts.iter().map(|alert| alert.id.clone()).collect()
+            state.alert_ids().cloned().collect()
         };
 
         self.change_settings(|settings| settings.seen_alerts = seen);
@@ -249,7 +297,7 @@ impl MenuBar {
     pub fn forget_readings(&self) {
         self.update(|state| {
             state.limits.clear();
-            state.alerts.clear();
+            state.alerts = None;
         });
         self.0.outdated.notify_one();
     }
@@ -367,6 +415,10 @@ fn describe_work(work: &[(u64, Work)]) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn alert(state: &State) -> Alert {
+        state.snapshot().alerts.unwrap().remove(0)
+    }
+
     fn activity(menu_bar: &MenuBar) -> Option<String> {
         menu_bar.0.state.borrow().snapshot().activity
     }
@@ -435,16 +487,16 @@ mod tests {
     fn an_alert_opens_the_dashboard_where_the_hub_says() {
         let mut state = State {
             hub_address: "wss://hub.example.test:7421".into(),
-            alerts: vec![MenuBarAlert {
+            alerts: Some(vec![MenuBarAlert {
                 id: "disk".into(),
                 title: "Orchard's disk is nearly full".into(),
                 detail: "96% full.".into(),
                 path: "/alerts?alert=disk".into(),
-            }],
+            }]),
             ..State::default()
         };
 
-        assert_eq!(state.snapshot().alerts[0].address, None);
+        assert_eq!(alert(&state).address, None);
         assert!(state.snapshot().unseen_alert);
 
         state.settings.seen_alerts = vec!["disk".into()];
@@ -453,7 +505,7 @@ mod tests {
             address: "https://frogs.example.test".into(),
         });
         assert_eq!(
-            state.snapshot().alerts[0].address.as_deref(),
+            alert(&state).address.as_deref(),
             Some("https://frogs.example.test/alerts?alert=disk")
         );
         assert!(!state.snapshot().unseen_alert);
@@ -488,5 +540,47 @@ mod tests {
         ));
         menu_bar.heard_from_hub();
         assert_eq!(hub(), HubState::Connected);
+    }
+
+    #[test]
+    fn an_alert_notifies_once_and_only_if_it_starts_after_notifications_are_on() {
+        fn read(state: &mut State, ids: &[&str]) -> Vec<String> {
+            let alert = |id: &&str| MenuBarAlert {
+                id: (*id).into(),
+                title: String::new(),
+                detail: String::new(),
+                path: String::new(),
+            };
+
+            state.alerts = Some(ids.iter().map(alert).collect());
+
+            if state.waits_for_first_alerts() {
+                state.settings.notified_alerts = Some(state.alert_ids().cloned().collect());
+            }
+
+            let new = state.snapshot().alerts.into_iter().flatten();
+
+            new.filter(|alert| alert.notify)
+                .map(|alert| alert.id)
+                .collect()
+        }
+
+        let mut state = State::default();
+
+        state.settings.turn_notifications(true);
+        assert!(read(&mut state, &["disk"]).is_empty());
+
+        let new = read(&mut state, &["disk", "offline"]);
+
+        assert_eq!(new, ["offline"]);
+        state.settings.record_notified(new);
+        assert!(read(&mut state, &["disk", "offline"]).is_empty());
+        assert!(read(&mut state, &[]).is_empty());
+        assert!(read(&mut state, &["disk", "offline"]).is_empty());
+
+        state.settings.turn_notifications(false);
+        assert!(read(&mut state, &["backup"]).is_empty());
+        state.settings.turn_notifications(true);
+        assert!(read(&mut state, &["backup"]).is_empty());
     }
 }

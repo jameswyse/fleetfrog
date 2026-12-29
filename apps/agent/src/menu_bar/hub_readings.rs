@@ -10,6 +10,7 @@ use crate::log;
 use crate::protocol::{AgentRequest, MenuBarReading};
 
 const WHILE_OPEN: Duration = Duration::from_secs(3);
+const WHILE_NOTIFYING: Duration = Duration::from_secs(60);
 const WHILE_CLOSED: Duration = Duration::from_secs(10 * 60);
 
 impl MenuBar {
@@ -19,10 +20,10 @@ impl MenuBar {
         let mut failing = false;
 
         loop {
-            let Ok(open) = state
-                .wait_for(|state| state.settings.visible)
+            let Ok((open, notifying)) = state
+                .wait_for(|state| state.settings.runs())
                 .await
-                .map(|state| state.menu_open)
+                .map(|state| (state.menu_open, state.settings.notifications))
             else {
                 return;
             };
@@ -49,9 +50,18 @@ impl MenuBar {
 
             was_open = open;
 
-            let interval = if open { WHILE_OPEN } else { WHILE_CLOSED };
-            let needs_reading =
-                state.wait_for(|state| !state.settings.visible || state.menu_open && !was_open);
+            let interval = if open {
+                WHILE_OPEN
+            } else if notifying {
+                WHILE_NOTIFYING
+            } else {
+                WHILE_CLOSED
+            };
+            let needs_reading = state.wait_for(|state| {
+                !state.settings.runs()
+                    || state.menu_open && !was_open
+                    || state.settings.notifications && !notifying
+            });
 
             tokio::select! {
                 _ = tokio::time::timeout(interval, needs_reading) => {}

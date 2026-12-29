@@ -4,6 +4,8 @@ use crate::config::{config_directory, read_optional};
 use crate::files::replace_private;
 use crate::{log, paths};
 
+const MOST_REMEMBERED: usize = 200;
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum IconStyle {
@@ -21,6 +23,27 @@ pub struct Settings {
     pub dashboard: Option<Dashboard>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub seen_alerts: Vec<String>,
+    pub notifications: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notified_alerts: Option<Vec<String>>,
+}
+
+impl Settings {
+    pub fn runs(&self) -> bool {
+        self.visible || self.notifications
+    }
+
+    pub fn turn_notifications(&mut self, on: bool) {
+        self.notifications = on;
+        self.notified_alerts = None;
+    }
+
+    pub fn record_notified(&mut self, alerts: Vec<String>) {
+        if let Some(notified) = &mut self.notified_alerts {
+            notified.extend(alerts);
+            notified.drain(..notified.len().saturating_sub(MOST_REMEMBERED));
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -36,6 +59,8 @@ impl Default for Settings {
             icon: IconStyle::default(),
             dashboard: None,
             seen_alerts: Vec::new(),
+            notifications: false,
+            notified_alerts: None,
         }
     }
 }

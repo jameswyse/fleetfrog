@@ -1,8 +1,10 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use block2::RcBlock;
+use block2::{DynBlock, RcBlock};
 use dispatch2::DispatchQueue;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
@@ -15,17 +17,22 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSDictionary, NSNotification, NSObject, NSString, NSTimer, NSURL, ns_string,
 };
+use objc2_user_notifications::{
+    UNNotification, UNNotificationPresentationOptions, UNNotificationResponse,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+};
 
+use super::application;
 use super::drawing::{Mood, Text, alert_mark};
 use super::local_time::MacClock;
 use super::messages::{Alert, Event, HubState, Snapshot};
+use super::notifications::{self, MOST_SHOWN_SEPARATELY, Notifications};
 use super::rows::{self, RowView};
 use super::settings_window::{Actions, SettingsWindow};
 use super::status_item::{Icon, StatusItem};
 use super::wording::{self, Row};
 use crate::time::Utc;
 
-const MOST_ALERTS_LISTED: usize = 3;
 const ALERT_TEXT_WIDTH: f64 = 256.0;
 const IMAGE_ALWAYS_VISIBLE: isize = 1;
 const MEASURE_MEMORY_SECONDS: f64 = 5.0;
@@ -43,6 +50,9 @@ fn mark_as_alert(item: &NSMenuItem) {
         let _: () = unsafe { msg_send![item, setPreferredImageVisibility: IMAGE_ALWAYS_VISIBLE] };
     }
 }
+
+static LEAVES_ONCE_CLICKED: AtomicBool = AtomicBool::new(false);
+const LONGEST_WAIT_FOR_CLICK: Duration = Duration::from_secs(10);
 
 struct OpenSettings {
     window: SettingsWindow,
@@ -64,6 +74,7 @@ struct State {
     snapshot: RefCell<Option<Snapshot>>,
     item: RefCell<Option<StatusItem>>,
     settings: RefCell<Option<OpenSettings>>,
+    notifications: Notifications,
 }
 
 thread_local! {
@@ -109,6 +120,38 @@ define_class!(
         }
     }
 
+    unsafe impl UNUserNotificationCenterDelegate for Controller {
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _: &UNUserNotificationCenter,
+            _: &UNNotification,
+            present: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            present.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List,));
+        }
+
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn was_clicked(
+            &self,
+            _: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            done: &DynBlock<dyn Fn()>,
+        ) {
+            if let Some(opened) = notifications::read(&response.notification()) {
+                open_page(&opened.address);
+                send(Event::OpenedAlerts(opened.alerts));
+            }
+
+            done.call(());
+
+            if LEAVES_ONCE_CLICKED.load(Ordering::Relaxed) {
+                leave_after(Duration::from_secs(1));
+            }
+        }
+    }
+
     impl Controller {
         #[unsafe(method(openDashboard:))]
         fn open_dashboard(&self, _: Option<&AnyObject>) {
@@ -144,6 +187,8 @@ define_class!(
                 open.window.show(snapshot);
             }
 
+            show_blocked();
+
             open.window.bring_forward(mtm);
         }
 
@@ -159,6 +204,21 @@ define_class!(
             if let Some(open) = &*self.ivars().settings.borrow() {
                 send(Event::ChoseIcon(open.window.chosen_icon()));
             }
+        }
+
+        #[unsafe(method(chooseNotifications:))]
+        fn choose_notifications(&self, _: Option<&AnyObject>) {
+            if let Some(open) = &*self.ivars().settings.borrow() {
+                send(Event::ChoseNotifications(open.window.chosen_notifications()));
+            }
+        }
+
+        #[unsafe(method(allowNotifications:))]
+        fn allow_notifications(&self, _: Option<&AnyObject>) {
+            open_page(&format!(
+                "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
+                application::identifier(),
+            ));
         }
 
         #[unsafe(method(displayOptionsChanged:))]
@@ -199,6 +259,7 @@ impl Controller {
             snapshot: RefCell::default(),
             item: RefCell::default(),
             settings: RefCell::default(),
+            notifications: Notifications::default(),
         });
         let controller: Retained<Self> = unsafe { msg_send![super(this), init] };
 
@@ -224,8 +285,11 @@ impl Controller {
         let state = self.ivars();
         let visible = snapshot.visible;
 
+        state.notifications.follow(&snapshot, send);
+
         if let Some(open) = &*state.settings.borrow() {
             open.window.show(&snapshot);
+            show_blocked();
         }
 
         state.snapshot.replace(Some(snapshot));
@@ -255,7 +319,13 @@ impl Controller {
     fn leave_when_unused(&self) {
         let state = self.ivars();
 
-        if state.item.borrow().is_none() && state.settings.borrow().is_none() {
+        let notifies = state
+            .snapshot
+            .borrow()
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.notifications);
+
+        if state.item.borrow().is_none() && state.settings.borrow().is_none() && !notifies {
             std::process::exit(0);
         }
     }
@@ -286,8 +356,9 @@ impl Controller {
         };
         let rows = wording::rows(snapshot, Utc::now(), &MacClock::new());
         let opens_dashboard = snapshot.dashboard.is_some();
+        let alerts = snapshot.alerts.as_deref().unwrap_or_default();
         let same_shape = state.opens_dashboard.get() == opens_dashboard
-            && *state.alerts.borrow() == snapshot.alerts
+            && *state.alerts.borrow() == alerts
             && state.rows.borrow().len() == rows.len()
             && state
                 .rows
@@ -301,7 +372,7 @@ impl Controller {
                 view.show(row);
             }
         } else {
-            self.fill_menu(rows, &snapshot.alerts, opens_dashboard);
+            self.fill_menu(rows, alerts, opens_dashboard);
         }
     }
 
@@ -350,7 +421,7 @@ impl Controller {
             .enumerate()
             .map(|(index, alert)| self.alert(index as isize, alert));
 
-        if alerts.len() <= MOST_ALERTS_LISTED {
+        if alerts.len() <= MOST_SHOWN_SEPARATELY {
             items.for_each(|item| self.ivars().menu.addItem(&item));
             return;
         }
@@ -405,12 +476,15 @@ impl Controller {
                 target: self.retain().into_super().into_super(),
                 visible: sel!(chooseVisible:),
                 icon: sel!(chooseIcon:),
+                notifications: sel!(chooseNotifications:),
+                allow_notifications: sel!(allowNotifications:),
             },
         );
         let measure = RcBlock::new(|_: std::ptr::NonNull<NSTimer>| {
             with_controller(|controller| {
                 if let Some(open) = &*controller.ivars().settings.borrow() {
                     open.window.measure();
+                    show_blocked();
                 }
             });
         });
@@ -428,6 +502,22 @@ impl Controller {
             .setDelegate(Some(ProtocolObject::from_ref(self)));
         OpenSettings { window, timer }
     }
+}
+
+fn show_blocked() {
+    if !application::is_application() {
+        return;
+    }
+
+    notifications::read_blocked(|blocked| {
+        DispatchQueue::main().exec_async(move || {
+            with_controller(|controller| {
+                if let Some(open) = &*controller.ivars().settings.borrow() {
+                    open.window.show_blocked(blocked);
+                }
+            });
+        });
+    });
 }
 
 fn open_page(address: &str) {
@@ -484,7 +574,25 @@ fn window_shortcuts(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main
 }
 
+fn leave_after(delay: Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        std::process::exit(0);
+    });
+}
+
 pub fn run() -> ExitCode {
+    start(|| {
+        std::thread::spawn(follow_agent);
+    })
+}
+
+pub fn open_notification() -> ExitCode {
+    LEAVES_ONCE_CLICKED.store(true, Ordering::Relaxed);
+    start(|| leave_after(LONGEST_WAIT_FOR_CLICK))
+}
+
+fn start(follow: impl FnOnce()) -> ExitCode {
     let Some(mtm) = MainThreadMarker::new() else {
         return ExitCode::FAILURE;
     };
@@ -493,7 +601,14 @@ pub fn run() -> ExitCode {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     app.setMainMenu(Some(&window_shortcuts(mtm)));
     CONTROLLER.with(|controller| controller.get_or_init(|| Controller::new(mtm)).clone());
-    std::thread::spawn(follow_agent);
+
+    if application::is_application() {
+        with_controller(|controller| {
+            notifications::answer_clicks(ProtocolObject::from_ref(controller));
+        });
+    }
+
+    follow();
     app.run();
     ExitCode::SUCCESS
 }

@@ -151,7 +151,7 @@ pub fn shorten(text: &str, widest: f64, measure: impl Fn(&str) -> f64) -> String
 pub fn icon(snapshot: &Snapshot, now: Utc) -> String {
     let status = status(snapshot, now);
 
-    match snapshot.alerts.len() {
+    match snapshot.alerts.as_ref().map_or(0, Vec::len) {
         0 => status,
         count => format!("{status}, {}", counted(count as i64, "alert")),
     }
@@ -378,7 +378,8 @@ mod tests {
                 disk: Some(0.72),
             },
             limits: Vec::new(),
-            alerts: Vec::new(),
+            alerts: None,
+            notifications: false,
             unseen_alert: false,
             dashboard: None,
             hub_name: "hub.example.test".into(),
@@ -419,13 +420,15 @@ mod tests {
     #[test]
     fn the_icon_says_how_many_alerts_there_are() {
         let alert = Alert {
+            id: "pond".into(),
             title: "pond is offline".into(),
             detail: "No contact with its agent".into(),
             address: None,
+            notify: false,
         };
         let spoken = |count| {
             let snapshot = Snapshot {
-                alerts: vec![alert.clone(); count],
+                alerts: Some(vec![alert.clone(); count]),
                 ..snapshot(HubState::Connected, None)
             };
 

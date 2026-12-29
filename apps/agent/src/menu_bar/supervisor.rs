@@ -7,6 +7,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::time::Instant;
 
 use super::MenuBar;
+use super::application;
 use super::messages::Event;
 use crate::cpu_usage::read_ticks;
 use crate::log;
@@ -49,14 +50,14 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
     let mut delay = FIRST_RESTART_DELAY;
 
     loop {
-        let visible = state.wait_for(|state| state.settings.visible);
+        let visible = state.wait_for(|state| state.settings.runs());
 
         if !matches!(stopping.unless_cancelled(visible).await, Some(Ok(_))) {
             return;
         }
 
         let started = Instant::now();
-        let shown = match program(installed) {
+        let shown = match program(installed).await {
             Ok(program) => show(menu_bar, program, stopping).await,
             Err(error) => Err(error),
         };
@@ -120,13 +121,19 @@ async fn leave(mut process: Child) -> Result<(), String> {
     Ok(())
 }
 
-fn program(installed: Option<&Path>) -> Result<Command, String> {
+async fn program(installed: Option<&Path>) -> Result<Command, String> {
     let current = std::env::current_exe().ok().filter(|path| path.exists());
     let executable = current
         .as_deref()
         .or(installed)
         .ok_or("The agent's own program is missing")?;
-    let mut command = Command::new(executable);
+    let mut command = match application::prepare(executable).await {
+        Ok(application) => Command::new(application),
+        Err(error) => {
+            log::warning("Could not prepare FleetFrog.app", error);
+            Command::new(executable)
+        }
+    };
 
     command.arg("menu-bar");
     Ok(command)
@@ -184,6 +191,9 @@ async fn follow_events(menu_bar: &MenuBar, output: ChildStdout) {
             Ok(Event::Closed) => menu_bar.open_menu(false),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
+            Ok(Event::ChoseNotifications(on)) => menu_bar.set_notifications(on),
+            Ok(Event::Notified(alerts)) => menu_bar.record_notified(alerts),
+            Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
         }
     }

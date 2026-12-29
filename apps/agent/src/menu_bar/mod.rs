@@ -1,8 +1,10 @@
 mod app;
+mod application;
 mod drawing;
 mod hub_readings;
 mod local_time;
 mod messages;
+mod notifications;
 mod rows;
 pub mod settings;
 mod settings_window;
@@ -11,5 +13,6 @@ mod status_item;
 mod supervisor;
 mod wording;
 
-pub use app::run;
+pub use app::{open_notification, run};
+pub use application::is_application;
 pub use state::MenuBar;
