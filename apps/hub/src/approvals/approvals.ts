@@ -35,6 +35,7 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { tailnetIdentity } from "../auth/tailnetIdentity.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { stillHasFleetAccess } from "../client/clientGrants.ts";
 import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { purgeSession } from "../history/manageHistory.ts";
@@ -455,11 +456,7 @@ export const approvals = Effect.gen(function* () {
   });
 
   const stillGranted = (owner: UserId, request: RequestRow) =>
-    sql`select 1 from project_grants g join users u on u.id=g.owner
-      where g.owner=${owner} and g.id=${request.client} and g.fleet_actions
-        and g.project_ids is null and u.role=${request.role} for share of g,u`.pipe(
-      Effect.map((clients) => clients.length > 0),
-    );
+    stillHasFleetAccess(sql, owner, request.client, request.role);
 
   const startDiscard = Effect.fnUntraced(function* (owner: UserId, request: RequestRow) {
     const input = yield* decodeDiscard(request.input_json);

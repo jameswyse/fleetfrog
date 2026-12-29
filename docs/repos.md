@@ -4,6 +4,8 @@ Open **Repos** before switching machines. **Local work** shows edits, commits to
 
 **Local work** lists the newest work first. FleetFrog checks the modification times of paths Git reports without searching inside untracked folders. When edit times are unavailable, it uses the last commit. Stashes appear together under the newest stash's date. Older agents report undated stashes, which sort last.
 
+On a phone, press and hold a row and choose **Open last session in folder**. To see session previews in the list, turn on **More details** in **View options**. This applies only to this browser at phone widths. Tap the row to open the checkout, then **Details** for the upstream branch, pull request title, last commit and folder path.
+
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
@@ -92,7 +94,7 @@ Each machine checks again before it removes anything and skips busy or changed f
 
 On Linux, if Clean up says `/var/lib/snapd/hostfs` is mounted, close any running Snap apps and try again.
 
-To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
+To review merged worktrees for removal, filter **Local work** by **Merged worktrees**. On a phone, open the worktree and choose **Remove worktree** from its actions menu.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 

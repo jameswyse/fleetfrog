@@ -11,7 +11,7 @@ import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { Owner } from "./clientAuthenticationLive.ts";
 
@@ -20,6 +20,18 @@ const conflict = new Conflict();
 const decodeClients = Schema.decodeUnknownEffect(Schema.Array(ClientGrant));
 
 export const hashGrant = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export const stillHasFleetAccess = (
+  sql: SqlClient.SqlClient,
+  owner: UserId,
+  client: string,
+  role: Role,
+) =>
+  sql`select 1 from project_grants g join users u on u.id=g.owner
+    where g.owner=${owner} and g.id=${client} and g.fleet_actions
+      and g.project_ids is null and u.role=${role} for share of g,u`.pipe(
+    Effect.map((clients) => clients.length > 0),
+  );
 
 export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: string) {
   const sql = yield* SqlClient.SqlClient;

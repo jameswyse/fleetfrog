@@ -97,46 +97,55 @@ export const CellPanel = Html.component({
               .class(
                 "flex min-w-0 items-center gap-1.5 rounded underline-offset-2 hover:text-ink hover:underline",
               )
-              .children(h.span.class("truncate").children(repository.label)),
+              .children(
+                h.span.class("max-md:wrap-anywhere md:truncate").children(repository.label),
+              ),
           ),
           h.span.attr("aria-hidden", "true").class("font-normal text-ink-muted").children("/"),
           h.span
-            .class("flex min-w-0 shrink-0 items-center gap-1.5 max-xs:shrink")
+            .class("flex min-w-0 shrink-0 items-center gap-1.5 max-md:shrink")
             .children(
               MachineGlyph(h, { key: machine.id, machine }),
-              h.span.class("truncate").children(machineLabel(machine)),
+              h.span.class("max-md:wrap-anywhere md:truncate").children(machineLabel(machine)),
               machine.connection._tag === "Offline" &&
                 h.span.class("font-normal text-ink-muted").children("(offline)"),
             ),
         ],
-        subtitle: h.span.class("flex min-w-0 flex-wrap items-center gap-x-3").children(
-          RepositoryLink(h, { identity: repository.identity }),
-          copies
-            .filter(({ key }) => key !== repository.key)
-            .map(({ key, label }) =>
-              h.button
-                .key(key)
-                .attr("type", "button")
-                .class("min-h-9 text-accent-text hover:underline")
-                .on("click", PanelEvents.Selected({ repository: key, machine: machine.id }))
-                .children(`Open ${label}`),
-            ),
-          h.props.admin &&
-            entry &&
-            h.a
-              .attr(
-                "href",
-                AppRoute.CleanUp.href({
-                  search: { machine: machine.id, q: repository.label },
-                }),
-              )
-              .class("text-accent-text hover:underline")
-              .children("Clean up"),
-          fetchedAt !== null &&
-            h.span
-              .class("shrink-0")
-              .children("Fetched ", RelativeTime(h, { key: "fetched", props: { at: fetchedAt } })),
-        ),
+        subtitle: h.span
+          .class(
+            "flex min-w-0 flex-wrap items-center gap-x-3 max-md:[&_a]:my-0 max-md:[&_a]:inline-flex max-md:[&_a]:min-h-11 max-md:[&_a]:items-center",
+          )
+          .children(
+            RepositoryLink(h, { identity: repository.identity }),
+            copies
+              .filter(({ key }) => key !== repository.key)
+              .map(({ key, label }) =>
+                h.button
+                  .key(key)
+                  .attr("type", "button")
+                  .class("min-h-9 text-accent-text hover:underline")
+                  .on("click", PanelEvents.Selected({ repository: key, machine: machine.id }))
+                  .children(`Open ${label}`),
+              ),
+            h.props.admin &&
+              entry &&
+              h.a
+                .attr(
+                  "href",
+                  AppRoute.CleanUp.href({
+                    search: { machine: machine.id, q: repository.label },
+                  }),
+                )
+                .class("text-accent-text hover:underline")
+                .children("Clean up"),
+            fetchedAt !== null &&
+              h.span
+                .class("hidden shrink-0 md:inline")
+                .children(
+                  "Fetched ",
+                  RelativeTime(h, { key: "fetched", props: { at: fetchedAt } }),
+                ),
+          ),
         actions: RepositoryActions(h, {
           key: repository.key,
           props: { fleet, repository: row, cloneFrom: repository.key },

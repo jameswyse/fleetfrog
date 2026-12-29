@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Equal, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -36,6 +36,7 @@ import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
 import { toolClass, DisplayOptions } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
 import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../../preferences/SavePreference.ts";
@@ -85,6 +86,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseMachine: { machine: Schema.NullOr(MachineId) },
   ChoseProject: { project: Schema.NullOr(Schema.String) },
   ClearedFilters: {},
+  Resized: PhoneView.fields,
   ChangedView: { view: LocalWorkView },
   Saved: { state: SaveState },
   ToggledView: { draft: viewDraft(LocalWorkView) },
@@ -115,7 +117,7 @@ function warnings<M>(h: Html.H<M>, page: WorkPage, machines: ReadonlyMap<string,
 
     return h.span
       .key(id)
-      .class("block truncate")
+      .class("block max-md:wrap-anywhere md:truncate")
       .children(
         machine ? MachineLabel(h, { key: id, machine }) : "Unknown machine",
         " · ",
@@ -135,11 +137,11 @@ function warnings<M>(h: Html.H<M>, page: WorkPage, machines: ReadonlyMap<string,
     .class("rounded-md bg-changes-soft px-3 text-sm text-changes")
     .children(
       h.summary
-        .class("flex min-h-10 cursor-pointer items-center gap-2")
+        .class("flex min-h-10 max-md:min-h-11 cursor-pointer items-center gap-2")
         .children(
           Icon(h, TriangleAlert),
           h.span
-            .class("truncate")
+            .class("md:truncate")
             .children(plural(details.length, "machine") + " with missing or old readings"),
         ),
       h.div.class("max-h-48 space-y-1 overflow-y-auto overscroll-contain pb-3").children(details),
@@ -152,7 +154,11 @@ export const LocalWorkPage = Html.component({
     route: AppRoute.subset(["LocalWork"]),
     owner: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ viewing: viewDraft(LocalWorkView), menu: Schema.NullOr(OpenContextMenu) }),
+  model: Schema.Struct({
+    ...PhoneView.fields,
+    viewing: viewDraft(LocalWorkView),
+    menu: Schema.NullOr(OpenContextMenu),
+  }),
   reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   queries: {
@@ -191,8 +197,9 @@ export const LocalWorkPage = Html.component({
   },
 })
   .make({
-    init: () => ({ viewing: null, menu: null }),
+    init: () => ({ phone: false, details: false, viewing: null, menu: null }),
     subscriptions: ({ props, queries }) => [
+      watchPhoneView("localWork", Message.Resized),
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
         Router.unsettled,
@@ -248,12 +255,26 @@ export const LocalWorkPage = Html.component({
             page: undefined,
           }).pipe(Command.asNoop),
         ),
-      ChangedView: ($, { view }) =>
-        $.evolve({ viewing: null }).run(
-          Command.map(saveView($.queries.preferences, "localWork", view), (state) =>
-            Message.Saved({ state }),
-          ),
-        ),
+      Resized: ($, { phone, details }) => $.evolve({ phone, details }),
+      ChangedView: ($, { view }) => {
+        const details = $.model.viewing?.details ?? $.model.details;
+
+        const saved =
+          AsyncResult.getOrElse($.queries.preferences, () => null)?.localWork ??
+          defaultLocalWorkView;
+
+        const next = $.evolve({ viewing: null, details }).run(
+          ...rememberDetails("localWork", { current: $.model.details, details }),
+        );
+
+        return Equal.equals(view, saved)
+          ? next
+          : next.run(
+              Command.map(saveView($.queries.preferences, "localWork", view), (state) =>
+                Message.Saved({ state }),
+              ),
+            );
+      },
       Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("local-work", state)),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedVisibility: ($, { edit }) =>
@@ -271,7 +292,7 @@ export const LocalWorkPage = Html.component({
       Failed: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change)($.model.menu) }),
     },
-    view: (h, { viewing, menu }) => {
+    view: (h, { viewing, menu, phone, details }) => {
       const { search } = h.props.route;
       const { work, hub, session, preferences, projects } = h.queries;
 
@@ -314,12 +335,19 @@ export const LocalWorkPage = Html.component({
       const link = (number: number) =>
         AppRoute.LocalWork.href({ search: { ...search, page: number } });
 
-      return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
+      const content = h.div.class(
+        "flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6",
+        viewing?.preview && "max-md:pb-24",
+      );
+
+      return content.children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
         FilterBar(h, {
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "local-work", { admin: isAdmin(session) }),
+          navigation: repositoryViews(h, "local-work", { admin: isAdmin(session) }).class(
+            "max-md:[&_a]:min-h-11 max-md:[&_a]:min-w-11",
+          ),
           status: {
             text: page ? plural(count, "item") : null,
             hint: null,
@@ -385,6 +413,7 @@ export const LocalWorkPage = Html.component({
             RowHeightButtons(h, view, changeView),
             DisplayOptions(h, {
               draft: viewing,
+              ...(phone && { phoneDetails: details }),
               view,
               defaultView: defaultLocalWorkView,
               columns,
@@ -402,7 +431,7 @@ export const LocalWorkPage = Html.component({
                 "This project is unavailable. ",
                 h.button
                   .attr("type", "button")
-                  .class("text-accent underline")
+                  .class("text-accent underline max-md:min-h-11")
                   .on("click", Message.ChoseProject({ project: null }))
                   .children("Clear project filter"),
               )
@@ -412,6 +441,8 @@ export const LocalWorkPage = Html.component({
           page.rows.length
             ? localWorkRows(h, page, {
                 machines: byId,
+                phone,
+                simple: phone && !(viewing?.preview ? (viewing.details ?? details) : details),
                 view,
                 menu,
                 layout: AsyncResult.getOrElse(h.queries.layout, () => null),

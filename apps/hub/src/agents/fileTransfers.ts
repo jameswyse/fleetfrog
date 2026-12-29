@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import { Clock, Context, Effect, Layer, Schedule, Scope } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { stillHasFleetAccess } from "../client/clientGrants.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
@@ -22,10 +24,12 @@ import type {
   TransferReply,
 } from "@fleetfrog/protocol/domain/fileTransfer";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 interface Transfer {
   readonly review: FileReview;
-  readonly caller: CurrentCaller["Service"];
+  readonly owner: UserId;
+  readonly grant: string | undefined;
   expires: number;
   result: FileResult;
   stop?: () => void;
@@ -39,6 +43,7 @@ const lifetime = 600_000;
 
 const make = Effect.gen(function* () {
   const sessions = yield* AgentSessions;
+  const sql = yield* SqlClient.SqlClient;
   const machines = yield* MachineStore;
   const audit = yield* AuditLog;
   const relay = yield* TransferRelay;
@@ -49,6 +54,31 @@ const make = Effect.gen(function* () {
   >({ timeout: "10 seconds", unanswered: (message) => ({ _tag: "Unanswered", message }) });
 
   const transfers = new Map<string, Transfer>();
+
+  function* activeTransfers() {
+    for (const transfer of transfers.values()) {
+      const { result } = transfer;
+
+      if (
+        result._tag === "Running" ||
+        result._tag === "Reconnecting" ||
+        result._tag === "Cancelling"
+      ) {
+        yield transfer;
+      }
+    }
+  }
+
+  const busy = Effect.sync(() => {
+    const endpoints = new Set<MachineId>();
+
+    for (const { review } of activeTransfers()) {
+      endpoints.add(review.machine);
+      endpoints.add(review.to);
+    }
+
+    return endpoints;
+  });
 
   const ask = (machine: MachineId, request: TransferCommand) =>
     queries.ask(machine, (requestId) =>
@@ -73,11 +103,10 @@ const make = Effect.gen(function* () {
       { discard: true },
     );
 
-  const name = (machine: MachineId) =>
-    machines.find(machine).pipe(
-      Effect.map(machineLabel),
-      Effect.catchTag("MachineNotFound", () => Effect.fail(new Denied())),
-    );
+  const endpoint = (machine: MachineId) =>
+    machines
+      .findForChange(machine)
+      .pipe(Effect.catchTag("MachineNotFound", () => Effect.fail(new Denied())));
 
   const run = Effect.fn("FileTransfers.run")(function* (
     transfer: Transfer,
@@ -202,14 +231,11 @@ const make = Effect.gen(function* () {
     }
 
     if (input._tag === "Active") {
-      for (const { review, caller: started, result } of transfers.values()) {
+      for (const { review, owner, grant, result } of activeTransfers()) {
         if (
-          started.owner === caller.owner &&
-          (caller._tag === "Owner" || (started._tag === "Grant" && started.id === caller.id)) &&
-          (review.machine === input.machine || review.to === input.machine) &&
-          (result._tag === "Running" ||
-            result._tag === "Reconnecting" ||
-            result._tag === "Cancelling")
+          owner === caller.owner &&
+          (caller._tag === "Owner" || grant === caller.id) &&
+          (review.machine === input.machine || review.to === input.machine)
         ) {
           return result;
         }
@@ -318,7 +344,13 @@ const make = Effect.gen(function* () {
         transfers.delete(oldest.review.id);
       }
 
-      transfers.set(id, { review, result, caller, expires: now + lifetime });
+      transfers.set(id, {
+        review,
+        result,
+        owner: caller.owner,
+        grant: caller._tag === "Grant" ? caller.id : undefined,
+        expires: now + lifetime,
+      });
 
       return result;
     }
@@ -327,9 +359,8 @@ const make = Effect.gen(function* () {
 
     if (
       !transfer ||
-      transfer.caller.owner !== caller.owner ||
-      (caller._tag === "Grant" &&
-        (transfer.caller._tag !== "Grant" || caller.id !== transfer.caller.id))
+      transfer.owner !== caller.owner ||
+      (caller._tag === "Grant" && caller.id !== transfer.grant)
     ) {
       return expired;
     }
@@ -371,34 +402,12 @@ const make = Effect.gen(function* () {
       }
     }
 
-    if (transfer.caller._tag === "Grant") {
-      yield* transfer.caller.fleetActions;
-    }
-
-    const from = yield* name(review.machine);
-    const to = yield* name(review.to);
     const actor = yield* audit.person(caller.owner);
-    const grant = transfer.caller._tag === "Grant" ? transfer.caller.id : undefined;
+    const { grant } = transfer;
 
-    const record = (state: "Started" | "Sent" | "Failed" | "Cancelled") =>
-      audit.record(
-        {
-          _tag: "FileTransfer",
-          state,
-          machineId: review.machine,
-          destinationId: review.to,
-          from,
-          to,
-          source: review.source,
-          destination: review.destination,
-          names: review.files.slice(0, 8).map((f) => f.path),
-          files: review.files.length,
-          replacements: review.files.filter((f) => f.previous !== null).length,
-          bytes: review.total,
-        },
-        actor,
-        grant,
-      );
+    if (grant !== undefined && !(yield* stillHasFleetAccess(sql, transfer.owner, grant, "admin"))) {
+      return yield* new Denied();
+    }
 
     if (transfer.result !== result) {
       return transfer.result;
@@ -407,34 +416,66 @@ const make = Effect.gen(function* () {
     const running = { _tag: "Running", id: input.id, bytes: 0, total: review.total } as const;
     transfer.result = running;
     transfer.expires = Infinity;
-    yield* Effect.uninterruptible(
-      Effect.gen(function* () {
-        yield* record("Started").pipe(
-          Effect.onError(() =>
-            Effect.sync(() => {
-              transfer.result = unexpected;
-              transfer.expires = now + lifetime;
-            }),
-          ),
+
+    return yield* Effect.gen(function* () {
+      const from = yield* endpoint(review.machine);
+      const to = yield* endpoint(review.to);
+
+      if (from.update?._tag === "Updating" || to.update?._tag === "Updating") {
+        transfer.result = failed(
+          "Wait for the agent update to finish, then review the files again.",
+        );
+        transfer.expires = now + lifetime;
+
+        return transfer.result;
+      }
+
+      const record = (state: "Started" | "Sent" | "Failed" | "Cancelled") =>
+        audit.record(
+          {
+            _tag: "FileTransfer",
+            state,
+            machineId: review.machine,
+            destinationId: review.to,
+            from: machineLabel(from),
+            to: machineLabel(to),
+            source: review.source,
+            destination: review.destination,
+            names: review.files.slice(0, 8).map((f) => f.path),
+            files: review.files.length,
+            replacements: review.files.filter((f) => f.previous !== null).length,
+            bytes: review.total,
+          },
+          actor,
+          grant,
         );
 
-        if (transfer.cancelling) {
-          transfer.result = { _tag: "Cancelled" };
+      yield* record("Started");
+
+      if (transfer.cancelling) {
+        transfer.result = { _tag: "Cancelled" };
+        transfer.expires = now + lifetime;
+        yield* record("Cancelled").pipe(Effect.catch(logStorageFailure));
+
+        return transfer.result;
+      }
+
+      transfer.stop = yield* relay.open(input.id, review.machine, review.to);
+      yield* run(transfer, record).pipe(Effect.forkIn(scope));
+
+      return running;
+    }).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          transfer.result = unexpected;
           transfer.expires = now + lifetime;
-          yield* record("Cancelled").pipe(Effect.catch(logStorageFailure));
-
-          return;
-        }
-
-        transfer.stop = yield* relay.open(input.id, review.machine, review.to);
-        yield* run(transfer, record).pipe(Effect.forkIn(scope));
-      }),
+        }),
+      ),
+      Effect.uninterruptible,
     );
-
-    return running;
   });
 
-  return { request, answer: queries.answer };
+  return { busy, request, answer: queries.answer };
 });
 
 export class FileTransfers extends Context.Service<FileTransfers, Effect.Success<typeof make>>()(

@@ -20,12 +20,15 @@ export class TransferFiles extends Command.Service<TransferFiles>()("Fleet/trans
               Effect.catchTag("Denied", () =>
                 Effect.succeed(
                   FileResult.cases.Failed.make({
-                    message: "Sign in as an administrator to send files.",
+                    message:
+                      request._tag === "Send"
+                        ? "You or the requesting client no longer have permission to send files."
+                        : "Sign in as an administrator to send files.",
                   }),
                 ),
               ),
               Effect.retry({
-                times: request._tag === "Status" || request._tag === "Cancel" ? 2 : 0,
+                while: () => request._tag === "Status" || request._tag === "Cancel",
                 schedule: Schedule.spaced("2 seconds"),
               }),
               Effect.orElseSucceed(() =>

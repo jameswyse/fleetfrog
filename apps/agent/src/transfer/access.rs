@@ -162,11 +162,41 @@ fn default_inbox() -> Result<String, String> {
     Ok(path)
 }
 
-pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<bool, String> {
+pub enum Change {
+    SetTier,
+    Removed,
+    Covered(String),
+}
+
+pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, String> {
     let _lock = config::lock_policy().map_err(|e| e.message)?;
     let mut settings = read()?;
     if let Some(path) = folder {
-        settings.change(tier, path, add)?;
+        let resolved;
+        let path = if add || settings.roots(tier).iter().any(|r| r.path == path) {
+            path
+        } else {
+            resolved = paths::resolve_existing(path).map_err(|_| UNAVAILABLE)?;
+            &resolved
+        };
+        let change = settings.change(tier, path, add);
+        if !add
+            && let Some(parent) = settings
+                .roots(tier)
+                .iter()
+                .filter(|r| {
+                    paths::is_below(path, &r.path)
+                        && !protected_directory(&path[r.path.len() + 1..])
+                })
+                .max_by_key(|r| r.path.len())
+            && config::load_policy().map_err(|e| e.message)?.allows(tier)
+        {
+            if change.is_ok() {
+                save(&settings)?;
+            }
+            return Ok(Change::Covered(parent.path.clone()));
+        }
+        change?;
     } else if settings.roots(tier).is_empty() {
         if tier == Tier::Send {
             return Err("Give a folder to send from.".into());
@@ -174,7 +204,11 @@ pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<bool, Strin
         settings.change(tier, &default_inbox()?, true)?;
     }
     save(&settings)?;
-    Ok(!settings.roots(tier).is_empty())
+    Ok(if !add && !settings.roots(tier).is_empty() {
+        Change::Removed
+    } else {
+        Change::SetTier
+    })
 }
 
 pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
