@@ -2330,6 +2330,10 @@ fn a_transferred_repo_explains_missing_pull_requests_even_on_an_empty_page() {
     let shown = at(120, "repos-pulls", &answer, json!({}));
     assert!(shown.contains("orchard/pump changed owners"), "{shown}");
     assert!(shown.contains("git remote set-url origin"), "{shown}");
+    assert!(
+        shown.contains("After FleetFrog rescans, use Edit repo in each linked project"),
+        "{shown}"
+    );
     assert!(shown.contains("No open pull requests to show"), "{shown}");
     let mut several = answer;
     several["transferred"] = json!(["orchard/pump", "orchard/well"]);

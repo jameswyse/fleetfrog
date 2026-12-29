@@ -412,6 +412,9 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             ),
             "git remote set-url origin <new-url>",
         );
+        page.note(
+            "After FleetFrog rescans, use Edit repo in each linked project to select the new GitHub path.",
+        );
     }
     if pulls.rows.is_empty() {
         page.title(if !pulls.transferred.is_empty() {
