@@ -149,6 +149,7 @@ function folderTrees<M>(
               .key(checkout.path)
               .class(
                 "relative grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 sm:px-4 md:grid-cols-[1rem_minmax(0,1fr)_12rem_8rem]",
+                "max-xs:block max-xs:px-2 max-xs:wrap-anywhere max-xs:[&>.absolute]:hidden",
                 nested && "ps-10 sm:ps-12",
                 checked && "bg-accent-soft",
                 id && "cursor-pointer",
@@ -180,7 +181,7 @@ function folderTrees<M>(
                     "aria-label": "Select " + checkout.path + " on " + machineLabel(machine),
                   })
                   .class(
-                    "size-4 cursor-pointer scroll-mb-40 accent-accent disabled:invisible max-md:row-span-2",
+                    "size-4 cursor-pointer scroll-mb-40 accent-accent disabled:invisible max-md:row-span-2 max-xs:me-2 max-xs:align-middle max-xs:disabled:hidden",
                   )
                   .disabled(!id)
                   .checked(checked)
@@ -210,7 +211,7 @@ function folderTrees<M>(
                       .children(checkout.path),
                   ),
                 h.span
-                  .class("max-md:col-start-2 max-md:row-start-2")
+                  .class("max-md:col-start-2 max-md:row-start-2 max-xs:block")
                   .children(
                     h.span.class(!id ? "text-ink-muted" : "font-medium").children(status),
                     use?.changedAt &&
@@ -225,7 +226,7 @@ function folderTrees<M>(
                 use &&
                   h.span
                     .class(
-                      "text-end tabular-nums max-md:col-start-3 max-md:row-span-2 max-md:row-start-1",
+                      "text-end tabular-nums max-md:col-start-3 max-md:row-span-2 max-md:row-start-1 max-xs:block max-xs:text-start",
                     )
                     .children(
                       h.span
@@ -278,15 +279,21 @@ export function folderList<M>(
             .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
             .class(
               "grid min-h-12 w-full scroll-mb-40 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-2 text-start hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset sm:gap-x-3 sm:px-4 lg:grid-cols-[1rem_minmax(0,1fr)_minmax(0,1.4fr)_9rem_7rem_6rem]",
+              "max-xs:block max-xs:px-2 max-xs:wrap-anywhere max-xs:[&>span]:block max-xs:[&>span]:text-start",
               open && "bg-fill-hover",
             )
             .on("click", () => options.expand(key))
             .children(
-              Icon(h, ChevronRight, "size-4 text-ink-muted " + (open ? "rotate-90" : "")),
+              Icon(
+                h,
+                ChevronRight,
+                "size-4 text-ink-muted max-xs:float-start max-xs:me-1 max-xs:mt-0.5 " +
+                  (open ? "rotate-90" : ""),
+              ),
               h.span.attr("title", name).class("min-w-0 truncate font-semibold").children(name),
               h.span
                 .class(
-                  "truncate text-[0.8125rem] text-ink-muted max-lg:col-span-2 max-lg:col-start-2 max-lg:row-start-2",
+                  "truncate text-[0.8125rem] text-ink-muted max-md:wrap-anywhere max-md:whitespace-normal max-lg:col-span-2 max-lg:col-start-2 max-lg:row-start-2",
                 )
                 .children(
                   plural(count, "folder"),
