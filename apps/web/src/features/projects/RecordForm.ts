@@ -270,7 +270,7 @@ export const RecordForm = Html.component({
 
       const kinds = h.fieldset
         .key("kind")
-        .class("grid grid-cols-2 gap-2")
+        .class("grid grid-cols-2 gap-2 max-xs:grid-cols-1")
         .children(
           h.legend.class("sr-only").children("Kind"),
           Kind.literals.map((option) =>

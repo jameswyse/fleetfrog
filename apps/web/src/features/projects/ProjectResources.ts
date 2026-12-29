@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { MachineIcons } from "#/rpc/Hub.ts";
@@ -22,13 +22,19 @@ import { notice } from "#/ui/notice.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { SortableRows } from "#/ui/SortableRows.ts";
 
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
 import { Page, Snapshot, Submission, action, subtle } from "./directoryModel.ts";
-import { referenceContext } from "./projectLabels.ts";
+import { asDisplayed, referenceContext } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
 
-import type { Project, ProjectReference, ProjectSnapshot } from "@fleetfrog/protocol/projects";
+import type {
+  Project,
+  ProjectReference,
+  ProjectSnapshot,
+  ReferenceTarget,
+} from "@fleetfrog/protocol/projects";
 
 const Events = UiSchema.TaggedEnum({
   Submitted: { submission: Submission },
@@ -38,6 +44,7 @@ const Events = UiSchema.TaggedEnum({
 const copiedPath = notice("project-copy-path");
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   Ordered: { linkIds: Schema.Array(Schema.String), revision: Schema.Int },
   ChangedMenu: { change: ContextMenuChange },
   Copied: { copied: Schema.Boolean },
@@ -59,35 +66,9 @@ function editButton(h: Html.H<Message>, name: string, message: Message, blocked:
     .children(icon(h, "edit"));
 }
 
-function resource(
-  h: Html.H<Message>,
-  title: string,
-  id: string,
-  href?: string,
-  providerName?: string,
-) {
-  return h.div.class("min-w-0 flex-1 basis-40").children(
-    href
-      ? h.a
-          .class(
-            "font-semibold underline-offset-4 pointer-coarse:-my-2 pointer-coarse:inline-block pointer-coarse:py-2 hover:text-accent-text hover:underline",
-          )
-          .attrs({ href, target: "_blank", rel: "noopener noreferrer" })
-          .children(
-            title,
-            h.span
-              .class("ml-1 inline-block align-text-bottom text-ink-muted")
-              .children(icon(h, "open")),
-            h.span
-              .class("sr-only")
-              .children(" · ", providerName, " · ", id, " (opens in a new tab)"),
-          )
-      : h.strong.class("font-semibold").children(title),
-    h.p.class("mt-0.5 text-[0.8125rem] text-ink-muted").attr("dir", "ltr").children(id),
-  );
-}
+const row =
+  "flex items-center gap-3 px-4 py-3.5 max-md:wrap-anywhere max-xs:flex-wrap @lg:gap-5 @lg:px-5";
 
-const row = "flex items-center gap-3 px-4 py-3.5 max-xs:flex-wrap @lg:gap-5 @lg:px-5";
 const provider = "flex w-24 shrink-0 items-center gap-2 text-[0.8125rem] text-ink-muted @lg:w-32";
 
 const editReference = (item: ProjectReference) =>
@@ -121,6 +102,18 @@ function resourceActions(
   ];
 }
 
+function serviceSummary(
+  target: Exclude<ReferenceTarget, { _tag: "Folder" }>,
+  id: string,
+  scope: string,
+) {
+  if (target._tag === "SentryProject") {
+    return scope ? null : target.organization;
+  }
+
+  return target._tag === "AwsAccount" ? id : target.site;
+}
+
 function referenceRow(
   h: Html.H<Message>,
   item: ProjectReference,
@@ -128,6 +121,7 @@ function referenceRow(
   machines: typeof MachineIcons.success.Type,
   blocked: boolean,
   area: MenuArea<Message>,
+  compact = false,
 ) {
   const { target, label } = item;
 
@@ -186,10 +180,11 @@ function referenceRow(
 
   const brand = serviceMarks[serviceKind(target)];
   const { id, href } = serviceTarget(target);
+  const address = compact ? serviceSummary(target, id, scope) : id;
 
   return area(item.linkId)
     .class(
-      "flex min-w-0 flex-1 items-center gap-3 py-3.5 pe-4 max-xs:flex-wrap max-xs:justify-between max-xs:gap-1 max-xs:pt-0 max-xs:pe-1 @lg:gap-5 @lg:pe-5",
+      "flex min-w-0 flex-1 items-center gap-3 py-3.5 pe-4 max-md:gap-2 max-md:py-2 max-md:pe-2 max-xs:flex-wrap max-xs:justify-between max-xs:gap-1 max-xs:pt-0 max-xs:pe-1 @lg:gap-5 @lg:pe-5",
     )
     .children(
       h.span
@@ -201,7 +196,27 @@ function referenceRow(
           "flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 wrap-anywhere max-xs:order-last max-xs:basis-full",
         )
         .children(
-          resource(h, label, id, href, brand.name),
+          h.div.class("min-w-0 flex-1 basis-40").children(
+            h.a
+              .class(
+                "font-semibold underline-offset-4 md:pointer-coarse:-my-2 md:pointer-coarse:inline-block md:pointer-coarse:py-2 hover:text-accent-text hover:underline max-md:-mt-1 max-md:block max-md:min-h-11 max-md:content-center",
+              )
+              .attrs({ href, target: "_blank", rel: "noopener noreferrer" })
+              .children(
+                label,
+                h.span
+                  .class("ml-1 inline-block align-text-bottom text-ink-muted")
+                  .children(icon(h, "open")),
+                h.span
+                  .class("sr-only")
+                  .children(" · ", brand.name, " · ", id, " (opens in a new tab)"),
+              ),
+            address &&
+              h.p
+                .class("mt-0.5 text-[0.8125rem] text-ink-muted")
+                .attr("dir", "ltr")
+                .children(address),
+          ),
           scope &&
             h.span
               .class(
@@ -220,9 +235,13 @@ function directory(
   machines: typeof MachineIcons.success.Type,
   blocked: boolean,
   area: MenuArea<Message>,
+  phone: boolean,
 ) {
   const services = project.references.filter((item) => item.target._tag !== "Folder");
   const folders = project.references.filter((item) => item.target._tag === "Folder");
+
+  const compact =
+    phone && new Set(services.map(({ label }) => asDisplayed(label))).size === services.length;
 
   const section = (name: string, rows: ReadonlyArray<ProjectReference>, add: string, page: Page) =>
     h.section.class("@container").children(
@@ -263,7 +282,7 @@ function directory(
             rows: services.map((item) => ({
               id: item.linkId,
               name: [item.label, referenceContext(item)].filter(Boolean).join(" · "),
-              content: [referenceRow(h, item, snapshot, machines, blocked, area)],
+              content: [referenceRow(h, item, snapshot, machines, blocked, area, compact)],
             })),
             onOrder: (linkIds) => Message.Ordered({ linkIds, revision: project.revision }),
           })
@@ -282,25 +301,35 @@ function directory(
               .children("No " + name.toLowerCase() + " added yet."),
     );
 
-  return h.div.class("space-y-6 text-sm").children(
-    section(
-      "Services",
-      services,
-      "Add service",
-      Page.Reference({ value: { ...draft(), kind: "Jira" } }),
-    ),
-    section("Working folders", folders, "Add folder", Page.Reference({ value: draft() })),
-    h.div.class("flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted").children(
-      h.span.children("Project ID"),
-      h.span.class("flex min-w-0 items-center gap-x-2").children(
-        h.code.class("wrap-anywhere").children(project.projectId),
-        CopyIconButton(h, {
-          key: "copy-project-id",
-          props: { label: "Copy project ID", text: project.projectId },
-        }),
-      ),
-    ),
+  const identifier = h.span.class("flex min-w-0 items-center gap-x-2").children(
+    h.code.class("wrap-anywhere").children(project.projectId),
+    CopyIconButton(h, {
+      key: "copy-project-id",
+      props: { label: "Copy project ID", text: project.projectId },
+    }),
   );
+
+  return h.div
+    .class("space-y-6 text-sm max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11")
+    .children(
+      section(
+        "Services",
+        services,
+        "Add service",
+        Page.Reference({ value: { ...draft(), kind: "Jira" } }),
+      ),
+      section("Working folders", folders, "Add folder", Page.Reference({ value: draft() })),
+      phone
+        ? h.details
+            .class("text-sm text-ink-muted")
+            .children(
+              h.summary.class("min-h-11 cursor-pointer py-3").children("Project ID"),
+              identifier,
+            )
+        : h.div
+            .class("flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted")
+            .children(h.span.children("Project ID"), identifier),
+    );
 }
 
 export const ProjectResources = Html.component({
@@ -311,13 +340,17 @@ export const ProjectResources = Html.component({
     blocked: Schema.Boolean,
   }),
   queries: { icons: { query: MachineIcons, args: () => ({}) } },
-  model: Schema.Struct({ menu: Schema.NullOr(OpenContextMenu) }),
+  model: Schema.Struct({ phone: Schema.Boolean, menu: Schema.NullOr(OpenContextMenu) }),
   reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ menu: null }),
+  init: () => ({ phone: false, menu: null }),
+  subscriptions: () => [
+    HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+  ],
   update: {
+    Resized: ($, { phone }) => $.evolve({ phone }),
     Ordered: ($, { linkIds, revision }) =>
       $.emit(
         Events.Submitted({
@@ -343,7 +376,7 @@ export const ProjectResources = Html.component({
           : copiedPath.failed("Couldn't copy. Select the path and copy it yourself."),
       ),
   },
-  view: (h, { menu }) => {
+  view: (h, { phone, menu }) => {
     const { snapshot, projectId, blocked } = h.props;
     const project = snapshot?.projects.find((p) => p.projectId === projectId);
 
@@ -360,7 +393,7 @@ export const ProjectResources = Html.component({
       onChange: (change) => Message.ChangedMenu({ change }),
       sections: target ? resourceActions(h, target, blocked) : [],
       view: (area) =>
-        directory(h, project, snapshot, loadedValue(h.queries.icons) ?? [], blocked, area),
+        directory(h, project, snapshot, loadedValue(h.queries.icons) ?? [], blocked, area, phone),
     });
   },
 });

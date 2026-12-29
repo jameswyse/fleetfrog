@@ -217,7 +217,7 @@ test(
   "measuring disk use starts and stops only from the state the client reviewed",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, machineId, act, list, review, next } = yield* adminClient({
+      const { hub, owner, machineId, act, list, review, next } = yield* adminClient({
         measuresDiskUse: true,
       });
 
@@ -233,36 +233,32 @@ test(
         unavailable: true,
       });
 
-      yield* hub.agent.ReportDiskUse(
-        {
-          requestId,
-          result: {
-            _tag: "Measured",
-            use: {
-              measuredAt: yield* DateTime.now,
-              disk: {
-                name: "Orchard",
-                holdsHome: true,
-                totalBytes: 1000,
-                freeBytes: 400,
-                purgeableBytes: 0,
-              },
-              sharesBlocks: false,
-              groups: [{ kind: "repositories", bytes: 250, incomplete: false, parts: [] }],
-              checkouts: [
-                {
-                  path: checkoutPath,
-                  bytes: 250,
-                  rebuildableBytes: 50,
-                  privateBytes: 200,
-                  privateRebuildableBytes: 0,
-                  changedAt: null,
-                  incomplete: false,
-                },
-              ],
-            },
-          },
+      const use = {
+        measuredAt: yield* DateTime.now,
+        disk: {
+          name: "Orchard",
+          holdsHome: true,
+          totalBytes: 1000,
+          freeBytes: 400,
+          purgeableBytes: 0,
         },
+        sharesBlocks: false,
+        groups: [{ kind: "repositories" as const, bytes: 250, incomplete: false, parts: [] }],
+        checkouts: [
+          {
+            path: checkoutPath,
+            bytes: 250,
+            rebuildableBytes: 50,
+            privateBytes: 200,
+            privateRebuildableBytes: 0,
+            changedAt: null,
+            incomplete: false,
+          },
+        ],
+      };
+
+      yield* hub.agent.ReportDiskUse(
+        { requestId, result: { _tag: "Measured", use } },
         hub.asMachine,
       );
 
@@ -286,6 +282,61 @@ test(
             privateRebuildableBytes: 0,
           },
         ],
+      });
+
+      const scan = yield* act(
+        "MeasureDiskUse",
+        { machineId, change: "Copies" },
+        yield* review("disk-use", machineId),
+      );
+
+      assert.match(scan.result, { state: "MeasuringCopies" });
+      assert.match((yield* list("disk-use-copies", machineId)).current, { state: "Measuring" });
+
+      const command = yield* next("MeasureDiskUse");
+      assert(command.repositoriesOnly);
+      yield* hub.agent.ReportDiskUse(
+        {
+          requestId: command.requestId,
+          result: {
+            _tag: "Measured",
+            use: { ...use, checkouts: use.checkouts.map((copy) => ({ ...copy, bytes: 300 })) },
+          },
+        },
+        hub.asMachine,
+      );
+      assert.match((yield* list("disk-use-copies", machineId)).current, {
+        copies: [{ path: checkoutPath, repositoryKey: orchard, bytes: 300 }],
+      });
+      assert.match((yield* list("disk-use", machineId)).current, {
+        latest: { largestCopies: [{ bytes: 250 }] },
+      });
+
+      yield* act(
+        "MeasureDiskUse",
+        { machineId, change: "Copies" },
+        yield* review("disk-use", machineId),
+      );
+      const failed = yield* next("MeasureDiskUse");
+      yield* hub.agent.ReportDiskUse(
+        { requestId: failed.requestId, result: { _tag: "Failed", message: "Disconnected" } },
+        hub.asMachine,
+      );
+      assert.match((yield* list("disk-use-copies", machineId)).current, { state: "Failed" });
+      yield* hub.dashboard.MeasureDiskUse({ machineId }, { headers: { cookie: owner } });
+      const retry = yield* next("MeasureDiskUse");
+      yield* hub.agent.ReportDiskUse(
+        {
+          requestId: retry.requestId,
+          result: {
+            _tag: "Measured",
+            use: { ...use, measuredAt: DateTime.add(use.measuredAt, { seconds: 1 }) },
+          },
+        },
+        hub.asMachine,
+      );
+      assert.match((yield* list("disk-use-copies", machineId)).current, {
+        copies: [{ bytes: 250 }],
       });
 
       yield* act("MeasureDiskUse", start, yield* review("disk-use", machineId));
@@ -617,6 +668,29 @@ test(
       yield* hub.agent.ReportFolder({ requestId, outcome: { _tag: "Created" } }, hub.asMachine);
       assert.match((yield* Fiber.join(adding)).result, { folder: { _tag: "Created" } });
       assert.deepEqual((yield* hub.machines.find(machineId)).discoveryRoots, ["~/Orchard"]);
+    }),
+  ),
+);
+
+test(
+  "creating a configured folder never changes which folders are scanned",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, review, next } = yield* adminClient();
+      yield* hub.machines.setArchiveFolder({ machineId, folder: "~/Archive" });
+      yield* hub.feed.invalidate;
+      const revision = yield* review("folders", machineId);
+
+      const create = (path: string) =>
+        act("ChangeFolder", { machineId, change: "Create", path }, revision);
+
+      assert.equal((yield* Effect.flip(create("~/Other")))._tag, "InvalidAction");
+      const creating = yield* create("~/Archive").pipe(Effect.forkScoped);
+      const { requestId, path } = yield* next("CreateFolder");
+      assert.equal(path, "~/Archive");
+      yield* hub.agent.ReportFolder({ requestId, outcome: { _tag: "Created" } }, hub.asMachine);
+      assert.match((yield* Fiber.join(creating)).result, { folder: { _tag: "Created" } });
+      assert.deepEqual((yield* hub.machines.find(machineId)).discoveryRoots, []);
     }),
   ),
 );

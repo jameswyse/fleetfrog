@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { Predicate, Schema, SchemaAST, String } from "effect";
 
 import {
+  activityFields,
   fleetAreas,
   deletionAreas,
   fleetCommands,
@@ -91,7 +92,20 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   const { minimum, maximum } = Schema.toJsonSchemaDocument(field).schema;
 
   const kind = () => {
-    if (["linkIds", "projects", "machines", "agents"].includes(key)) {
+    if (
+      [
+        "linkIds",
+        "projects",
+        "machines",
+        "agents",
+        "conditions",
+        "kinds",
+        "machineIds",
+        "repositoryKeys",
+        "outcomes",
+        "userIds",
+      ].includes(key)
+    ) {
       return "ids";
     }
 
@@ -133,7 +147,10 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
   const fields = Object.entries(visible)
     .filter(
       ([key]) =>
-        key !== "complete" && key !== "cleanOnly" && (name !== "actions-run" || key !== "action"),
+        !(name === "actions-run" && key in activityFields) &&
+        key !== "complete" &&
+        key !== "cleanOnly" &&
+        (name !== "actions-run" || key !== "action"),
     )
     .map(([key, field]) => flag(key, field, newIds));
 
@@ -147,7 +164,11 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
 
   if (name === "actions-list" || name === "actions-run") {
     return [
-      { ...command, fleetAreas: actionAreas },
+      {
+        ...command,
+        fleetAreas: actionAreas,
+        fields: fields.filter(({ key }) => !(key in activityFields)),
+      },
       {
         ...command,
         name,

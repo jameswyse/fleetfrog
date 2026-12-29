@@ -1029,12 +1029,16 @@ export const ActionHandlers = ActionRpcs.toLayer(
     });
 
     return {
-      Actions: ({ area: requested, target, cleanOnly }) =>
+      Actions: ({ area: requested, target, cleanOnly, ...activity }) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
 
           if (caller._tag !== "Grant") {
             return yield* new Denied();
+          }
+
+          if (requested !== "activity" && Object.keys(activity).length) {
+            return yield* invalid("Use audit log filters with the activity area.");
           }
 
           const allowed = (check: typeof caller.settings) =>
@@ -1087,7 +1091,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
           if (operation) {
             return {
               areas: available,
-              ...(yield* operations.read(caller, operation, target, cleanOnly)),
+              ...(yield* operations.read(caller, operation, {
+                activity,
+                target,
+                cleanOnly,
+              })),
             };
           }
 

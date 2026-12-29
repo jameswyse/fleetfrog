@@ -32,24 +32,26 @@ export function remove<M>(
     command: () => ProjectCommand;
   },
 ) {
-  return h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
-    confirm && h.span.children("Remove ", h.strong.children(identifier), " from the project?"),
-    h.button
-      .class(action)
-      .attr("type", "button")
-      .disabled(blocked)
-      .on("click", () =>
-        confirm
-          ? Message.Submitted({ command: command() })
-          : Message.ChangedConfirmation({ confirm: true }),
-      )
-      .children(confirm ? "Confirm removal" : label),
-    confirm &&
+  return h.div
+    .class("ml-auto flex flex-wrap items-center gap-2 max-md:min-w-0 max-md:wrap-anywhere")
+    .children(
+      confirm && h.span.children("Remove ", h.strong.children(identifier), " from the project?"),
       h.button
         .class(action)
         .attr("type", "button")
         .disabled(blocked)
-        .on("click", Message.ChangedConfirmation({ confirm: false }))
-        .children("Keep link"),
-  );
+        .on("click", () =>
+          confirm
+            ? Message.Submitted({ command: command() })
+            : Message.ChangedConfirmation({ confirm: true }),
+        )
+        .children(confirm ? "Confirm removal" : label),
+      confirm &&
+        h.button
+          .class(action)
+          .attr("type", "button")
+          .disabled(blocked)
+          .on("click", Message.ChangedConfirmation({ confirm: false }))
+          .children("Keep link"),
+    );
 }

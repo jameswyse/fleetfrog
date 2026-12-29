@@ -28,7 +28,7 @@ import type { RecordChange } from "../settings/changeSettings.ts";
 
 export const ChangeFolder = Schema.Struct({
   machineId: MachineId,
-  change: DiscoveryRootChange.fields.action,
+  change: Schema.Literals([...DiscoveryRootChange.fields.action.literals, "Create"]),
   path: DiscoveryRootChange.fields.path,
 });
 
@@ -108,7 +108,7 @@ function folderPage(fleet: Fleet, machine: Machine) {
       archiveFolder: machine.archiveFolder,
     },
     revision,
-    help: "Give machineId, change and path. Add creates a missing folder if the machine allows it. Remove deletes no files. FleetFrog stops tracking the copies counted in copiesOnlyHere, which goes by path, so the next scan can differ. Adding the folder back finds them again. MakeDefault suggests that folder for new clones. repos-list shows a machine's copies.",
+    help: "Give machineId, change and path. Add lists a folder and tries to create it. Create retries a listed folder or the Archive folder. Remove stops tracking copiesOnlyHere without deleting files. MakeDefault suggests that folder for new clones.",
   };
 }
 
@@ -117,6 +117,10 @@ function changeProblem(
   { change, path }: Pick<typeof ChangeFolder.Type, "change" | "path">,
 ) {
   const paths = discoveryRoots.map((root) => root.path);
+
+  if (change === "Create" && path === archiveFolder) {
+    return null;
+  }
 
   if (change !== "Add") {
     return paths.includes(path) ? null : "Choose a folder listed in the folders area.";
@@ -179,13 +183,17 @@ export const folderActions = Effect.gen(function* () {
         return yield* invalid(problem);
       }
 
-      yield* machineSettings(record).SetDiscoveryRoots({ machineId, action: change, path });
+      if (change !== "Create") {
+        yield* machineSettings(record).SetDiscoveryRoots({ machineId, action: change, path });
+      }
 
       return { machine, untracked: review.copies.get(path) ?? [] };
     }).pipe(sql.withTransaction);
 
-    yield* feed.invalidate;
-    yield* sessions.reconfigure(machineId);
+    if (change !== "Create") {
+      yield* feed.invalidate;
+      yield* sessions.reconfigure(machineId);
+    }
 
     const { machine, untracked } = changed;
 
@@ -208,8 +216,14 @@ export const folderActions = Effect.gen(function* () {
     }
 
     if (!machineAllows(machine, "git")) {
+      if (change === "Create") {
+        return yield* blockedAction(
+          "This machine must be online and allow Git actions to create a folder.",
+        );
+      }
+
       return {
-        help: "The folder is in the list. If it doesn't exist, create it on the machine. Check its status in the folders area.",
+        help: "The folder is on the list. If it's missing, use Create once the machine is online and allows Git actions.",
       };
     }
 
@@ -219,7 +233,7 @@ export const folderActions = Effect.gen(function* () {
           record(event).pipe(Effect.catch(logStorageFailure)),
         ),
       },
-      help: "The folder is in the list. Check its status in the folders area once the machine has scanned.",
+      help: "Check the folder in the folders area after the next scan.",
     };
   });
 

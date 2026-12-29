@@ -111,6 +111,9 @@ const openRoute = Effect.fnUntraced(function* (
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
   directory: Snapshot | null = orchard,
   hub?: Stream.Stream<HubState>,
+  actions: Layer.Layer<Layer.Success<typeof ReadActionsUsage.layer>> = ReadActionsUsage.toLayer(
+    () => Effect.succeed({ today: "2026-04-01", result: null }),
+  ),
 ) {
   const preferences = yield* testPreferences;
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -118,7 +121,7 @@ const openRoute = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       usage,
-      ReadActionsUsage.toLayer(() => Effect.succeed({ today: "2026-04-01", result: null })),
+      actions,
       LiveProjects.toLayer(() =>
         (directory === null ? Stream.empty : Stream.make(directory)).pipe(
           Stream.concat(Stream.never),
@@ -181,14 +184,89 @@ const openFilter = Effect.fnUntraced(function* (
 
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
+const openActions = (actions?: Layer.Layer<Layer.Success<typeof ReadActionsUsage.layer>>) =>
+  openRoute(
+    AppRoute.Usage({ search: { source: "actions", range: "today" } }),
+    ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+    orchard,
+    undefined,
+    actions,
+  );
+
+test(
+  "changing the Actions period hides the previous report until the new one arrives",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const today = "2026-04-01";
+
+      const { play } = yield* openActions(
+        ReadActionsUsage.toLayer(({ range }) => {
+          if (!range) {
+            return Effect.succeed({ today, result: "Available" as const });
+          }
+
+          if (range !== "today") {
+            return Effect.never;
+          }
+
+          return Effect.succeed({
+            today,
+            result: {
+              from: today,
+              to: today,
+              minutes: 0,
+              grossAmount: 0,
+              discountAmount: 0,
+              netAmount: 0,
+              partial: false,
+              repositories: [],
+              days: [],
+            },
+          });
+        }),
+      );
+
+      const empty = Locator.text("No runner minutes in this period.");
+      yield* play.expect(empty).toExist();
+      yield* play.click(button("7d, Last 7 days"));
+      yield* play.expect(Locator.text("Loading runner costs…")).toExist();
+      assert.equal(play.root.query(empty), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an Actions link shows an error without disclosing billing or showing agent costs during an outage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openActions(
+        ReadActionsUsage.toLayer(() =>
+          Effect.succeed({ today: "2026-04-01", result: "Unavailable" as const }),
+        ),
+      );
+
+      yield* play
+        .expect(
+          Locator.and(
+            HtmlLocator.role("alert"),
+            Locator.text("Unable to load usage. Try again later."),
+          ),
+        )
+        .toExist();
+      assert.equal(
+        play.root.query(HtmlLocator.role("region", { name: "Usage overview" })),
+        undefined,
+      );
+      assert.equal(play.root.query(Locator.text("GitHub Actions")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "a link to Actions without billing access only shows coding agent usage",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openRoute(
-        AppRoute.Usage({ search: { source: "actions" } }),
-        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
-      );
+      const { play } = yield* openActions();
 
       yield* play.expect(HtmlLocator.role("region", { name: "Usage overview" })).toExist();
       assert.equal(play.root.query(Locator.text("GitHub Actions")), undefined);
