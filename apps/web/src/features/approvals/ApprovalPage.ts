@@ -20,7 +20,7 @@ import {
   DraftAnswer,
   DraftQuestion,
   draftQuestion,
-  draftQuestionText,
+  focusQuestion,
   SignOut,
   SignOutOutcome,
 } from "../shell/SignOut.ts";
@@ -802,7 +802,7 @@ export const ApprovalPage = Html.component({
         $.props.user === null || $.model.switching === "Pending"
           ? $.model
           : $.evolve({ switching: "Pending" }).run(
-              signOut({ owner: $.props.user.id, drafts: "Ask" }),
+              signOut({ owner: $.props.user.id, answer: null, known: 0 }),
             ),
       AnsweredDrafts: ($, { answer }) => {
         const { user } = $.props;
@@ -812,8 +812,8 @@ export const ApprovalPage = Html.component({
           ? $.model
           : $.evolve({
               switching: "Pending",
-              question: { ...question, answer, failed: false },
-            }).run(signOut({ owner: user.id, drafts: answer }));
+              question: { ...question, answer },
+            }).run(signOut({ owner: user.id, answer, known: question.count }));
       },
       StayedSignedIn: ($) => $.evolve({ question: null }).run(focusSwitch),
       FinishedSignOut: ($, { outcome: finished }) =>
@@ -823,9 +823,11 @@ export const ApprovalPage = Html.component({
             $.evolve({
               switching: "No",
               question: { count, answer: null, failed: false },
-            }).run(HtmlCommand.focus(draftQuestionText, () => Component.noop)),
+            }).run(focusQuestion),
           KeptDrafts: ({ count }) =>
-            $.evolve({ switching: "No", question: { count, answer: null, failed: true } }),
+            $.evolve({ switching: "No", question: { count, answer: null, failed: true } }).run(
+              focusQuestion,
+            ),
           Unconfirmed: () => $.evolve({ switching: "Failed", question: null }).run(focusSwitch),
         }),
     },
@@ -879,6 +881,7 @@ export const ApprovalPage = Html.component({
             h.p.children("It may belong to another account, or have been removed."),
             model.question
               ? draftQuestion(h, model.question, {
+                  className: "-mb-3",
                   onAnswer: (answer) => ApprovalMessage.AnsweredDrafts({ answer }),
                   onStay: ApprovalMessage.StayedSignedIn(),
                 })

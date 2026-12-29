@@ -796,7 +796,11 @@ testOwner(
       const editing = await context.newPage();
       const page = await context.newPage();
       const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
-      const question = page.getByText("Keep your unsaved Library draft in this browser?");
+
+      const question = page.getByText(
+        "You have an unsaved Library draft. Keep it in this browser?",
+      );
+
       const editor = editing.getByRole("textbox", { name: `Text of ${file}` });
       const email = page.getByRole("textbox", { name: "Email" });
       const sessionChanged = editing.getByText("Your session changed");

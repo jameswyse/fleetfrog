@@ -23,7 +23,7 @@ import {
   DraftAnswer,
   DraftQuestion,
   draftQuestion,
-  draftQuestionText,
+  focusQuestion,
   SignOut,
   SignOutOutcome,
 } from "./SignOut.ts";
@@ -131,7 +131,7 @@ export const UserMenu = Html.component({
         $.props.user === null || $.model.signOut === "Pending"
           ? $.model
           : $.evolve({ signOut: "Pending" }).run(
-              signOut({ owner: $.props.user.id, drafts: "Ask" }),
+              signOut({ owner: $.props.user.id, answer: null, known: 0 }),
             ),
       AnsweredDrafts: ($, { answer }) => {
         const { user } = $.props;
@@ -141,8 +141,8 @@ export const UserMenu = Html.component({
           ? $.model
           : $.evolve({
               signOut: "Pending",
-              question: { ...question, answer, failed: false },
-            }).run(signOut({ owner: user.id, drafts: answer }));
+              question: { ...question, answer },
+            }).run(signOut({ owner: user.id, answer, known: question.count }));
       },
       FinishedSignOut: ($, { outcome }) =>
         SignOutOutcome.match(outcome, {
@@ -151,9 +151,11 @@ export const UserMenu = Html.component({
             $.evolve({
               signOut: "Idle",
               question: { count, answer: null, failed: false },
-            }).run(HtmlCommand.focus(draftQuestionText, () => Component.noop)),
+            }).run(focusQuestion),
           KeptDrafts: ({ count }) =>
-            $.evolve({ signOut: "Idle", question: { count, answer: null, failed: true } }),
+            $.evolve({ signOut: "Idle", question: { count, answer: null, failed: true } }).run(
+              focusQuestion,
+            ),
           Unconfirmed: () => {
             if (!$.model.open) {
               return $.evolve({ signOut: "Notified" }).send(ToastProvider, notifySignOutFailure);
@@ -198,7 +200,7 @@ export const UserMenu = Html.component({
         content: model.question
           ? [
               draftQuestion(h, model.question, {
-                className: "p-3",
+                className: "px-3 pt-3 pb-1",
                 onAnswer: (answer) => Message.AnsweredDrafts({ answer }),
                 onStay: close,
               }),

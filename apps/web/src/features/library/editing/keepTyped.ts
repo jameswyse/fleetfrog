@@ -26,7 +26,6 @@ export const keepTyped = Mount.makeStream(
           const { signal } = listeners;
           let waiting: ReturnType<typeof setTimeout> | undefined;
           let typed = false;
-          let discardedElsewhere = false;
 
           const store = ({ value }: HTMLTextAreaElement) => {
             if (value === saved) {
@@ -73,27 +72,16 @@ export const keepTyped = Mount.makeStream(
           element.addEventListener("blur", keep, { signal });
           window.addEventListener(
             "storage",
-            ({ key, newValue }) => {
-              if (key !== draftKey) {
+            ({ key, newValue, oldValue }) => {
+              if (key !== draftKey || newValue !== null) {
                 return;
               }
 
-              if (newValue === discardedDraft) {
+              if (oldValue === discardedDraft) {
                 typed = false;
-                discardedElsewhere = true;
-
-                return;
-              }
-
-              if (
-                newValue === null &&
-                !discardedElsewhere &&
-                element instanceof HTMLTextAreaElement
-              ) {
+              } else if (element instanceof HTMLTextAreaElement) {
                 store(element);
               }
-
-              discardedElsewhere = false;
             },
             { signal },
           );

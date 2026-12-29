@@ -262,9 +262,7 @@ for (const { answer, atSignOut, afterwards } of [
         writeDraft(someoneElse, 1);
 
         const play = yield* askToSignOut;
-        yield* play
-          .expect(Locator.text("Keep your 2 unsaved Library drafts in this browser?"))
-          .toExist();
+        yield* play.expect(Locator.text("You have 2 unsaved Library drafts.")).toExist();
         assert.equal(draftsAtSignOut, null);
 
         yield* play.click(button(answer));
@@ -305,7 +303,7 @@ test(
 );
 
 test(
-  "drafts that can't be discarded stop the sign-out",
+  "drafts that can't be discarded don't sign out until the person says so",
   testEffect(() => {
     let signOuts = 0;
 
@@ -321,11 +319,35 @@ test(
       yield* play.click(button("Discard and sign out"));
       yield* TestHost.settle;
       assert.equal(signOuts, 0);
-      yield* play
-        .expect(Locator.text("Couldn't discard your drafts, so you're still signed in."))
-        .toExist();
-      yield* play.click(button("Keep and sign out"));
+      yield* play.expect(Locator.text("Couldn't discard your draft.")).toExist();
+      yield* play.click(button("Sign out anyway"));
       yield* TestHost.settle;
+      assert.equal(signOuts, 1);
+    }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+  }),
+);
+
+test(
+  "a draft added after the question opened isn't discarded unseen",
+  testEffect(() => {
+    let signOuts = 0;
+
+    return Effect.gen(function* () {
+      yield* rememberDrafts;
+      const { id } = signedIn.user;
+      writeDraft(id, 1);
+      const play = yield* askToSignOut;
+      yield* play.expect(Locator.text("You have an unsaved Library draft.")).toExist();
+      writeDraft(id, 2);
+
+      yield* play.click(button("Discard and sign out"));
+      yield* play.expect(Locator.text("You have 2 unsaved Library drafts.")).toExist();
+      assert.equal(countDrafts(id), 2);
+      assert.equal(signOuts, 0);
+
+      yield* play.click(button("Discard and sign out"));
+      yield* TestHost.settle;
+      assert.equal(countDrafts(id), 0);
       assert.equal(signOuts, 1);
     }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
   }),
