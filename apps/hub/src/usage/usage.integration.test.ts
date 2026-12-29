@@ -1010,7 +1010,7 @@ for (const listError of [false, true]) {
         });
 
         yield* hub.dashboard
-          .LinkGithub({ token }, { headers })
+          .LinkGithub({ username: "gardener" }, { headers })
           .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
         assert.match(yield* links, {
           gates: undefined,

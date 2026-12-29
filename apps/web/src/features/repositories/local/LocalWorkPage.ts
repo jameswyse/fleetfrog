@@ -33,6 +33,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
+import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
 import { toolClass, DisplayOptions } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { preview, viewDraft } from "../../overview/ViewDialog.ts";
@@ -278,6 +279,7 @@ export const LocalWorkPage = Html.component({
         preview(viewing) ??
         (AsyncResult.isSuccess(preferences) ? preferences.value.localWork : defaultLocalWorkView);
 
+      const changeView = (next: LocalWorkView) => Message.ChangedView({ view: next });
       const fleet = currentFleet(hub);
 
       if (!fleet) {
@@ -380,13 +382,14 @@ export const LocalWorkPage = Html.component({
           ],
           onClear: Message.ClearedFilters(),
           actions: [
+            RowHeightButtons(h, view, changeView),
             DisplayOptions(h, {
               draft: viewing,
               view,
               defaultView: defaultLocalWorkView,
               columns,
               onDraft: (draft) => Message.ToggledView({ draft }),
-              onApply: (next) => Message.ChangedView({ view: next }),
+              onApply: changeView,
             }),
           ],
         }),

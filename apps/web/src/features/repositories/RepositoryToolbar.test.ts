@@ -44,6 +44,24 @@ test("slash focuses and selects the search outside editable fields and dialogs",
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
+test("only signed-in people can switch grid cells between Git and sessions", () => {
+  const scene = HtmlScene.start(RepositoryToolbar, props);
+  scene.expectMount(revealSearch({}));
+  assert.equal(scene.query(button("Sessions")), undefined);
+  scene.props({ ...props, sessions: false });
+  scene.click(button("Sessions")).emitted({
+    _tag: "Applied",
+    sessions: true,
+    columns: props.columns,
+  });
+  scene.props({ ...props, sessions: true });
+  scene.click(button("Git")).emitted({
+    _tag: "Applied",
+    sessions: false,
+    columns: props.columns,
+  });
+});
+
 test(
   "typing, clearing and choosing a state report the new route values and show matching counts",
   testEffect(() =>

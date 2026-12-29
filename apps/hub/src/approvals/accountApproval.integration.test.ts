@@ -326,7 +326,7 @@ test(
 );
 
 test(
-  "only the browser supplies the GitHub credential and the current and replacement passwords",
+  "only the browser supplies the GitHub username and the current and replacement passwords",
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, ask, read, approve, token, hidden } = yield* setup;
@@ -366,7 +366,11 @@ test(
       );
       const link = yield* ask("account", "LinkGithub", { link: true });
       assert.equal(
-        (yield* approve({ ...link, credential: Redacted.make(token) }))._tag,
+        (yield* Effect.flip(approve({ ...link, credential: Redacted.make(token) })))._tag,
+        "SettingRejected",
+      );
+      assert.equal(
+        (yield* approve({ ...link, credential: Redacted.make("gardener") }))._tag,
         "Finished",
       );
       assert.match((yield* read("account")).current, { github: "gardener" });

@@ -42,6 +42,7 @@ import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
 import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
@@ -344,8 +345,11 @@ export const FleetOverview = Html.component({
           active !== null &&
             h.div.class("@container space-y-2").children(
               h.div
-                .class("flex justify-end")
-                .children(viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } }))),
+                .class("flex justify-end gap-2")
+                .children(
+                  RowHeightButtons(h, view, changeView),
+                  viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
+                ),
               CloudSandboxes(h, {
                 key: "sandboxes",
                 props: {
@@ -500,6 +504,7 @@ export const FleetOverview = Html.component({
               })
             : null,
           actions: [
+            RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
             manageGroupsButton(h, {
               hasGroups,

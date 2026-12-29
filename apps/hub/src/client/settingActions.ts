@@ -243,7 +243,7 @@ const help: Record<Area, string> = {
   clients:
     "Use current.clients[].id as clientId. current.requester is your ID. Supply the complete permissions. Omit label unless creating or renaming a client. You cannot change whether a client can edit projects. Project editors, settings and fleet access require all projects. A new token is read-only and cannot read sessions until edited. Only your person can approve access, copy a token or finish a client sign-in in the browser. Never send tokens or sign-in codes.",
   account:
-    "Ask your person to change their password or link or unlink GitHub on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
+    "Ask your person to change their password or set or remove their GitHub username on the approval page. Never ask for a password or token. To link or relink a sign-in provider or link Tailscale, give them the profile link and ask them to choose Link under Linked accounts.",
   preferences:
     "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
   problem:

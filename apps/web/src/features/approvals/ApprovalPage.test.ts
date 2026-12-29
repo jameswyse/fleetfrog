@@ -1276,7 +1276,7 @@ test("expanding the project list shows the extra Library, fleet and session acce
   }
 });
 
-test("approval distinguishes the account password from the GitHub identity token", () => {
+test("approval distinguishes the account password from the GitHub username", () => {
   const password = reviewSettings({ _tag: "ChangePassword", input: { change: true } });
 
   for (const label of ["Current password", "New password", "Confirm new password"]) {
@@ -1284,8 +1284,8 @@ test("approval distinguishes the account password from the GitHub identity token
   }
 
   const github = reviewSettings({ _tag: "LinkGithub", input: { link: true } });
-  assert(seen(github, "Public read-only access"));
-  assert(seen(github, "Create a token on GitHub"));
+  assert(seen(github, "GitHub username"));
+  assert(!seen(github, "Create a token on GitHub"));
   assert(!seen(github, "New password"));
 });
 

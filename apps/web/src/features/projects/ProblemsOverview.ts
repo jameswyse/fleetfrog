@@ -129,7 +129,7 @@ function toolbar(h: Html.H<Message>, names: ReadonlyMap<string, string>, route: 
         ),
       children: Struct.keys(lists).map((s) => h.option.key(s).attr("value", s).children(lists[s])),
     }),
-    h.div.class("relative max-md:ms-auto").children(
+    h.div.class("relative isolate max-md:ms-auto").children(
       Icon(h, ArrowUpDown, "pointer-events-none absolute inset-0 z-10 m-auto md:hidden"),
       Select(h, {
         tone: "soft",

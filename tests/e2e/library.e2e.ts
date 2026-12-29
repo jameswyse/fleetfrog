@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { owner } from "../../tools/e2e/environment.ts";
 import { openPage } from "./testFleet.ts";
-import { button, createProject, link, testOwner } from "./testOwner.ts";
+import { button, chooseLayout, createProject, link, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
 import type { Screen } from "e2e";
@@ -513,11 +513,9 @@ testOwner(
       "tall.svg": drawing('width="400" height="1800"'),
     });
 
-    for (const layout of ["Grid", "List"]) {
+    for (const layout of ["Big grid", "Compact"]) {
       await browser.goto(`${fleet.url}/library`);
-      await button(screen, "View options").click();
-      await screen.getByText(layout, { exact: true }).click();
-      await screen.getByRole("button", { name: "Apply", exact: true }).click();
+      await chooseLayout(screen, layout);
       await expect(link(screen, "Spillway")).toBeVisible();
       assert.deepEqual((await fits(savedPictures)).toSorted(), ["contain", "scale-down"]);
     }

@@ -6,7 +6,11 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. A machine also shows current GPU use if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
 
-You can search and sort the list, and organise machines into groups. Choose compact rows in **View** to keep each machine's model and CPU beside its name. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. Use **View** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
+You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
+
+Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, change the row height in **View options**.
+
+Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
 Use **Needs attention** to find machines with an [alert](alerts.md). Git changes don't put a machine in this list.
 
@@ -14,7 +18,7 @@ In the list beside an open machine, your browser remembers which groups you coll
 
 Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to reorder your groups.
 
-In **View › Groups**, you can change several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+In **View options › Groups**, you can change several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
@@ -101,7 +105,7 @@ exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fle
 
 A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. When Fly.io reports a Sprite's estimated cost for the current UTC month, Fleet shows it in US dollars. The total covers only the Sprites in the last list Fly.io returned and appears when each has an estimate. Estimates use list prices before credits and exclude cold storage and outbound traffic.
 
-Reorder this group with your own in **View › Groups**.
+Reorder this group with your own in **View options › Groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat shows machine time at list price, before anything your plan includes.
 
@@ -166,7 +170,7 @@ Only new clones use these rules. Fetch and pull for existing repos stay the same
 
 ## Update an agent
 
-Each agent should run the same version as the hub. When some are behind, update them all from the status menu in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
+Each agent should run the same version as the hub. When some are behind, update them all from the alerts bell in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
 
 To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 

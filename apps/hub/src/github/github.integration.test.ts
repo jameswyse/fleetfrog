@@ -411,7 +411,7 @@ test(
 );
 
 test(
-  "only a verified person gets a personal queue on a shared hub, including direct reviews without a copy",
+  "a GitHub username personalises one person's queue on a shared hub, including direct reviews without a copy",
   liveEffect(() => {
     const { fetch, repositories } = github();
     repositories.set("orchard/pump", {
@@ -451,15 +451,37 @@ test(
       assert.equal(unknown.rows.length, 3);
       assert.equal((yield* page(admin, machineId)).rows.length, 3);
       assert(unknown.rows.every((row) => row.section === "other"));
+
+      const link = (username: string) =>
+        dashboard
+          .LinkGithub({ username }, { headers: user })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+      const missing = yield* dashboard
+        .LinkGithub({ username: "gardenre" }, { headers: admin })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch), Effect.flip);
+
+      assert.match(missing, { message: "GitHub couldn't find that user. Check the username." });
+      assert.match(yield* Effect.flip(link("piper_orchard")), { _tag: "GithubRejected" });
       yield* dashboard
-        .LinkGithub({ token }, { headers: user })
+        .LinkGithub({ username: "piper_orchard" }, { headers: admin })
         .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      yield* dashboard.LinkGithub({ username: null }, { headers: admin });
+      yield* link(" @Gardener ");
 
       const login = (headers: typeof user) =>
         dashboard
           .WatchGithubLogin(undefined, { headers })
           .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
+      assert.match(yield* Effect.flip(link("gardenre")), {
+        _tag: "GithubRejected",
+        message: "GitHub couldn't find that user. Check the username.",
+      });
+      assert.match(yield* Effect.flip(link("github_pat_example")), {
+        _tag: "GithubRejected",
+        message: "Check the username. Use up to 39 letters, numbers, hyphens or underscores.",
+      });
       assert.deepEqual(yield* login(user), { login: "gardener" });
       assert.deepEqual(yield* login(admin), { login: null });
       const linked = yield* page(user);
@@ -528,7 +550,7 @@ test(
       });
       assert.equal((yield* limited("ReadPullRequests", { page: 0, machine: null })).total, 3);
       assert.match(reply(yield* reader.call("repos-pulls")), { rows: [{}, {}, {}], total: 3 });
-      yield* dashboard.LinkGithub({ token: null }, { headers: user });
+      yield* dashboard.LinkGithub({ username: null }, { headers: user });
       assert.deepEqual(yield* login(user), { login: null });
       assert.equal((yield* page(user)).identified, false);
     });

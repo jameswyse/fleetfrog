@@ -37,6 +37,7 @@ import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
 import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
@@ -434,6 +435,7 @@ export const ProjectsOverview = Html.component({
               })
             : null,
           actions: [
+            RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
             manageGroupsButton(h, { hasGroups: groups.length > 0, onPress: manageGroups }),
             h.button

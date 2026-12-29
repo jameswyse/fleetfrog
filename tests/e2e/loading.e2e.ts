@@ -32,7 +32,7 @@ for (const [held, reason] of [
     }
 
     await app.open("/repos/grid");
-    const connected = screen.getByRole("button", { name: "Connected", exact: true });
+    const connected = browser.locator('header[data-hub-status="Live"]');
     const reload = screen.getByRole("button", { name: "Reload", exact: true });
     const message = screen.getByText(reason, { exact: true });
 

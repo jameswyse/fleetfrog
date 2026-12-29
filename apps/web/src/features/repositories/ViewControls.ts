@@ -511,7 +511,7 @@ export const ViewControls = Html.component({
           display: [
             sortChoices(h, current.sort, (sort) => edit({ sort })),
             h.props.sessions !== undefined &&
-              h.fieldset.class(menuDivider).children(
+              h.fieldset.class(menuDivider, "md:hidden").children(
                 h.legend.class(menuLegend).children("Show in cells"),
                 h.div.class("flex flex-wrap").children(
                   ["Git", "Sessions"].map((label) =>

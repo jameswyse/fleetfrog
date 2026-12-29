@@ -14,7 +14,7 @@ To find a command that worked, search a project's sessions for a phrase from the
 
 **Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Newly collected edits can include both names of a file renamed by Codex and notebooks named in Claude edit results. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
-The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. Nested sessions use the same columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
+The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. In **View options**, you can change the sort order, choose columns and drag them into place. Nested sessions use the same columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
 If you change the row height in one tab and turn off nesting in another, FleetFrog keeps both changes. If you change the same setting in both tabs, the last save wins.
 
@@ -40,7 +40,9 @@ A full copy of a Codex conversation can share one row with its original. Once th
 
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
-If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.
+When FleetFrog can identify the session that sent a [T3 Code](https://t3.codes) request, it lists the new session beneath it, even across machines.
+
+Sessions from a T3 Code thread take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
 

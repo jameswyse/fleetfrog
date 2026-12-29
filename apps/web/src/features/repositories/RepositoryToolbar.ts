@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Archive, ClipboardList } from "lucide";
+import { Archive, ClipboardList, GitBranch, MessagesSquare } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -10,6 +10,7 @@ import { GridColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { singleFilter } from "../overview/filters/pageFilters.ts";
+import { LayoutButtons } from "../overview/LayoutButtons.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { FleetActions } from "./FleetActions.ts";
@@ -175,6 +176,17 @@ export const RepositoryToolbar = Html.component({
             .key("actions")
             .class("contents")
             .children(
+              h.props.sessions !== undefined &&
+                LayoutButtons(h, {
+                  label: "Show in cells",
+                  choices: [
+                    { value: "git", label: "Git", icon: GitBranch },
+                    { value: "sessions", label: "Sessions", icon: MessagesSquare },
+                  ],
+                  value: h.props.sessions ? "sessions" : "git",
+                  onChange: (value) =>
+                    Message.Applied({ sessions: value === "sessions", columns: h.props.columns }),
+                }),
               ViewControls(h, {
                 key: "views",
                 props: {

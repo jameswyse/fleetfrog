@@ -144,6 +144,7 @@ import { dismissedAlerts } from "./0144_dismissedAlerts.ts";
 import { alertsTurnedOff } from "./0145_alertsTurnedOff.ts";
 import { limitResets } from "./0146_limitResets.ts";
 import { projectActions } from "./0147_projectActions.ts";
+import { t3SenderNotices } from "./0148_t3SenderNotices.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -292,4 +293,5 @@ export const migrations = {
   "0145_alertsTurnedOff": alertsTurnedOff,
   "0146_limitResets": limitResets,
   "0147_projectActions": projectActions,
+  "0148_t3SenderNotices": t3SenderNotices,
 };
