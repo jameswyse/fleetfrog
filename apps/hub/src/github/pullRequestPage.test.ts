@@ -12,7 +12,7 @@ import {
   testMachine,
 } from "@fleetfrog/protocol/domain/testFleet";
 
-import { pullRequestPage } from "./pullRequestPage.ts";
+import { pullRequestPage, pullRequestStatus } from "./pullRequestPage.ts";
 
 import type { Checkout, PullRequest } from "@fleetfrog/protocol/domain/checkout";
 
@@ -200,6 +200,12 @@ function pageWithHead(
                     branch: "main",
                     sha: "tip",
                     checks: null,
+                    reviewDecision: undefined,
+                    mergeStateStatus: undefined,
+                    additions: undefined,
+                    deletions: undefined,
+                    createdAt: undefined,
+                    updatedAt: undefined,
                   },
                 ],
               ]),
@@ -648,4 +654,33 @@ test("a machine alone can follow a rename within the project's original grant", 
     new Set(all.rows.find(({ number }) => number === 7)?.copies.map(({ machine }) => machine)),
     new Set([laptop, desktop]),
   );
+});
+
+test("only a current clean GitHub merge state with no outstanding review is ready", () => {
+  const ready = {
+    draft: false,
+    section: "opened" as const,
+    stale: false,
+    checks: "SUCCESS",
+    reviewDecision: "APPROVED",
+    mergeStateStatus: "CLEAN",
+  };
+
+  assert.equal(pullRequestStatus(ready), "ready");
+  assert.equal(pullRequestStatus({ ...ready, reviewDecision: null, checks: null }), "ready");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: null }), "unknown");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "UNKNOWN" }), "unknown");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "DIRTY" }), "conflicts");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "BLOCKED" }), "blocked");
+  assert.equal(
+    pullRequestStatus({ ...ready, reviewDecision: "REVIEW_REQUIRED" }),
+    "awaiting-review",
+  );
+  assert.equal(
+    pullRequestStatus({ ...ready, reviewDecision: "CHANGES_REQUESTED" }),
+    "changes-requested",
+  );
+  assert.equal(pullRequestStatus({ ...ready, checks: "FAILURE" }), "approved");
+  assert.equal(pullRequestStatus({ ...ready, stale: true }), "approved");
+  assert.equal(pullRequestStatus({ ...ready, draft: true }), "draft");
 });

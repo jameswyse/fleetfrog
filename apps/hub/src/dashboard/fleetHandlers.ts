@@ -161,7 +161,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
             );
 
             return Stream.zipLatest(paths, changes).pipe(
-              Stream.mapEffect(([copies]) => folderSessions(sql, viewer.userId, copies)),
+              Stream.mapEffect(([copies]) =>
+                folderSessions(sql, { owner: viewer.userId, projects: "all" }, copies),
+              ),
               Stream.changes,
             );
           }),

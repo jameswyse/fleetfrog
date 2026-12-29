@@ -81,6 +81,12 @@ const Repository = Schema.Struct({
           headRepository: Schema.NullOr(Schema.Struct({ nameWithOwner: Schema.String })),
           headRefOid: Schema.String,
           reviewRequests: Schema.NullOr(ReviewRequests),
+          reviewDecision: Schema.optionalKey(Schema.NullOr(Schema.String)),
+          mergeStateStatus: Schema.optionalKey(Schema.String),
+          additions: Schema.optionalKey(Count),
+          deletions: Schema.optionalKey(Count),
+          createdAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
+          updatedAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
           commits: Schema.NullOr(Commits),
           number: Count,
           title: Schema.String,
@@ -100,7 +106,7 @@ type Repository = typeof Repository.Type;
 const openPullRequests = `fragment OpenPull on PullRequest {
   author { login ... on User { id } }
   headRepository { nameWithOwner }
-  headRefOid
+  headRefOid reviewDecision mergeStateStatus additions deletions createdAt updatedAt
   reviewRequests(first: 20) {
     pageInfo { hasNextPage }
     nodes { requestedReviewer { ... on User { id } } }
@@ -363,6 +369,12 @@ function answerFor(
             headRefOid,
             reviewRequests,
             commits,
+            reviewDecision,
+            mergeStateStatus,
+            additions,
+            deletions,
+            createdAt,
+            updatedAt,
           }) => {
             const commit = commits?.nodes?.[0]?.commit;
 
@@ -376,6 +388,18 @@ function answerFor(
                 path: headRepository?.nameWithOwner.toLowerCase(),
                 branch: headRefName,
                 sha: headRefOid,
+                reviewDecision,
+                mergeStateStatus:
+                  commit?.oid === headRefOid &&
+                  reviewDecision !== undefined &&
+                  reviewRequests !== null &&
+                  (reviewDecision !== null || !incomplete)
+                    ? mergeStateStatus
+                    : undefined,
+                additions,
+                deletions,
+                createdAt,
+                updatedAt,
                 checks:
                   commit?.oid === headRefOid ? (commit.statusCheckRollup?.state ?? null) : null,
               },

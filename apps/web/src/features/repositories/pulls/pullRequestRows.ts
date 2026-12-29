@@ -1,161 +1,406 @@
-import { AppRoute } from "#/app/routes.ts";
-import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
-import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { DateTime } from "effect";
+import {
+  CircleCheck,
+  CircleHelp,
+  CircleX,
+  Clock3,
+  ExternalLink,
+  MessagesSquare,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestDraft,
+  MessageSquare,
+  TriangleAlert,
+  type IconNode,
+} from "lucide";
 
-import { overviewCell, overviewRow } from "../../overview/OverviewTable.ts";
+import { AppRoute } from "#/app/routes.ts";
+import { agentNames } from "#/ui/agentNames.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import { projectIcon, ProjectLabel } from "#/ui/ProjectLabel.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
+import { groupColors } from "@fleetfrog/protocol/domain/group";
+import { pullRequestColumns } from "@fleetfrog/protocol/domain/preferences";
+
+import { shownColumns } from "../../overview/columnOrder.ts";
+import { columnHeading, overviewGroup, OverviewPlainRow } from "../../overview/OverviewTable.ts";
 import { localWorkFocus } from "../local/localWorkFocus.ts";
 
-import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { PullRequestPage } from "@fleetfrog/protocol/dashboard/pullRequests";
+import type {
+  PullRequestCopy,
+  PullRequestPage,
+  PullRequestRow,
+  PullRequestStatus,
+} from "@fleetfrog/protocol/dashboard/pullRequests";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { PullRequestColumn, PullRequestsView } from "@fleetfrog/protocol/domain/preferences";
+
+import type { Snapshot } from "../../projects/directoryModel.ts";
 
 const sections = { review: "Your review", opened: "Opened by you", other: "Other pull requests" };
+const colors = { review: "blue", opened: "green", other: "violet" } as const;
 
-function checkLabel(state: string | null) {
+const labels = {
+  status: "Status",
+  checks: "Checks",
+  changes: "Changes",
+  local: "Local work",
+  updated: "Updated",
+  author: "Author",
+  branch: "Branch",
+  opened: "Opened",
+};
+
+export const columns = pullRequestColumns.map((column) => ({ column, label: labels[column] }));
+
+type Badge = readonly [IconNode, string, string];
+
+const statuses: Record<PullRequestStatus, Badge> = {
+  draft: [GitPullRequestDraft, "Draft", "text-ink-muted"],
+  conflicts: [TriangleAlert, "Conflicts", "text-danger"],
+  "changes-requested": [MessageSquare, "Changes requested", "text-changes"],
+  "your-review": [MessageSquare, "Review requested", "text-accent-text"],
+  "awaiting-review": [Clock3, "Awaiting review", "text-ink-muted"],
+  behind: [Clock3, "Behind base", "text-changes"],
+  blocked: [TriangleAlert, "Blocked", "text-changes"],
+  ready: [GitMerge, "Ready to merge", "text-clean"],
+  approved: [CircleCheck, "Approved", "text-clean"],
+  open: [GitPullRequest, "Open", "text-ink-muted"],
+  unknown: [CircleHelp, "Merge state unknown", "text-ink-muted"],
+};
+
+const widths = {
+  status: 1.35,
+  checks: 0.88,
+  changes: 0.85,
+  local: 2.25,
+  updated: 0.7,
+  author: 1.15,
+  branch: 1.4,
+  opened: 0.7,
+};
+
+function checks(state: string | null, layout: "phone" | "column"): Badge {
   switch (state ?? "") {
     case "SUCCESS":
-      return "Checks passed";
+      return [CircleCheck, layout === "phone" ? "Checks passed" : "Passed", "text-clean"];
     case "FAILURE":
     case "ERROR":
-      return "Checks failed";
+      return [CircleX, layout === "phone" ? "Checks failed" : "Failed", "text-danger"];
     case "EXPECTED":
+      return [Clock3, layout === "phone" ? "Checks pending" : "Pending", "text-ink-muted"];
     case "PENDING":
-      return "Checks pending";
+      return [Clock3, layout === "phone" ? "Checks running" : "Running", "text-ink-muted"];
     default:
-      return "Checks unknown";
+      return [CircleHelp, layout === "phone" ? "Checks unknown" : "Unknown", "text-ink-muted"];
   }
 }
 
-export function pullRequestRows<M, R>(
+function badge<M>(h: Html.H<M>, [icon, label, tone]: Badge) {
+  return h.span
+    .class("inline-flex items-center gap-1.5 " + tone)
+    .children(Icon(h, icon, "size-3.5 shrink-0"), label);
+}
+
+function copyNotice(copy: PullRequestCopy) {
+  const messages = [];
+
+  if (copy.awaitingScan) {
+    messages.push("Awaiting scan");
+  } else if (copy.parked === null) {
+    messages.push("Worktree unavailable", "Branch location unknown");
+  } else if (copy.matches === false) {
+    messages.push("Local commit differs from GitHub");
+  } else if (!copy.unavailable && copy.matches === null) {
+    messages.push(copy.branchVerified ? "Commit not compared" : "Branch match unverified");
+  }
+
+  if (copy.unavailable || !copy.online) {
+    messages.push(
+      copy.unavailable ? "Unavailable" : "Offline",
+      "Last read " + dateAndTime.format(DateTime.toDate(copy.scannedAt)),
+    );
+  }
+
+  return messages.join(" · ");
+}
+
+function localCopy<M>(
+  h: Html.H<M>,
+  copy: PullRequestCopy,
+  machines: readonly Machine[],
+  { id, compact }: { id: string; compact: boolean },
+) {
+  const key = JSON.stringify([id, copy.machine, copy.path]);
+  const notice = copyNotice(copy);
+
+  const target = copy.awaitingScan
+    ? h.span
+    : h.a
+        .attr(
+          "href",
+          AppRoute.RepositoryGrid.href({
+            search: { repo: copy.repository, machine: copy.machine, path: copy.path },
+          }),
+        )
+        .class("block text-accent-text hover:underline");
+
+  const last = copy.lastSession;
+
+  const shortcut = compact || Boolean(notice);
+
+  const sessionTitle =
+    last && "Last session in this folder · " + (last.title ?? agentNames[last.tool]);
+
+  return h.div
+    .key(key)
+    .class("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1")
+    .children(
+      target.attr("title", copy.path).children(
+        h.span
+          .attr("data-work-row", key)
+          .class("flex min-h-6 min-w-0 items-center gap-1.5")
+          .children(
+            h.span
+              .class("truncate")
+              .children(
+                MachineLabel(h, { key, id: copy.machine, machines, name: copy.name }),
+                copy.parked && " · Parked",
+              ),
+            notice &&
+              compact &&
+              h.span
+                .attrs({ role: "img", "aria-label": notice, title: notice })
+                .class("shrink-0 text-changes")
+                .children(Icon(h, TriangleAlert, "size-4")),
+          ),
+        notice &&
+          !compact &&
+          h.span
+            .attr("title", notice)
+            .class("block text-changes @machines:truncate")
+            .children(notice),
+      ),
+      last &&
+        sessionTitle &&
+        h.a
+          .attrs({
+            href: AppRoute.Session.href({ params: { session: last.session } }),
+            title: sessionTitle,
+            ...(shortcut && { "aria-label": sessionTitle }),
+          })
+          .class(
+            shortcut
+              ? "grid size-7 place-items-center rounded text-ink-muted hover:bg-fill hover:text-accent-text"
+              : "col-span-full block min-h-6 text-ink-muted hover:underline @machines:truncate",
+          )
+          .children(
+            h.span
+              .attr("data-work-row", key + "-session")
+              .children(
+                shortcut
+                  ? Icon(h, MessagesSquare, "size-4")
+                  : (last.title ?? agentNames[last.tool]),
+              ),
+          ),
+    );
+}
+
+function cell<M>(
+  h: Html.H<M>,
+  row: PullRequestRow,
+  column: PullRequestColumn,
+  machines: readonly Machine[],
+  view: PullRequestsView,
+) {
+  function age(at: PullRequestRow["createdAt"]) {
+    return at ? RelativeTime(h, { key: row.url + column, props: { at, format: "age" } }) : "—";
+  }
+
+  switch (column) {
+    case "status":
+      return badge(h, statuses[row.status]);
+    case "checks":
+      return badge(h, checks(row.checks, "column"));
+    case "changes":
+      return row.additions === null || row.deletions === null
+        ? "—"
+        : h.span
+            .class("tabular-nums")
+            .children(
+              h.span.class("text-clean").children(`+${row.additions}`),
+              " ",
+              h.span.class("text-danger").children(`−${row.deletions}`),
+            );
+    case "local":
+      return row.copies.length
+        ? row.copies.map((copy) =>
+            localCopy(h, copy, machines, { id: row.url, compact: view.compact }),
+          )
+        : h.span.class("text-ink-muted").children("No local branch");
+    case "branch":
+      return row.branch;
+    case "author":
+      return row.author ? "@" + row.author : "Author unknown";
+    case "updated":
+      return age(row.updatedAt);
+    case "opened":
+      return age(row.createdAt);
+
+    default: {
+      const unexpected: never = column;
+
+      return unexpected;
+    }
+  }
+}
+
+export function pullRequestRows<M>(
   h: Html.H<M>,
   page: PullRequestPage,
   machines: readonly Machine[],
-  density: "compact" | "regular",
-  readings: View.Content<M, R> | null | false,
+  view: PullRequestsView,
+  { snapshot, simple, count }: { snapshot: Snapshot | null; simple: boolean; count: number },
 ) {
-  return h.ul
-    .attr("aria-label", "Pull requests")
-    .onMount(localWorkFocus())
-    .class(
-      "@container divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface",
-    )
-    .children(
-      page.rows.map((row, index) => {
-        const id = `${row.repository}#${row.number}`;
-        const first = page.rows[index - 1]?.section !== row.section;
+  const visible = shownColumns(columns, view);
+  const groups = Map.groupBy(page.rows, (row) => (view.groupByRepo ? row.label : row.section));
+  const author = !simple && !visible.some(({ column }) => column === "author");
 
-        return h.li.key(id).children(
-          first &&
+  const showReview =
+    view.groupByRepo && (simple || visible.some(({ column }) => column === "status"));
+
+  const identity = (row: PullRequestRow) =>
+    h.div.class("col-span-6 min-w-0 @machines:col-span-1").children(
+      h.a
+        .attrs({ href: row.url, target: "_blank", rel: "noreferrer" })
+        .class("block hover:underline max-md:min-h-11")
+        .children(
+          h.span
+            .class("block font-medium")
+            .children(
+              row.title,
+              h.span
+                .class("ms-1 inline-block align-middle text-ink-muted md:hidden")
+                .children(Icon(h, ExternalLink, "size-3.5")),
+            ),
+          h.span
+            .class("mt-0.5 block text-[0.8125rem] text-ink-muted")
+            .children(
+              !view.groupByRepo && row.label + " ",
+              `#${row.number}`,
+              row.section === "review" &&
+                view.groupByRepo &&
+                (!showReview || row.status !== "your-review") &&
+                h.span.class("text-accent-text").children(" · Your review"),
+              author &&
+                h.span
+                  .class("inline")
+                  .children(row.author ? " · @" + row.author : " · Author unknown"),
+            ),
+          h.span.class("sr-only").children(" on GitHub"),
+        ),
+      row.stale &&
+        h.span
+          .class("block text-xs text-changes")
+          .children("Read ", RelativeTime(h, { key: row.url, props: { at: row.readAt } })),
+    );
+
+  const renderRow = (row: PullRequestRow) =>
+    OverviewPlainRow(h, {
+      id: row.url,
+      compact: view.compact,
+      identity: identity(row),
+      cells: simple
+        ? [
             h.div
+              .class("col-span-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem]")
+              .children(
+                badge(h, statuses[row.status]),
+                badge(h, checks(row.checks, "phone")),
+                row.copies.map((copy) => {
+                  const notice = copyNotice(copy);
+                  const key = JSON.stringify([row.url, copy.machine, copy.path]);
+
+                  return (
+                    notice &&
+                    h.span
+                      .key(key)
+                      .class("basis-full text-changes")
+                      .children(
+                        row.copies.length > 1 &&
+                          MachineLabel(h, { key, id: copy.machine, machines, name: copy.name }),
+                        row.copies.length > 1 && " · ",
+                        notice,
+                      )
+                  );
+                }),
+              ),
+          ]
+        : visible.map(({ column, label }) =>
+            h.div
+              .key(column)
               .class(
-                "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 bg-surface-raised px-4 py-2 text-sm text-ink-muted",
+                "min-w-0 text-[0.8125rem] @machines:col-span-1",
+                column === "local" ? "col-span-6" : "col-span-3 max-xs:col-span-6",
               )
               .children(
-                h.h2
-                  .class("font-medium")
-                  .children(page.identified ? sections[row.section] : "Open pull requests"),
-                index === 0 && readings,
-              ),
-          h.div.class(overviewRow(density, "even") + " wrap-anywhere hover:bg-fill-hover").children(
-            h.a
-              .attrs({ href: row.url, target: "_blank", rel: "noreferrer" })
-              .class(overviewCell + "col-span-6 block hover:underline")
-              .children(
                 h.span
-                  .class("block font-medium")
-                  .children(
-                    row.title,
-                    row.draft && h.span.class("ms-1 text-ink-muted").children(" Draft"),
-                  ),
-                h.span
-                  .class("block text-[0.8125rem] text-ink-muted")
-                  .children(
-                    row.label,
-                    " #",
-                    String(row.number),
-                    row.section !== "opened" &&
-                      " · " + (row.author ? "@" + row.author : "Author unknown"),
-                  ),
-                h.span.class("sr-only").children(" on GitHub"),
+                  .class("block text-ink-muted @machines:sr-only", column === "status" && "sr-only")
+                  .children(label + " "),
+                cell(h, row, column, machines, view),
               ),
-            h.div
-              .class(overviewCell + "col-span-6")
-              .children(
-                h.span
-                  .class(
-                    row.checks === "SUCCESS"
-                      ? "text-clean"
-                      : row.checks === "FAILURE" || row.checks === "ERROR"
-                        ? "text-danger"
-                        : "text-ink-muted",
-                  )
-                  .children(checkLabel(row.checks)),
-                row.stale &&
-                  h.span
-                    .class("block text-[0.8125rem] text-ink-muted")
-                    .children("Read ", RelativeTime(h, { key: id, props: { at: row.readAt } })),
-              ),
-            h.div.class(overviewCell + "col-span-6").children(
-              row.copies.length
-                ? row.copies.map((copy) => {
-                    const key = JSON.stringify([id, copy.machine, copy.path]);
-
-                    const target = copy.awaitingScan
-                      ? h.span.key(key).attr("title", copy.path).class("block min-h-7 py-1")
-                      : h.a
-                          .key(key)
-                          .attrs({
-                            href: AppRoute.RepositoryGrid.href({
-                              search: {
-                                repo: copy.repository,
-                                machine: copy.machine,
-                                path: copy.path,
-                              },
-                            }),
-                            title: copy.path,
-                          })
-                          .class("block min-h-7 py-1 text-accent hover:underline");
-
-                    return target.children(
-                      h.span
-                        .attr("data-work-row", key)
-                        .children(
-                          MachineLabel(h, { key, id: copy.machine, machines, name: copy.name }),
-                          copy.parked && " · Parked",
-                          copy.awaitingScan && " · Awaiting scan",
-                          !copy.online && " · Offline",
-                        ),
-                      copy.matches === false &&
-                        h.span
-                          .class("block text-changes")
-                          .children("Local commit differs from GitHub"),
-                      copy.parked === null &&
-                        h.span
-                          .class("block text-changes")
-                          .children("Worktree unavailable · Branch location unknown"),
-                      copy.parked !== null &&
-                        !copy.unavailable &&
-                        copy.matches === null &&
-                        h.span
-                          .class("block text-ink-muted")
-                          .children(
-                            copy.branchVerified ? "Commit not compared" : "Branch match unverified",
-                          ),
-                      (!copy.online || copy.unavailable) &&
-                        h.span
-                          .class(copy.unavailable ? "block text-changes" : "block text-ink-muted")
-                          .children(
-                            copy.unavailable ? "Unavailable · Last read " : "Scanned ",
-                            RelativeTime(h, { key, props: { at: copy.scannedAt } }),
-                          ),
-                    );
-                  })
-                : h.span.class("text-ink-muted").children("No local branch found"),
-            ),
           ),
-        );
+    });
+
+  return h.div
+    .attrs({ role: "region", "aria-label": "Pull requests" })
+    .style({
+      "--pull-width": `${18 + visible.reduce((total, { column }) => total + widths[column] * 6 + 1.5, 0)}rem`,
+      "--overview-columns": [
+        "minmax(12rem,3.9fr)",
+        ...visible.map(({ column }) => `minmax(0,${widths[column]}fr)`),
+      ].join(" "),
+    })
+    .onMount(localWorkFocus())
+    .class("@container space-y-4 overflow-x-auto @machines:[&>section]:min-w-(--pull-width)")
+    .children(
+      [...groups].map(([name, rows], index) => {
+        const first = rows[0];
+
+        if (!first) {
+          return null;
+        }
+
+        const project =
+          view.groupByRepo &&
+          snapshot?.projects.find(({ links }) =>
+            links.some((link) => link.key === first.repository),
+          );
+
+        const title = view.groupByRepo
+          ? name
+          : page.identified
+            ? sections[first.section]
+            : "Open pull requests";
+
+        return overviewGroup(h, {
+          id: `pulls-${index}`,
+          group: null,
+          title: project
+            ? ProjectLabel(h, name, { name: title, icon: projectIcon(snapshot, project.projectId) })
+            : title,
+          count: page.rows.length === count ? rows.length : null,
+          color: view.groupByRepo
+            ? (groupColors[index % groupColors.length] ?? null)
+            : colors[first.section],
+          headings: visible.map((column) => columnHeading(h, column)),
+          content: h.ul.class(sectionBody + " wrap-anywhere").children(rows.map(renderRow)),
+        });
       }),
     );
 }

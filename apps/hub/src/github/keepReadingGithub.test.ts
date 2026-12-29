@@ -571,23 +571,47 @@ test(
   ),
 );
 
+for (const status of [403, 404, 429]) {
+  test(
+    `a GitHub ${status} keeps open pull requests without claiming they're ready`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { answerReadsWith, open, page, repositories, settled } = yield* setUp([
+          "orchard/pump",
+        ]);
+
+        repositories.set("orchard/pump", { id: "pump", open: [{ number: 2, branch: "valve" }] });
+        yield* open;
+        yield* settled(1);
+        assert.equal((yield* page).rows[0]?.status, "ready");
+        answerReadsWith(() => new Response("", { status }));
+        yield* TestClock.adjust("2 minutes");
+        yield* settled(2);
+        assert.equal((yield* page).rows[0]?.status, "unknown");
+      }),
+    ),
+  );
+}
+
 test(
   "an outage and then an expired token keep the last answers and when they were read",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, open, owners, reading, repositories, settled } = yield* setUp([
+      const { answerReadsWith, open, owners, page, reading, repositories, settled } = yield* setUp([
         "orchard/pump",
       ]);
 
-      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+      repositories.set("orchard/pump", { id: "pump", open: [{ number: 2, branch: "valve" }] });
       yield* open;
       const { checkedAt } = yield* settled(1);
       const read = yield* reading("orchard/pump");
 
+      assert.equal((yield* page).rows[0]?.status, "ready");
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
       yield* TestClock.adjust("121 seconds");
       const outage = yield* settled(3);
       assert.equal(outage.failure, null);
+      assert.equal((yield* page).rows[0]?.status, "unknown");
 
       answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
       yield* TestClock.adjust("2 minutes");
@@ -595,6 +619,7 @@ test(
       assert.equal((yield* owners)[0]?.token?.rejected, true);
       assert.deepEqual(yield* reading("orchard/pump"), read);
       assert.deepEqual(expired.checkedAt, checkedAt);
+      assert.equal((yield* page).rows[0]?.status, "unknown");
     }),
   ),
 );
@@ -1432,6 +1457,7 @@ test(
       );
 
       assert.equal(page.rows[0]?.url, "https://github.com/orchard/grove/pull/1");
+      assert.equal(page.rows[0]?.status, "unknown");
     }),
   ),
 );
@@ -1714,6 +1740,32 @@ test(
       answerReadsWith(() => new Response("", { status: 502 }));
       yield* TestClock.adjust("2 minutes");
       assert.equal((yield* page()).identified, false);
+    }),
+  ),
+);
+
+test(
+  "a withheld commit leaves the merge state of other pull requests intact",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page } = yield* setUp(["orchard/tree"]);
+      repositories.set("orchard/tree", {
+        id: "tree",
+        commitError: "node",
+        open: [
+          { number: 1, branch: "blocked" },
+          { number: 2, branch: "clean" },
+        ],
+      });
+      yield* open;
+      yield* settled(1);
+      assert.deepEqual(
+        (yield* page).rows.map((row) => [row.number, row.status]),
+        [
+          [2, "ready"],
+          [1, "unknown"],
+        ],
+      );
     }),
   ),
 );

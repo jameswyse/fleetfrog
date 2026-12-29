@@ -357,7 +357,14 @@ struct Pulls {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Pull {
+    status: Option<String>,
+    branch: Option<String>,
+    additions: Option<u64>,
+    deletions: Option<u64>,
+    created_at: Option<Utc>,
+    updated_at: Option<Utc>,
     number: u64,
     title: String,
     label: String,
@@ -370,8 +377,17 @@ struct Pull {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct PullCopy {
     name: String,
+    last_session: Option<PullSession>,
+    matches: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct PullSession {
+    session: String,
+    title: Option<String>,
 }
 
 fn checks(pull: &Pull) -> Cell {
@@ -423,22 +439,60 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 ],
             );
             let author = pull.author.as_deref().map(|name| format!("by {name}"));
-            let machines: BTreeSet<_> = pull.copies.iter().map(|c| c.name.as_str()).collect();
-            let place = machines.into_iter().collect::<Vec<_>>().join(", ");
+            let status = match pull.status.as_deref() {
+                Some("ready") => "ready to merge".to_owned(),
+                Some("unknown") => "merge state unknown".to_owned(),
+                Some("your-review") => "review requested".to_owned(),
+                Some(status) => status.replace('-', " "),
+                None if pull.draft => "draft".to_owned(),
+                None => String::new(),
+            };
+            let size = pull
+                .additions
+                .zip(pull.deletions)
+                .map(|(added, removed)| format!("+{added} −{removed}"))
+                .unwrap_or_default();
+            let updated = pull
+                .updated_at
+                .map(|at| format!("updated {}", page.screen.when(at)))
+                .unwrap_or_default();
+            let opened = pull
+                .created_at
+                .map(|at| format!("opened {}", page.screen.when(at)))
+                .unwrap_or_default();
             page.facts(
                 4,
                 &[
+                    &status,
+                    &size,
                     author.as_deref().unwrap_or_default(),
-                    if pull.draft { "draft" } else { "" },
-                    &if place.is_empty() {
-                        String::new()
-                    } else {
-                        format!("on {place}")
-                    },
-                    &pull.label,
+                    &updated,
+                    &opened,
                 ],
+                None,
+            );
+            page.facts(
+                4,
+                &[&pull.label, pull.branch.as_deref().unwrap_or_default()],
                 Some(&pull.url),
             );
+            for copy in &pull.copies {
+                let warning = if copy.matches == Some(false) {
+                    "local commit differs"
+                } else {
+                    ""
+                };
+                let session = copy.last_session.as_ref();
+                page.facts(
+                    4,
+                    &[
+                        &copy.name,
+                        warning,
+                        session.and_then(|s| s.title.as_deref()).unwrap_or_default(),
+                    ],
+                    session.map(|s| s.session.as_str()),
+                );
+            }
         }
     }
     if pulls.failed {

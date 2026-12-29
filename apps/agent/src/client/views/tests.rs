@@ -2190,3 +2190,25 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
         assert!(width(line) <= 60, "{line}");
     }
 }
+
+#[test]
+fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "copies":[{"name":"Laptop","matches":false,"lastSession":{"session":"abc","title":"Repair valve"}}]}]
+    });
+    let shown = at(100, "repos-pulls", &answer, json!({}));
+    for part in [
+        "ready to merge",
+        "+25 −8",
+        "checks passed",
+        "Laptop",
+        "local commit differs",
+        "Repair valve",
+        "abc",
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+}

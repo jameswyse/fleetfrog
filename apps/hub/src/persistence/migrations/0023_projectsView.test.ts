@@ -9,6 +9,7 @@ import {
   defaultGridColumns,
   defaultLibraryView,
   defaultLocalWorkView,
+  defaultPullRequestsView,
   defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
@@ -84,6 +85,7 @@ test(
         fahrenheit: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
+        pullRequests: defaultPullRequestsView,
         gridColumns: defaultGridColumns,
       });
       assert.deepEqual<unknown>(yield* get(null), {
@@ -99,6 +101,7 @@ test(
         fahrenheit: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
+        pullRequests: defaultPullRequestsView,
         gridColumns: defaultGridColumns,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
