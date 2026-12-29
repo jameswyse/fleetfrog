@@ -18,6 +18,7 @@ import {
 } from "../actions/testActionTargets.ts";
 import { button, connectedFleet, live, noRuns, pressEscape } from "../cleanup/testCleanupDialog.ts";
 import { ArchivePage } from "./ArchivePage.ts";
+import { SharedArchive, ReviewSharedArchive } from "./SharedArchive.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
@@ -53,6 +54,54 @@ const archives: Fleet = {
     },
   ],
 };
+
+test("new shared copies refresh the list without losing an open restore form", () => {
+  const props = { machines: [machine] as const, sources: [machine], count: 1 };
+
+  const entry = {
+    sourceId: machine.id,
+    sourceName: "studio",
+    record: {
+      id: machine.id,
+      share: machine.id,
+      originalPath: checkout.path,
+      archivedAt: machine.pairedAt,
+      review: {
+        beforeBytes: 10,
+        keptBytes: 8,
+        files: 1,
+        excluded: [],
+        kept: [],
+        fingerprint: "a".repeat(64),
+      },
+      filesHash: "a".repeat(64),
+      bundleHash: "b".repeat(64),
+      storedBytes: 16,
+    },
+  };
+
+  const page = { _tag: "Available" as const, share: machine.id, review: null, entries: [entry] };
+  const scene = HtmlScene.start(SharedArchive, props).resolve(ReviewSharedArchive, page);
+  const input = HtmlLocator.role("textbox", { name: "New folder" });
+  scene.click(button("Restore…")).type(input, "~/Projects/new-name");
+  scene.props({ ...props });
+  assert.equal(scene.pending.length, 0);
+  scene.props({ ...props, count: 2 });
+  scene.expectExact(ReviewSharedArchive.make({ machineId: machine.id, path: "" }));
+
+  const second = {
+    ...entry,
+    record: {
+      ...entry.record,
+      id: "bbbbbbbb-0000-4000-8000-000000000000",
+      originalPath: "/work/another",
+    },
+  };
+
+  scene.resolve(ReviewSharedArchive, { ...page, entries: [second, entry] });
+  assert(scene.query(Locator.text("/work/another")));
+  assert.equal(HtmlLocator.value(scene.get(input)), "~/Projects/new-name");
+});
 
 test("Archive distinguishes a missing snapshot from an empty list", () => {
   const archive = HtmlScene.start(ArchivePage, archiveProps);

@@ -413,7 +413,7 @@ fn restore_files(
     target: &str,
     record: &Record,
     available: impl FnOnce(&Path) -> Option<u64>,
-) -> io::Result<()> {
+) -> io::Result<String> {
     let (root, marker) = share(home)?;
     if marker != record.share || !config::is_uuid(&record.id) {
         return Err(io::Error::other(OFFLINE));
@@ -483,7 +483,8 @@ fn restore_files(
     for (path, mode) in modes.into_iter().rev() {
         fs::set_permissions(path, mode)?;
     }
-    rename(&checkout.0, &parent.join(target.file_name().unwrap()))
+    rename(&checkout.0, &parent.join(target.file_name().unwrap()))?;
+    Ok(path)
 }
 
 pub async fn restore(
@@ -492,14 +493,13 @@ pub async fn restore(
     target: String,
     record: Record,
 ) -> Result<ActionOutcome, GitError> {
-    let path = target.clone();
     Ok(
         match tokio::task::spawn_blocking(move || {
             restore_files(&home, &folders, &target, &record, free_bytes_at)
         })
         .await
         {
-            Ok(Ok(())) => succeeded(ActionResult::Unarchived {
+            Ok(Ok(path)) => succeeded(ActionResult::Unarchived {
                 path,
                 worktrees: vec![],
             }),

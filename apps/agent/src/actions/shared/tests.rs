@@ -71,7 +71,7 @@ fn review(home: &Sandbox, path: &str) -> Review {
     files::pack(Path::new(path), &marker, io::sink()).unwrap()
 }
 
-fn restore_to(home: &Sandbox, record: &Record) -> io::Result<()> {
+fn restore_to(home: &Sandbox, record: &Record) -> io::Result<String> {
     let folders = Folders {
         roots: vec![home.path("")],
         archive_folder: None,
@@ -83,6 +83,28 @@ fn restore_to(home: &Sandbox, record: &Record) -> io::Result<()> {
         record,
         free_bytes_at,
     )
+}
+
+#[tokio::test]
+async fn shared_archive_restore_reports_the_absolute_path_for_discovery() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let folders = Folders {
+        roots: vec![home.path("")],
+        archive_folder: None,
+    };
+    let outcome = restore(home.path(""), folders, "~/restored".into(), record)
+        .await
+        .unwrap();
+    let ActionOutcome::Succeeded {
+        result: ActionResult::Unarchived { path, .. },
+    } = outcome
+    else {
+        panic!("restore failed: {outcome:?}")
+    };
+    assert!(Path::new(&home.path("restored/.git")).is_dir());
+    assert_eq!(path, home.path("restored"));
 }
 
 #[tokio::test]
