@@ -47,7 +47,7 @@ Where the GitHub CLI is signed in, a machine finds the pull requests for the bra
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) with read access to pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works. Admins get an [alert](alerts.md) 14 days before a token expires.
 
-After a rename under the same owner, FleetFrog follows GitHub's redirect. Run the command from **Settings › GitHub** in each listed folder before someone reuses the old name. If a repo changes owners, FleetFrog stops showing its pull requests. On **Pull requests**, expand the notice, check the new owner on GitHub and paste the clone URL. Run the command in each clone to update `origin`.
+After a rename under the same owner, FleetFrog follows GitHub's redirect. Run the command from **Settings › GitHub** in each listed folder before someone reuses the old name. If a repo changes owners, FleetFrog stops showing its pull requests. On **Pull requests**, expand the notice, check the new owner on GitHub and paste the clone URL. Run the command in each clone to update `origin`. After FleetFrog scans the repo again, open each linked project, choose **Edit repo** and select the new GitHub path.
 
 If you don't want to connect an owner, ignore it there and the hub stops checking its repos.
 

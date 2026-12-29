@@ -99,7 +99,7 @@ export const repoPulls = operation(
         ...result,
         ...(result.transferred?.length && {
           transferHint:
-            "Pull requests from repos in transferred are hidden because the owner changed. Verify each new clone URL on GitHub, then run git remote set-url origin <new-url> in each clone.",
+            "Pull requests from repos in transferred are hidden because the owner changed. Verify each new clone URL on GitHub, then run git remote set-url origin <new-url> in each clone. After FleetFrog rescans, use Edit repo in each linked project to select the new GitHub path.",
         }),
       })),
       Effect.map(encodePulls),
