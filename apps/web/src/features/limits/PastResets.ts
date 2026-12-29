@@ -47,7 +47,7 @@ export function PastResets<M>(
         .class("mb-3 text-lg font-semibold tracking-tight")
         .children("Recent resets"),
       h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
-        h.ul.class("tabular-nums md:grid md:grid-cols-[auto_minmax(0,1fr)_auto_auto]").children(
+        h.ul.class("tabular-nums md:grid md:grid-cols-[auto_1fr_auto_auto]").children(
           (all ? resets : resets.slice(0, shownAtFirst)).map(({ key, tool, place, reset }) => {
             const { day, timing, left } = describePastReset(reset);
 

@@ -235,15 +235,17 @@ test("a past reset shows what was left of each limit, and names all but the plai
 });
 
 test("a past reset is dated when it was due, or across the days it may have happened", () => {
-  const dated = (fields: Partial<PastReset>) => describePastReset({ ...reset, ...fields }).day;
-  const lastReadAt = DateTime.makeUnsafe("2026-06-07T12:00:00Z");
-  const dueAt = DateTime.makeUnsafe("2026-06-08T12:00:00Z");
+  const noonOn = (day: number) => DateTime.makeUnsafe(new Date(2026, 5, day, 12));
 
-  assert.match(dated({}), /10/);
-  assert.match(dated({ kind: "scheduled", dueAt, lastReadAt }), /^\D*8\D*$/);
-  assert.match(dated({ lastReadAt }), /7.*10/);
-  assert.match(
-    dated({ kind: "scheduled", dueAt: DateTime.makeUnsafe("2026-06-11T12:00:00Z") }),
-    /^\D*10\D*$/,
-  );
+  const dated = (lastRead: number, noticed: number, due: number) =>
+    describePastReset({
+      ...reset,
+      dueAt: noonOn(due),
+      lastReadAt: noonOn(lastRead),
+      noticedAt: noonOn(noticed),
+    }).day;
+
+  assert.match(dated(10, 10, 13), /^\D*10\D*$/);
+  assert.match(dated(7, 10, 8), /^\D*8\D*$/);
+  assert.match(dated(7, 10, 11), /7.*10/);
 });
