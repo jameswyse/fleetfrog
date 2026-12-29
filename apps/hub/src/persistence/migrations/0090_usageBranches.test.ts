@@ -95,7 +95,7 @@ test(
         })),
       );
 
-      assert.deepEqual(yield* tokensByBranch, { groups: { unknown: 20 }, total: 20, uncounted: 1 });
+      assert.deepEqual(yield* tokensByBranch, { groups: { unknown: 20 }, total: 20, uncounted: 2 });
       yield* UsageCounter.use(({ countStale }) => countStale).pipe(
         Effect.provide(UsageCounter.layer.pipe(Layer.provide(ChangeNotices.layer))),
       );

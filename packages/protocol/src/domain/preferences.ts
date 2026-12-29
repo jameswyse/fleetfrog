@@ -160,6 +160,7 @@ export const usageColumns = [
   "cacheWrite",
   "output",
   "reasoning",
+  "cacheHitRate",
   "cacheSaving",
 ] as const;
 export type UsageColumn = (typeof usageColumns)[number];

@@ -59,6 +59,7 @@ export const columnLabels = {
   cacheWrite: "Cache write",
   output: "Output",
   reasoning: "Reasoning",
+  cacheHitRate: "Cache hit rate",
   cacheSaving: "Cache savings",
 } satisfies Record<UsageColumn, string>;
 
@@ -191,6 +192,13 @@ export const percent = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
+
+export function notReported<M>(h: Html.H<M>) {
+  return [
+    h.span.attr("aria-hidden", "true").children("–"),
+    h.span.class("sr-only").children("Not reported"),
+  ];
+}
 
 export function shareText({ value, unpriced }: Amount, all: number) {
   return value === 0 && unpriced > 0 ? "–" : percent.format(all === 0 ? 0 : value / all);
