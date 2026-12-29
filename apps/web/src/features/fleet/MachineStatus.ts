@@ -11,6 +11,7 @@ const tierFeatures = {
   update: null,
   sessions: "sessions",
   containers: null,
+  "container-control": null,
 } satisfies Record<Tier, MachineFeature | null>;
 
 const tierPhrases = {
@@ -19,6 +20,7 @@ const tierPhrases = {
   update: "agent updates",
   sessions: "session collection",
   containers: "container collection",
+  "container-control": "container control",
 } satisfies Record<Tier, string>;
 
 const tierList = new Intl.ListFormat("en-AU", { type: "conjunction" });
@@ -43,7 +45,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
   const { allowedTiers, updatesItself } = machine.connection.capabilities;
 
   const tiers = Tier.literals.filter((tier) => {
-    if (tier === "containers") {
+    if (tier === "containers" || tier === "container-control") {
       return allowedTiers.includes(tier);
     }
 

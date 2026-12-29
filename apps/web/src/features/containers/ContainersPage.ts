@@ -35,6 +35,7 @@ import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/doma
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
+import { ContainerControls } from "./ContainerControls.ts";
 import {
   Inventories,
   groupedResources,
@@ -164,7 +165,34 @@ function hostNote(h: H, host: Host, view: "list" | "detail") {
   );
 }
 
-function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
+function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
+  if (host.protectedIds.has(c.id)) {
+    return h.p
+      .class("text-ink-muted")
+      .children("FleetFrog needs this container. Manage it on the machine.");
+  }
+
+  if (host.controls) {
+    return ContainerControls(h, {
+      key: JSON.stringify([host.id, c.id]),
+      props: { machine: host.id, machineName: host.name, project: null, members: [c] },
+    });
+  }
+
+  return host.supportsControl
+    ? h.p
+        .class("text-ink-muted wrap-anywhere")
+        .children(
+          "To control containers on ",
+          host.name,
+          ", run ",
+          h.code.class("select-all").children("fleetfrog agent allow container-control"),
+          ".",
+        )
+    : h.p.class("text-ink-muted").children("Update the agent to control containers.");
+}
+
+function detail(h: H, host: Host, kind: ResourceKind, item: Resource, admin: boolean) {
   const c = item.container;
   const created = c?.created ?? item.created;
 
@@ -195,6 +223,7 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
       .children(Icon(h, icons[kind], "mt-1 size-5"), item.name),
     host.status !== "Ready" && hostNote(h, host, "detail"),
     state(h, host, item),
+    c && admin && host.status === "Ready" && controls(h, host, c),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
       .children(
@@ -333,7 +362,7 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
 
 export const ContainersPage = Html.component({
   name: "ContainersPage",
-  props: Schema.Struct({ route: AppRoute.subset(["Containers"]) }),
+  props: Schema.Struct({ route: AppRoute.subset(["Containers"]), admin: Schema.Boolean }),
   model: Schema.Struct({ q: Schema.String, problems: Schema.Boolean, limit: Schema.Int }),
   message: Message,
   queries: {
@@ -490,89 +519,119 @@ export const ContainersPage = Html.component({
                     const groupKey = JSON.stringify([host.id, project]);
                     remaining -= page.length;
 
-                    return h.details
-                      .key(groupKey)
-                      .attr("open", "")
-                      .class("group border-t border-line")
-                      .children(
-                        h.summary
-                          .class(
-                            "section-heading flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold",
-                          )
-                          .children(
-                            Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
-                            kind === "containers"
-                              ? [
-                                  Icon(h, Layers),
-                                  h.span.class("truncate").children(project ?? "Standalone"),
-                                ]
-                              : machineCell(h, host, groupKey),
-                            h.span.class(badge).children(String(items.length)),
-                            group.problems > 0 &&
-                              h.span
-                                .class("flex items-center gap-1 text-xs text-danger")
-                                .children(Icon(h, TriangleAlert), String(group.problems)),
-                            !machine &&
-                              kind === "containers" &&
-                              h.span
-                                .class("ms-auto min-w-0 text-xs font-medium")
-                                .children(machineCell(h, host, groupKey)),
-                          ),
-                        page.map((r) => {
-                          const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
+                    const [first, ...others] = host.projects.get(project) ?? [];
 
-                          return h.a
-                            .key(r.id)
-                            .attrs({
-                              "aria-current": on === host.id && item === r.id ? "true" : undefined,
-                            })
-                            .attr(
-                              "href",
-                              href({ search: { ...base, kind, on: host.id, item: r.id } }),
-                            )
-                            .class(
-                              "flex min-h-13 scroll-mt-20 items-center gap-2 border-t border-line px-3 py-2 hover:bg-fill md:gap-4 md:px-4",
-                              on === host.id && item === r.id && "bg-accent-soft",
-                            )
-                            .children(
-                              h.span
-                                .class("flex min-w-0 flex-1 items-center gap-2")
-                                .children(
-                                  Icon(h, icons[kind], "text-ink-muted"),
+                    const actions =
+                      h.props.admin &&
+                      host.controls &&
+                      project &&
+                      first &&
+                      !host.protectedIds.has(first.id)
+                        ? ContainerControls(h, {
+                            key: "control-" + groupKey,
+                            props: {
+                              machine: host.id,
+                              machineName: host.name,
+                              project,
+                              members: [first, ...others],
+                            },
+                          })
+                        : null;
+
+                    return h.div
+                      .key(groupKey)
+                      .class("relative")
+                      .children(
+                        h.details
+                          .attr("open", "")
+                          .class("group border-t border-line")
+                          .children(
+                            h.summary
+                              .class(
+                                "section-heading flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold",
+                                actions && "pe-11",
+                              )
+                              .children(
+                                Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
+                                kind === "containers"
+                                  ? [
+                                      Icon(h, Layers),
+                                      h.span.class("truncate").children(project ?? "Standalone"),
+                                    ]
+                                  : machineCell(h, host, groupKey),
+                                h.span.class(badge).children(String(items.length)),
+                                group.problems > 0 &&
                                   h.span
-                                    .class("min-w-0")
-                                    .children(
-                                      h.span.class("block truncate font-medium").children(r.name),
-                                      h.span
-                                        .class("block truncate text-xs text-ink-muted md:hidden")
-                                        .children(info),
-                                    ),
-                                ),
-                              h.span
-                                .class(
-                                  "w-2/5 truncate font-mono text-[0.8125rem] text-ink-muted max-md:hidden",
+                                    .class("flex items-center gap-1 text-xs text-danger")
+                                    .children(Icon(h, TriangleAlert), String(group.problems)),
+                                !machine &&
+                                  kind === "containers" &&
+                                  h.span
+                                    .class("ms-auto min-w-0 text-xs font-medium")
+                                    .children(machineCell(h, host, groupKey)),
+                              ),
+                            page.map((r) => {
+                              const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
+
+                              return h.a
+                                .key(r.id)
+                                .attrs({
+                                  "aria-current":
+                                    on === host.id && item === r.id ? "true" : undefined,
+                                })
+                                .attr(
+                                  "href",
+                                  href({ search: { ...base, kind, on: host.id, item: r.id } }),
                                 )
-                                .children(info),
-                              r.container &&
-                                h.span
-                                  .class(
-                                    "hidden w-20 truncate font-mono text-[0.8125rem] text-ink-muted xl:block",
-                                  )
-                                  .children(
-                                    r.container.ports
-                                      .map((port) => port.split(" ")[0])
-                                      .join(", ") || "-",
-                                  ),
-                              h.span
-                                .class("flex shrink-0 items-center justify-end gap-2 md:w-32")
+                                .class(
+                                  "flex min-h-13 scroll-mt-20 items-center gap-2 border-t border-line px-3 py-2 hover:bg-fill md:gap-4 md:px-4",
+                                  on === host.id && item === r.id && "bg-accent-soft",
+                                )
                                 .children(
-                                  r.container
-                                    ? state(h, host, r)
-                                    : String(r.containers.length || "Unused"),
-                                  Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
-                                ),
-                            );
-                        }),
+                                  h.span
+                                    .class("flex min-w-0 flex-1 items-center gap-2")
+                                    .children(
+                                      Icon(h, icons[kind], "text-ink-muted"),
+                                      h.span
+                                        .class("min-w-0")
+                                        .children(
+                                          h.span
+                                            .class("block truncate font-medium")
+                                            .children(r.name),
+                                          h.span
+                                            .class(
+                                              "block truncate text-xs text-ink-muted md:hidden",
+                                            )
+                                            .children(info),
+                                        ),
+                                    ),
+                                  h.span
+                                    .class(
+                                      "w-2/5 truncate font-mono text-[0.8125rem] text-ink-muted max-md:hidden",
+                                    )
+                                    .children(info),
+                                  r.container &&
+                                    h.span
+                                      .class(
+                                        "hidden w-20 truncate font-mono text-[0.8125rem] text-ink-muted xl:block",
+                                      )
+                                      .children(
+                                        r.container.ports
+                                          .map((port) => port.split(" ")[0])
+                                          .join(", ") || "-",
+                                      ),
+                                  h.span
+                                    .class("flex shrink-0 items-center justify-end gap-2 md:w-32")
+                                    .children(
+                                      r.container
+                                        ? state(h, host, r)
+                                        : String(r.containers.length || "Unused"),
+                                      Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
+                                    ),
+                                );
+                            }),
+                          ),
+                        actions,
                       );
                   }),
                 ),
@@ -621,7 +680,7 @@ export const ContainersPage = Html.component({
                 ),
               item
                 ? current && selected
-                  ? detail(h, selected, kind, current)
+                  ? detail(h, selected, kind, current, h.props.admin)
                   : h.p.class("p-4").children("No longer listed.")
                 : summary(h, hosts, kind),
             ),

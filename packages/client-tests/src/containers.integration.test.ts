@@ -31,6 +31,7 @@ test(
         machineId,
         capabilities: {
           reportsContainers: true,
+          controlsContainers: true,
           allowedTiers: ["containers"],
           updatesItself: false,
           policyReadable: true,
@@ -85,6 +86,37 @@ test(
         items: [{ machineId, name: "photos-web", status: "running" }],
       });
       assert.match(JSON.parse(yield* read("garden")), { items: [] });
+
+      const control = () =>
+        spawner.string(
+          cliProcess(
+            [
+              "containers",
+              "control",
+              "restart",
+              "--machine",
+              machineId,
+              "--container",
+              "web",
+              "--json",
+            ],
+            { env },
+          ),
+          { includeStderr: true },
+        );
+
+      assert.match(yield* control(), /doesn't have access/);
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 2,
+        label: "CLI",
+        projects: "all",
+        containersRead: true,
+        containerControl: true,
+        historyRead: false,
+      });
+      assert.match(yield* control(), /Allow container control on the machine/);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

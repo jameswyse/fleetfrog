@@ -118,7 +118,16 @@ export class Unconfirmed extends Schema.TaggedError<
   ]),
 }) {}
 
+export class ContainerControlFailed extends Schema.TaggedError<
+  ContainerControlFailed,
+  { readonly brand: unique symbol }
+>()("ContainerControlFailed", {
+  changed: Schema.Array(Schema.String),
+  problem: Schema.String,
+}) {}
+
 export type ClientFailure =
+  | ContainerControlFailed
   | Invalid
   | ActionChanged
   | InvalidAction
@@ -239,6 +248,17 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     );
 
     return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
+
+  if (reason._tag === "ContainerControlFailed") {
+    const { changed, problem } = reason;
+
+    return {
+      reason: reason._tag,
+      message: changed.length ? "Changed " + changed.join(", ") + ". " + problem : problem,
+      changed,
+      problem,
+    };
   }
 
   if (reason._tag === "InvalidAction") {
