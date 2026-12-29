@@ -1,4 +1,4 @@
-import { Equal, Schema, Struct } from "effect";
+import { Equal, Record, Schema, Struct } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import {
@@ -40,7 +40,7 @@ import {
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { Snapshot } from "./directoryModel.ts";
 import { ProblemDetails } from "./ProblemDetails.ts";
-import { ProblemUpdates } from "./ProblemUpdates.ts";
+import { ProblemUpdates, UpdateDraft } from "./ProblemUpdates.ts";
 import { projectTitle } from "./projectLabels.ts";
 import { closingLine, lists, nothingListed } from "./ProjectProblems.ts";
 import { OverviewRoute } from "./projectSelection.ts";
@@ -73,6 +73,7 @@ const Message = UiSchema.TaggedEnum({
   Reset: {},
   ShowedMore: {},
   Toggled: target,
+  DraftChanged: { problemId: target.problemId, draft: Schema.NullOr(UpdateDraft) },
   StartedMerge: {},
   SearchedTargets: { value: Schema.String },
   CancelledMerge: {},
@@ -258,6 +259,7 @@ export const ProblemsOverview = Html.component({
   model: Schema.Struct({
     limit: Schema.Int,
     expanded: Schema.NullOr(Schema.Struct(target)),
+    drafts: Schema.Record(Schema.String, UpdateDraft),
     merging: Schema.Boolean,
     term: Schema.String,
     into: Schema.String,
@@ -299,7 +301,7 @@ export const ProblemsOverview = Html.component({
 })
   .make({
     init: ($) =>
-      $.set({ ...initial, feedback: "", undo: null, error: null }).run(
+      $.set({ ...initial, drafts: {}, feedback: "", undo: null, error: null }).run(
         HtmlCommand.focus(heading, () => Component.noop),
       ),
     onPropsChange: ({ route }, previous) =>
@@ -317,6 +319,11 @@ export const ProblemsOverview = Html.component({
         ),
       Reset: ($) => $.evolve(initial),
       ShowedMore: ($) => $.evolve({ limit: $.model.limit + batch }),
+      DraftChanged: ($, { problemId, draft }) =>
+        $.evolve({
+          drafts: (drafts) =>
+            draft ? { ...drafts, [problemId]: draft } : Record.remove(drafts, problemId),
+        }),
       Toggled: ($, { problemId, projectId }) =>
         $.evolve({
           ...collapsed,
@@ -582,9 +589,11 @@ export const ProblemsOverview = Html.component({
                           title,
                           expanded: true,
                           row: false,
+                          draft: model.drafts[problemId],
                           updates: updates ?? problem.updates ?? [],
                         },
                         slots: { actions: [], manage: [] },
+                        onEmit: ({ draft }) => Message.DraftChanged({ problemId, draft }),
                       })),
                 model.merging
                   ? mergeChoices(

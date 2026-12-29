@@ -78,7 +78,14 @@ test("[deterministic] post, correct and delete a problem update without reportin
     const problem = screen.getByRole("button", { name: /^pnpm seed fails/ });
     await problem.click();
     await screen.getByRole("button", { name: /^Add update: pnpm seed/ }).click();
-    await screen.getByRole("textbox", { name: "New update" }).fill("Check the fix in #42");
+    const field = screen.getByRole("textbox", { name: "New update" });
+    await field.fill("Check the fix in #42");
+    await screen.getByRole("button", { name: /^The webhook delivery/ }).click();
+    await problem.click();
+    await expect(field).toHaveValue("Check the fix in #42");
+    await screen.getByRole("button", { name: "Merge into…" }).click();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(field).toHaveValue("Check the fix in #42");
     await screen.getByRole("button", { name: "Post update" }).click();
     await screen.getByRole("button", { name: "Edit update: Check the fix in #42" }).click();
     await screen.getByRole("textbox", { name: "Edit update" }).fill("Check the fix in #43");
@@ -93,7 +100,7 @@ test("[deterministic] post, correct and delete a problem update without reportin
     await screen.getByRole("link", { name: "Lilypad", exact: true }).first().click();
     const add = screen.getByRole("button", { name: /^Add update: The webhook/ });
     await add.click();
-    const field = screen.getByRole("textbox", { name: "New update" });
+    await expect(field).toBeFocused();
 
     const nativeMenu = await browser.evaluate(`() => {
       const field = document.activeElement;
@@ -107,6 +114,9 @@ test("[deterministic] post, correct and delete a problem update without reportin
     await expect(field).toBeFocused();
     await expect(screen.getByRole("menuitem", { name: "Mark fixed" })).toBeHidden();
     await field.fill("Try the new queue in #83.");
+    await screen.getByRole("button", { name: /^Merge The webhook/ }).click();
+    await screen.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(field).toHaveValue("Try the new queue in #83.");
     await screen.getByRole("button", { name: "Post update" }).click();
     const remove = screen.getByRole("button", { name: /^Delete update: Try the new queue/ });
     await expect(remove).toBeVisible();

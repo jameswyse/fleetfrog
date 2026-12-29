@@ -32,6 +32,9 @@ const Action = UiSchema.TaggedEnum({
   Delete: UpdateVersion.fields,
 });
 
+export const UpdateDraft = Schema.Struct({ action: Action, text: Schema.String });
+const Events = UiSchema.TaggedEnum({ DraftChanged: { draft: Schema.NullOr(UpdateDraft) } });
+
 const Message = UiSchema.TaggedEnum({
   Toggled: {},
   Started: { action: Action, text: Schema.String },
@@ -113,6 +116,7 @@ export const ProblemUpdates = Html.component({
     updates: Schema.Array(ProblemUpdate),
     expanded: Schema.Boolean,
     row: Schema.Boolean,
+    draft: Schema.optional(UpdateDraft),
   }),
   slots: ["actions", "manage"],
   model: Schema.Struct({
@@ -125,9 +129,10 @@ export const ProblemUpdates = Html.component({
   }),
   queries: { clients: { query: ReadClients, args: ({ props: { owner } }) => ({ owner }) } },
   message: Message,
+  events: Events,
 })
   .make({
-    init: ({ props }) => ({ ...idle, expanded: props.expanded }),
+    init: ({ props }) => ({ ...idle, ...props.draft, expanded: props.expanded }),
     update: {
       Toggled: ($) => $.evolve({ expanded: !$.model.expanded }),
       Started: ($, { action, text }) =>
@@ -136,7 +141,15 @@ export const ProblemUpdates = Html.component({
             ? HtmlCommand.focus(cancel, () => Component.noop)
             : HtmlCommand.focus(field, () => Component.noop),
         ),
-      Typed: ($, { text }) => $.evolve({ text, invalid: null, error: null }),
+      Typed: ($, { text }) => {
+        const { action } = $.model;
+
+        return action
+          ? $.evolve({ text, invalid: null, error: null }).emit(
+              Events.DraftChanged({ draft: { action, text } }),
+            )
+          : $.model;
+      },
       Submitted: ($) => {
         const { action, text } = $.model;
         const { owner, projectId, problem } = $.props;
@@ -169,12 +182,14 @@ export const ProblemUpdates = Html.component({
             ? (action._tag === "Edit" ? edit : remove).at(action.updateId)
             : add;
 
-        return $.evolve(idle).run(HtmlCommand.focus(target, () => Component.noop));
+        return $.evolve(idle)
+          .emit(Events.DraftChanged({ draft: null }))
+          .run(HtmlCommand.focus(target, () => Component.noop));
       },
       Saved: ($) =>
-        $.evolve({ ...idle, announcement: $.model.action ? saved[$.model.action._tag] : "" }).run(
-          HtmlCommand.focus(add, () => Component.noop),
-        ),
+        $.evolve({ ...idle, announcement: $.model.action ? saved[$.model.action._tag] : "" })
+          .emit(Events.DraftChanged({ draft: null }))
+          .run(HtmlCommand.focus(add, () => Component.noop)),
       Failed: ($, { error }) => $.evolve({ error }),
     },
     view: (h, { expanded, action, text: draft, invalid, error, announcement }) => {
