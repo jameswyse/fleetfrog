@@ -42,7 +42,7 @@ export class SignOut extends Command.Service<SignOut>()("web/SignOut", {
             }
 
             if (answer === "Discard") {
-              const discarded = discardDrafts(drafts);
+              const discarded = discardDrafts(owner, drafts);
               const remaining = draftsOf(owner);
 
               if (!discarded) {

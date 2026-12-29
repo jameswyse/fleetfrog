@@ -34,7 +34,15 @@ const startOfAccount = (owner: string) =>
 
 const discarded = "";
 const saved = "saved";
-export const draftWrites = new Map<string, (entry: typeof DraftEntry.Type | undefined) => void>();
+
+export const draftEditors = new Map<
+  string,
+  {
+    written: (entry: typeof DraftEntry.Type | undefined) => void;
+    finished: () => void;
+    discarded: (entries: ReadonlyArray<typeof DraftEntry.Type>) => void;
+  }
+>();
 
 export function newDraftKey(place: TextPlace, resumed?: typeof DraftEntry.Type) {
   const start = startOf(place);
@@ -92,8 +100,19 @@ function finish(entries: ReadonlyArray<typeof DraftEntry.Type>, marker: string) 
   }
 }
 
-export const discardDrafts = (drafts: ReadonlyArray<typeof DraftEntry.Type>) =>
-  finish(drafts, discarded);
+export function discardDrafts(owner: string, drafts: ReadonlyArray<typeof DraftEntry.Type>) {
+  if (!finish(drafts, discarded)) {
+    return false;
+  }
+
+  for (const [key, editor] of draftEditors) {
+    if (key.startsWith(startOfAccount(owner))) {
+      editor.discarded(drafts);
+    }
+  }
+
+  return true;
+}
 
 export function removedDraft(entry: DraftKeys["resumed"], event: StorageEvent) {
   return event.newValue === null && event.key === entry?.key && event.oldValue === entry.value;
@@ -156,11 +175,13 @@ export function keepDraft(
   } catch {
     return false;
   } finally {
-    draftWrites.get(key)?.(written);
+    draftEditors.get(key)?.written(written);
   }
 }
 
 export function dropDraft({ draftKey, resumed }: DraftKeys, savedText?: string) {
+  draftEditors.get(draftKey)?.finished();
+
   try {
     const entries = revisions(draftKey);
 
