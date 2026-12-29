@@ -12,7 +12,8 @@ pub struct Snapshot {
     pub activity: Option<String>,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
-    pub alerts: Vec<Alert>,
+    pub alerts: Option<Vec<Alert>>,
+    pub notifications: bool,
     pub unseen_alert: bool,
     pub dashboard: Option<String>,
     pub hub_name: String,
@@ -21,9 +22,11 @@ pub struct Snapshot {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Alert {
+    pub id: String,
     pub title: String,
     pub detail: String,
     pub address: Option<String>,
+    pub notify: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -44,11 +47,14 @@ pub struct Machine {
     pub disk: Option<f64>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Started,
     Opened,
     Closed,
     ChoseVisible(bool),
     ChoseIcon(IconStyle),
+    ChoseNotifications(bool),
+    Notified(Vec<String>),
+    OpenedAlerts(Vec<String>),
 }

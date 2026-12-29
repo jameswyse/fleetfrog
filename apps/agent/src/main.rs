@@ -747,6 +747,10 @@ fn main() -> ExitCode {
         .unwrap_or_default();
     let option = options.iter().position(|arg| arg == "--json");
     let json = option.is_some();
+    #[cfg(target_os = "macos")]
+    if arguments.is_empty() && menu_bar::is_application() {
+        return menu_bar::open_notification();
+    }
     if arguments.is_empty()
         || options
             .iter()
@@ -775,7 +779,9 @@ fn main() -> ExitCode {
             service_command(rest, structured)
         }
         #[cfg(target_os = "macos")]
-        "menu-bar" if !json && rest.is_empty() => menu_bar::run(),
+        "menu-bar" if !json && rest.len() == 1 && menu_bar::is_application() => {
+            menu_bar::run(&rest[0])
+        }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
             if !json

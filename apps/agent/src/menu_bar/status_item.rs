@@ -11,7 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSNumber, NSObject, NSObjectNSKeyValueObserverRegistration, NSRunLoop,
-    NSRunLoopCommonModes, NSString, NSTimer, ns_string,
+    NSRunLoopCommonModes, NSString, NSTimer, NSUserDefaults, ns_string,
 };
 
 use super::drawing::{ICON_SIZE, Mood, colour_icon, mono_icon};
@@ -32,11 +32,13 @@ pub struct StatusItem {
 
 impl StatusItem {
     pub fn new(menu: &NSMenu, observer: Retained<NSObject>) -> Self {
+        let name = crate::instance::named("fleetfrog");
+
+        keep_position_from_before_the_app(&name);
+
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(ICON_SIZE.width + 6.0);
 
-        item.setAutosaveName(Some(&NSString::from_str(&crate::instance::named(
-            "fleetfrog",
-        ))));
+        item.setAutosaveName(Some(&NSString::from_str(&name)));
         item.setBehavior(NSStatusItemBehavior::RemovalAllowed);
         item.setMenu(Some(menu));
         item.setVisible(true);
@@ -111,6 +113,22 @@ impl Icon {
             IconStyle::Mono => mono_icon(),
             IconStyle::Colour => colour_icon(self.mood),
         }
+    }
+}
+
+fn keep_position_from_before_the_app(name: &str) {
+    let key = NSString::from_str(&format!("NSStatusItem Preferred Position {name}"));
+    let settings = NSUserDefaults::standardUserDefaults();
+
+    if settings.objectForKey(&key).is_some() {
+        return;
+    }
+
+    if let Some(position) = settings
+        .persistentDomainForName(ns_string!("fleetfrog"))
+        .and_then(|before| before.objectForKey(&key))
+    {
+        unsafe { settings.setObject_forKey(Some(&position), &key) };
     }
 }
 

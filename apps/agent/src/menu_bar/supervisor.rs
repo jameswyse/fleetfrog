@@ -6,7 +6,8 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::time::Instant;
 
 use super::MenuBar;
-use super::launch::{Connection, launch_outside_agent_limits};
+use super::application::prepare;
+use super::launch::{Connection, open};
 use super::messages::Event;
 use crate::cpu_usage::read_ticks;
 use crate::log;
@@ -48,7 +49,7 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
     let mut delay = FIRST_RESTART_DELAY;
 
     loop {
-        let visible = state.wait_for(|state| state.settings.visible);
+        let visible = state.wait_for(|state| state.settings.runs());
 
         if !matches!(stopping.unless_cancelled(visible).await, Some(Ok(_))) {
             return;
@@ -84,7 +85,7 @@ async fn launch_and_show(
     installed: Option<&Path>,
     stopping: &Cancel,
 ) -> Result<(), String> {
-    match launch_outside_agent_limits(&program(installed)?, stopping).await? {
+    match open(&application(installed).await?, stopping).await? {
         Some(connection) => show(menu_bar, connection, stopping).await,
         None => Ok(()),
     }
@@ -98,24 +99,23 @@ async fn show(menu_bar: &MenuBar, connection: Connection, stopping: &Cancel) -> 
         () = stopping.cancelled() => return Ok(()),
     }
 
-    if menu_bar.visible() == Some(true) {
-        return Err("It closed while it should show".into());
+    if menu_bar.runs() {
+        return Err("It closed while it should run".into());
     }
 
     Ok(())
 }
 
-fn program(installed: Option<&Path>) -> Result<Vec<String>, String> {
+async fn application(installed: Option<&Path>) -> Result<PathBuf, String> {
     let current = std::env::current_exe().ok().filter(|path| path.exists());
-    let executable = current
-        .as_deref()
-        .or(installed)
-        .ok_or("The agent's own program is missing")?;
 
-    Ok(vec![
-        executable.to_string_lossy().into_owned(),
-        "menu-bar".into(),
-    ])
+    prepare(
+        current
+            .as_deref()
+            .or(installed)
+            .ok_or("The agent's own program is missing")?,
+    )
+    .await
 }
 
 async fn keep_current(menu_bar: &MenuBar, mut input: OwnedWriteHalf) {
@@ -169,6 +169,9 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
             Ok(Event::Closed) => menu_bar.open_menu(false),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
+            Ok(Event::ChoseNotifications(on)) => menu_bar.set_notifications(on),
+            Ok(Event::Notified(alerts)) => menu_bar.record_notified(alerts),
+            Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
         }
     }
@@ -259,7 +262,7 @@ mod tests {
     async fn a_crash_is_told_apart_from_a_menu_that_was_hidden() {
         for (visible, shown) in [
             (false, Ok(())),
-            (true, Err("It closed while it should show".to_string())),
+            (true, Err("It closed while it should run".to_string())),
         ] {
             let menu_bar = MenuBar::default();
             let (connection, mut menu) = connected();

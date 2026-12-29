@@ -91,10 +91,12 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "NSAffineTransform",
   "NSArray",
   "NSAttributedString",
+  "NSBundle",
   "NSDate",
   "NSDateFormatter",
   "NSDictionary",
   "NSEnumerator",
+  "NSError",
   "NSFormatter",
   "NSGeometry",
   "NSKeyValueObserving",
@@ -104,10 +106,23 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "NSRunLoop",
   "NSString",
   "NSTimer",
+  "NSUserDefaults",
   "NSURL",
   "NSValue",
   "block2",
   "objc2-core-foundation",
+] }
+
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+  "UNNotification",
+  "UNNotificationContent",
+  "UNNotificationRequest",
+  "UNNotificationResponse",
+  "UNNotificationSettings",
+  "UNNotificationTrigger",
+  "UNUserNotificationCenter",
+  "bitflags",
+  "block2",
 ] }
 
 [dev-dependencies]
