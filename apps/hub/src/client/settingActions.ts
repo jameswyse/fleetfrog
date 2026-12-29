@@ -135,6 +135,7 @@ export const SettingAction = Schema.TaggedUnion({
   SetMachinePurpose: { input: machineInputs.SetMachinePurpose },
   SetMachineLinks: { input: machineInputs.SetMachineLinks },
   SetMachineSshName: { input: machineInputs.SetMachineSshName },
+  SetMachineFleetStats: { input: machineInputs.SetMachineFleetStats },
   SetMachineDiskFigure: { input: machineInputs.SetMachineDiskFigure },
   SetMachineGroup: { input: machineInputs.SetMachineGroup },
   SetArchiveFolder: {
@@ -220,6 +221,7 @@ export const areaOf = {
   SetMachinePurpose: "machines",
   SetMachineLinks: "machines",
   SetMachineSshName: "machines",
+  SetMachineFleetStats: "machines",
   SetMachineDiskFigure: "machines",
   SetMachineGroup: "machines",
   SetArchiveFolder: "machines",
