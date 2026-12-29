@@ -16,7 +16,7 @@ const machineId = MachineId.make(randomUUID());
 const at = "1970-01-01T00:00:00.000Z";
 
 const upgrade = upgradedTestDatabase(
-  "0150_gpuReadings",
+  "0149_gpuReadings",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const [fixture] = demoMachines;
