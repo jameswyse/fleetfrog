@@ -12,7 +12,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
-import { installation, openInstallation } from "./testInstallation.ts";
+import { installation, installationWithMachine, openInstallation } from "./testInstallation.ts";
 
 const callback = "https://client.example.test/callback";
 const loopback = "http://127.0.0.1/callback";
@@ -786,6 +786,48 @@ test(
       yield* page.hears("clients", connected());
       yield* page.hears("clients", useMcp(token));
       yield* page.hears("clients", form("/oauth/revoke", { token }));
+    }),
+  ),
+);
+
+test(
+  "the CLI can report a paired machine without changing the approved name",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* installationWithMachine;
+      const { approved, redeem, grants, database } = yield* setupWith(hub);
+      const { exchange } = yield* approved();
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+      const hint = createHash("sha256")
+        .update(challenge + hub.machineId)
+        .digest("base64");
+
+      assert.equal((yield* redeem({ ...exchange, fleetfrog_machine_hint: hint })).status, 200);
+      assert.match(yield* grants, [{ label: "Notebook" }]);
+
+      const rows = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select cli_machine from project_grants`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(rows, [{ cli_machine: hub.machineId }]);
+
+      const other = yield* approved();
+
+      const unknown = createHash("sha256")
+        .update(challenge + randomUUID())
+        .digest("base64");
+
+      assert.equal(
+        (yield* redeem({ ...other.exchange, fleetfrog_machine_hint: unknown })).status,
+        200,
+      );
+
+      const unmatched = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select cli_machine from project_grants where cli_machine is null`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(unmatched, [{ cli_machine: null }]);
     }),
   ),
 );

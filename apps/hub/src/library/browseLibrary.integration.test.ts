@@ -356,7 +356,7 @@ test(
   "a version links to the collected session that saved it, and only for readers of that session",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, reader, dashboard, start, put, history, machineId, key, position } =
+      const { editor, reader, dashboard, start, put, history, machineId, key, position, sql } =
         yield* librarySetup;
 
       const save = randomUUID();
@@ -369,6 +369,8 @@ test(
       });
 
       yield* put(address, "report.md", contents["report.md"]);
+
+      yield* sql`update library_versions set reported_origin=jsonb_build_object('app','Editor','machine',gen_random_uuid()) where save_id=${save}`;
 
       const pieces = [
         header,

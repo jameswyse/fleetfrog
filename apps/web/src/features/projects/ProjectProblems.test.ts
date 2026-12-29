@@ -627,3 +627,42 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a linked fix names its session's tool and an unlinked fix names its app",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const closing = {
+        recordId: crypto.randomUUID(),
+        note: null,
+        closedAt: "2026-09-02T00:00:00.000Z",
+        closedBy: crypto.randomUUID(),
+        reportedOrigin: { app: "Executor", machine: null },
+      };
+
+      const source = {
+        session: pumpSession,
+        title: "Fix the seed",
+        tool: "codex" as const,
+        machine: "bench",
+        from: 42,
+        numbering: 1,
+      };
+
+      const { play } = yield* open([
+        testProblem("Seed fails", { status: "fixed", closing: { ...closing, source } }),
+        testProblem("Guide missing", {
+          status: "fixed",
+          closing: { ...closing, recordId: crypto.randomUUID() },
+        }),
+      ]);
+
+      yield* play.click(button(/^Fixed\s*2$/u));
+      yield* TestHost.settle;
+      assert.match(
+        Locator.textOf(play.root.get(list)),
+        /Seed fails.*marked by Codex.*Guide missing.*marked by Executor/su,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
