@@ -3,6 +3,20 @@ import SwiftUI
 struct SessionScreen: View {
     let hub: Hub
     let session: Recent.Session
+
+    private func formatted(_ text: String) -> AttributedString {
+        var message = AttributedString()
+        var start = text.startIndex
+        for match in text.matches(of: #/```[\s\S]*?(?:```|$)|`([^`\n]+)`/#) {
+            message += AttributedString(text[start..<match.range.lowerBound])
+            var code = AttributedString(match.1 ?? match.0)
+            code.inlinePresentationIntent = .code
+            message += code
+            start = match.range.upperBound
+        }
+        return message + AttributedString(text[start...])
+    }
+
     @State private var messages: [Conversation.Message] = []
     @State private var next: Int? = 0
     @State private var loading = false
@@ -17,7 +31,7 @@ struct SessionScreen: View {
             }
             ForEach(messages) { message in
                 Section(message.speaker == "user" ? "You" : agentName(session.tool)) {
-                    Text(message.text).textSelection(.enabled)
+                    Text(formatted(message.text)).textSelection(.enabled)
                     if message.truncated { Text("Message shortened").foregroundStyle(.secondary) }
                 }
             }

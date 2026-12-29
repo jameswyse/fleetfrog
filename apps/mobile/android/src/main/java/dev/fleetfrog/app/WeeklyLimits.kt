@@ -58,8 +58,10 @@ class WeeklyLimits : AppWidgetProvider() {
                 val view = RemoteViews(context.packageName, R.layout.weekly_plan)
                 view.setTextViewText(R.id.name, row.optString("name"))
                 view.setTextViewText(R.id.reset, if (changed) "" else reset?.format(DateTimeFormatter.ofPattern("EEE h:mm a")))
-                view.setTextViewText(R.id.left, if (changed) "Open to update" else amount + " left")
-                if (left <= 10 && !changed) view.setTextColor(R.id.left, context.getColor(R.color.widget_low))
+                val low = left <= 10 && !changed
+                view.setViewVisibility(R.id.low, if (low) View.VISIBLE else View.GONE)
+                view.setViewVisibility(R.id.left, if (low) View.GONE else View.VISIBLE)
+                view.setTextViewText(if (low) R.id.low else R.id.left, if (changed) "Open to update" else amount + " left")
                 widget.addView(R.id.plans, view)
             }
             val open = Intent(context, MainActivity::class.java).setAction(OPEN)

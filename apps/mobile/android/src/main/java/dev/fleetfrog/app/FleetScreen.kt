@@ -162,7 +162,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     }
                     if (wide) VerticalDivider()
                     if (detail || wide) key(selection) {
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
                             if (wide) Text(heading, Modifier.padding(vertical = 14.dp),
                                 style = MaterialTheme.typography.headlineMedium)
                             when (selection) {
@@ -171,11 +171,15 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                                         supportingContent = { Text(review.detail) },
                                         modifier = Modifier.clickable { model.review(review, open) })
                                 }
-                                "alerts" -> fleet.alerts.forEach { alert ->
-                                    ListItem(headlineContent = { Text(alert.title) },
-                                        supportingContent = { Text(alert.detail) },
-                                        modifier = if (alert.machineId == null) Modifier else
-                                            Modifier.clickable { selection = alert.machineId })
+                                "alerts" -> Card(Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                                    fleet.alerts.forEach { alert ->
+                                        ListItem(headlineContent = { Text(alert.title) },
+                                            supportingContent = { Text(alert.detail) },
+                                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                            modifier = if (alert.machineId == null) Modifier else
+                                                Modifier.clickable { selection = alert.machineId })
+                                    }
                                 }
                                 else -> if (machine != null) MachineDetails(machine)
                             }

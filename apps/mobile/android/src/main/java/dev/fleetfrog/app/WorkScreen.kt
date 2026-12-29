@@ -7,6 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -161,10 +164,13 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                 Row(Modifier.fillMaxSize()) {
                     if (!detail) LazyColumn(if (wide) Modifier.width(330.dp) else Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (data.partial) item { Note("Some repos haven't updated.") }
-                        if (data.rows.isEmpty() && !data.partial) item { Note("No " + screen.title.lowercase()) }
+                        if (data.rows.isEmpty()) item {
+                            Note(if (data.partial) "No pull requests to show" else "No " + screen.title.lowercase())
+                        }
                         if (data.rows.firstOrNull() is Plan) item { SectionTitle("Weekly limits") }
-                        items(data.rows) { entry ->
+                        itemsIndexed(data.rows) { index, entry ->
+                            val top = if (index == 0 || entry is Totals) 12.dp else 0.dp
+                            val bottom = if (index == data.rows.lastIndex || data.rows.getOrNull(index + 1) is Totals) 12.dp else 0.dp
                             if (entry is Totals) SectionTitle("Last 7 days · UTC")
                             val selected = wide && item == entry
                             val action = { selection = entry.id }
@@ -172,9 +178,9 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                                 else Modifier.clickable(onClick = action)
                             ListItem(headlineContent = { Summary(entry) },
                                 colors = ListItemDefaults.colors(containerColor = if (selected)
-                                    MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
+                                    MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer),
                                 trailingContent = { if (selected) Icon(Icons.Default.Check, null) },
-                                modifier = target)
+                                modifier = Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).then(target))
                         }
                         if (page > 0) item { TextButton({ selection = null; page-- }) { Text("Previous page") } }
                         if ((page + 1) * 50 < data.total) item { TextButton({ selection = null; page++ }) { Text("Next page") } }

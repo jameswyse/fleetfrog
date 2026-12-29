@@ -127,8 +127,7 @@ struct WorkScreen: View {
                 }
             }
         case .pulls(let pulls):
-            if pulls.partial { Text("Some repos haven't updated.").font(.subheadline).foregroundStyle(.secondary) }
-            if pulls.rows.isEmpty && !pulls.partial { Text("No open pull requests") }
+            if pulls.rows.isEmpty { Text(pulls.partial ? "No pull requests to show" : "No open pull requests") }
             ForEach(pulls.rows) { pull in
                 NavigationLink(value: pull.id) {
                     VStack(alignment: .leading, spacing: 5) {
