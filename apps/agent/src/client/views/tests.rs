@@ -423,11 +423,28 @@ fn a_search_for_separate_words_keeps_the_matching_word_on_screen() {
 }
 
 #[test]
+fn only_a_finished_text_search_suggests_other_phrases() {
+    for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
+        let answer = json!({list: []});
+        let shown = at(80, command, &answer, json!({"text": "pears"}));
+        assert!(shown.contains("Try two more short phrases"), "{shown}");
+    }
+    let shown = at(
+        80,
+        "sessions-list",
+        &json!({"sessions":[]}),
+        json!({"agent":"codex"}),
+    );
+    assert!(shown.contains("Try fewer filters"), "{shown}");
+}
+
+#[test]
 fn a_search_that_paused_does_not_say_nothing_matches() {
     for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
         let answer = json!({list: [], "before": "1/a"});
         let shown = at(80, command, &answer, json!({"text": "pears"}));
         assert!(shown.starts_with("Nothing found so far."), "{shown}");
+        assert!(!shown.contains("Try two more"), "{shown}");
         assert!(shown.ends_with("with --before 1/a\n"), "{shown}");
     }
 }
