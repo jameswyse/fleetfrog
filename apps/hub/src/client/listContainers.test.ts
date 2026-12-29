@@ -30,6 +30,37 @@ test(
 );
 
 test(
+  "a former admin can rename a client without keeping Docker access",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, grant } = yield* adminClient();
+
+      const change = {
+        _tag: "Update",
+        id: grant.id,
+        label: "Workshop",
+        projects: "all",
+        historyRead: false,
+      } as const;
+
+      assert.equal(
+        (yield* hub.rpc(owner, { ...change, revision: 2, containersRead: true })).outcome,
+        "Success",
+      );
+      yield* hub.sql`update users set role='user' where id=(select owner from project_grants where id=${grant.id})`;
+      assert.equal((yield* Effect.flip(grant.client("ReadContainers", {})))._tag, "Denied");
+      const before = yield* hub.rpc(owner, { _tag: "ListGrants" });
+      const rename = yield* hub.rpc(owner, { ...change, revision: 3, label: "Renamed" });
+      assert.equal(rename.outcome, "Success");
+      assert.match(before.value, [{ id: grant.id, containersRead: false }]);
+      assert.match((yield* hub.rpc(owner, { _tag: "ListGrants" })).value, [
+        { id: grant.id, label: "Renamed", containersRead: false },
+      ]);
+    }),
+  ),
+);
+
+test(
   "a granted client sees paged resources and loses access when the machine or owner withdraws it",
   liveEffect(() =>
     Effect.gen(function* () {

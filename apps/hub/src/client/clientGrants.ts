@@ -24,7 +24,9 @@ export const hashGrant = (token: string) => createHash("sha256").update(token).d
 export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select id,label,access,revision,history_read as "historyRead",containers_read as "containersRead",settings_write as "settingsWrite",fleet_actions as "fleetActions",
+  return yield* sql`select id,label,access,revision,history_read as "historyRead",
+      containers_read and exists(select 1 from users where id=${owner} and role='admin') as "containersRead",
+      settings_write as "settingsWrite",fleet_actions as "fleetActions",
       coalesce(to_json(project_ids),'"all"'::json) as projects,
       case when resource is null then null
         else json_build_object('through',signed_in_through,'at',signed_in_at) end as "signedIn",
