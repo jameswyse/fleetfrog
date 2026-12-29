@@ -20,7 +20,7 @@ import { changeBackups } from "../backups/changeBackups.ts";
 import { saveGrant, updateGrant, revokeGrant } from "../client/clientGrants.ts";
 import { changeConnections } from "../connections/changeConnections.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
-import { readAccount } from "../github/githubApi.ts";
+import { lookupGithubUser } from "../github/githubApi.ts";
 import { manageRecord } from "../projects/projectRecords.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { prepareAdminSetting } from "./prepareAdminSetting.ts";
@@ -125,11 +125,9 @@ export const prepareSetting = Effect.gen(function* () {
       }
 
       case "LinkGithub": {
-        const token = yield* Schema.decodeUnknownEffect(GithubToken)(secret).pipe(
-          Effect.mapError(invalid),
+        const account = yield* lookupGithubUser(owner, secret ?? "").pipe(
+          Effect.mapError(({ message }) => rejectSetting(message)),
         );
-
-        const account = yield* readAccount(token).pipe(Effect.mapError(invalid));
 
         return { save: users.linkGithub(owner, account) };
       }

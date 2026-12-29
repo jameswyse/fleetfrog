@@ -12,6 +12,20 @@ export const GithubToken = Schema.Trim.check(
   Schema.isPattern(/^github_pat_\w+$/, { expected: "a fine-grained GitHub token" }),
 );
 
+const GithubUsername = Schema.String.check(
+  Schema.isPattern(/^(?!(?:github_pat|gh[pousr])_)[a-z0-9][a-z0-9_-]{0,38}$/iu),
+);
+
+export function githubUsernameProblem(login: string) {
+  if (!login) {
+    return "Enter your GitHub username.";
+  }
+
+  return Schema.is(GithubUsername)(login)
+    ? null
+    : "Check the username. Use up to 39 letters, numbers, hyphens or underscores.";
+}
+
 export const GithubOwner = Schema.String.pipe(Schema.brand("GithubOwner"));
 export type GithubOwner = typeof GithubOwner.Type;
 

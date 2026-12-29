@@ -1,11 +1,24 @@
-import { DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schedule,
+  Schema,
+  SubscriptionRef,
+} from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { GithubPath } from "@fleetfrog/protocol/domain/github";
+import { GithubPath, githubUsernameProblem } from "@fleetfrog/protocol/domain/github";
 
-import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
+import { askService, callService, giveUpAfter20Seconds } from "../connections/callService.ts";
 import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
+import { GithubStore } from "./githubStore.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
@@ -221,6 +234,68 @@ export const readAccount = (token: string) =>
     { query: "query { viewer { id login } }", variables: {} },
     Schema.Struct({ viewer: Account }),
   ).pipe(Effect.map(({ answered }) => answered.viewer));
+
+const GithubUser = Schema.Struct({
+  node_id: Schema.NonEmptyString,
+  login: Schema.NonEmptyString,
+  type: Schema.String,
+});
+
+export const lookupGithubUser = Effect.fn("GithubApi.lookupGithubUser")(function* (
+  userId: UserId,
+  username: string,
+) {
+  const login = username.trim().replace(/^@/u, "");
+  const problem = githubUsernameProblem(login);
+
+  if (problem) {
+    return yield* unavailable(problem);
+  }
+
+  const request = HttpClientRequest.get(`https://api.github.com/users/${login}`);
+  let response = yield* askService("GitHub", request);
+
+  if (response.status === 404 || response.status === 403 || response.status === 429) {
+    const settings = yield* SubscriptionRef.get((yield* GithubStore).connection);
+
+    for (const { token, verified } of settings?.connections ?? []) {
+      if (verified?.user === userId) {
+        const lookup = yield* callService("GitHub", token, request);
+
+        if (lookup.status === 200) {
+          response = lookup;
+          break;
+        }
+
+        if (lookup.status === 404) {
+          response = lookup;
+        }
+      }
+    }
+  }
+
+  const missing = "GitHub couldn't find that user. Check the username.";
+
+  if (response.status === 404) {
+    return yield* unavailable(missing);
+  }
+
+  const retry = "GitHub couldn't check the username. Try again later.";
+
+  if (response.status !== 200) {
+    return yield* unavailable(retry);
+  }
+
+  const user = yield* HttpClientResponse.schemaBodyJson(GithubUser)(response).pipe(
+    Effect.mapError(() => unavailable(retry)),
+  );
+
+  if (user.type !== "User" || user.login.toLowerCase() !== login.toLowerCase()) {
+    return yield* unavailable(missing);
+  }
+
+  return { id: user.node_id, login: user.login };
+}, giveUpAfter20Seconds("GitHub"));
 
 export const readTokenExpiry = Effect.fn("GithubApi.readTokenExpiry")(function* (token: string) {
   const { status, headers } = yield* callService(

@@ -456,7 +456,7 @@ export function settingDetails(review: Review) {
     case "LinkGithub":
       return details([]);
     case "UnlinkGithub":
-      return details([["GitHub account", login ?? "Linked"]]);
+      return details([["GitHub username", login ?? "Set"]]);
     case "EnableLibraryScripts":
       return details(
         [["Library scripts", "Off → On"]],
@@ -693,13 +693,20 @@ export function credentialFields<M>(
 
   if (change._tag === "LinkGithub") {
     return [
-      h.p.children("Public read-only access"),
-      externalLink(
-        h,
-        "Create a token on GitHub",
-        "https://github.com/settings/personal-access-tokens/new?name=FleetFrog+identity&expires_in=1",
-      ),
-      field("GitHub token", "credential", "github_pat_…"),
+      TextField(h, {
+        label: "GitHub username",
+        name: "credential",
+        hint: "Find your pull requests and review requests.",
+        element: h.input.attrs({
+          type: "text",
+          autocomplete: "section-github username",
+          autocapitalize: "none",
+          spellcheck: "false",
+          required: "",
+          readonly: disabled ? "" : undefined,
+          "data-personal": "",
+        }),
+      }),
     ];
   }
 

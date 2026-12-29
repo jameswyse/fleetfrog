@@ -120,6 +120,25 @@ export function testGithub(
     const token = request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
     const tokenOwner = tokenOwners.get(token);
 
+    if (
+      request.url.startsWith("https://api.github.com/users/") &&
+      !request.url.includes("/settings/")
+    ) {
+      const login = request.url.split("/").at(-1)?.toLowerCase();
+
+      if (login === "gardenre" && token) {
+        return new Response(null, { status: 401 });
+      }
+
+      if (login === "piper_orchard" && tokenOwner === "orchard") {
+        return Response.json({ login, node_id: "piper-id", type: "User" });
+      }
+
+      return login === "gardener" && !request.headers.has("authorization")
+        ? Response.json({ login, node_id: "gardener-id", type: "User" })
+        : new Response(null, { status: 404 });
+    }
+
     if (request.url === "https://api.github.com/rate_limit") {
       expiryRequests.push(tokenOwner);
       const expiry = await tokenExpiries.get(token);

@@ -249,15 +249,15 @@ export const personalSettings = Effect.gen(function* () {
         } else if (demo) {
           problem = "The demo can't connect to GitHub.";
         } else if (link === Boolean(login)) {
-          problem = link ? "Unlink GitHub first." : "GitHub is not linked.";
+          problem = link ? "Remove your GitHub username first." : "No GitHub username is set.";
         }
 
         return {
           name: password
             ? "Change your password"
             : link
-              ? "Link your GitHub account"
-              : "Unlink your GitHub account",
+              ? "Set your GitHub username"
+              : "Remove your GitHub username",
           target: "account",
           revision: revision("account", saved),
           values: { login },

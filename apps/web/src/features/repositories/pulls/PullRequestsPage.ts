@@ -20,6 +20,7 @@ import { defaultLocalWorkView } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
+import { GithubIdentity } from "../../account/GithubIdentity.ts";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { toolClass } from "../../overview/overviewMenus.ts";
@@ -61,9 +62,12 @@ export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   );
 }
 
+const queue = Html.ref("Pull request filter", "a");
 const searchRef = Html.ref("Pull request search", "input");
 
 const Message = UiSchema.TaggedEnum({
+  Linking: { pending: Schema.Boolean },
+  Identified: {},
   Searched: { query: Schema.String },
   Cleared: {},
   FocusedSearch: {},
@@ -79,7 +83,7 @@ export const PullRequestsPage = Html.component({
     route: AppRoute.subset(["PullRequests"]),
     owner: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ linking: Schema.Boolean }),
   message: Message,
   queries: {
     hub: fleetQuery,
@@ -92,6 +96,11 @@ export const PullRequestsPage = Html.component({
     },
     work: {
       query: LivePullRequests,
+      onChange: (result) => {
+        const entry = AsyncResult.getOrElse(result, () => null);
+
+        return entry?._tag === "Ready" && entry.value.identified ? Message.Identified() : undefined;
+      },
       args: ({ props, queries }) => {
         const { search } = props.route;
         const projects = AsyncResult.getOrElse(queries.projects, () => null)?.projects;
@@ -125,7 +134,7 @@ export const PullRequestsPage = Html.component({
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ linking: false }),
     subscriptions: ({ props, queries }) => [
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
@@ -133,6 +142,19 @@ export const PullRequestsPage = Html.component({
       HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
+      Linking: ($, { pending }) => $.evolve({ linking: pending }),
+      Identified: ($) => {
+        if (!$.model.linking) {
+          return $;
+        }
+
+        return $.evolve({ linking: false }).run(
+          Router.patchSearch(AppRoute, $.props.route, { page: undefined, all: undefined }).pipe(
+            Command.asNoop,
+          ),
+          HtmlCommand.focus(queue, () => Component.noop),
+        );
+      },
       Searched: ($, { query }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, {
@@ -315,6 +337,7 @@ export const PullRequestsPage = Html.component({
           actions: [
             page?.identified &&
               h.a
+                .ref(queue)
                 .class(toolClass(Boolean(search.all)))
                 .attr(
                   "href",
@@ -388,16 +411,13 @@ export const PullRequestsPage = Html.component({
               ),
           !page.identified &&
             page.connected &&
-            h.p
-              .class("text-sm text-ink-muted")
-              .children(
-                h.props.owner === null
-                  ? "Enable sign-in to find your reviews."
-                  : h.a
-                      .class("text-accent underline")
-                      .attr("href", AppRoute.Account.href())
-                      .children("Link GitHub in Profile to find your reviews"),
-              ),
+            (h.props.owner === null
+              ? h.p.class("text-sm text-ink-muted").children("Enable sign-in to find your reviews.")
+              : GithubIdentity(h, {
+                  key: h.props.owner,
+                  props: { owner: h.props.owner, inline: true },
+                  onEmit: { Linking: (event) => Message.Linking(event) },
+                })),
           search.machine &&
             h.p
               .class("text-sm text-ink-muted")
