@@ -98,23 +98,40 @@ export const updateThreads = Effect.fnUntraced(function* (
 
   const sessions = [...changed, ...affected.map(({ session }) => session)];
 
-  yield* sql`update history_sessions h set responded_at=sent.first_sent
-    from (select session,min(sent_at) as first_sent from history_thread_sends
-      where owner=${owner} and session=any(${changed}::uuid[]) group by session) sent
-    where h.owner=${owner} and h.session=sent.session and (h.responded_at is null or h.responded_at>sent.first_sent)`;
-
-  const known = yield* sql`with senders as materialized (
-      select e.* from history_thread_sends e
+  const known = yield* sql`with related as materialized (
+      select e.* from history_thread_evidence e
       where e.owner=${owner} and e.message in (
-        select message from history_thread_evidence where owner=${owner} and session=any(${sessions}::uuid[]) and sent_at is not null
+        select distinct message from history_thread_evidence
+        where owner=${owner} and session=any(${sessions}::uuid[]) and sent_at is not null
       )
+    ), senders as materialized (
+      select e.*,s.machine,s.source_tool,s.started_at,s.fork_seen_at
+      from related e join history_sessions s using(owner,session)
+      where e.sent_at is not null and not exists (
+        select 1 from related copy
+        join history_sessions f using(owner,session)
+        cross join lateral (
+          select 1 from history_activity a
+          where a.owner=copy.owner and a.session=copy.session
+            and a.kind='tool' and a.source='log' and a.key=copy.call and a.reader>0
+            and a.event=copy.ordinal and a.details->>'outcome'<>'ok'
+          limit 1
+        ) failed
+        where copy.owner=e.owner and copy.message=e.message and copy.call=e.call
+          and (f.machine,f.source_tool,f.started_at) is not distinct from (s.machine,s.source_tool,s.started_at)
+      )
+    ), responses as (
+      update history_sessions h set responded_at=sent.first_sent
+      from (select session,min(sent_at) as first_sent from senders
+        where session=any(${changed}::uuid[]) group by session) sent
+      where h.owner=${owner} and h.session=sent.session and (h.responded_at is null or h.responded_at>sent.first_sent)
     ), matches as (
       select distinct on (r.session,s.machine,s.source_tool,s.started_at,s.call)
         r.session as child,r.thread,s.session,s.ordinal,s.call
-      from senders s join history_thread_evidence r using(owner,message)
+      from senders s join related r using(owner,message)
       join history_sessions h on h.owner=r.owner and h.session=r.session
       where r.call is null and s.sent_at<h.started_at and s.session<>r.session
-        and not exists(select 1 from history_thread_evidence other
+        and not exists(select 1 from related other
           where other.owner=r.owner and other.message=r.message and other.thread<>r.thread)
       order by r.session,s.machine,s.source_tool,s.started_at,s.call,s.fork_seen_at nulls first,s.session,s.ordinal desc
     ), unique_matches as (
