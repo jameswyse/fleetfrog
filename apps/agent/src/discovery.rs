@@ -240,7 +240,7 @@ async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
     let records = match git::list_worktrees(directory).await {
         Ok(records) => records,
         Err(error) if error.unavailable => return Err(Silent),
-        Err(_) => return ask_checkout(directory).await.map(|()| Vec::new()),
+        Err(_) => return ask_checkout(directory).await.map(|_| Vec::new()),
     };
 
     // Bare and prunable entries have no usable working tree.
@@ -411,7 +411,7 @@ pub async fn repository_checkouts(
     }
 }
 
-pub async fn ask_checkout(directory: &str) -> Result<(), Silent> {
+pub async fn ask_checkout(directory: &str) -> Result<bool, Silent> {
     let checkout = directory.to_string();
     let dot_git = paths::join(directory, ".git");
 
@@ -419,10 +419,16 @@ pub async fn ask_checkout(directory: &str) -> Result<(), Silent> {
         answered(std::fs::read_to_string(&dot_git))?;
 
         let git_directory = git::git_file_target(&checkout)
-            .and_then(|target| target.into_os_string().into_string().ok())
-            .unwrap_or(dot_git);
+            .and_then(|target| target.into_os_string().into_string().ok());
+        answered(fingerprint_repository(
+            git_directory.as_deref().unwrap_or(&dot_git),
+            steps,
+        ))?;
 
-        answered(fingerprint_repository(&git_directory, steps)).map(|_| ())
+        let git = Path::new(&dot_git);
+        Ok(!git.symlink_metadata().is_ok_and(|entry| entry.is_dir())
+            || git.join("commondir").try_exists().unwrap_or(true)
+            || git.join("worktrees").try_exists().unwrap_or(true))
     })
     .await?
 }
@@ -455,8 +461,12 @@ pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) 
     let answered: Vec<Result<Vec<String>, String>> = stream::iter(directories.clone())
         .map(|directory| async move {
             let worktrees = async {
-                ask_checkout(&directory).await?;
-                linked_worktree_paths(&directory).await
+                let may_have_worktrees = ask_checkout(&directory).await?;
+                if may_have_worktrees {
+                    linked_worktree_paths(&directory).await
+                } else {
+                    Ok(Vec::new())
+                }
             }
             .await;
 
