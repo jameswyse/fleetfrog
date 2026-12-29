@@ -89,31 +89,28 @@ const resetDayFormat = new Intl.DateTimeFormat(undefined, {
   month: "short",
 });
 
-const longestExactGapMillis = 2 * hourMillis;
-
 function describeEarly({ dueAt, lastReadAt, noticedAt }: PastReset) {
-  const noticed = DateTime.toEpochMillis(noticedAt);
-  const early = dueAt === null ? 0 : DateTime.toEpochMillis(dueAt) - noticed;
+  const early = dueAt === null ? 0 : dueAt.epochMilliseconds - noticedAt.epochMilliseconds;
+  const doubt = noticedAt.epochMilliseconds - lastReadAt.epochMilliseconds;
 
-  if (early <= 0 || noticed - DateTime.toEpochMillis(lastReadAt) > longestExactGapMillis) {
+  if (early < hourMillis || doubt > early / 10) {
     return "Early";
   }
 
-  const { millis, unit } = [
-    { millis: dayMillis, unit: "day" },
-    { millis: hourMillis, unit: "hour" },
-  ].find((size) => early >= size.millis) ?? { millis: minuteMillis, unit: "minute" };
-
-  return `${plural(Math.round(early / millis), unit)} early`;
+  return early < dayMillis
+    ? `${plural(Math.round(early / hourMillis), "hour")} early`
+    : `${plural(Math.round(early / dayMillis), "day")} early`;
 }
 
 export function describePastReset(reset: PastReset) {
   const { kind, dueAt, lastReadAt, noticedAt, limits } = reset;
 
-  const happened =
-    kind === "scheduled" && dueAt !== null
-      ? resetDayFormat.format(DateTime.toDate(dueAt))
-      : resetDayFormat.formatRange(DateTime.toDate(lastReadAt), DateTime.toDate(noticedAt));
+  const wasDue =
+    dueAt !== null && DateTime.between(dueAt, { minimum: lastReadAt, maximum: noticedAt });
+
+  const happened = wasDue
+    ? resetDayFormat.format(DateTime.toDate(dueAt))
+    : resetDayFormat.formatRange(DateTime.toDate(lastReadAt), DateTime.toDate(noticedAt));
 
   const timing =
     kind === "early" ? describeEarly(reset) : kind === "saved" ? "Saved reset used" : null;

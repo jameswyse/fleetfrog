@@ -2031,44 +2031,51 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
     let reset = |kind: &str, last_read_at: &str, due_at: Value| {
         json!({
             "kind": kind, "dueAt": due_at, "lastReadAt": last_read_at,
-            "noticedAt": "2026-06-07T12:00:00Z",
+            "noticedAt": "2026-06-07T03:00:00Z",
             "limits": [
                 {"name": "Week", "minutes": 10080, "usedPercent": 63},
                 {"name": "Week, Fable", "minutes": 10080, "usedPercent": 88.4},
             ],
         })
     };
-    let due = json!("2026-06-10T14:00:00Z");
-    let shown = at(
-        100,
-        "limits-show",
-        &json!({"accounts": [{
-            "tool": "claude-code", "plan": "Max", "windows": [], "ageSeconds": 1,
-            "accountNumber": 1, "readAt": "2026-06-10T01:00:00Z",
-            "pastResets": [
-                reset("early", "2026-06-07T11:00:00Z", due.clone()),
-                reset("early", "2026-06-06T12:00:00Z", due.clone()),
-                reset("saved", "2026-06-07T11:00:00Z", due.clone()),
-                reset("scheduled", "2026-06-07T11:00:00Z", due.clone()),
-                reset("unknown", "2026-06-07T11:00:00Z", Value::Null),
-                reset("saved", "2026-06-07T11:00:00Z", due),
-            ],
-        }]}),
-        json!({}),
-    );
-    let rows: Vec<&str> = shown
+    let due = json!("2026-06-10T06:00:00Z");
+    let answer = json!({"accounts": [{
+        "tool": "claude-code", "plan": "Max", "windows": [], "ageSeconds": 1,
+        "accountNumber": 1, "readAt": "2026-06-10T01:00:00Z",
+        "pastResets": [
+            reset("early", "2026-06-07T02:00:00Z", due.clone()),
+            reset("early", "2026-06-07T02:00:00Z", json!("2026-06-07T05:00:00Z")),
+            reset("saved", "2026-06-07T02:00:00Z", due.clone()),
+            reset("scheduled", "2026-06-04T03:00:00Z", json!("2026-06-05T03:00:00Z")),
+            reset("unknown", "2026-06-04T03:00:00Z", Value::Null),
+            reset("saved", "2026-06-07T02:00:00Z", due),
+        ],
+    }]});
+    let shown = at(100, "limits-show", &answer, json!({}));
+    let rows: Vec<Vec<&str>> = shown
         .lines()
-        .filter(|line| line.contains("reset 2d ago"))
+        .filter(|line| line.contains("reset "))
+        .map(|line| {
+            line.split("  ")
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .collect()
+        })
         .collect();
-    assert_eq!(rows.len(), 5, "{shown}");
-    for (row, end) in rows.iter().zip([
-        "  3d 2h early",
-        "  early",
-        "  saved reset used",
-        "Week 63% · Week, Fable 88% used",
-        "Week 63% · Week, Fable 88% used",
-    ]) {
-        assert!(row.trim_end().ends_with(end), "{shown}");
-        assert!(row.contains("Week 63% · Week, Fable 88% used"), "{shown}");
+    let used = "Week 63% · Week, Fable 88% used";
+    assert_eq!(
+        rows,
+        [
+            vec!["reset 7 Jun", used, "3 days early"],
+            vec!["reset 7 Jun", used, "early"],
+            vec!["reset 7 Jun", used, "saved reset used"],
+            vec!["reset 5 Jun", used],
+            vec!["reset 4 Jun to 7 Jun", used],
+        ],
+        "{shown}"
+    );
+    assert!(shown.contains("Add --json for older resets."), "{shown}");
+    for line in at(60, "limits-show", &answer, json!({})).lines() {
+        assert!(width(line) <= 60, "{line}");
     }
 }

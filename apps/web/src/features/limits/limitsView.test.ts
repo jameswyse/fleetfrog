@@ -202,12 +202,19 @@ const reset: PastReset = {
   limits: [weekly],
 };
 
-test("a past reset says how early it was only when the hub knows to within two hours", () => {
+test("a past reset says how early it was only when the readings pin it down", () => {
   const timing = (fields: Partial<PastReset>) => describePastReset({ ...reset, ...fields }).timing;
 
   assert.equal(timing({}), "3 days early");
-  assert.equal(timing({ dueAt: DateTime.makeUnsafe("2026-06-10T13:00:00Z") }), "1 hour early");
-  assert.equal(timing({ lastReadAt: DateTime.makeUnsafe("2026-06-10T09:00:00Z") }), "Early");
+  assert.equal(timing({ lastReadAt: DateTime.makeUnsafe("2026-06-10T04:00:00Z") }), "Early");
+
+  const soon = { dueAt: DateTime.makeUnsafe("2026-06-10T14:00:00Z") };
+
+  assert.equal(timing(soon), "Early");
+  assert.equal(
+    timing({ ...soon, lastReadAt: DateTime.makeUnsafe("2026-06-10T11:50:00Z") }),
+    "2 hours early",
+  );
   assert.equal(timing({ dueAt: null }), "Early");
   assert.equal(timing({ kind: "saved" }), "Saved reset used");
   assert.equal(timing({ kind: "scheduled" }), null);
@@ -235,4 +242,8 @@ test("a past reset is dated when it was due, or across the days it may have happ
   assert.match(dated({}), /10/);
   assert.match(dated({ kind: "scheduled", dueAt, lastReadAt }), /^\D*8\D*$/);
   assert.match(dated({ lastReadAt }), /7.*10/);
+  assert.match(
+    dated({ kind: "scheduled", dueAt: DateTime.makeUnsafe("2026-06-11T12:00:00Z") }),
+    /^\D*10\D*$/,
+  );
 });

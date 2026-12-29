@@ -47,14 +47,14 @@ export function PastResets<M>(
         .class("mb-3 text-lg font-semibold tracking-tight")
         .children("Recent resets"),
       h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
-        h.ul.class("grid tabular-nums sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]").children(
+        h.ul.class("tabular-nums md:grid md:grid-cols-[auto_minmax(0,1fr)_auto_auto]").children(
           (all ? resets : resets.slice(0, shownAtFirst)).map(({ key, tool, place, reset }) => {
             const { day, timing, left } = describePastReset(reset);
 
             return h.li
               .key(key)
               .class(
-                "col-span-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-line px-4 py-3 wrap-anywhere first:border-t-0 sm:grid-cols-subgrid sm:gap-x-8 sm:px-5",
+                "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-3 first:border-t-0 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-8 md:px-5",
               )
               .children(
                 h.span
@@ -63,26 +63,26 @@ export function PastResets<M>(
                     AgentIcon(h, tool, "size-4"),
                     agentNames[tool],
                     place &&
-                      h.bdi.class("font-mono text-xs font-normal text-ink-muted").children(place),
+                      h.bdi
+                        .class("font-mono text-xs font-normal wrap-anywhere text-ink-muted")
+                        .children(place),
                   ),
-                h.span
+                h.div
                   .class(
-                    `text-ink-muted max-sm:row-start-2 ${timing ? "" : "max-sm:col-span-full"}`,
+                    "flex w-full flex-wrap justify-between gap-x-4 max-md:order-last md:contents",
                   )
                   .children(
-                    left.flatMap((text, index) => [
-                      index > 0 && " · ",
-                      h.span.key(text).class("inline-block").children(text),
-                    ]),
+                    h.span
+                      .class("text-ink-muted")
+                      .children(
+                        left.flatMap((text, index) => [
+                          index > 0 && " · ",
+                          h.span.key(text).class("inline-block").children(text),
+                        ]),
+                      ),
+                    timing && h.span.class("ms-auto text-end font-medium").children(timing),
                   ),
-                h.span
-                  .class(
-                    "text-end font-medium max-sm:row-start-2 max-sm:self-start max-sm:empty:hidden",
-                  )
-                  .children(timing),
-                h.span
-                  .class("text-end text-ink-muted max-sm:col-start-2 max-sm:row-start-1")
-                  .children(day),
+                h.span.class("ms-auto text-end text-ink-muted md:col-start-4").children(day),
               );
           }),
         ),
@@ -91,7 +91,7 @@ export function PastResets<M>(
             .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
             .on("click", onToggle)
             .class(
-              "min-h-10 w-full border-t border-line px-4 text-start font-medium text-accent-text hover:underline sm:px-5",
+              "min-h-10 w-full border-t border-line px-4 text-start font-medium text-accent-text hover:underline md:px-5",
             )
             .children(all ? "Show fewer" : `Show all ${plural(resets.length, "reset")}`),
       ),

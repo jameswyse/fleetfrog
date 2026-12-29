@@ -1,6 +1,6 @@
 use super::super::page::{Cell, Page, cell, column};
 use super::super::terminal::Tone;
-use super::super::values::{bar, counted, dollars, duration};
+use super::super::values::{bar, counted, dollars};
 use super::{agent_name, read, when};
 use crate::time::Utc;
 use serde::Deserialize;
@@ -10,7 +10,8 @@ const BAR: usize = 16;
 const LOW: f64 = 80.0;
 const OLD_SECONDS: u64 = 3600;
 const PAST_RESETS: usize = 5;
-const LONGEST_EXACT_GAP_MILLIS: i64 = 2 * 60 * 60 * 1000;
+const HOUR_MILLIS: i64 = 60 * 60 * 1000;
+const DAY_MILLIS: i64 = 24 * HOUR_MILLIS;
 
 #[derive(Deserialize)]
 struct Limits {
@@ -80,16 +81,37 @@ struct UsedLimit {
     used_percent: f64,
 }
 
+fn how_early(reset: &PastReset) -> String {
+    let noticed = reset.noticed_at.millis();
+    let early = reset.due_at.map_or(0, |due| due.millis() - noticed);
+    let doubt = noticed - reset.last_read_at.millis();
+    if early < HOUR_MILLIS || doubt > early / 10 {
+        return "early".into();
+    }
+    let (size, one, many) = if early < DAY_MILLIS {
+        (HOUR_MILLIS, "hour", "hours")
+    } else {
+        (DAY_MILLIS, "day", "days")
+    };
+    let amount = (early + size / 2) / size;
+    format!("{} early", counted(amount as u64, one, many))
+}
+
 fn past_reset(page: &Page, reset: &PastReset) -> Vec<Cell> {
-    let gap = reset.noticed_at.millis() - reset.last_read_at.millis();
-    let early = reset
+    let (from, to) = (reset.last_read_at.millis(), reset.noticed_at.millis());
+    let due = reset
         .due_at
-        .map(|due| due.millis() - reset.noticed_at.millis())
-        .filter(|early| *early > 0 && gap <= LONGEST_EXACT_GAP_MILLIS);
-    let timing = match (reset.kind.as_str(), early) {
-        ("early", Some(early)) => format!("{} early", duration(early as f64)),
-        ("early", None) => "early".into(),
-        ("saved", _) => "saved reset used".into(),
+        .filter(|due| (from..=to).contains(&due.millis()));
+    let first = page.screen.date(due.unwrap_or(reset.last_read_at));
+    let last = page.screen.date(due.unwrap_or(reset.noticed_at));
+    let day = if first == last {
+        first
+    } else {
+        format!("{first} to {last}")
+    };
+    let timing = match reset.kind.as_str() {
+        "early" => how_early(reset),
+        "saved" => "saved reset used".into(),
         _ => String::new(),
     };
     let used: Vec<String> = reset
@@ -99,7 +121,7 @@ fn past_reset(page: &Page, reset: &PastReset) -> Vec<Cell> {
         .collect();
 
     vec![
-        cell(format!("reset {}", page.screen.when(reset.noticed_at))),
+        cell(format!("reset {day}")),
         cell(format!("{} used", used.join(" · "))).quiet(),
         cell(timing),
     ]
@@ -219,7 +241,17 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             .take(PAST_RESETS)
             .map(|reset| past_reset(page, reset))
             .collect();
-        page.table(2, &[column(""), column(""), column("")], &past);
+        page.table(
+            2,
+            &[column(""), column("").shrinks_to(12), column("")],
+            &past,
+        );
+    }
+    if accounts
+        .iter()
+        .any(|account| account.past_resets.len() > PAST_RESETS)
+    {
+        page.note("Add --json for older resets.");
     }
     Some(())
 }
