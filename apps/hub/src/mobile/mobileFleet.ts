@@ -1,16 +1,89 @@
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
+import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, type Machine } from "@fleetfrog/protocol/domain/fleet";
+import { fleetStats } from "@fleetfrog/protocol/domain/fleetStats";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 
 import { Alerts } from "../alerts/alerts.ts";
 import { shownClient, showUnseen } from "../approvals/untrustedText.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { MachineStore } from "../machines/machineStore.ts";
 
 import type { MobileAccount } from "./mobileSessions.ts";
+
+function picture({ customIcon, info: { platform, system } }: Machine) {
+  if (customIcon?._tag === "Device") {
+    return customIcon.name;
+  }
+
+  const model = system?.model?.name ?? "";
+
+  if (model.startsWith("Raspberry Pi")) {
+    return "sbc";
+  }
+
+  if (platform === "darwin") {
+    if (model.startsWith("Mac Pro")) {
+      return "mac-pro";
+    }
+
+    if (model.startsWith("MacBook") || system?.kind === "laptop") {
+      return "macbook";
+    }
+
+    if (model.startsWith("iMac") || system?.kind === "desktop") {
+      return "imac";
+    }
+
+    return system?.kind === "mac-studio" || model.startsWith("Mac Studio")
+      ? "mac-studio"
+      : "mac-mini";
+  }
+
+  if (
+    system?.kind === "cloud" &&
+    system.hypervisor &&
+    !["Amazon EC2", "Google Compute Engine"].includes(system.hypervisor)
+  ) {
+    return "vm";
+  }
+
+  return system?.kind ?? "server";
+}
+
+const readingsPath = HttpRouter.schemaPathParams(
+  Schema.Struct({ machineId: MachineId, range: ReadingRange }),
+);
+
+export const readings = Effect.gen(function* () {
+  const input = yield* readingsPath.pipe(Effect.option);
+
+  if (Option.isNone(input)) {
+    return null;
+  }
+
+  const { until, readings: samples } = yield* MachineStore.use((store) =>
+    store.readings(input.value),
+  );
+
+  return {
+    until: DateTime.formatIso(until),
+    readings: samples.map(({ at, cpu, memory, gpu, cpuCelsius }) => ({
+      at: DateTime.formatIso(at),
+      cpu,
+      memory,
+      gpu,
+      temperature: cpuCelsius,
+    })),
+  };
+});
 
 const actions = {
   Discard: "Discard changes",
@@ -43,6 +116,12 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
   const feed = yield* FleetFeed;
   const alerts = yield* Alerts;
   const fleet = yield* feed.current(role);
+
+  const checkouts = Map.groupBy(
+    fleet.repositories.flatMap((repo) => repo.checkouts),
+    (row) => row.machineId,
+  );
+
   const active = yield* alerts.current({ role, signedIn: true });
 
   const waiting = yield* sql`select r.id, r.action, r.name, p.title, r.reason, r.machine,
@@ -55,14 +134,31 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
     order by r.requested_at desc`.pipe(Effect.flatMap(decodeRequests));
 
   return {
+    groups: fleet.groups,
+    stats: fleetStats(
+      fleet.machines.map(({ info, usage, includeInFleetStats }) => ({
+        system: info.system,
+        usage,
+        includeInFleetStats,
+      })),
+    ),
     machines: fleet.machines.map((machine) => {
       const { info, usage } = machine;
+
+      const totals = machineRepositoryTotals(
+        (checkouts.get(machine.id) ?? []).map((row) => row.checkout),
+      );
 
       return {
         id: machine.id,
         name: machineLabel(machine),
         hostname: info.hostname,
+        picture: picture(machine),
+        groupId: machine.groupId,
+        runningAgents: usage?.runningCodingAgents ?? null,
+        repoProblems: totals.unavailable ? null : totals.problems,
         online: machine.connection._tag === "Online",
+        bootedAt: info.system ? DateTime.formatIso(info.system.bootedAt) : null,
         outdated: agentBehindHub(machine, fleet.hubVersion),
         os: info.system?.os ?? info.platform,
         processor: info.system?.cpu.model ?? null,

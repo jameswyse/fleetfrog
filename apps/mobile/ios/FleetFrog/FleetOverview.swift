@@ -1,0 +1,113 @@
+import SwiftUI
+
+struct FleetOverview: View {
+    let fleet: Fleet
+    let unavailable: Bool
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    let landing: Namespace.ID
+    let pull: CGFloat
+    let refreshing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 0) {
+                Text(fleet.online).font(.title3.bold()).foregroundStyle(Color.reeds)
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                Spacer(minLength: 0)
+                Pond(face: String(fleet.face(unavailable: unavailable).dropFirst(5)), pull: pull, refreshing: refreshing)
+                    .matchedGeometryEffect(id: "landing", in: landing)
+                    .aspectRatio(320.0 / 136, contentMode: .fit)
+                    .frame(maxWidth: 270)
+                    .padding(.trailing, -20)
+            }
+            .frame(minHeight: 68)
+            if let stats = fleet.stats {
+                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .top))
+                layout {
+                    figure("Cores", "cpu", stats.cpuCores, stats.machines)
+                    figure("Memory", "memorychip", stats.memoryBytes, stats.machines, base: 1024)
+                    figure("Disk", "internaldrive", stats.diskBytes, stats.machines, base: 1000)
+                }
+                if stats.machines != fleet.machines.count {
+                    Text("Totals for \(stats.machines) machines").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private func figure(_ label: String, _ symbol: String, _ reading: Fleet.Capacity, _ count: Int, base: Double? = nil) -> some View {
+        let display = capacity(reading.total, base)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) { Image(systemName: symbol).accessibilityHidden(true); Text(label) }
+                .font(.subheadline).foregroundStyle(Color.ink.opacity(0.82))
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(display.0).font(.title.bold()).contentTransition(.numericText())
+                Text(display.1).font(.subheadline.weight(.medium))
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            if reading.machines > 0 && reading.machines < count {
+                Text("\(reading.machines) of \(count)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .animation(reduce ? nil : .easeOut(duration: 0.25), value: display.0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func capacity(_ total: Double?, _ base: Double?) -> (String, String) {
+        guard var amount = total else { return ("–", "") }
+        guard let base else { return (amount.formatted(), "") }
+        var label = "MB"
+        amount /= base * base
+        for unit in ["GB", "TB", "PB"] where amount >= base {
+            amount /= base
+            label = unit
+        }
+        return (amount.formatted(.number.precision(.fractionLength(0...(amount >= 100 || label == "GB" ? 0 : 1)))), label)
+    }
+}
+
+struct FleetRow: View {
+    let machine: Fleet.Machine
+    let zoom: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        HStack(spacing: 12) {
+            MachinePicture(machine: machine)
+                .frame(width: 46, height: 42)
+                .matchedTransitionSource(id: machine.id, in: zoom)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(machine.name).font(.body.weight(.medium))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 11) { metrics }.fixedSize()
+                    VStack(alignment: .leading, spacing: 3) { metrics }
+                }
+                .foregroundStyle(Color.pond(0x525d5a, 0xb5bfbc)).font(.caption)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder private var metrics: some View {
+        if machine.online {
+            if machine.outdated { Text("Update available").foregroundStyle(Color.warning) }
+            if let cpu = machine.cpu { metric("CPU", cpu) }
+            if let used = machine.usedMemory, let total = machine.memory, total > 0 { metric("RAM", used / total) }
+            if let disk = machine.disks.first {
+                if disk.share >= 0.9 { metric("Disk", disk.share).foregroundStyle(Color.warning) }
+                else { metric("Disk", disk.share) }
+            }
+        } else { Text("Offline").foregroundStyle(Color.warning) }
+    }
+
+    private func metric(_ label: String, _ share: Double) -> some View {
+        Text(label + " " + share.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().frame(minWidth: 64, alignment: .leading)
+    }
+}

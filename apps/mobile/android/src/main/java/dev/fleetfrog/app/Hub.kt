@@ -64,7 +64,7 @@ class SignIn(input: String) {
     private val state = randomValue()
 
     init {
-        val address = input.trim()
+        val address = input.trim().let { if ("://" in it) it else "https://$it" }
         val uri = runCatching { URI(address) }.getOrNull()
         if (BuildConfig.DEBUG && address == "http://10.0.2.2:57420") {
             hub = Hub(address, "")

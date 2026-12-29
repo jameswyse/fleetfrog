@@ -3,13 +3,29 @@ import { Schema } from "effect";
 const text = Schema.NullOr(Schema.String);
 const number = Schema.NullOr(Schema.Finite);
 
+const capacity = Schema.Struct({ machines: Schema.Int, total: number });
+
 export const MobileFleetV1 = Schema.Struct({
+  groups: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String, color: text, icon: text }),
+  ),
+  stats: Schema.Struct({
+    machines: Schema.Int,
+    cpuCores: capacity,
+    memoryBytes: capacity,
+    diskBytes: capacity,
+  }),
   machines: Schema.Array(
     Schema.Struct({
       id: Schema.String,
       name: Schema.String,
       hostname: Schema.String,
+      groupId: text,
+      picture: Schema.String,
+      runningAgents: number,
+      repoProblems: number,
       online: Schema.Boolean,
+      bootedAt: text,
       outdated: Schema.Boolean,
       os: Schema.String,
       processor: text,
@@ -51,7 +67,21 @@ export const MobileFleetV1 = Schema.Struct({
   ),
 });
 
+export const MobileReadingsV1 = Schema.Struct({
+  until: Schema.String,
+  readings: Schema.Array(
+    Schema.Struct({
+      at: Schema.String,
+      cpu: number,
+      memory: number,
+      gpu: number,
+      temperature: number,
+    }),
+  ),
+});
+
 export const MobileUsageV1 = Schema.Struct({
+  daily: Schema.Array(Schema.Struct({ day: Schema.String, tool: text, tokens: Schema.Finite })),
   plans: Schema.Array(
     Schema.Struct({
       tool: Schema.String,
@@ -82,6 +112,14 @@ export const MobileSessionsV1 = Schema.Struct({
 });
 
 export const MobileConversationV1 = Schema.Struct({
+  steps: Schema.Array(
+    Schema.Struct({
+      ordinal: Schema.Int,
+      name: Schema.String,
+      summary: Schema.String,
+      failed: Schema.Boolean,
+    }),
+  ),
   messages: Schema.Array(
     Schema.Struct({
       ordinal: Schema.Int,
@@ -94,10 +132,13 @@ export const MobileConversationV1 = Schema.Struct({
 });
 
 export const MobileProjectsV1 = Schema.Struct({
+  groups: MobileFleetV1.fields.groups,
   projects: Schema.Array(
     Schema.Struct({
       id: Schema.String,
       name: Schema.String,
+      groupId: text,
+      icon: text,
       problems: Schema.Int,
       repositories: Schema.Int,
     }),
@@ -105,6 +146,17 @@ export const MobileProjectsV1 = Schema.Struct({
 });
 
 export const MobileProblemsV1 = Schema.Struct({
+  records: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      kind: Schema.String,
+      title: Schema.String,
+      explanation: text,
+    }),
+  ),
+  links: Schema.Array(
+    Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.String }),
+  ),
   problems: Schema.Array(
     Schema.Struct({
       id: Schema.String,

@@ -3,13 +3,24 @@ import SwiftUI
 
 struct FleetScreen<HubMenu: View>: View {
     let hub: Hub
+    let landing: Namespace.ID
+    @State private var searching = false
+    @FocusState private var typing: Bool
     let reconnect: () -> Void
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Namespace private var zoom
+    @State private var search = ""
+    @State private var compact = false
+    @State private var collapsed: Set<String> = []
+    @State private var loaded: Date?
+    @State private var pull: CGFloat = 0
+    @State private var refreshing = false
+    @State private var armed = false
+    @State var fleet: Fleet?
     @ViewBuilder var hubMenu: () -> HubMenu
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var width
-    @State private var fleet: Fleet?
     @State private var selection: Destination?
     @State private var problem: String?
     @State private var reviewOpen = false
@@ -20,112 +31,240 @@ struct FleetScreen<HubMenu: View>: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                if let problem {
-                    Section {
-                        Text(problem)
-                        if problem == HubError.expired.rawValue {
-                            Button("Sign in again", action: reconnect)
-                        } else {
-                            Button("Try again") { Task { await refresh() } }
-                        }
-                    }
-                }
-                if let fleet {
-                    if !fleet.requests.isEmpty || !fleet.alerts.isEmpty {
-                        Section {
-                            if !fleet.requests.isEmpty {
-                                if fleet.requests.count == 1, let only = fleet.requests.first {
-                                    Button { review(only) } label: {
-                                        Label("Waiting for you", systemImage: "checklist")
-                                            .foregroundStyle(.primary)
-                                    }
-                                    .badge(1)
-                                } else {
-                                    NavigationLink(value: Destination.requests) {
-                                        LabeledContent {
-                                            Text(fleet.requests.count.formatted())
-                                        } label: { Label("Waiting for you", systemImage: "checklist") }
-                                    }
-                                }
-                            }
-                            if !fleet.alerts.isEmpty {
-                                NavigationLink(value: Destination.alerts) {
-                                    LabeledContent {
-                                        Text(fleet.alerts.count.formatted())
-                                    } label: { Label("Alerts", systemImage: "exclamationmark.triangle") }
-                                }
-                            }
-                        }
-                    }
-                    Section("\(fleet.machines.filter(\.online).count) of \(fleet.machines.count) online") {
-                        ForEach(fleet.machines) { machine in
-                            NavigationLink(value: Destination.machine(machine.id)) {
-                                LabeledContent {
-                                    if let status = machine.status {
-                                        Text(status).font(.subheadline).foregroundStyle(scheme == .dark ? Color.orange : Color(red: 0.63, green: 0.26, blue: 0))
-                                    }
-                                } label: {
-                                    Label(machine.name, systemImage: machine.icon)
-                                }
-                            }
-                        }
-                    }
-                } else if problem == nil {
-                    ProgressView("Reading fleet")
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Fleet")
-            .refreshable { await refresh() }
-            .toolbar { hubMenu() }
-        } detail: {
-            if let fleet {
-                switch selection {
-                case .machine(let id):
-                    if let machine = fleet.machines.first(where: { $0.id == id }) {
-                        MachineScreen(machine: machine)
-                    } else {
-                        ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
-                    }
-                case .requests:
-                    List(fleet.requests) { item in
-                        Button { review(item) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.subject).foregroundStyle(.primary)
-                                Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }.navigationTitle("Waiting for you")
-                case .alerts:
-                    List(fleet.alerts) { alert in
-                        let summary = VStack(alignment: .leading, spacing: 4) {
-                            Text(alert.title).font(.headline)
-                            Text(alert.detail).foregroundStyle(.secondary)
-                        }
-                        if let id = alert.machineId, fleet.machines.contains(where: { $0.id == id }) {
-                            Button { selection = .machine(id) } label: { summary }.tint(.primary)
-                        } else {
-                            summary
-                        }
-                    }.navigationTitle("Alerts")
-                case nil:
-                    if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
-                        MachineScreen(machine: first)
-                    } else {
-                        ContentUnavailableView("Select a machine", systemImage: "desktopcomputer")
-                    }
+        Group {
+            if width == .regular {
+                NavigationSplitView { sidebar } detail: { destination(selection) }
+                    .navigationSplitViewStyle(.balanced)
+            } else {
+                NavigationStack {
+                    sidebar.navigationDestination(item: $selection) { destination($0) }
                 }
             }
         }
-        .navigationSplitViewStyle(.balanced)
         .task(id: phase) {
             while phase == .active && !Task.isCancelled {
                 await refresh()
                 try? await Task.sleep(for: .seconds(45))
             }
+        }
+    }
+
+    private var sidebar: some View {
+        List(selection: width == .regular ? $selection : nil) {
+            if let problem {
+                Section {
+                    Text(problem)
+                    if fleet != nil, let loaded { Text("Last updated \(loaded, style: .time)").font(.footnote) }
+                    if problem == HubError.expired.rawValue {
+                        Button("Sign in again", action: reconnect)
+                    } else {
+                        Button("Try again") { Task { await refresh() } }
+                    }
+                }
+            }
+            if let fleet {
+                summary(fleet)
+                sections(fleet)
+            } else if problem == nil {
+                Pond().frame(maxWidth: 300).listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(12)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(LinearGradient(stops: [.init(color: .water, location: 0), .init(color: .shore, location: 0.42)],
+                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .onScrollGeometryChange(for: Bool.self) { geo in
+            geo.contentOffset.y + geo.contentInsets.top > 85
+        } action: { _, value in compact = value }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top) {
+            if searching {
+                TextField("Find a machine", text: $search)
+                    .textFieldStyle(.roundedBorder).padding(.horizontal).autocorrectionDisabled()
+                    .focused($typing).onAppear { typing = true }
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            min(1, max(0, -(geo.contentOffset.y + geo.contentInsets.top) / 80))
+        } action: { _, value in
+            pull = value
+            armed = value >= 1
+        }
+        .onScrollPhaseChange { old, next in
+            if old == .interacting && next != .interacting && armed && !refreshing { pullRefresh() }
+        }
+        .accessibilityAction(named: "Refresh", pullRefresh)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                if compact, let fleet {
+                    HStack(spacing: 6) {
+                        Art(fleet.face(unavailable: problem != nil)).frame(width: 33, height: 28)
+                        Text(fleet.online).font(.subheadline.bold()).minimumScaleFactor(0.7)
+                    }
+                } else { Text("Fleet").font(.headline) }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button(searching ? "Close search" : "Search", systemImage: searching ? "xmark" : "magnifyingglass") {
+                    searching.toggle()
+                    search = ""
+                }
+                hubMenu()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ selection: Destination?) -> some View {
+        if let fleet {
+            switch selection {
+            case .machine(let id):
+                if let machine = fleet.machines.first(where: { $0.id == id }) {
+                    if width == .compact && !reduce {
+                        MachineScreen(hub: hub, machine: machine, offline: problem != nil).navigationTransition(.zoom(sourceID: id, in: zoom))
+                    } else {
+                        MachineScreen(hub: hub, machine: machine, offline: problem != nil)
+                    }
+                } else {
+                    ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
+                }
+            case .requests:
+                List(fleet.requests) { item in
+                    Button { review(item) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.subject).foregroundStyle(.primary)
+                            Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }.navigationTitle("Waiting for you")
+            case .alerts:
+                List(fleet.alerts) { alert in
+                    let summary = VStack(alignment: .leading, spacing: 4) {
+                        Text(alert.title).font(.headline)
+                        Text(alert.detail).foregroundStyle(.secondary)
+                    }
+                    if let id = alert.machineId, fleet.machines.contains(where: { $0.id == id }) {
+                        Button { self.selection = .machine(id) } label: { summary }.tint(.primary)
+                    } else {
+                        summary
+                    }
+                }.navigationTitle("Alerts")
+            case nil:
+                if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
+                    MachineScreen(hub: hub, machine: first, offline: problem != nil)
+                } else {
+                    ContentUnavailableView("Select a machine", systemImage: "desktopcomputer")
+                }
+            }
+        }
+    }
+
+    private func machineRows(_ machines: [Fleet.Machine]) -> some View {
+        ForEach(machines) { machine in
+            Button { selection = .machine(machine.id) } label: {
+                FleetRow(machine: machine, zoom: zoom).foregroundStyle(Color.ink)
+            }
+            .tag(Destination.machine(machine.id))
+            .listRowBackground(width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id)) ? Color.linkBlue.opacity(0.17) : nil)
+            .contextMenu {
+                ShareLink(item: machine.hostname) { Label("Share hostname", systemImage: "square.and.arrow.up") }
+                Button("Copy hostname", systemImage: "doc.on.doc") { UIPasteboard.general.string = machine.hostname }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func summary(_ fleet: Fleet) -> some View {
+        if search.isEmpty {
+            FleetOverview(fleet: fleet, unavailable: problem != nil, landing: landing, pull: pull, refreshing: refreshing)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            if !fleet.requests.isEmpty {
+                Section {
+                    Button {
+                        if fleet.requests.count == 1, let only = fleet.requests.first { review(only) }
+                        else { selection = .requests }
+                    } label: {
+                        HStack {
+                            Label("\(fleet.requests.count) waiting for you", systemImage: "checklist")
+                                .font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote)
+                        }
+                        .padding(.vertical, 5).foregroundStyle(Color.linkBlue)
+                    }.listRowBackground(Color.pond(0xd9eaff, 0x193553))
+                }
+            }
+            if !fleet.alerts.isEmpty {
+                Section {
+                    Button { selection = .alerts } label: {
+                        HStack {
+                            Label(fleet.alerts.count == 1 ? fleet.alerts[0].title : "\(fleet.alerts.count) alerts",
+                                  systemImage: "exclamationmark.triangle.fill")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote)
+                        }
+                        .foregroundStyle(Color.warning)
+                    }.listRowBackground(Color.pond(0xfdf1dc, 0x33280f))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sections(_ fleet: Fleet) -> some View {
+        let matches = fleet.machines.filter {
+            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.hostname.localizedCaseInsensitiveContains(search)
+        }
+        let groups = fleet.groups ?? []
+        ForEach(groups) { group in
+            let rows = matches.filter { $0.groupId == group.id }
+            if !rows.isEmpty {
+                Section {
+                    if !collapsed.contains(group.id) || !search.isEmpty { machineRows(rows) }
+                } header: {
+                    Button {
+                        withAnimation(reduce ? nil : .snappy(duration: 0.25)) {
+                            if !collapsed.insert(group.id).inserted { collapsed.remove(group.id) }
+                        }
+                    } label: {
+                        HStack {
+                            Text(group.name)
+                            Spacer()
+                            Image(systemName: search.isEmpty && collapsed.contains(group.id) ? "chevron.right" : "chevron.down").font(.caption)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(Color.group(group.color)).font(.headline).textCase(nil)
+                    .disabled(!search.isEmpty)
+                    .accessibilityValue(search.isEmpty && collapsed.contains(group.id) ? "Collapsed" : "Expanded")
+                }
+            }
+        }
+        let other = matches.filter { row in !groups.contains { $0.id == row.groupId } }
+        if !other.isEmpty {
+            Section { machineRows(other) } header: {
+                if !groups.isEmpty { Text("Other").textCase(nil) }
+            }
+        }
+        if matches.isEmpty {
+            if !search.isEmpty { ContentUnavailableView.search(text: search) }
+            else { ContentUnavailableView("No machines", systemImage: "desktopcomputer") }
+        }
+    }
+
+    private func pullRefresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        AccessibilityNotification.Announcement("Refreshing fleet").post()
+        Task {
+            await refresh()
+            refreshing = false
+            AccessibilityNotification.Announcement(problem ?? "Fleet updated").post()
         }
     }
 
@@ -135,6 +274,7 @@ struct FleetScreen<HubMenu: View>: View {
         do {
             let snapshot = try await hub.read("/fleet", as: Fleet.self)
             guard !Task.isCancelled, current == generation else { return }
+            loaded = .now
             fleet = snapshot
             problem = nil
             if selection == .requests && snapshot.requests.isEmpty { selection = nil }
@@ -169,29 +309,42 @@ struct FleetScreen<HubMenu: View>: View {
 }
 
 struct MachineScreen: View {
+    let hub: Hub
     let machine: Fleet.Machine
+    let offline: Bool
 
     var body: some View {
         List {
+            VStack(spacing: 5) {
+                MachinePicture(machine: machine).frame(width: 154, height: 123)
+                Text(machine.name).font(.title.bold())
+                Text([machine.processor, machine.os].compactMap { $0 }.joined(separator: " · "))
+                    .foregroundStyle(.secondary).font(.subheadline)
+                HStack(spacing: 8) {
+                    if offline { Text("Hub unavailable").foregroundStyle(Color.warning) }
+                    else if machine.online {
+                        if let since = instant(machine.bootedAt) {
+                            Text("Online · Up " + uptime(since)).foregroundStyle(Color.group("green"))
+                        } else { Text("Online").foregroundStyle(Color.group("green")) }
+                        if let n = machine.runningAgents, n > 0 {
+                            Text(n == 1 ? "1 agent running" : "\(n) agents running")
+                        }
+                    }
+                }.font(.footnote)
+            }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
+
+            if let problems = machine.repoProblems, problems > 0 {
+                LabeledContent("Repos needing attention", value: problems.formatted())
+            }
             if !machine.online || machine.outdated {
                 Section {
                     if !machine.online { Label("Offline", systemImage: "wifi.slash") }
                     if machine.outdated { Label("Agent update available", systemImage: "arrow.down.circle") }
                 }
             }
-            Section {
-                if let cpu = machine.cpu { meter("Processor", share: cpu) }
-                if let used = machine.usedMemory, let total = machine.memory, total > 0 {
-                    meter("Memory", share: used / total, detail: "\(bytes(used)) of \(bytes(total)) used")
-                }
-                if let gpu = machine.gpu { meter("Graphics", share: gpu) }
-                if let temperature = machine.temperature {
-                    LabeledContent("Processor temperature", value: "\(temperature.formatted(.number.precision(.fractionLength(0)))) °C")
-                }
-            } header: { Text("Performance") } footer: {
-                if let value = machine.sampledAt, let time = try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)), time.timeIntervalSinceNow < -180 {
-                    Text("Updated \(time, style: .relative) ago")
-                }
+            Performance(hub: hub, machine: machine).id(machine.id)
+            if let time = instant(machine.sampledAt), time.timeIntervalSinceNow < -180 {
+                Text("Updated \(time, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
             }
             if !machine.disks.isEmpty {
                 Section("Storage") {
@@ -208,7 +361,17 @@ struct MachineScreen: View {
                 LabeledContent("Agent", value: machine.agent)
             }
         }
+        .navigationBarTitleDisplayMode(.inline)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden).background(Color.shore)
         .navigationTitle(machine.name)
+        .toolbar { ShareLink(item: machine.hostname) }
+    }
+
+    private func uptime(_ booted: Date) -> String {
+        let minutes = max(0, Int(-booted.timeIntervalSinceNow / 60))
+        let (count, unit) = minutes >= 1440 ? (minutes / 1440, "day") : minutes >= 60 ? (minutes / 60, "hour") : (minutes, "minute")
+        return "\(count) " + unit + (count == 1 ? "" : "s")
     }
 
     private func bytes(_ value: Double) -> String {

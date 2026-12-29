@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.browserClosed()
                 while (true) {
-                    model.refresh()
+                    if (!model.busy) model.refresh()
                     delay(45000)
                 }
             }
@@ -166,21 +166,25 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         perform {
             val hub = signIn.complete(url)
             val old = hubs.firstOrNull { it.origin == hub.origin }
-            select(listOf(hub) + hubs.filter { it.origin != hub.origin })
+            val first = try { Fleet(hub.request("/fleet")) } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) { null }
+            select(listOf(hub) + hubs.filter { it.origin != hub.origin }, first)
             if (old != null) runCatching { old.request("/logout", JSONObject()) }
         }
     }
 
-    private suspend fun select(updated: List<Hub>) {
+    private suspend fun select(updated: List<Hub>, first: Fleet? = null) {
         if (updated.firstOrNull() !== hubs.firstOrNull()) WeeklyLimits.save(getApplication(), emptyList())
         withContext(Dispatchers.IO) { storage.save(updated) }
         generation++
-        fleet = null
+        fleet = first
+        problem = null
         expired = false
         conversation = null
         hubs = updated
         adding = false
-        refresh()
+        if (first == null) refresh()
     }
 
     fun switch(hub: Hub) = perform { select(listOf(hub) + (hubs - hub)) }
@@ -227,9 +231,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 if ((error as? HubProblem)?.expired == true) {
                     conversation = null
                     expired = true
+                    fleet = null
                     WeeklyLimits.save(getApplication(), emptyList())
                 }
-                fleet = null
                 problem = message(error)
             }
         }

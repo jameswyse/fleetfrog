@@ -21,6 +21,7 @@ import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import {
   MobileFleetV1,
+  MobileReadingsV1,
   MobileUsageV1,
   MobileSessionsV1,
   MobileConversationV1,
@@ -336,6 +337,12 @@ describe("DemoFleet", () => {
           const snapshot = decodeSnapshot(await fleet.json());
 
           assert.equal(snapshot.machines.length, demoMachines.length);
+          assert.equal(snapshot.groups[0]?.name, "Workstations");
+          const laptop = snapshot.machines.find((machine) => machine.name === "MacBook Pro");
+          assert.equal(laptop?.picture, "macbook");
+          assert(snapshot.machines.some((machine) => machine.repoProblems !== null));
+          assert.equal(laptop?.groupId, snapshot.groups[0]?.id);
+          assert.greaterThan(snapshot.stats.cpuCores.total ?? 0, 0);
           assert.greaterThan(snapshot.alerts.length, 0);
           assert.equal(snapshot.requests[0]?.action, "Confirm a project result");
           assert.equal(
@@ -352,7 +359,12 @@ describe("DemoFleet", () => {
             return Schema.decodeUnknownSync(schema)(await response.json());
           };
 
+          assert(laptop !== undefined);
+          const history = await read(`machines/${laptop.id}/day`, MobileReadingsV1);
+          assert.greaterThan(history.readings.length, 0);
+          assert.equal((await request(`machines/${laptop.id}/year`, { headers })).status, 404);
           const usage = await read("usage", MobileUsageV1);
+          assert.greaterThan(usage.daily.length, 0);
           assert.greaterThan(usage.tokens, 0);
           const recent = await read("sessions", MobileSessionsV1);
           const [first] = recent.sessions;

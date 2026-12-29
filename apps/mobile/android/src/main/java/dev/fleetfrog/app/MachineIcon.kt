@@ -1,40 +1,43 @@
 package dev.fleetfrog.app
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun MachineIcon(machine: Machine) {
-    val ink = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.size(24.dp)) {
-        val unit = size.width / 24
-        val line = Stroke(1.8f * unit)
-        fun box(x: Int, y: Int, width: Int, height: Int) {
-            drawRoundRect(ink, Offset(x * unit, y * unit), Size(width * unit, height * unit),
-                CornerRadius(2 * unit), style = line)
-        }
-        when {
-            machine.os.startsWith("macOS") && machine.name.contains("book", ignoreCase = true) -> {
-                box(4, 4, 16, 13)
-                drawLine(ink, Offset(unit, 20 * unit), Offset(23 * unit, 20 * unit), line.width)
-            }
-            machine.os.startsWith("macOS") -> {
-                box(2, 7, 20, 10)
-                drawCircle(ink, unit, Offset(18 * unit, 12 * unit))
-            }
-            else -> for (top in listOf(3, 14)) {
-                box(2, top, 20, 7)
-                drawCircle(ink, unit, Offset(6 * unit, (top + 3.5f) * unit))
-                drawCircle(ink, unit, Offset(10 * unit, (top + 3.5f) * unit))
-            }
-        }
+fun MachineIcon(machine: Machine, modifier: Modifier = Modifier.size(52.dp, 44.dp)) {
+    val picture = when (machine.picture) {
+        "cabinet" -> R.drawable.device_cabinet
+        "cloud" -> R.drawable.device_cloud
+        "container" -> R.drawable.device_container
+        "desktop" -> R.drawable.device_desktop
+        "gaming" -> R.drawable.device_gaming
+        "gpu" -> R.drawable.device_gpu
+        "handheld" -> R.drawable.device_handheld
+        "imac" -> R.drawable.device_imac
+        "laptop" -> R.drawable.device_laptop
+        "mac-mini" -> R.drawable.device_mac_mini
+        "mac-pro" -> R.drawable.device_mac_pro
+        "mac-studio" -> R.drawable.device_mac_studio
+        "macbook" -> R.drawable.device_macbook
+        "mini-pc" -> R.drawable.device_mini_pc
+        "nas-2" -> R.drawable.device_nas_2
+        "nas-4" -> R.drawable.device_nas_4
+        "phone" -> R.drawable.device_phone
+        "printer" -> R.drawable.device_printer
+        "router" -> R.drawable.device_router
+        "sandbox" -> R.drawable.device_sandbox
+        "sbc" -> R.drawable.device_sbc
+        "server" -> R.drawable.device_server
+        "shelf" -> R.drawable.device_shelf
+        "switch" -> R.drawable.device_switch
+        "tablet" -> R.drawable.device_tablet
+        "tv-box" -> R.drawable.device_tv_box
+        "vm" -> R.drawable.device_vm
+        else -> if (machine.os.startsWith("macOS")) R.drawable.device_mac_mini else R.drawable.device_server
     }
+    Image(painterResource(picture), null, modifier)
 }

@@ -7,7 +7,7 @@ struct FleetFrogApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HubWindow(hubs: $hubs)
+            HubWindow(hubs: $hubs).tint(Color.linkBlue)
         }
     }
 }
@@ -62,6 +62,9 @@ struct HubScreen: View {
     let widgetRefresh: Int
     @State private var unreachable: Hub?
     @State private var adding = false
+    @Namespace private var landing
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var initial: (hub: Hub, fleet: Fleet)?
     @State private var busy = false
     @State private var problem: String?
     @State private var address = ""
@@ -77,7 +80,7 @@ struct HubScreen: View {
                 }
                 TabView(selection: $tab) {
                     Tab("Fleet", systemImage: "desktopcomputer", value: "Fleet") {
-                        FleetScreen(hub: hub, reconnect: reconnect) {
+                        FleetScreen(hub: hub, landing: landing, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil) {
                             Menu("Hubs", systemImage: "person.crop.circle") {
                                 ForEach(hubs) { choice in
                                     Button(choice.origin, systemImage: choice == hub ? "checkmark" : "network") {
@@ -106,6 +109,8 @@ struct HubScreen: View {
                     }
                 }
                 .id(hub)
+                .transition(.opacity.combined(with: .offset(y: reduce ? 0 : 28)))
+                .onAppear { initial = nil }
                 .onChange(of: widgetRefresh, initial: true) { _, value in
                     if value != lastWidgetRequest {
                         lastWidgetRequest = value
@@ -114,37 +119,8 @@ struct HubScreen: View {
                 }
             } else {
                 NavigationStack {
-                    Form {
-                        Section {
-                            TextField("Hub address", text: $address, prompt: Text("https://hub.example"))
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .textContentType(.URL)
-                                .onSubmit { connect() }
-                        } header: {
-                            Text("Hub address")
-                        } footer: {
-                            Text("Use the address you open in your browser.")
-                        }
-                        Button {
-                            connect()
-                        } label: {
-                            HStack {
-                                Text("Sign in")
-                                Spacer()
-                                if busy { ProgressView() }
-                            }
-                        }
-                        #if DEBUG && targetEnvironment(simulator)
-                            Button("Connect to local demo") {
-                                address = "http://127.0.0.1:57420"
-                                connect()
-                            }
-                        #endif
-                    }
+                    ConnectScreen(address: $address, busy: busy, landing: landing, connect: connect)
                     .disabled(busy)
-                    .navigationTitle("Connect to a hub")
                     .toolbar {
                         if adding {
                             Button("Cancel") { adding = false }.disabled(busy)
@@ -190,7 +166,15 @@ struct HubScreen: View {
                 let callback = try await browser.authenticate(using: url, callbackURLScheme: "dev.fleetfrog.app")
                 let hub = try await login.complete(callback)
                 let previous = hubs.first { $0.id == hub.id }
-                save { try store.select(hub) }
+                if adding || hubs.isEmpty {
+                    if let first = try? await hub.read("/fleet", as: Fleet.self) {
+                        initial = (hub, first)
+                    }
+                }
+                withAnimation(reduce ? nil : .spring(duration: 0.62, bounce: 0.08)) {
+                    save { try store.select(hub) }
+                }
+                if hubs.first != hub { initial = nil }
                 if let previous, hubs.first == hub { _ = try? await previous.request("/logout", body: [:]) }
             } catch ASWebAuthenticationSessionError.canceledLogin {
             } catch { problem = error.localizedDescription }

@@ -190,7 +190,7 @@ export const App = Html.component({
                   .children("Signed in as ", h.span.attr("data-personal", "").children(user.email)),
                 h.p("Only continue if you started sign-in on this device."),
                 h.p(
-                  "For 30 days, the app can read your fleet, alerts, requests, usage, conversations, projects and pull requests. You decide requests in the browser.",
+                  "For 30 days, the app can read your fleet, requests, usage, sessions, projects and pull requests. It can't change them.",
                 ),
                 h.input.attrs({ type: "hidden", name: "owner", value: user.id }),
                 h.input.attrs({ type: "hidden", name: "scope", value: "mobile-read" }),

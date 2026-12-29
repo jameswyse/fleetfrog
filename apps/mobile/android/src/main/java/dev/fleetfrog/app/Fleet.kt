@@ -9,8 +9,30 @@ fun <T> JSONObject.items(key: String, parse: (JSONObject) -> T): List<T> {
     return List(array.length()) { parse(array.getJSONObject(it)) }
 }
 
+class FleetGroup(json: JSONObject) {
+    val id = json.getString("id")
+    val name = json.getString("name")
+    val color = json.text("color")
+}
+
+class Capacity(json: JSONObject) {
+    val machines = json.getInt("machines")
+    val total = json.number("total")
+}
+
+class Stats(json: JSONObject) {
+    val machines = json.getInt("machines")
+    val cores = Capacity(json.getJSONObject("cpuCores"))
+    val memory = Capacity(json.getJSONObject("memoryBytes"))
+    val disk = Capacity(json.getJSONObject("diskBytes"))
+}
+
 class Fleet(json: JSONObject) {
+    val groups = if (json.has("groups")) json.items("groups", ::FleetGroup) else emptyList()
+    val stats = json.optJSONObject("stats")?.let(::Stats)
+    val loaded = System.currentTimeMillis()
     val machines = json.items("machines", ::Machine)
+    val online = "${machines.count { it.online }} of ${machines.size} online"
     val alerts = json.items("alerts", ::Alert)
     val requests = json.items("requests", ::Review)
 }
@@ -18,10 +40,15 @@ class Fleet(json: JSONObject) {
 class Machine(json: JSONObject) {
     val id = json.getString("id")
     val name = json.getString("name")
+    val groupId = json.text("groupId")
+    val picture = json.text("picture")
+    val runningAgents = json.number("runningAgents")?.toInt()
+    val repoProblems = json.number("repoProblems")?.toInt()
     val hostname = json.getString("hostname")
     val os = json.getString("os")
     val agent = json.getString("agent")
     val online = json.getBoolean("online")
+    val bootedAt = instant(json.text("bootedAt"))
     val outdated = json.getBoolean("outdated")
     val processor = json.text("processor")
     val cpu = json.number("cpu")

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "apps/mobile/ios/**"
+      - "apps/mobile/art/**"
 
 permissions:
   contents: read

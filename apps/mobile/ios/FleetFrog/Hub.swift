@@ -13,7 +13,8 @@ struct Hub: Codable, Identifiable, Hashable {
         #if DEBUG && targetEnvironment(simulator)
         if trimmed == "http://127.0.0.1:57420" { return trimmed }
         #endif
-        guard var parts = URLComponents(string: trimmed), parts.scheme?.lowercased() == "https",
+        let address = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        guard var parts = URLComponents(string: address), parts.scheme?.lowercased() == "https",
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil, ["", "/"].contains(parts.path)
         else { throw HubError.address }
@@ -45,7 +46,7 @@ struct Hub: Codable, Identifiable, Hashable {
         }
         let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw HubError.connection }
-        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") { throw HubError.version }
+        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") && !path.contains("/machines/") { throw HubError.version }
         if http.statusCode == 404 { throw HubError.missing }
         if http.statusCode == 401 { throw HubError.expired }
         guard (200...299).contains(http.statusCode) else { throw HubError.connection }

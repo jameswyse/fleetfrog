@@ -17,7 +17,9 @@ import { readConversation } from "../history/readConversation.ts";
 import { historyReader } from "../history/visibleHistory.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { readPlanLimits } from "../limits/machineLimits.ts";
+import { readDirectory } from "../projects/projectDirectory.ts";
 import { countOpenProblems, readRankedProblems } from "../projects/projectProblems.ts";
+import { readRecords } from "../projects/projectRecords.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readUsage } from "../usage/readUsage.ts";
 
@@ -50,6 +52,7 @@ export const usage = history((reader) =>
     });
 
     return {
+      daily: report.series.map(({ start, id, tokens }) => ({ day: start, tool: id, tokens })),
       plans: plans.map(({ tool, plan, accountNumber, readAt, windows }) => ({
         tool,
         plan,
@@ -117,6 +120,18 @@ export const conversation = Effect.gen(function* () {
   const page = yield* history((reader) => readConversation(reader, input.value));
 
   return {
+    steps: page.entries.flatMap((entry) =>
+      entry.kind === "call"
+        ? [
+            {
+              ordinal: entry.ordinal,
+              name: entry.name,
+              summary: entry.summary,
+              failed: entry.failure !== null,
+            },
+          ]
+        : [],
+    ),
     messages: page.entries.flatMap((entry) =>
       entry.kind === "user" || entry.kind === "assistant"
         ? [
@@ -137,14 +152,20 @@ export const projects = Effect.gen(function* () {
   const { owner } = yield* CurrentCaller;
   const saved = yield* ProjectStore.use((store) => store.list(owner));
 
+  const directory = yield* readDirectory(owner);
+  const appearances = new Map(directory?.appearances.map((item) => [item.projectId, item]));
+
   const counts = new Map(
     (yield* countOpenProblems()).map((item) => [item.projectId, item.problems]),
   );
 
   return {
+    groups: directory?.groups ?? [],
     projects: saved
       .map(({ projectId, name, links }) => ({
         id: projectId,
+        groupId: appearances.get(projectId)?.groupId ?? null,
+        icon: appearances.get(projectId)?.icon ?? null,
         name,
         problems: counts.get(projectId) ?? 0,
         repositories: links.length,
@@ -162,6 +183,13 @@ export const problems = Effect.gen(function* () {
     return null;
   }
 
+  const { owner } = yield* CurrentCaller;
+  const records = yield* readRecords({ projectId: input.value.projectId });
+
+  const project = (yield* ProjectStore.use((store) => store.list(owner))).find(
+    (item) => item.projectId === input.value.projectId,
+  );
+
   const page = yield* readRankedProblems({
     projectId: input.value.projectId,
     status: "open",
@@ -169,6 +197,24 @@ export const problems = Effect.gen(function* () {
   });
 
   return {
+    records: records.map(({ recordId, kind, title, explanation }) => ({
+      id: recordId,
+      kind,
+      title,
+      explanation: explanation ?? null,
+    })),
+    links: [
+      ...(project?.links ?? []).map(({ linkId, key, title, purpose }) => ({
+        id: linkId,
+        label: title ?? key,
+        detail: purpose,
+      })),
+      ...(project?.references ?? []).map(({ linkId, label, purpose }) => ({
+        id: linkId,
+        label,
+        detail: purpose,
+      })),
+    ],
     problems: page.problems.map(({ problemId, title, description, workaround, reports }) => ({
       id: problemId,
       title,

@@ -1,6 +1,23 @@
 package dev.fleetfrog.app
 
 import android.net.Uri
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -72,25 +89,33 @@ fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
 private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
     var address by rememberSaveable { mutableStateOf("") }
     BackHandler(model.adding) { if (!model.busy) model.addHub(false) }
-    Column(Modifier.safeDrawingPadding().imePadding().fillMaxWidth().wrapContentWidth()
-        .widthIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Spacer(Modifier.height(32.dp))
-        Text("Connect to a hub", style = MaterialTheme.typography.headlineLarge)
+    WaterBackdrop()
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Pond(Modifier.widthIn(max = 520.dp).fillMaxWidth())
+        Image(painterResource(if (isSystemInDarkTheme()) R.drawable.wordmark_night else R.drawable.wordmark_day),
+            "FleetFrog", Modifier.width(208.dp).padding(top = 8.dp, bottom = 38.dp))
+        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(horizontal = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         OutlinedTextField(
             value = address, onValueChange = { address = it },
-            label = { Text("Hub address") }, placeholder = { Text("https://hub.example") },
+            label = { Text("Hub address") }, placeholder = { Text("hub.example.com") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            singleLine = true, modifier = Modifier.fillMaxWidth()
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f))
         )
         model.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button({ model.connect(address, open) }, Modifier.fillMaxWidth(), enabled = !model.busy) {
-            Text("Sign in")
+        Button({ model.connect(address, open) }, Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            enabled = !model.busy && address.isNotBlank(), colors = ButtonDefaults.buttonColors(
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+            Text("Connect", style = MaterialTheme.typography.titleMedium)
         }
         if (BuildConfig.DEBUG) {
             TextButton({ model.connect("http://10.0.2.2:57420", open) }, enabled = !model.busy) {
                 Text("Connect to local demo")
             }
+        }
         }
         if (model.adding) TextButton({ model.addHub(false) }, enabled = !model.busy) { Text("Cancel") }
     }
@@ -101,6 +126,11 @@ private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
 fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    val scroll = rememberLazyListState()
+    val collapsed = rememberSaveable { mutableStateListOf<String>() }
+    val compact by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     val fleet = model.fleet
     LaunchedEffect(fleet) {
         if (fleet != null && when (selection) {
@@ -112,25 +142,46 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
-        val machine = fleet?.machines?.firstOrNull { it.id == selection }
-            ?: if (wide && selection == null) fleet?.machines?.firstOrNull() else null
-        val detail = !wide && selection != null && fleet != null
         BackHandler(selection != null) { selection = null }
-        val heading = when (selection) {
+        SharedTransitionLayout {
+        AnimatedContent(if (wide) null else selection, transitionSpec = {
+            (fadeIn(tween(230, delayMillis = 55)) + slideInVertically(tween(300)) { it / 36 })
+                .togetherWith(fadeOut(tween(140)))
+        }, label = "Fleet navigation") { screen ->
+        val destination = if (wide) selection else screen
+        val machine = fleet?.machines?.firstOrNull { it.id == destination }
+            ?: if (wide && selection == null) fleet?.machines?.firstOrNull() else null
+        val detail = !wide && screen != null && fleet != null
+        val picture: @Composable (String) -> Modifier = { id ->
+            if (wide) Modifier else Modifier.sharedElement(rememberSharedContentState(id), this@AnimatedContent)
+        }
+        val heading = when (destination) {
             "alerts" -> "Alerts"
             "requests" -> "Waiting for you"
             else -> machine?.name ?: "Fleet"
         }
-        Scaffold(topBar = {
+        val backdrop = if (detail) MaterialTheme.colorScheme.surface else water()
+        Scaffold(modifier = Modifier.background(Brush.verticalGradient(
+            0f to backdrop, 0.42f to MaterialTheme.colorScheme.surface)), containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
             TopAppBar(
-                title = { Text(if (detail) heading else "Fleet") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = if (compact) backdrop else Color.Transparent),
+                title = {
+                    if (detail) Text(heading)
+                    else if (searching) TextField(query, { query = it }, singleLine = true, placeholder = { Text("Find a machine") })
+                    else if (compact && fleet != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(face(fleet, model.problem != null)), null, Modifier.width(34.dp))
+                        Text(fleet.online, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium)
+                    } else Text("Fleet", style = MaterialTheme.typography.headlineMedium)
+                },
                 navigationIcon = {
                     if (detail) IconButton({ selection = null }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to Fleet")
                     }
                 },
                 actions = {
-                    IconButton(model::reload, enabled = !model.busy) { Icon(Icons.Default.Refresh, "Refresh") }
+                    if (!detail) IconButton({ searching = !searching; query = "" }) {
+                        if (searching) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
+                    }
                     IconButton({ menu = true }) { Icon(Icons.Default.AccountCircle, "Hubs") }
                     DropdownMenu(menu, { menu = false }) {
                         model.hubs.forEach { hub ->
@@ -139,6 +190,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                                     { Icon(Icons.Default.Check, "Current hub") }
                                 } else null, onClick = { menu = false; model.switch(hub) })
                         }
+                        DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; model.reload() })
                         DropdownMenuItem(text = { Text("Add hub") }, onClick = { menu = false; model.addHub(true) })
                         DropdownMenuItem(text = { Text("Sign out") }, onClick = { menu = false; model.signOut() })
                     }
@@ -146,9 +198,11 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
             )
         }) { padding ->
             Column(Modifier.padding(padding)) {
-                if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (model.busy && fleet == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 model.problem?.let {
                     Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                    if (fleet != null) Text("Last updated " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(fleet.loaded)),
+                        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
                     if (model.expired) {
                         TextButton({ model.connect(model.hubs.first().origin, open) }) { Text("Sign in again") }
                     } else TextButton(model::reload) { Text("Try again") }
@@ -156,16 +210,20 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                 if (fleet == null) return@Column
                 Row(Modifier.fillMaxSize()) {
                     if (!detail) {
-                        FleetList(fleet, if (wide) Modifier.width(330.dp) else Modifier.fillMaxWidth(),
+                        val pullState = rememberPullToRefreshState()
+                        PullToRefreshBox(model.busy, model::reload, state = pullState, indicator = {},
+                            modifier = if (wide) Modifier.width(360.dp) else Modifier.fillMaxWidth()) {
+                        FleetList(fleet, Modifier.fillMaxWidth(), scroll, query, collapsed, model.problem != null, picture, pullState.distanceFraction, model.busy,
                             selected = if (wide) selection ?: machine?.id else null,
                             navigate = { selection = it }, review = { model.review(it, open) })
+                        }
                     }
                     if (wide) VerticalDivider()
-                    if (detail || wide) key(selection) {
+                    if (detail || wide) key(destination) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
                             if (wide) Text(heading, Modifier.padding(vertical = 14.dp),
                                 style = MaterialTheme.typography.headlineMedium)
-                            when (selection) {
+                            when (destination) {
                                 "requests" -> fleet.requests.forEach { review ->
                                     ListItem(headlineContent = { Text(review.title) },
                                         supportingContent = { Text(review.detail) },
@@ -181,9 +239,87 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                                                 Modifier.clickable { selection = alert.machineId })
                                     }
                                 }
-                                else -> if (machine != null) MachineDetails(machine)
+                                else -> if (machine != null) MachineDetails(machine, model.hubs.first(), picture(machine.id))
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+        }
+    }
+}
+
+@Composable
+private fun FleetList(fleet: Fleet, modifier: Modifier, scroll: LazyListState, query: String, collapsed: MutableList<String>,
+                      unavailable: Boolean, picture: @Composable (String) -> Modifier, pull: Float, refreshing: Boolean, selected: String?, navigate: (String) -> Unit,
+                      review: (Review) -> Unit) {
+    fun row(id: String, action: () -> Unit): Modifier =
+        if (selected == null) Modifier.clickable(onClick = action)
+        else Modifier.selectable(selected == id, onClick = action)
+
+    val visible = fleet.machines.filter { it.name.contains(query, true) || it.hostname.contains(query, true) }
+    val groups = fleet.groups.associateBy { it.id }
+    LazyColumn(modifier, state = scroll, contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (query.isEmpty()) {
+            item { FleetOverview(fleet, unavailable, pull.coerceIn(0f, 1f), refreshing) }
+            if (fleet.requests.isNotEmpty()) item {
+                Surface(row("requests") { fleet.requests.singleOrNull()?.let(review) ?: navigate("requests") }
+                    .padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp), color = if (isSystemInDarkTheme()) Color(0xFF193553) else Color(0xFFD9EAFF),
+                    contentColor = MaterialTheme.colorScheme.primary) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, null)
+                        Text(fleet.requests.size.toString() + " waiting for you", Modifier.weight(1f).padding(start = 12.dp),
+                            style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
+                }
+            }
+            if (fleet.alerts.isNotEmpty()) item {
+                Surface(row("alerts") { navigate("alerts") }.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp), color = if (isSystemInDarkTheme()) Color(0xFF33280F) else Color(0xFFFDF1DC),
+                    contentColor = MaterialTheme.colorScheme.tertiary) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Warning, null)
+                        Text(fleet.alerts.singleOrNull()?.title ?: (fleet.alerts.size.toString() + " alerts"),
+                            Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
+                }
+            }
+        }
+        if (visible.isEmpty()) item { SectionTitle(if (query.isEmpty()) "No machines" else "No matching machines") }
+        (fleet.groups.map { it.id } + listOf(null)).forEach { id ->
+            val group = id?.let(groups::get)
+            val rows = visible.filter { if (id == null) it.groupId !in groups else it.groupId == id }
+            if (rows.isEmpty()) return@forEach
+            val closed = id != null && id in collapsed && query.isEmpty()
+            if (group != null) item {
+                TextButton({ if (!collapsed.remove(group.id)) collapsed.add(group.id) },
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).semantics {
+                        heading()
+                        stateDescription = if (closed) "Collapsed" else "Expanded"
+                    }, enabled = query.isEmpty()) {
+                    Text(group.name, Modifier.weight(1f), color = sectionColor(group.color),
+                        style = MaterialTheme.typography.titleMedium)
+                    Icon(if (closed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Default.KeyboardArrowDown,
+                        null, tint = sectionColor(group.color))
+                }
+            } else if (groups.isNotEmpty()) item { SectionTitle("Other") }
+            if (!closed) itemsIndexed(rows, key = { _, machine -> machine.id }) { index, machine ->
+                val top = if (index == 0) 24.dp else 5.dp
+                val bottom = if (index == rows.lastIndex) 24.dp else 5.dp
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 1.dp)
+                    .clip(RoundedCornerShape(top, top, bottom, bottom))
+                    .background(if (selected == machine.id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                    .then(row(machine.id) { navigate(machine.id) }).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    MachineIcon(machine, picture(machine.id).size(52.dp, 44.dp))
+                    Column {
+                        Text(machine.name, style = MaterialTheme.typography.titleMedium)
+                        MachineSummary(machine)
                     }
                 }
             }
@@ -192,45 +328,20 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
 }
 
 @Composable
-private fun FleetList(fleet: Fleet, modifier: Modifier, selected: String?, navigate: (String) -> Unit,
-                      review: (Review) -> Unit) {
-    fun row(id: String, action: () -> Unit): Modifier =
-        if (selected == null) Modifier.clickable(onClick = action)
-        else Modifier.selectable(selected == id, onClick = action)
-
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        if (fleet.requests.isNotEmpty() || fleet.alerts.isNotEmpty()) item {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                val colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                if (fleet.requests.isNotEmpty()) ListItem(
-                    headlineContent = { Text("Waiting for you") },
-                    leadingContent = { Icon(if (selected == "requests") Icons.Default.Check else Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) },
-                    trailingContent = { Text(fleet.requests.size.toString()) },
-                    colors = colors,
-                    modifier = row("requests") { fleet.requests.singleOrNull()?.let(review) ?: navigate("requests") })
-                if (fleet.alerts.isNotEmpty()) ListItem(
-                    headlineContent = { Text("Alerts") },
-                    leadingContent = { Icon(if (selected == "alerts") Icons.Default.Check else Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error) },
-                    trailingContent = { Text(fleet.alerts.size.toString()) },
-                    colors = colors, modifier = row("alerts") { navigate("alerts") })
+private fun MachineSummary(machine: Machine) {
+    val label = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val warning = MaterialTheme.colorScheme.tertiary
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        if (!machine.online) Text("Offline", style = label, color = warning)
+        else {
+            if (machine.outdated) Text("Update available", style = label, color = warning)
+            machine.cpu?.let { Text("CPU " + percent(it), Modifier.widthIn(min = 63.dp), style = label, color = quiet) }
+            if (machine.memory != null && machine.memory > 0 && machine.usedMemory != null)
+                Text("RAM " + percent(machine.usedMemory / machine.memory), Modifier.widthIn(min = 63.dp), style = label, color = quiet)
+            machine.disks.firstOrNull()?.let {
+                Text("Disk " + percent(it.share), style = label, color = if (it.share >= 0.9) warning else quiet)
             }
-        }
-        item { SectionTitle(fleet.machines.count { it.online }.toString() + " of " + fleet.machines.size + " online") }
-        items(fleet.machines, key = { it.id }) { machine ->
-            val full = machine.disks.firstOrNull()?.share ?: 0.0
-            val status = when {
-                !machine.online -> "Offline"
-                machine.outdated -> "Update available"
-                full >= 0.9 -> "Disk " + percent(full)
-                else -> null
-            }
-            ListItem(
-                leadingContent = { if (selected == machine.id) Icon(Icons.Default.Check, null) else MachineIcon(machine) },
-                headlineContent = { Text(machine.name) },
-                trailingContent = { if (status != null) Text(status, color = MaterialTheme.colorScheme.tertiary) },
-                colors = ListItemDefaults.colors(containerColor = if (selected == machine.id)
-                    MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
-                modifier = row(machine.id) { navigate(machine.id) })
         }
     }
 }
@@ -238,7 +349,7 @@ private fun FleetList(fleet: Fleet, modifier: Modifier, selected: String?, navig
 @Composable
 fun SectionTitle(title: String) {
     Text(title, Modifier.padding(start = 14.dp, top = 22.dp, bottom = 8.dp).semantics { heading() },
-        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
 }
 
 private fun bytes(n: Double): String {
@@ -264,21 +375,32 @@ private fun Meter(title: String, value: Double, note: String? = null) {
     }
 }
 
+private fun uptime(boot: Instant): String {
+    val minutes = java.time.Duration.between(boot, Instant.now()).toMinutes().coerceAtLeast(0)
+    val (value, unit) = when {
+        minutes >= 1440 -> minutes / 1440 to "day"
+        minutes >= 60 -> minutes / 60 to "hour"
+        else -> minutes to "minute"
+    }
+    return "$value $unit" + if (value == 1L) "" else "s"
+}
+
 @Composable
-private fun MachineDetails(machine: Machine) {
+private fun MachineDetails(machine: Machine, hub: Hub, picture: Modifier) {
     var more by rememberSaveable(machine.id) { mutableStateOf(false) }
+    MachineIcon(machine, picture.fillMaxWidth().height(128.dp))
+    Text(listOfNotNull(machine.processor, machine.os).joinToString(" · "), Modifier.fillMaxWidth().wrapContentWidth(),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (machine.online) FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+        Text(machine.bootedAt?.let { "Online · Up " + uptime(it) } ?: "Online",
+            style = MaterialTheme.typography.bodySmall, color = sectionColor("green"))
+        machine.runningAgents?.takeIf { it > 0 }?.let { Text(if (it == 1) "1 agent running" else "$it agents running", style = MaterialTheme.typography.bodySmall) }
+    }
+    machine.repoProblems?.takeIf { it > 0 }?.let { Text("Repos needing attention: $it") }
     if (!machine.online) Text("Offline", color = MaterialTheme.colorScheme.error)
     if (machine.outdated) Text("Agent update available")
-    SectionTitle("Performance")
-    Card(Modifier.fillMaxWidth()) {
-        machine.cpu?.let { Meter("Processor", it) }
-        if (machine.usedMemory != null && machine.memory != null && machine.memory > 0) {
-            Meter("Memory", machine.usedMemory / machine.memory,
-                bytes(machine.usedMemory) + " of " + bytes(machine.memory) + " used")
-        }
-        machine.gpu?.let { Meter("Graphics", it) }
-        machine.temperature?.let { Text("Processor temperature " + it.roundToInt() + " °C", Modifier.padding(16.dp)) }
-    }
+    Performance(hub, machine)
     machine.sampledAt?.let { time ->
         val updated = runCatching { Instant.parse(time).toEpochMilli() }.getOrNull()
         if (updated != null && System.currentTimeMillis() - updated >= 180000) Text("Updated " + DateUtils.getRelativeTimeSpanString(updated),
