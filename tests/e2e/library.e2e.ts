@@ -872,6 +872,43 @@ testOwner(
   },
 );
 
+for (const choice of ["Discard and sign out", "Keep and sign out", "no stored draft"]) {
+  testOwner(
+    `[deterministic] sign-out protects the only copy of an edit with ${choice}`,
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      await button(screen, "Edit").click();
+
+      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      const latest = "Plant in autumn, when the ground is cool.";
+      await expect(editor).toBeVisible();
+
+      if (choice !== "no stored draft") {
+        await editor.fill("Plant in spring");
+      }
+
+      await fillStorage(browser);
+      await editor.fill(latest);
+      await button(screen, "Account menu for E2E owner").click();
+      await button(screen, "Sign out").click();
+
+      if (choice !== "no stored draft") {
+        await button(screen, choice).click();
+      }
+
+      await button(screen, "Keep editing").click();
+
+      const session = await browser.evaluate(async () => (await fetch("/auth/session")).text());
+
+      assert.partialDeepStrictEqual(JSON.parse(session), { _tag: "SignedIn" });
+      await expect(editor).toHaveValue(latest);
+      await button(screen, "Save").click();
+      await button(screen, "Edit").click();
+      await expect(editor).toHaveValue(latest);
+    },
+  );
+}
+
 for (const scenario of ["new typing", "an undo before autosave", "a delayed handover"]) {
   testOwner(
     `[deterministic] discard keeps only later edits with ${scenario}`,

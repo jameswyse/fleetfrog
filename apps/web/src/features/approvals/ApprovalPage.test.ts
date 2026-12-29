@@ -299,7 +299,7 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
     .click(button("Sign in with another account"))
     .resolve(
       SignOut.make({ owner, answer: null, known: [] }),
-      SignOutOutcome.FoundDrafts({ drafts }),
+      SignOutOutcome.Ask({ question: { kind: "Stored", drafts, answer: null } }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -310,7 +310,7 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
     .click(button("Discard and sign out"))
     .resolve(
       SignOut.make({ owner, answer: "Discard", known: drafts }),
-      SignOutOutcome.KeptDrafts({ drafts }),
+      SignOutOutcome.Ask({ question: { kind: "Failed", drafts, answer: null } }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -319,6 +319,32 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
   failed
     .click(button("Sign out anyway"))
     .resolve(SignOut.make({ owner, answer: "Keep", known: drafts }), SignOutOutcome.SignedOut());
+});
+
+test("switching accounts needs a separate choice to lose an edit with no stored copy", () => {
+  const owner = admin.id;
+  const drafts = [{ key: "report", value: "New text" }];
+
+  const ask = () =>
+    open(Approval.cases.Missing.make({}))
+      .click(button("Sign in with another account"))
+      .resolve(
+        SignOut.make({ owner, answer: null, known: [] }),
+        SignOutOutcome.Ask({ question: { kind: "Unkept", drafts, answer: null } }),
+      )
+      .resolve(focusQuestion, { found: true });
+
+  const question = ask();
+
+  assert(seen(question, "Your latest Library edit isn’t saved."));
+  assert(question.click(button("Keep editing")).query(button("Sign in with another account")));
+
+  ask()
+    .click(button("Discard edit and sign out"))
+    .resolve(
+      SignOut.make({ owner, answer: "DiscardEdit", known: drafts }),
+      SignOutOutcome.SignedOut(),
+    );
 });
 
 test("nothing can be approved while sign-in is off", () => {

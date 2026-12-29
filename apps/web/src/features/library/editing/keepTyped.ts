@@ -79,10 +79,14 @@ export const keepTyped = Mount.makeStream(
             }
           };
 
-          const flush = () => {
+          const unkept = () => {
             if (typed || needsWrite) {
               store();
             }
+
+            return needsWrite && matchingDraftKeys(draftKey, element.value).length === 0
+              ? element.value
+              : undefined;
           };
 
           const finished = () => {
@@ -92,6 +96,7 @@ export const keepTyped = Mount.makeStream(
           };
 
           draftEditors.set(draftKey, {
+            unkept,
             finished,
             written: (entry) => {
               current = entry ?? current;
@@ -105,12 +110,8 @@ export const keepTyped = Mount.makeStream(
                 )
               ) {
                 finished();
-              } else {
-                if (entries.some(({ key }) => key === current?.key)) {
-                  current = undefined;
-                }
-
-                flush();
+              } else if (entries.some(({ key }) => key === current?.key)) {
+                current = undefined;
               }
             },
           });
@@ -162,10 +163,10 @@ export const keepTyped = Mount.makeStream(
           window.addEventListener(
             "beforeunload",
             (event) => {
-              flush();
-
-              if (needsWrite && matchingDraftKeys(draftKey, element.value).length === 0) {
+              if (unkept() !== undefined) {
                 event.preventDefault();
+                // oxlint-disable-next-line typescript/no-deprecated -- Chrome and Edge before 119 need returnValue to show the warning.
+                event.returnValue = true;
               }
             },
             { signal },

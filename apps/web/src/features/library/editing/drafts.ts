@@ -38,6 +38,7 @@ const saved = "saved";
 export const draftEditors = new Map<
   string,
   {
+    unkept: () => string | undefined;
     written: (entry: typeof DraftEntry.Type | undefined) => void;
     finished: () => void;
     discarded: (entries: ReadonlyArray<typeof DraftEntry.Type>) => void;
@@ -98,6 +99,22 @@ function finish(entries: ReadonlyArray<typeof DraftEntry.Type>, marker: string) 
   } catch {
     return false;
   }
+}
+
+export function unkeptEdits(owner: string) {
+  const edits = [];
+
+  for (const [key, editor] of draftEditors) {
+    if (key.startsWith(startOfAccount(owner))) {
+      const value = editor.unkept();
+
+      if (value !== undefined) {
+        edits.push({ key, value });
+      }
+    }
+  }
+
+  return edits;
 }
 
 export function discardDrafts(owner: string, drafts: ReadonlyArray<typeof DraftEntry.Type>) {

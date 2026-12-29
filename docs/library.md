@@ -56,7 +56,7 @@ If another version arrives while you edit, **Save** combines changes to differen
 
 Your browser keeps unsaved text on this device. If it warns you when you reload or close the tab, stay on the page and save your work. Your latest edit may not have fit in the browser's storage.
 
-If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
+If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. If the browser couldn’t keep your latest edit, choose **Keep editing** and save it before signing out. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
 
 **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 

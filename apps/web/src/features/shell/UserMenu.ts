@@ -147,15 +147,7 @@ export const UserMenu = Html.component({
       FinishedSignOut: ($, { outcome }) =>
         SignOutOutcome.match(outcome, {
           SignedOut: () => $.evolve({ open: false }),
-          FoundDrafts: ({ drafts }) =>
-            $.evolve({
-              signOut: "Idle",
-              question: { drafts, answer: null, failed: false },
-            }).run(focusQuestion),
-          KeptDrafts: ({ drafts }) =>
-            $.evolve({ signOut: "Idle", question: { drafts, answer: null, failed: true } }).run(
-              focusQuestion,
-            ),
+          Ask: ({ question }) => $.evolve({ signOut: "Idle", question }).run(focusQuestion),
           Unconfirmed: () => {
             if (!$.model.open) {
               return $.evolve({ signOut: "Notified" }).send(ToastProvider, notifySignOutFailure);
