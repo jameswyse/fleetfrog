@@ -19,6 +19,7 @@ mod sandboxes;
 mod sessions;
 pub mod settings;
 mod tidy;
+mod transfers;
 mod usage;
 mod usage_actions;
 
@@ -128,6 +129,7 @@ fn view(command: &str) -> Option<View> {
         "repos-show" => repos::show,
         "repos-local" => repos::local,
         "repos-pulls" => repos::pulls,
+        command if command.starts_with("files-") => transfers::show,
         "machines-list" => machines::list,
         "containers-logs" => containers::logs,
         "containers-control" => containers::control,

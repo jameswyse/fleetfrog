@@ -193,7 +193,13 @@ fn rust_variants_have_examples() {
     );
     let commands = &MESSAGES["Connect"].stream;
     covered::<HubCommand>(commands, "_tag");
-    covered::<ActionRequest>(commands, "request._tag");
+    let (transfers, actions): (Vec<_>, Vec<_>) = commands
+        .iter()
+        .cloned()
+        .partition(|message| message["_tag"] == "Transfer");
+    covered::<ActionRequest>(&actions, "request._tag");
+    covered::<crate::transfer::Request>(&transfers, "request._tag");
+    covered::<crate::transfer::Reply>(&MESSAGES["ReportTransfer"].payload, "reply._tag");
     covered::<TrashTarget>(commands, "request.target._tag");
     let kinds: BTreeSet<_> = variants::<MachineKind>("")
         .iter()

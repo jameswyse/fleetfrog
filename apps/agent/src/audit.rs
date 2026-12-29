@@ -41,6 +41,16 @@ pub enum AuditEntry {
         id: String,
         action: crate::containers::control::Action,
     },
+    FileTransfer {
+        id: String,
+        peer: String,
+        direction: Tier,
+        folder: String,
+        names: Vec<String>,
+        files: usize,
+        replacements: usize,
+        bytes: u64,
+    },
     PolicyChanged {
         allowed_tiers: Vec<Tier>,
     },

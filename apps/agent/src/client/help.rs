@@ -10,6 +10,11 @@ const AGENT: &[(&str, &str, &str)] = &[
         "<pairing-string> [--insecure] [--allow <tier>]...",
         "Connect this machine to a hub",
     ),
+    (
+        "files",
+        "[--join | --new] [--send folder] [--receive [folder]]",
+        "Set up encrypted file transfers or show the folders allowed here",
+    ),
     ("run", "", "Run the agent in this terminal"),
     ("install", "", "Start the agent whenever you log in"),
     ("uninstall", "", "Stop and remove the background service"),
@@ -155,6 +160,9 @@ fn placeholder(command: &Command, field: &Field) -> String {
         ("boolean", _) => String::new(),
         ("integer", _) => " <number>".into(),
         ("json", _) => " <json>".into(),
+        (_, "to") if matches!(command.name.as_str(), "files-review" | "files-send") => {
+            " <machine>".into()
+        }
         (_, "from" | "to" | "activeFrom" | "activeTo") => " <date>".into(),
         ("ids", _) => " <list>".into(),
         (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
@@ -176,6 +184,17 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
     match (command.name.as_str(), field.key.as_str()) {
         (_, "project") if field.generate => "Choose the new project's ID",
         (_, "project") => "Name or ID",
+        ("files-list" | "files-send" | "files-review", "machine") => {
+            "Source machine name or ID (defaults to this machine)"
+        }
+        ("files-review" | "files-send", "to") => "Receiving machine name or ID",
+        ("files-list" | "files-send" | "files-review", "folder") => {
+            "Allowed folder to list or send from"
+        }
+        ("files-review" | "files-send", "destination") => {
+            "Receiving folder (defaults to the first allowed folder)"
+        }
+        ("files-list", "receive") => "List receiving folders instead",
         (_, "machine") => "Name or ID",
         ("projects-find", "path") => "Folder to look up, as a full path",
         ("library-show", "path") => "Which file to read",
@@ -338,6 +357,9 @@ fn detail(page: &mut Page, command: &Command) {
         None,
     );
     let hint = match command.name.as_str() {
+        "files-review" | "files-send" => {
+            "Give names relative to the first allowed folder, or choose one with --folder. Use fleetfrog files list to see them."
+        }
         "projects-find" => "Give one clue, or none to look up the current folder.",
         "projects-show" => "Leave out the project to use the one for this folder.",
         "repos-show" => "Leave out the repo to use the one in this folder.",
@@ -455,7 +477,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control\n\nOnly the sessions tier takes a folder with allow or deny.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, send, receive\n\nUse a folder with sessions, send or receive. Set up transfers with fleetfrog agent files.\n");
                     }
                     if name == "pair" {
                         text.push_str(

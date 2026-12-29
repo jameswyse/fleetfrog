@@ -153,6 +153,7 @@ import { problemUpdates } from "./0153_problemUpdates.ts";
 import { actionsUsage } from "./0154_actionsUsage.ts";
 import { containerControl } from "./0155_containerControl.ts";
 import { sharedArchives } from "./0156_sharedArchives.ts";
+import { fileTransfers } from "./0157_fileTransfers.ts";
 import { containerLogs } from "./0159_containerLogs.ts";
 
 export const migrations = {
@@ -311,5 +312,6 @@ export const migrations = {
   "0154_actionsUsage": actionsUsage,
   "0155_containerControl": containerControl,
   "0156_sharedArchives": sharedArchives,
+  "0157_fileTransfers": fileTransfers,
   "0159_containerLogs": containerLogs,
 };

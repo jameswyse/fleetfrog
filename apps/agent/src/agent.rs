@@ -459,6 +459,21 @@ impl Session {
                     }
                 }));
             }
+            HubCommand::Transfer {
+                request_id,
+                request,
+            } => {
+                let client = self.client.clone();
+                self.track(tokio::spawn(async move {
+                    let reply = crate::transfer::answer(request).await;
+                    if let Err(error) = client
+                        .call(AgentRequest::ReportTransfer { request_id, reply })
+                        .await
+                    {
+                        log::warning("Could not report a transfer", error);
+                    }
+                }));
+            }
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
                 let home = self.home.clone();

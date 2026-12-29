@@ -24,16 +24,20 @@ pub enum Tier {
     Containers,
     #[serde(rename = "container-control")]
     ContainerControl,
+    Send,
+    Receive,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 6] = [
+    pub const ALL: [Tier; 8] = [
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
         Tier::Sessions,
         Tier::Containers,
         Tier::ContainerControl,
+        Tier::Send,
+        Tier::Receive,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -44,6 +48,8 @@ impl Tier {
             Tier::Sessions => "sessions",
             Tier::Containers => "containers",
             Tier::ContainerControl => "container-control",
+            Tier::Send => "send",
+            Tier::Receive => "receive",
         }
     }
 
@@ -61,6 +67,10 @@ impl Tier {
             (Tier::ContainerControl, false) => "Container control was",
             (Tier::Containers, true) => "Container collection is",
             (Tier::Containers, false) => "Container collection was",
+            (Tier::Send, true) => "Sending files is",
+            (Tier::Send, false) => "Sending files was",
+            (Tier::Receive, true) => "Receiving files is",
+            (Tier::Receive, false) => "Receiving files was",
         }
     }
 
@@ -70,7 +80,7 @@ impl Tier {
     pub fn allowed_by_default(self) -> bool {
         match self {
             Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
-            Tier::Containers | Tier::ContainerControl => false,
+            Tier::Containers | Tier::ContainerControl | Tier::Send | Tier::Receive => false,
         }
     }
 
@@ -1201,6 +1211,10 @@ pub enum HubCommand {
         request_id: String,
         change: crate::containers::control::Change,
     },
+    Transfer {
+        request_id: String,
+        request: crate::transfer::Request,
+    },
     CreateFolder {
         request_id: String,
         path: String,
@@ -1714,6 +1728,10 @@ pub enum AgentRequest {
     ReportAction {
         run_id: String,
         update: ActionUpdate,
+    },
+    ReportTransfer {
+        request_id: String,
+        reply: crate::transfer::Reply,
     },
     ReportFolder {
         request_id: String,

@@ -23,6 +23,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
+import { FileTransfers } from "./fileTransfers.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 import { registerArchive } from "./sharedArchives.ts";
@@ -41,6 +42,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const feed = yield* FleetFeed;
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
+    const transfers = yield* FileTransfers;
     const inspections = yield* InspectionRequests;
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
@@ -235,6 +237,10 @@ export const AgentHandlers = AgentRpcs.toLayer(
       ReportAction: ({ runId, update }) =>
         CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
           rpcStorage,
+        ),
+      ReportTransfer: ({ requestId, reply }) =>
+        CurrentMachine.use(({ id }) =>
+          transfers.answer({ machineId: id, requestId, value: reply }),
         ),
       ReportFolder: ({ requestId, outcome }) =>
         CurrentMachine.use(({ id }) => folders.answer({ machineId: id, requestId, outcome })),

@@ -13,6 +13,7 @@ import { ContainerControl, ContainerOutcome } from "../domain/containerControl.t
 import { LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerPage, ContainerQuery } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
+import { FileRequest, FileResult } from "../domain/fileTransfer.ts";
 import {
   ConversationPage,
   EditedFiles,
@@ -311,6 +312,7 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
   Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
   Rpc.make("ControlDocker", { payload: ContainerControl.fields, success: ContainerOutcome }),
+  Rpc.make("TransferFiles", { payload: { request: FileRequest }, success: FileResult }),
   Rpc.make("ReadContainers", { payload: ContainerQuery.fields, success: ContainerPage }),
   Rpc.make("ReadMachines", {
     payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },

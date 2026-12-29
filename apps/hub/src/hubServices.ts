@@ -5,8 +5,10 @@ import { ActivityFeed } from "./activity/activityFeed.ts";
 import { ActivityStore } from "./activity/activityStore.ts";
 import { AgentSessions } from "./agents/agentSessions.ts";
 import { AgentUpdates } from "./agents/agentUpdates.ts";
+import { FileTransfers } from "./agents/fileTransfers.ts";
 import { FolderRequests } from "./agents/folderRequests.ts";
 import { InspectionRequests } from "./agents/inspectionRequests.ts";
+import { TransferRelay } from "./agents/transferRelay.ts";
 import { Alerts } from "./alerts/alerts.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardSessions } from "./auth/dashboardSessions.ts";
@@ -122,6 +124,7 @@ const Requests = Layer.mergeAll(
   ContainerControls.layer,
   ContainerLogs.layer,
   FolderRequests.layer,
+  FileTransfers.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
 );
@@ -129,6 +132,7 @@ const Requests = Layer.mergeAll(
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
 
 export const StoredServices = Requests.pipe(
+  Layer.provideMerge(TransferRelay.layer),
   Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Files),

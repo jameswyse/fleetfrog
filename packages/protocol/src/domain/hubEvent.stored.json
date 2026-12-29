@@ -1,5 +1,19 @@
 {
   "events": [
+    {
+      "_tag": "FileTransfer",
+      "files": 1,
+      "replacements": 0,
+      "state": "Sent",
+      "machineId": "00000000-0000-4000-8000-000000000001",
+      "destinationId": "00000000-0000-4000-8000-000000000002",
+      "from": "Builder",
+      "to": "Tester",
+      "source": "/out",
+      "destination": "/in",
+      "names": ["build.zip"],
+      "bytes": 32
+    },
     { "_tag": "ClientSettingChanged", "setting": "preferences" },
     { "_tag": "ClientSettingChanged", "setting": "gravatar" },
     { "_tag": "ClientSettingChanged", "setting": "providerIcon" },

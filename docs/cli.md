@@ -95,6 +95,27 @@ fleetfrog containers control start --machine <machine-id> --container <container
 fleetfrog containers control restart --machine <machine-id> --compose-project photos
 ```
 
+## Send files
+
+After you [set up file transfers](fleet.md#send-files-between-machines), send from this machine's first allowed folder to another machine's first receiving folder.
+
+```sh
+fleetfrog files send build.zip --to silk
+```
+
+Paths are relative to the selected folder on the sending machine. Use `--machine` to send from another machine, `--folder` to choose its source folder and `--destination` to choose the receiving folder. Use `files list` to see the allowed paths.
+
+```sh
+fleetfrog files list dax
+fleetfrog files list silk --receive
+fleetfrog files review release notes.pdf --machine dax --to silk
+fleetfrog files confirm <id>
+fleetfrog files status <id>
+fleetfrog files cancel <id>
+```
+
+Use the ID returned by the previous command. Check **Left out** for excluded paths and reasons. If files would be replaced, open the approval link in FleetFrog. A client can't approve replacements.
+
 ## Make changes
 
 ```sh
