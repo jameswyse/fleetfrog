@@ -834,7 +834,7 @@ test(
         }),
       );
 
-      const names = ["Antigravity", "Claude Code", "Codex"];
+      const names = ["Antigravity", "Claude", "Codex"];
 
       const providers = () =>
         play.root
@@ -846,11 +846,11 @@ test(
           .flatMap((row) => names.find((name) => Locator.textOf(row).startsWith(name)) ?? []);
 
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
-      assert.deepEqual(providers(), ["Claude Code", "Antigravity", "Codex"]);
+      assert.deepEqual(providers(), ["Claude", "Antigravity", "Codex"]);
 
       yield* play.click(showTokens);
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily tokens" })).toExist();
-      assert.deepEqual(providers(), ["Antigravity", "Codex", "Claude Code"]);
+      assert.deepEqual(providers(), ["Antigravity", "Codex", "Claude"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

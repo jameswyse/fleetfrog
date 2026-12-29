@@ -35,6 +35,6 @@ test("a prompt is named after who sent it, as closely as FleetFrog knows", () =>
       },
       "codex",
     ),
-    "From Claude Code",
+    "From Claude",
   );
 });

@@ -525,7 +525,7 @@ fn a_session_keeps_its_details_beside_its_id_when_narrow() {
     let shown = at(40, "sessions-list", &sessions("Prune the pears"), json!({}));
     assert!(
         shown.starts_with(
-            "Prune the pears\n  1h ago · Orchard · Claude Code\n  8a72b4e2-5409-8624-ace2-d80629dc22c7\n"
+            "Prune the pears\n  1h ago · Orchard · Claude\n  8a72b4e2-5409-8624-ace2-d80629dc22c7\n"
         ),
         "{shown}"
     );

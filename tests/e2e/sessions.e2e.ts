@@ -419,7 +419,7 @@ testOwner(
     expect(await place()).toBe(closed);
     await button(screen, "Project, back to all filters").click();
     await button(screen, "Provider, 2 active").click();
-    await expect(screen.getByRole("button", { name: /^Claude Code/, pressed: true })).toBeVisible();
+    await expect(screen.getByRole("button", { name: /^Claude/, pressed: true })).toBeVisible();
     await screen.getByRole("button", { name: /^Codex/, pressed: true }).click();
     await browser.keyboard.press("Escape");
     await expect(button(screen, "Remove filter: Orchard, project")).toBeVisible();
@@ -690,7 +690,7 @@ testZcode(
 );
 
 testOwner(
-  "[deterministic] Grok Build shows the recorded title and reconciled usage in the session reader",
+  "[deterministic] Grok shows the recorded title and reconciled usage in the session reader",
   async ({ fleet, browser, screen }) => {
     const project = path.join(fleet.directory, ".cursor/projects/orchard");
     const id = "agent-11111111-1111-4111-8111-111111111111";
@@ -714,7 +714,7 @@ testOwner(
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");
       await button(screen, "E2E machine").click();
-      const grok = collectionSwitch(screen, "Grok Build");
+      const grok = collectionSwitch(screen, "Grok");
       await expect(grok).toBeChecked();
       await grok.uncheck();
       await expect(screen.getByText("Saved")).toBeVisible();

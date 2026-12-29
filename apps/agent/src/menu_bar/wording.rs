@@ -572,7 +572,7 @@ mod tests {
             [
                 "FleetFrog. Connected",
                 "studio. CPU 12%. Disk 72%",
-                "Claude Code. Max. Week, 70% left, 10% to spare, Resets in 2 hours",
+                "Claude. Max. Week, 70% left, 10% to spare, Resets in 2 hours",
             ]
         );
     }
