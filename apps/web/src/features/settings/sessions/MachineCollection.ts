@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ChevronDown, ChevronRight } from "lucide";
 
+import { EnablePermission, managed } from "#/features/settings/agents/EnablePermission.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { Button } from "#/ui/Button.ts";
@@ -44,6 +45,10 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
           .children(
             `Update the FleetFrog agent to collect ${new Intl.ListFormat("en-AU").format(missing)} sessions.`,
           );
+  }
+
+  if (managed(machine)) {
+    return EnablePermission(h, { key: "enable-sessions", props: { machine, tier: "sessions" } });
   }
 
   const reason = capabilities.policyReadable

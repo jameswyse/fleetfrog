@@ -1,0 +1,151 @@
+import { Effect, Schema } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { Hub } from "#/rpc/Hub.ts";
+import { Button } from "#/ui/Button.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import {
+  AgentPermission,
+  consequences,
+  permissionNames,
+} from "@fleetfrog/protocol/domain/agentSettings";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+const Message = UiSchema.TaggedEnum({
+  Requested: { revision: Schema.String },
+  Cancelled: {},
+  Submitted: { revision: Schema.String },
+  Finished: { problem: Schema.NullOr(Schema.String) },
+});
+
+class Enable extends Command.Service<Enable>()("web/EnablePermission", {
+  args: { machineId: MachineId, revision: Schema.String, tier: AgentPermission },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) =>
+        ({ machineId, revision, tier }) =>
+          hub
+            .write(
+              (client) =>
+                client.ManageAgent({
+                  machineId,
+                  revision,
+                  operation: { _tag: "Permission", tier, allow: true },
+                }),
+              { task: "turn on " + permissionNames[tier] },
+            )
+            .pipe(
+              Effect.match({
+                onFailure: (error) => Message.Finished({ problem: error.message }),
+                onSuccess: (result) => Message.Finished({ problem: result.problem }),
+              }),
+            ),
+    ),
+  );
+}
+
+export function managed(machine: Machine) {
+  return (
+    machine.connection._tag === "Online" &&
+    machine.connection.capabilities.settings !== undefined &&
+    machine.connection.capabilities.allowedTiers.includes("management")
+  );
+}
+
+export const EnablePermission = Html.component({
+  name: "EnablePermission",
+  props: Schema.Struct({
+    machine: Machine,
+    tier: AgentPermission,
+    row: Schema.optionalKey(Schema.Boolean),
+  }),
+  model: Schema.Struct({
+    review: Schema.NullOr(Schema.String),
+    problem: Schema.NullOr(Schema.String),
+  }),
+  message: Message,
+})
+  .make({
+    init: () => ({ review: null, problem: null }),
+    update: {
+      Requested: ($, { revision }) => $.evolve({ review: revision, problem: null }),
+      Cancelled: ($) => $.evolve({ review: null, problem: null }),
+      Submitted: ($, { revision }) =>
+        $.run(Enable.make({ machineId: $.props.machine.id, tier: $.props.tier, revision })),
+      Finished: ($, { problem }) => $.evolve({ review: null, problem }),
+    },
+    view: (h, { review, problem }) => {
+      const { machine, tier } = h.props;
+      const caps = machine.connection._tag === "Online" ? machine.connection.capabilities : null;
+      const revision = caps?.settings?.revision;
+
+      if (!revision || caps.allowedTiers.includes(tier) || !managed(machine)) {
+        return h.text("");
+      }
+
+      const direct =
+        tier === "containers" &&
+        !caps.allowedTiers.includes("container-control") &&
+        !caps.allowedTiers.includes("container-cleanup");
+
+      const label =
+        "Turn on " + permissionNames[tier].toLowerCase() + " on " + machineLabel(machine);
+
+      const request = direct ? Message.Submitted({ revision }) : Message.Requested({ revision });
+
+      const start = h.props.row
+        ? h.div
+            .class("flex min-h-11 items-center justify-between gap-2")
+            .children(
+              h.span
+                .class("min-w-0 font-medium")
+                .children(MachineLabel(h, { key: "enable", machine, layout: "cell" })),
+              h.button
+                .class("min-h-11 shrink-0 font-medium text-accent-text hover:underline")
+                .attr("aria-label", label)
+                .disabled(h.isRunning(Enable))
+                .on("click", request)
+                .children("Turn on"),
+            )
+        : Button(h, {
+            tone: "primary",
+            className: "max-w-full whitespace-normal wrap-anywhere",
+            disabled: h.isRunning(Enable),
+            onPress: request,
+          }).children(label);
+
+      return h.div.class("space-y-2", !h.props.row && "py-2").children(
+        problem && h.p.attr("role", "alert").class("text-danger").children(problem),
+        review === null
+          ? start
+          : h.div.class("space-y-2").children(
+              h.strong.children(
+                "Turn on " +
+                  permissionNames[tier].toLowerCase() +
+                  " on " +
+                  machineLabel(machine) +
+                  "?",
+              ),
+              h.p.children(
+                review === revision
+                  ? consequences[tier]
+                  : "The settings changed. Review this change again.",
+              ),
+              h.div.class("flex gap-2").children(
+                Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
+                Button(h, {
+                  tone: "primary",
+                  disabled: h.isRunning(Enable) || revision !== review,
+                  onPress: Message.Submitted({ revision: review }),
+                }).children("Turn on"),
+              ),
+            ),
+      );
+    },
+  })
+  .pipe(Component.provide(Enable.layer));

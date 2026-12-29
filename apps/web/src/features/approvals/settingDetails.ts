@@ -2,6 +2,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { externalLink, guideLink } from "#/ui/guideLink.ts";
 import { TextField } from "#/ui/TextField.ts";
+import { permissionNames, consequences } from "@fleetfrog/protocol/domain/agentSettings";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { purposeLabels } from "../fleet/PurposeSelect.ts";
@@ -274,6 +275,39 @@ export function settingDetails(review: Review) {
   const encryption: Row = ["Encryption", encrypted ? "On" : "Off"];
   const credential = changeTo(connected ? "Saved" : "None", "New");
   const backupWarnings = encrypted ? [] : [exposure];
+
+  if (change._tag === "ChangeAgent") {
+    const op = change.input.operation;
+    const rows: Row[] = [["Machine", review.host?.name ?? "Unavailable"]];
+
+    if (op._tag === "Permission") {
+      rows.push([permissionNames[op.tier], op.allow ? "Turn on" : "Turn off", "changed"]);
+
+      for (const root of review.transferFolders ?? []) {
+        rows.push(["Folder", root]);
+      }
+
+      return details(rows, op.allow ? consequences[op.tier] : "Work already running may finish.");
+    }
+
+    rows.push(["Folder", op.path, "changed"]);
+
+    if (op._tag === "RemoveTransferFolder") {
+      return details(
+        rows,
+        op.receive
+          ? "Stop receiving files here. Existing files stay in place."
+          : "Stop sending files from here. Existing files stay in place.",
+      );
+    }
+
+    return details(
+      rows,
+      op._tag === "Exclude"
+        ? "Stop collecting sessions here. Existing sessions stay on the hub."
+        : "Past and future sessions here can be sent to the hub.",
+    );
+  }
 
   if (change._tag === "SetMachineSessions" || change._tag === "SetSessionCollection") {
     const tool = change._tag === "SetSessionCollection" ? agentNames[change.input.tool] : null;

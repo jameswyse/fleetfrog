@@ -11,6 +11,7 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
+import { AgentOperation, AgentSettingsResult } from "../domain/agentSettings.ts";
 import {
   ActiveAlert,
   AlertDismissal,
@@ -408,6 +409,10 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("SetMachineFeature", {
     payload: { machineId: MachineId, feature: MachineFeature, enabled: Schema.Boolean },
     error: MachineNotFound,
+  }),
+  Rpc.make("ManageAgent", {
+    payload: { machineId: MachineId, revision: Schema.String, operation: AgentOperation },
+    success: AgentSettingsResult,
   }),
   Rpc.make("SetMenuBar", {
     payload: { machineId: MachineId, visible: Schema.Boolean },

@@ -23,6 +23,7 @@ import {
 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { EnablePermission, managed } from "#/features/settings/agents/EnablePermission.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
@@ -158,7 +159,7 @@ function machineCell(h: H, host: Host, key: string) {
   return MachineLabel(h, { key, machine: host.machine, layout: "cell" });
 }
 
-function hostNote(h: H, host: Host, view: "list" | "detail") {
+function hostNote(h: H, host: Host, view: "list" | "detail", admin: boolean) {
   const label = statuses[host.status];
   const name = MachineLabel(h, { key: "note-" + view, machine: host.machine });
 
@@ -167,7 +168,12 @@ function hostNote(h: H, host: Host, view: "list" | "detail") {
       h.h2.class("font-semibold wrap-anywhere").children(name, " · ", label),
     host.status === "Disabled" &&
       (host.policyReadable
-        ? allowDocker(h, "allow-" + view, name)
+        ? admin && managed(host.machine)
+          ? EnablePermission(h, {
+              key: "inventory-" + view,
+              props: { machine: host.machine, tier: "containers" },
+            })
+          : allowDocker(h, "allow-" + view, name)
         : h.p.children("The agent can't read its policy file.")),
     host.status === "Denied" &&
       h.p.children("Check that the agent can read the local Docker socket."),
@@ -217,6 +223,13 @@ function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
         Submitted: ({ request }) =>
           Message.Submitted({ request, subject: c.name + " on " + host.name }),
       },
+    });
+  }
+
+  if (host.supportsControl && managed(host.machine)) {
+    return EnablePermission(h, {
+      key: "control-" + host.id,
+      props: { machine: host.machine, tier: "container-control" },
     });
   }
 
@@ -281,7 +294,7 @@ function detail(
     h.h2
       .class("flex items-start gap-2 text-lg font-semibold wrap-anywhere")
       .children(Icon(h, icons[kind], "mt-1 size-5"), item.name),
-    host.status !== "Ready" && hostNote(h, host, "detail"),
+    host.status !== "Ready" && hostNote(h, host, "detail", admin),
     state(h, host, item),
     c && admin && host.status === "Ready" && controls(h, host, c),
     c &&
@@ -358,7 +371,30 @@ function detail(
   );
 }
 
-function summary(h: H, hosts: Host[], kind: ResourceKind, admin: boolean) {
+function addMachines(h: H, all: Host[], admin: boolean) {
+  const disabled = all.filter((host) => host.status === "Disabled" && host.policyReadable);
+
+  return h.div.class("max-h-[45dvh] overflow-y-auto").children(
+    disabled.flatMap((host) =>
+      admin && managed(host.machine)
+        ? [
+            EnablePermission(h, {
+              key: "enable-" + host.id,
+              props: { machine: host.machine, tier: "containers", row: true },
+            }),
+          ]
+        : [],
+    ),
+    (!disabled.length || disabled.some((host) => !admin || !managed(host.machine))) &&
+      allowDocker(h, "add-machine"),
+    h.a
+      .attr("href", AppRoute.AgentSettings.href({ search: {} }))
+      .class(link)
+      .children("Manage agent permissions"),
+  );
+}
+
+function summary(h: H, hosts: Host[], kind: ResourceKind, admin: boolean, all: Host[]) {
   const ready = hosts.filter((host) => host.status === "Ready");
 
   const issues = ready.flatMap(
@@ -429,7 +465,7 @@ function summary(h: H, hosts: Host[], kind: ResourceKind, admin: boolean) {
               Icon(h, ChevronDown, "hidden group-open:block"),
               "Add a machine",
             ),
-          h.div.class("px-3 pb-3").children(allowDocker(h, "add-machine")),
+          h.div.class("px-3 pb-3").children(addMachines(h, all, admin)),
         ),
     ),
     issues.length > 0 &&
@@ -602,7 +638,7 @@ export const ContainersPage = Html.component({
             h.div
               .class("rounded-lg border border-line bg-surface px-4 py-3")
               .children(
-                allowDocker(h, "first-machine", "each machine you want to include"),
+                addMachines(h, all, h.props.admin),
                 all.some((host) => host.status === "Update") &&
                   h.p.class("text-ink-muted").children("Update older agents first."),
               ),
@@ -629,7 +665,10 @@ export const ContainersPage = Html.component({
 
       const focus = shown[0];
 
-      const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus, "list") : null;
+      const note =
+        machine && focus && focus.status !== "Ready"
+          ? hostNote(h, focus, "list", h.props.admin)
+          : null;
 
       const full = logs === "full";
 
@@ -643,7 +682,7 @@ export const ContainersPage = Html.component({
           ? current && selected
             ? detail(h, selected, kind, current, h.props.admin, logsHref("panel"))
             : h.p.class("p-4").children("No longer listed.")
-          : summary(h, hosts, kind, h.props.admin);
+          : summary(h, hosts, kind, h.props.admin, all);
 
       let remaining = limit;
 

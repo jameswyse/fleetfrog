@@ -34,6 +34,7 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog } from "../activity/auditLog.ts";
+import { manageAgent } from "../agents/manageAgent.ts";
 import { tailnetIdentity } from "../auth/tailnetIdentity.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
@@ -131,6 +132,7 @@ export const approvals = Effect.gen(function* () {
   const settingReview = yield* reviewSettings;
   const prepare = yield* prepareSetting;
   const remove = yield* removeMachine;
+  const manage = yield* manageAgent;
   const { cleanup, services } = yield* ContainerControls;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
@@ -473,6 +475,11 @@ export const approvals = Effect.gen(function* () {
         });
       }
 
+      const deletionProblem =
+        request.action === "DeleteProject"
+          ? "The project is still there."
+          : "This request didn’t delete the account. Some projects may have been deleted.";
+
       const failed = request.deletion === "Failed";
 
       return Approval.cases.Finished.make({
@@ -482,9 +489,10 @@ export const approvals = Effect.gen(function* () {
           ? {
               _tag: "Failed",
               message:
-                request.action === "DeleteProject"
-                  ? "The project is still there."
-                  : "This request didn’t delete the account. Some projects may have been deleted.",
+                request.action === "ChangeSettings" && request.target.startsWith("ChangeAgent/")
+                  ? (request.agent_result ??
+                    "Could not confirm this change. Check the agent settings.")
+                  : deletionProblem,
             }
           : null,
         done: failed ? 0 : 1,
@@ -712,6 +720,14 @@ export const approvals = Effect.gen(function* () {
               if (current.findings?._tag === "ChangeSettings") {
                 const { change } = current.findings;
 
+                if (change._tag === "ChangeAgent") {
+                  return {
+                    _tag: "ApprovedAgent" as const,
+                    input: change.input,
+                    client: request.client,
+                  };
+                }
+
                 if (
                   pairing ||
                   change._tag === "CreateToken" ||
@@ -742,7 +758,16 @@ export const approvals = Effect.gen(function* () {
         )
         .pipe(Effect.scoped);
 
-      if (answer?._tag === "ApprovedCleanup" || answer?._tag === "ApprovedService") {
+      if (answer?._tag === "ApprovedAgent") {
+        const approved = yield* findRequest(owner, id);
+
+        const result =
+          approved?.permitted && approved.role === "admin"
+            ? yield* manage(answer.input, owner, answer.client)
+            : { problem: "The client no longer has permission to change this agent." };
+
+        yield* sql`update approval_requests set agent_result=${result.problem ?? ""} where id=${id} and owner=${owner}`;
+      } else if (answer?._tag === "ApprovedCleanup" || answer?._tag === "ApprovedService") {
         const approved = yield* findRequest(owner, id);
 
         const result = approved?.permitted

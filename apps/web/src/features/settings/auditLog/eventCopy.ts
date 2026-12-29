@@ -374,6 +374,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       return `${action} ${names.join(", ")}${more} (${formatBytes(bytes)}${replaced}) from ${from} ${source} to ${to} ${destination}`;
     },
     RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
+    AgentPermissionChanged: ({ machineName, change: summary }) => summary + " on " + machineName,
     AgentUpdateStarted: ({ machineName, version: target }) =>
       `Started updating ${machineName} to ${target}`,
     SessionCollectionChanged: ({ machineName, tool, enabled }) =>

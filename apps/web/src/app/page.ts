@@ -145,6 +145,10 @@ const ScanningSettings = Component.lazy("ScanningSettings", () =>
   ),
 );
 
+const AgentSettings = Component.lazy("AgentSettings", () =>
+  import("#/features/settings/agents/AgentSettings.ts").then((module) => module.AgentSettings),
+);
+
 const SessionSettings = Component.lazy("SessionSettings", () =>
   import("#/features/settings/sessions/SessionSettings.ts").then(
     (module) => module.SessionSettings,
@@ -230,6 +234,12 @@ export function page<M>(
     AlertSettings: () => AlertSettings(h, { fallback, key, props: { signedIn: user !== null } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
     AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),
+    AgentSettings: (route) =>
+      AgentSettings(h, {
+        fallback,
+        key: `${key}:${route.search.machine ?? ""}`,
+        props: { route, admin: user?.role === "admin" },
+      }),
     SessionSettings: () => owner && SessionSettings(h, { fallback, key, props: { owner } }),
     PriceSettings: () => owner && PriceSettings(h, { fallback, key, props: { owner } }),
     LibrarySettings: () =>

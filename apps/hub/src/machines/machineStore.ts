@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { Tier } from "@fleetfrog/protocol/domain/action";
 import { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { Amount } from "@fleetfrog/protocol/domain/count";
@@ -47,6 +48,7 @@ const CodingAgentsColumn = JsonColumn(Schema.Array(CodingAgentProgram));
 const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
+  allowed_tiers_json: Schema.NullOr(JsonColumn(Schema.Array(Tier))),
   custom_name: Schema.NullOr(Schema.String),
   ssh_name: Schema.NullOr(SshName),
   include_in_fleet_stats: Schema.Boolean,
@@ -91,6 +93,7 @@ export interface MachineRecord {
   readonly diskFigure: DiskFigure;
   readonly trash: ReadonlyArray<RecordedTrashedCheckout>;
   readonly pairedAt: DateTime.Utc;
+  readonly lastPermissions?: readonly Tier[] | null;
   readonly lastSeenAt: DateTime.Utc | null;
   readonly lastDiscoveryAt: DateTime.Utc | null;
   readonly lastStatusAt: DateTime.Utc | null;
@@ -200,6 +203,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly info: MachineInfo;
     }) => Effect.Effect<void, StorageError>;
+    readonly recordPermissions: (
+      id: MachineId,
+      tiers: readonly Tier[] | null,
+    ) => Effect.Effect<void, StorageError>;
     readonly recordSeen: (id: MachineId) => Effect.Effect<void, StorageError>;
     readonly recordScan: (scan: {
       readonly machineId: MachineId;
@@ -312,6 +319,7 @@ export class MachineStore extends Context.Service<
             decoded.map((row) => ({
               id: row.id,
               info: row.info_json,
+              lastPermissions: row.allowed_tiers_json,
               customName: row.custom_name,
               sshName: row.ssh_name,
               includeInFleetStats: row.include_in_fleet_stats,
@@ -416,6 +424,9 @@ export class MachineStore extends Context.Service<
           yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now},
               usage_json = (usage_json::jsonb - 'runningCodingAgents')::text
             where id = ${machineId}`;
+        }),
+        recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (id, tiers) {
+          yield* sql`update machines set allowed_tiers_json=${tiers && JSON.stringify(tiers)} where id=${id}`;
         }),
         recordSeen: Effect.fn("MachineStore.recordSeen")(function* (id) {
           yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;

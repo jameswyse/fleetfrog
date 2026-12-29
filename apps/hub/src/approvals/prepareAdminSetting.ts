@@ -109,6 +109,10 @@ export const prepareAdminSetting = Effect.gen(function* () {
       return { save: sql.afterCommit(activate), pairing: { ...pairing, hubVersion } };
     }
 
+    if (change._tag === "ChangeAgent") {
+      return { save: Effect.void };
+    }
+
     if (change._tag === "SetSessionCollection" || change._tag === "SetMachineSessions") {
       const { machineId } = change.input;
 

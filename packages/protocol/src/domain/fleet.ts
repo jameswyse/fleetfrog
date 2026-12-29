@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { AgentCapabilities, supportedHistoryTools } from "./action.ts";
+import { Tier, AgentCapabilities, supportedHistoryTools } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { AutomationSettings } from "./automation.ts";
 import { Checkout } from "./checkout.ts";
@@ -25,7 +25,10 @@ import { RecordedTrashedCheckout } from "./trash.ts";
 
 export const Connection = Schema.TaggedUnion({
   Online: { since: Schema.DateTimeUtc, capabilities: AgentCapabilities },
-  Offline: { lastSeenAt: Schema.NullOr(Schema.DateTimeUtc) },
+  Offline: {
+    lastPermissions: Schema.optionalKey(Schema.Array(Tier)),
+    lastSeenAt: Schema.NullOr(Schema.DateTimeUtc),
+  },
 });
 export type Connection = typeof Connection.Type;
 

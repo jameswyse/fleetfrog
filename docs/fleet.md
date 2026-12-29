@@ -212,6 +212,10 @@ You decide what the hub can ask each computer's agent to do. Docker inventory, c
 
 Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. This lets the hub see excluded and shared folders, collect sessions, read logs, stop services and delete work or Docker volumes. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
 
+In **Settings › Agents**, a signed-in admin can change permissions, session exclusions and transfer settings on connected machines that allow management. Only the machine can add transfer folders. Turning off a transfer direction keeps the folders for next time. Removing the last folder turns that direction off.
+
+Changes apply to new work. Work in progress can finish. Transfers check access before each file and keep completed files. If the machine is offline or its settings have changed, check the latest settings and try again. Nothing queues. The hub records changes in the audit log. Requests from CLI and MCP clients need a person's approval in both directions.
+
 You can always change permissions on the computer itself.
 
 ```sh

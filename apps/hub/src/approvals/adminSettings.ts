@@ -3,9 +3,12 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
+import { manageAgent } from "../agents/manageAgent.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { prepareProviderIcon } from "../auth/changeProvider.ts";
 import { lockoutReason } from "../auth/lockoutReason.ts";
@@ -63,6 +66,7 @@ const names = {
   EnableGravatar: "Show Gravatar pictures",
   PairMachine: "Pair a machine",
   ReconnectMachine: "Pair a machine again",
+  ChangeAgent: "Change agent permissions",
   SetMachineSessions: "Change session collection",
   SetSessionCollection: "Change session collection",
 } satisfies Record<AdminSetting["_tag"], string>;
@@ -78,6 +82,8 @@ export const adminSettings = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const auth = yield* AuthSettingsStore;
   const users = yield* UserStore;
+  const agents = yield* AgentSessions;
+  const manage = yield* manageAgent;
   const machines = yield* MachineStore;
   const icons = yield* ProviderIconStore;
   const prepareIcon = yield* prepareProviderIcon;
@@ -208,6 +214,7 @@ export const adminSettings = Effect.gen(function* () {
 
       if (
         change._tag === "ReconnectMachine" ||
+        change._tag === "ChangeAgent" ||
         change._tag === "SetMachineSessions" ||
         change._tag === "SetSessionCollection"
       ) {
@@ -243,6 +250,39 @@ export const adminSettings = Effect.gen(function* () {
         };
 
         const version = revisionOf("machines", machineSettings(machine));
+
+        if (change._tag === "ChangeAgent") {
+          const { revision: expected, operation } = change.input;
+          const caps = (yield* agents.online).get(machineId)?.capabilities;
+          const problem = settingProblem(caps, expected, operation);
+          const facts = [host, machine.pairedAt, expected, operation];
+
+          if (
+            !problem &&
+            !lock &&
+            operation._tag === "Permission" &&
+            operation.allow &&
+            (operation.tier === "send" || operation.tier === "receive")
+          ) {
+            const folders = yield* manage(
+              { machineId, revision: expected, operation: { _tag: "Folders" } },
+              owner,
+            );
+
+            const transferFolders = folders.folders?.[operation.tier].map(showUnseen) ?? [];
+
+            return result(
+              machineId,
+              version,
+              { host, transferFolders },
+              folders.problem ??
+                (transferFolders.length ? null : "Add a folder on the machine first."),
+              facts,
+            );
+          }
+
+          return result(machineId, version, { host }, problem, facts);
+        }
 
         const same =
           change._tag === "SetMachineSessions"
