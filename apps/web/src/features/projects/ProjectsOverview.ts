@@ -23,7 +23,7 @@ import {
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, managingGroups } from "../groups/groupDraft.ts";
+import { GroupDialog } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -34,7 +34,6 @@ import {
 } from "../groups/groupDrag.ts";
 import { memberWords } from "../groups/groupMembers.ts";
 import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
-import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
@@ -284,10 +283,6 @@ export const ProjectsOverview = Html.component({
 
       const { groups } = snapshot.directory;
 
-      const manageGroups = Message.OpenedDialog({
-        dialog: managingGroups({ hasGroups: groups.length > 0 }),
-      });
-
       const saved = savedView(h.queries.preferences);
 
       const dialogs =
@@ -325,7 +320,10 @@ export const ProjectsOverview = Html.component({
                   : null,
             }),
             groups.length > 0 &&
-              Button(h, { tone: "quiet", onPress: manageGroups }).children("Manage groups"),
+              Button(h, {
+                tone: "quiet",
+                onPress: Message.OpenedDialog({ dialog: { _tag: "Manage" } }),
+              }).children("Manage groups"),
             dialogs,
           );
       }
@@ -437,7 +435,6 @@ export const ProjectsOverview = Html.component({
           actions: [
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
-            manageGroupsButton(h, { hasGroups: groups.length > 0, onPress: manageGroups }),
             h.button
               .key("create")
               .attr("type", "button")

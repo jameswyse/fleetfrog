@@ -207,10 +207,15 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Sapling");
     await link(screen, "All projects").click();
+    await expect(button(screen, "View options")).toBeVisible();
+    await expect(button(screen, "New group")).toBeHidden();
+    await button(screen, "View options").click();
+    await screen.getByRole("tab", { name: "Groups" }).click();
     await button(screen, "New group").click();
     await screen.getByRole("textbox", { name: "Name", exact: true }).fill("Garden");
     await button(screen, "Apply").click();
-    await expect(button(screen, "Manage groups")).toBeVisible();
+    await expect(screen.getByRole("dialog", { name: "View options" })).toBeHidden();
+    await expect(button(screen, "Manage groups")).toBeHidden();
     await screen.getByRole("link", { name: /^Sapling/ }).click();
     await button(screen, "Edit project").click();
     await screen.getByRole("textbox", { name: "Project name" }).fill("Orchard");

@@ -178,7 +178,8 @@ test(
 
       const { play } = yield* openPage(services, AppRoute.Projects());
 
-      yield* play.click(button("Manage groups"));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
       yield* play.click(button("Edit Garden"));
       yield* play.click(button("Delete group"));
       yield* play.click(button("Undo"));
@@ -251,7 +252,8 @@ test(
       const { play } = yield* openPage(services, AppRoute.Projects());
       const name = HtmlLocator.role("textbox", { name: "Name" });
 
-      yield* play.click(button("Manage groups"));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
       yield* play.click(button("Edit Garden"));
       yield* play.type(name, "Allotment");
       yield* SubscriptionRef.set(state, null);

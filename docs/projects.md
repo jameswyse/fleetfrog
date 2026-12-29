@@ -24,7 +24,7 @@ In the list beside an open project, your browser remembers which groups you coll
 
 Right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups. This works in the list of projects and in the one beside an open project.
 
-Use **View options › Groups** to edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
+Use **View options › Groups** to create a group or edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
 
 ## How sessions join a project
 
