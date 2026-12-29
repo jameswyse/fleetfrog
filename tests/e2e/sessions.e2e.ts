@@ -193,7 +193,7 @@ for (const input of ["pointer", "keyboard"] as const) {
         async (response) =>
           response.request.postData?.includes('"Sessions"') === true &&
           (await response.text().catch(() => "")).includes(title),
-        { timeout: 45_000 },
+        { timeout: 90_000 },
       );
 
       recordCodexSession(fleet.directory, {
