@@ -111,7 +111,7 @@ const focusSelection = Mount.make(
     }),
 );
 
-function allowDocker(h: H, place?: string) {
+function allowDocker(h: H, key: string, place?: string) {
   const command = "fleetfrog agent allow containers";
 
   return h.div.class("space-y-2 py-1").children(
@@ -122,7 +122,7 @@ function allowDocker(h: H, place?: string) {
     h.div.class("flex flex-wrap items-center gap-3").children(
       h.code.class("select-all break-words").children(command),
       CopyButton(h, {
-        key: "allow",
+        key,
         props: {
           text: Redacted.make(command),
           label: "Copy command",
@@ -135,7 +135,7 @@ function allowDocker(h: H, place?: string) {
   );
 }
 
-function hostNote(h: H, host: Host) {
+function hostNote(h: H, host: Host, view: "list" | "detail") {
   const label = statuses[host.status];
 
   return h.div.class("space-y-1 rounded-lg border border-line bg-surface px-4 py-3").children(
@@ -143,7 +143,7 @@ function hostNote(h: H, host: Host) {
       h.h2.class("font-semibold wrap-anywhere").children(host.name, " · ", label),
     host.status === "Disabled" &&
       (host.policyReadable
-        ? allowDocker(h, host.name)
+        ? allowDocker(h, "allow-" + view, host.name)
         : h.p.children("The agent can't read its policy file.")),
     host.status === "Denied" &&
       h.p.children("Check that the agent can read the local Docker socket."),
@@ -157,7 +157,7 @@ function hostNote(h: H, host: Host) {
       host.inventory &&
       h.p
         .class("text-ink-muted")
-        .children("Last seen ", RelativeTime(h, { props: { at: host.at } })),
+        .children("Last seen ", RelativeTime(h, { key: "seen-" + view, props: { at: host.at } })),
   );
 }
 
@@ -190,7 +190,7 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
     h.h2
       .class("flex items-start gap-2 text-lg font-semibold wrap-anywhere")
       .children(Icon(h, icons[kind], "mt-1 size-5"), item.name),
-    host.status !== "Ready" && hostNote(h, host),
+    host.status !== "Ready" && hostNote(h, host, "detail"),
     state(h, host, item),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
@@ -273,7 +273,7 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
               Icon(h, ChevronDown, "hidden group-open:block"),
               "Add a machine",
             ),
-          h.div.class("px-3 pb-3").children(allowDocker(h)),
+          h.div.class("px-3 pb-3").children(allowDocker(h, "add-machine")),
         ),
     ),
     issues.length > 0 &&
@@ -371,7 +371,7 @@ export const ContainersPage = Html.component({
             h.div
               .class("rounded-lg border border-line bg-surface px-4 py-3")
               .children(
-                allowDocker(h, "each machine you want to include"),
+                allowDocker(h, "first-machine", "each machine you want to include"),
                 all.some((host) => host.status === "Update") &&
                   h.p.class("text-ink-muted").children("Update older agents first."),
               ),
@@ -396,7 +396,7 @@ export const ContainersPage = Html.component({
 
       const focus = shown[0];
 
-      const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus) : null;
+      const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus, "list") : null;
 
       let remaining = limit;
 
