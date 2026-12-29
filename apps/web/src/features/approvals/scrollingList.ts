@@ -35,9 +35,7 @@ export function scrollingList<M>(
     .children(
       h.div
         .attrs({ role: "region", "aria-label": label, tabindex: "0" })
-        .class(
-          "fades-above-and-below max-h-58 overflow-auto overscroll-contain rounded-md px-3 py-1.5 outline-none",
-        )
+        .class("fades-above-and-below max-h-58 overflow-auto rounded-md px-3 py-1.5 outline-none")
         .children(...content),
     );
 }

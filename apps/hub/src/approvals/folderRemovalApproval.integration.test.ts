@@ -92,6 +92,56 @@ function lostFrom(findings: ApprovalFindings | null) {
   return findings.lost.map(({ kind, items }) => [kind, items.map(({ name }) => name)]);
 }
 
+for (const { name, legacy, changedSinceAsked } of [
+  { name: "cache growth before review counts as a change", legacy: false, changedSinceAsked: true },
+  {
+    name: "requests saved without a cache fingerprint still compare the copy",
+    legacy: true,
+    changedSinceAsked: false,
+  },
+]) {
+  test(
+    name,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { hub, inspect, list, act, open } = yield* setup;
+
+        const inspectionId = yield* inspect(
+          ofCopy({ linkedWorktrees: 1, cacheDeletionFingerprint: "caches:first" }),
+        );
+
+        const { revision } = yield* list("trash", inspectionId);
+        assert(revision);
+
+        const { requestId } = yield* receiptOf(
+          yield* act("Trash", { inspectionId, removeCaches: true }, revision),
+        );
+
+        if (legacy) {
+          yield* hub.sql`update approval_requests
+          set input_json = (input_json::jsonb - 'cacheDeletionFingerprint')::text
+          where id = ${requestId}`;
+        }
+
+        const shown = yield* open(
+          requestId,
+          ofCopy({
+            linkedWorktrees: 1,
+            cacheDeletionFingerprint: "caches:larger",
+            caches: [{ path: "node_modules", sizeBytes: 8000 }],
+          }),
+        );
+
+        assert.match(shown.findings, {
+          _tag: "Trash",
+          changedSinceAsked,
+          caches: { items: [{ name: "node_modules", sizeBytes: 8000, isNew: false }] },
+        });
+      }),
+    ),
+  );
+}
+
 test(
   "deleting caches while trashing a copy waits for approval of the latest inspection",
   liveEffect(() =>

@@ -248,6 +248,10 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 
 export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
   if (findings._tag === "Trash") {
+    if (phase !== "Waiting") {
+      return null;
+    }
+
     const { linkedWorktrees, emptyTrashDays } = findings;
 
     const copy = linkedWorktrees

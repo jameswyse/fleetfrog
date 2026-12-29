@@ -188,8 +188,23 @@ test(
     Effect.gen(function* () {
       const client = yield* cleanupClient;
       const { list, act, inspect, finish } = client;
-      const inspectionId = yield* inspect(inspected);
+      assert(inspected._tag === "Inspected");
+
+      const inspectionId = yield* inspect({
+        _tag: "Inspected",
+        inspection: { ...inspected.inspection, cacheDeletionFingerprint: "caches:machine-secret" },
+      });
+
       const page = yield* list("trash", inspectionId);
+
+      for (const reply of [
+        page,
+        yield* list("inspection", inspectionId),
+        yield* list("delete-copy", inspectionId),
+      ]) {
+        assert(!JSON.stringify(reply).includes("machine-secret"));
+      }
+
       assert.match(page.current, {
         path: checkoutPath,
         blocked: null,
@@ -201,7 +216,6 @@ test(
         linkedWorktrees: [{ path: "/elsewhere/pruning", branch: "pruning" }],
         deletedForGoodAfterDays: null,
       });
-      assert(!JSON.stringify(page).includes("machine-secret"));
       assert(page.revision);
       const started = yield* act("Trash", { inspectionId }, page.revision);
 
