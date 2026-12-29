@@ -36,6 +36,13 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       "document.documentElement.scrollWidth - document.documentElement.clientWidth",
     );
 
+  const overflowingStats = () =>
+    browser.evaluate<
+      ReadonlyArray<string>
+    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd")]
+      .filter(item => item.scrollWidth > item.clientWidth)
+      .map(item => item.textContent)`);
+
   const controlsOffScreen = () =>
     browser.evaluate<ReadonlyArray<string>>(`(() => {
       const menu = document.activeElement.closest("[role='dialog']");
@@ -101,11 +108,21 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     for (const { address, shows } of pages) {
       await browser.goto(address);
       await expect(screen.getByRole("heading", { name: shows }).first()).toBeVisible();
+
+      if (shows === "Fleet") {
+        await screen.getByRole("button", { name: "Stats", exact: true }).click();
+        await expect(screen.getByRole("region", { name: "Fleet stats" })).toBeVisible();
+      }
+
       expect(await labelsLeftSmall()).toEqual([]);
 
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
+
+        if (shows === "Fleet") {
+          await expect.poll(overflowingStats).toEqual([]);
+        }
 
         if (address.includes("/repos/")) {
           await expect

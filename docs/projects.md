@@ -18,13 +18,15 @@ Open **Projects** and choose **Create project**. To start with several at once, 
 
 Then open the project and add its repos, services and folders. You can also organise projects into groups.
 
+On a phone, choose **View options › More details** to see machines, repo totals and costs in the project list. Your browser remembers this choice for Projects. Inside a project, tap the current section name to switch sections. Tap **Project list** to search for another project.
+
 The first services in Resources appear on the project overview. Drag a service by its handle to move it. With the keyboard, focus the handle, press Enter, use the arrow keys and press Enter again to drop it. Escape cancels the move.
 
 In the list beside an open project, your browser remembers which groups you collapse. Opening a project reveals its group.
 
 Right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups. This works in the list of projects and in the one beside an open project.
 
-Use **View options › Groups** to edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
+Use **View options › Groups** to create a group or edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
 
 ## How sessions join a project
 

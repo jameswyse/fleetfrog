@@ -43,7 +43,9 @@ export function projectDeletion(
       cancelButton(h, { blocked, cancelled: Message.Cancelled() }),
       !changed &&
         h.button
-          .class("min-h-9 rounded-md bg-danger px-3 font-medium text-surface disabled:opacity-60")
+          .class(
+            "min-h-9 max-md:min-h-11 rounded-md bg-danger px-3 font-medium text-surface disabled:opacity-60",
+          )
           .disabled(blocked)
           .on("click", () =>
             Message.Submitted({
