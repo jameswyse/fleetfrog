@@ -72,7 +72,7 @@ Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns ye
 
 To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
 
-**Limit reset notifications** tell you when one of your plan limits resets, on time or early. They leave out limits shorter than a day. Each Mac has its own switches.
+**Limit reset notifications** tell you when one of your plan limits resets, on time or early. If you have several accounts with a provider, the notification uses the same account number as the menu. Notifications leave out limits shorter than a day. Each Mac has its own switches.
 
 To hide the frog, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
 

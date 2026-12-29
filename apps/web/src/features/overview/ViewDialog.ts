@@ -50,28 +50,33 @@ const inspectPage = Mount.make(
             }
 
             const grid = page.querySelector("[data-preview-grid]");
-
             const sideways = event.key === "ArrowLeft" || event.key === "ArrowRight";
+            const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
-            if (!grid || (!sideways && grid.scrollHeight <= grid.clientHeight)) {
+            const scroller =
+              grid ?? (phone && !sideways && !modified ? page.scrollingElement : null);
+
+            if (!scroller || (!sideways && scroller.scrollHeight <= scroller.clientHeight)) {
               return;
             }
+
+            const pageStep = grid ? grid.clientHeight : Math.floor(scroller.clientHeight * 0.875);
 
             const move = new Map<string, ScrollToOptions>([
               ["ArrowLeft", { left: -160 }],
               ["ArrowRight", { left: 160 }],
               ["ArrowUp", { top: -48 }],
               ["ArrowDown", { top: 48 }],
-              ["PageUp", { top: -grid.clientHeight }],
-              ["PageDown", { top: grid.clientHeight }],
-              ["Home", { top: -grid.scrollHeight }],
-              ["End", { top: grid.scrollHeight }],
+              ["PageUp", { top: -pageStep }],
+              ["PageDown", { top: pageStep }],
+              ["Home", { top: -scroller.scrollHeight }],
+              ["End", { top: scroller.scrollHeight }],
             ]).get(event.key);
 
             if (move) {
-              grid.scrollIntoView({ block: "nearest" });
+              grid?.scrollIntoView({ block: "nearest" });
               event.preventDefault();
-              grid.scrollBy(move);
+              scroller.scrollBy({ ...move, behavior: "instant" });
             }
           },
           { signal },
