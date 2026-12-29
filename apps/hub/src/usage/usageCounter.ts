@@ -202,7 +202,9 @@ export const countedElsewhere = Effect.fnUntraced(function* (
 const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSession) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
-  yield* sql`select 1 from history_sessions where owner=${owner} and session=${session} for update`;
+
+  const [recording] =
+    yield* sql`select source_tool from history_sessions where owner=${owner} and session=${session} for update`;
 
   const rows = yield* sql`select e.details from history_events e
     join history_sessions s using(owner,session)
@@ -318,13 +320,20 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   );
 
   for (const [branch, responses] of byBranch) {
-    const buckets = totalsBy(responses, bucketStart);
+    const byCache = Map.groupBy(
+      responses,
+      (response) => recording?.source_tool === "deepseek" || response.cacheRead !== null,
+    );
 
-    yield* sql`insert into history_usage
-        (owner,session,branch,start,model,speed,prompt_over,
-          input,cache_read,cache_write,cache_write_hour,output,reasoning)
-      select ${owner},${session}::uuid,${branch}::text,b.*
-      from (${usageRows(sql, buckets, sql`timestamptz`)}) b`;
+    for (const [cacheReported, entries] of byCache) {
+      const buckets = totalsBy(entries, bucketStart);
+
+      yield* sql`insert into history_usage
+          (owner,session,branch,cache_reported,start,model,speed,prompt_over,
+            input,cache_read,cache_write,cache_write_hour,output,reasoning)
+        select ${owner},${session}::uuid,${branch}::text,${cacheReported},b.*
+        from (${usageRows(sql, buckets, sql`timestamptz`)}) b`;
+    }
   }
 
   yield* sql`update history_sessions set counted_chain=chain,usage_unresolved=${unusable.length > 0}

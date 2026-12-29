@@ -219,17 +219,30 @@ greenhouse  barn        main          3 to push
 
 #[test]
 fn usage_puts_the_costliest_first() {
+    let mut answer = usage();
+    answer["total"]["cacheHitRate"] = json!(0.75);
+    answer["groups"][1]["cacheHitRate"] = json!(0.75);
     assert_eq!(
-        at(80, "usage-show", &usage(), json!({"by": "project"})),
+        at(80, "usage-show", &answer, json!({"by": "project"})),
         "\
 $13.50 from 12 May to 10 Jun 2026
-801K tokens · 2 sessions
+801K tokens · 2 sessions · 75% cache hit rate
 
-PROJECT       COST                    TOKENS  SESSIONS
-Orchard     $12.00  ████████████████    801K         2
-Greenhouse   $1.50  ██░░░░░░░░░░░░░░    801K         2
+PROJECT       COST  TOKENS  CACHE HIT RATE  SESSIONS
+Orchard     $12.00    801K             75%         2  ████████████████
+Greenhouse   $1.50    801K               -         2  ██░░░░░░░░░░░░░░
 "
     );
+}
+
+#[test]
+fn usage_keeps_partial_prices_visible_at_eighty_columns() {
+    let mut answer = usage();
+    answer["groups"][0]["unpriced"] = json!(1);
+    answer["groups"][0]["cacheHitRate"] = json!(0.5);
+    let shown = at(80, "usage-show", &answer, json!({"by": "project"}));
+    assert!(shown.contains("some without a price"), "{shown}");
+    assert!(shown.contains("50%"), "{shown}");
 }
 
 #[test]
@@ -241,6 +254,7 @@ fn usage_names_token_types_and_shows_the_fast_premium() {
     groups[0]["id"] = json!("cacheRead");
     groups[1]["id"] = json!("cacheWrite");
     let types = at(80, "usage-show", &answer, json!({"by": "type"}));
+    assert!(!types.contains("CACHE HIT RATE"), "{types}");
     assert!(
         types.contains("TYPE") && types.contains("Cache read") && types.contains("Cache write"),
         "{types}"

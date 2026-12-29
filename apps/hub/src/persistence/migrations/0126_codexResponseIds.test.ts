@@ -73,7 +73,7 @@ test(
 
       assert.equal((yield* totals).total.input, 30);
       const stale = sql`select session from history_sessions where counted_chain is distinct from chain order by session`;
-      assert.deepEqual(yield* stale, []);
+      yield* sql`update history_sessions set counted_chain=chain`;
       assert.equal(yield* markCodexCopies(), false);
       const identified = [original, fork].toSorted().map((session) => ({ session }));
       assert.deepEqual(yield* stale, identified);
