@@ -2,6 +2,7 @@ mod app;
 mod application;
 mod drawing;
 mod hub_readings;
+mod launch;
 mod local_time;
 mod messages;
 mod notifications;

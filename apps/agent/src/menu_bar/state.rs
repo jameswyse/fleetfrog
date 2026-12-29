@@ -81,6 +81,7 @@ impl State {
                 .any(|alert| !self.settings.seen_alerts.contains(alert)),
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
+            agent_process: std::process::id(),
         }
     }
 
@@ -188,6 +189,10 @@ impl MenuBar {
 
     pub fn visible(&self) -> Option<bool> {
         Some(self.0.state.borrow().settings.visible)
+    }
+
+    pub fn runs(&self) -> bool {
+        self.0.state.borrow().settings.runs()
     }
 
     pub fn set_visible(&self, visible: bool) {

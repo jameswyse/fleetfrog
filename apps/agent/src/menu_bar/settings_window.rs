@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly};
@@ -30,6 +32,7 @@ pub struct SettingsWindow {
     hub: Retained<NSTextField>,
     agent_memory: Retained<NSTextField>,
     menu_bar_memory: Retained<NSTextField>,
+    agent_process: Cell<Option<u32>>,
 }
 
 pub struct Actions {
@@ -249,6 +252,7 @@ impl SettingsWindow {
             hub,
             agent_memory,
             menu_bar_memory,
+            agent_process: Cell::new(None),
         }
     }
 
@@ -301,17 +305,20 @@ impl SettingsWindow {
             .setSelectedSegment(isize::from(snapshot.icon == IconStyle::Mono));
         self.hub
             .setStringValue(&NSString::from_str(&snapshot.hub_name));
+        self.agent_process.set(Some(snapshot.agent_process));
         self.measure();
     }
 
     pub fn measure(&self) {
         for (field, process) in [
-            (&self.agent_memory, std::os::unix::process::parent_id()),
-            (&self.menu_bar_memory, std::process::id()),
+            (&self.agent_memory, self.agent_process.get()),
+            (&self.menu_bar_memory, Some(std::process::id())),
         ] {
-            let text = footprint(process).map_or("Unknown".into(), |bytes| {
-                format!("{:.0} MB", bytes as f64 / 1_048_576.0)
-            });
+            let text = process
+                .and_then(footprint)
+                .map_or("Unknown".into(), |bytes| {
+                    format!("{:.0} MB", bytes as f64 / 1_048_576.0)
+                });
 
             field.setStringValue(&NSString::from_str(&text));
         }

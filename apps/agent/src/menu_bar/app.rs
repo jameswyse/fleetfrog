@@ -582,9 +582,8 @@ fn leave_after(delay: Duration) {
 }
 
 pub fn run() -> ExitCode {
-    start(|| {
-        std::thread::spawn(follow_agent);
-    })
+    std::thread::spawn(follow_agent);
+    start(|| send(Event::Started))
 }
 
 pub fn open_notification() -> ExitCode {
@@ -592,7 +591,7 @@ pub fn open_notification() -> ExitCode {
     start(|| leave_after(LONGEST_WAIT_FOR_CLICK))
 }
 
-fn start(follow: impl FnOnce()) -> ExitCode {
+fn start(ready: impl FnOnce()) -> ExitCode {
     let Some(mtm) = MainThreadMarker::new() else {
         return ExitCode::FAILURE;
     };
@@ -608,7 +607,7 @@ fn start(follow: impl FnOnce()) -> ExitCode {
         });
     }
 
-    follow();
+    ready();
     app.run();
     ExitCode::SUCCESS
 }

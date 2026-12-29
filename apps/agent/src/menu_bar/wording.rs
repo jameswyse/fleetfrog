@@ -383,6 +383,7 @@ mod tests {
             unseen_alert: false,
             dashboard: None,
             hub_name: "hub.example.test".into(),
+            agent_process: 1,
         }
     }
 

@@ -17,6 +17,7 @@ pub struct Snapshot {
     pub unseen_alert: bool,
     pub dashboard: Option<String>,
     pub hub_name: String,
+    pub agent_process: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub struct Machine {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    Started,
     Opened,
     Closed,
     ChoseVisible(bool),
