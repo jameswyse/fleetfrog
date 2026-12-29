@@ -12,7 +12,7 @@ export class FocusEndedAlert extends Command.Service<FocusEndedAlert>()("web/Foc
   static readonly layer = this.toLayer(({ id }) =>
     Effect.map(nextFrame, () => {
       if (document.activeElement === document.body) {
-        document.getElementById(alertRowId(id))?.focus({ preventScroll: true });
+        document.getElementById(alertRowId(id))?.focus();
       }
     }),
   );

@@ -303,7 +303,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, owner, grant, change, read, revision } = yield* setup;
-      const { machineId } = hub;
+      const machineId = hub.machineId;
       const stale = yield* revision("machines", machineId);
       const group = { id: randomUUID(), name: "Work", icon: null, color: null };
       const groups = yield* revision("machine-groups");
@@ -617,7 +617,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, read, change, revision } = yield* setup;
-      const { machineId } = hub;
+      const machineId = hub.machineId;
       const original = yield* revision("machines", machineId);
 
       const upload = (data: string) =>
@@ -698,7 +698,10 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, owner, allow, read, change, revision } = yield* setup;
-      yield* hub.alerts.settle([testAnswer("fly")]);
+      const machineId = hub.machineId;
+      const condition = "disk-nearly-full";
+      const subject = `${machineId}//archive`;
+      yield* hub.alerts.settle([testAnswer(subject, { condition, machineId })]);
       const [alert] = yield* hub.alerts.current({ role: "admin", signedIn: true });
       assert(alert);
       const { id, title } = alert;
@@ -737,7 +740,6 @@ test(
       yield* change("DismissAlert", yield* revision("alerts"), { id, dismissed: false });
       assert.match((yield* read("alerts")).current, { alerts: [{ id, dismissed: false }] });
 
-      const { condition, subject } = alert;
       const current = yield* revision("alerts");
       yield* change("SwitchAlert", current, { condition, subject, on: false });
       assert.match((yield* read("alerts")).current, {
@@ -745,7 +747,7 @@ test(
         turnedOff: [{ condition, subject, title }],
       });
       assert.match((yield* hub.readActivity(owner)).entries[0], {
-        event: { _tag: "AlertSwitched", title, on: false },
+        event: { _tag: "AlertSwitched", title, place: "/archive", on: false },
         detail: { viaClient: "Workshop" },
       });
 
@@ -761,6 +763,12 @@ test(
       );
 
       assert.equal(unseen._tag, "InvalidAction");
+
+      const elsewhere = yield* Effect.flip(
+        change("SwitchAlert", yield* revision("alerts"), { condition, on: true }),
+      );
+
+      assert.equal(elsewhere._tag, "InvalidAction");
       yield* change("SwitchAlert", yield* revision("alerts"), { condition, subject, on: true });
       assert.match((yield* read("alerts")).current, { turnedOff: [] });
 

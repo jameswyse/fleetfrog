@@ -1,4 +1,5 @@
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { placeOnMachine } from "@fleetfrog/protocol/domain/alert";
 import { diskLabel, nearlyFullDisk } from "@fleetfrog/protocol/domain/disk";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
@@ -28,19 +29,22 @@ const integrationNames = new Map<string, string>(
   }),
 );
 
+export const placeLabel = (condition: string, place: string) =>
+  condition === "disk-nearly-full" ? diskLabel({ name: place }) : place;
+
 export function describeSubject(
   { condition, subject = "", machineId }: AlertTurnedOff,
   machineNames: ReadonlyMap<string, string>,
 ) {
   if (machineId !== null) {
     const machine = machineNames.get(machineId) ?? "a machine";
-    const within = subject.slice(machineId.length + 1);
+    const place = placeOnMachine(subject, machineId);
 
-    if (within === "") {
+    if (place === null) {
       return machine;
     }
 
-    return `${condition === "disk-nearly-full" ? diskLabel({ name: within }) : within} on ${machine}`;
+    return `${placeLabel(condition, place)} on ${machine}`;
   }
 
   if (condition === "backup-failed") {

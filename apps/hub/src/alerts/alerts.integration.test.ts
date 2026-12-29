@@ -263,7 +263,7 @@ test(
           { title: null, on: false },
           { title: null, on: true },
           { title, on: true },
-        ].map((event) => ({ _tag: "AlertSwitched", condition, ...event })),
+        ].map((event) => ({ _tag: "AlertSwitched", condition, place: null, ...event })),
       );
     }).pipe(Effect.provide(TestDatabase)),
   ),

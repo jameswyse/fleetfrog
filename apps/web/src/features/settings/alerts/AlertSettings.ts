@@ -54,7 +54,7 @@ export class FocusSwitch extends Command.Service<FocusSwitch>()("web/FocusAlertS
   args: { id: Schema.String },
 }) {
   static readonly layer = this.toLayer(({ id }) =>
-    Effect.map(nextFrame, () => document.getElementById(id)?.focus({ preventScroll: true })),
+    Effect.map(nextFrame, () => document.getElementById(id)?.focus()),
   );
 }
 

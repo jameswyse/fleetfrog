@@ -11,6 +11,7 @@ import {
 } from "@fleetfrog/protocol/domain/hubEvent";
 
 import { purposeLabels } from "../../fleet/PurposeSelect.ts";
+import { placeLabel } from "../alerts/alertDescriptions.ts";
 import { priceText } from "../prices/priceText.ts";
 
 import type { ActionBatch, ActivityEntry } from "@fleetfrog/protocol/domain/activity";
@@ -318,8 +319,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
     AlertDismissalChanged: ({ title, dismissed }) =>
       `${dismissed ? "Dismissed" : "Restored"} the alert "${title}"`,
-    AlertSwitched: ({ condition, title, on }) =>
-      `Turned ${on ? "on" : "off"} ${title === null ? `"${conditionLabel(condition)}" alerts` : `the alert "${title}"`}`,
+    AlertSwitched: ({ condition, title, place, on }) =>
+      `Turned ${on ? "on" : "off"} ${title === null ? `"${conditionLabel(condition)}" alerts` : `the alert "${title}"`}${place === null ? "" : ` for ${placeLabel(condition, place)}`}`,
     BackupsTurnedOff: () => "Turned off backups to a bucket",
     BackupEncryptionChanged: ({ encrypted }) =>
       encrypted ? "Turned on backup encryption" : "Turned off backup encryption",

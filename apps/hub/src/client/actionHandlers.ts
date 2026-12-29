@@ -759,8 +759,23 @@ export const ActionHandlers = ActionRpcs.toLayer(
           );
 
         case "SwitchAlert": {
-          const { known } = yield* alerts.turn(alertReader, action.input, record, (state) =>
-            check(alertSettings(state)),
+          const { condition, subject, on } = action.input;
+
+          const { known } = yield* alerts.turn(
+            alertReader,
+            action.input,
+            record,
+            Effect.fnUntraced(function* (state) {
+              yield* check(alertSettings(state));
+
+              const listed = state.turnedOff.some(
+                (each) => each.condition === condition && each.subject === subject,
+              );
+
+              return on && !listed
+                ? yield* invalid("Choose an entry from turnedOff in the alerts area.")
+                : undefined;
+            }),
           );
 
           return known

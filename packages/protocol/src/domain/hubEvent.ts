@@ -90,6 +90,7 @@ export const HubEvent = Schema.TaggedUnion({
   AlertSwitched: {
     condition: Schema.String,
     title: Schema.NullOr(Schema.String),
+    place: Schema.NullOr(Schema.String),
     on: Schema.Boolean,
   },
   CleanupChanged: {

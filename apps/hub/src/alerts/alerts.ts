@@ -26,6 +26,7 @@ import {
   type AlertSwitch,
   type PastAlertsQuery,
   isTurnedOff,
+  placeOnMachine,
   switchableSubject,
   visibleConditions,
 } from "@fleetfrog/protocol/domain/alert";
@@ -83,7 +84,12 @@ const decodeAbout = Schema.decodeUnknownEffect(
 );
 
 const decodeSwitched = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ title: Schema.NullOr(Schema.String) })),
+  Schema.Array(
+    Schema.Struct({
+      title: Schema.NullOr(Schema.String),
+      machineId: Schema.NullOr(Schema.String),
+    }),
+  ),
 );
 
 const decodePosition = Schema.decodeUnknownEffect(
@@ -318,6 +324,18 @@ export class Alerts extends Context.Service<
         ) {
           const key = sql`condition=${condition} and subject=${subject ?? ""}`;
 
+          const switchedEvent = (about: {
+            readonly title: string | null;
+            readonly machineId: string | null;
+          }) =>
+            ({
+              _tag: "AlertSwitched",
+              condition,
+              title: about.title,
+              place: placeOnMachine(subject, about.machineId),
+              on,
+            }) as const;
+
           const known = yield* Effect.gen(function* () {
             yield* check(yield* readState(reader));
 
@@ -327,12 +345,12 @@ export class Alerts extends Context.Service<
 
             if (on) {
               const [switched] =
-                yield* sql`delete from alerts_turned_off where ${key} returning title`.pipe(
+                yield* sql`delete from alerts_turned_off where ${key} returning title,machine_id as "machineId"`.pipe(
                   Effect.flatMap(decodeSwitched),
                 );
 
               if (switched !== undefined) {
-                yield* record({ _tag: "AlertSwitched", condition, title: switched.title, on });
+                yield* record(switchedEvent(switched));
               }
 
               return true;
@@ -364,7 +382,7 @@ export class Alerts extends Context.Service<
             )},started_at),ended_because='turnedOff' where ended_at is null and ${
               subject === undefined ? sql`condition=${condition}` : key
             }`;
-            yield* record({ _tag: "AlertSwitched", condition, title: about.title, on });
+            yield* record(switchedEvent(about));
 
             return true;
           }).pipe(sql.withTransaction);

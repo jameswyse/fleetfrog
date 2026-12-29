@@ -276,9 +276,23 @@
       "_tag": "AlertSwitched",
       "condition": "server-offline",
       "title": "Studio is offline",
+      "place": null,
       "on": false
     },
-    { "_tag": "AlertSwitched", "condition": "server-offline", "title": null, "on": true },
+    {
+      "_tag": "AlertSwitched",
+      "condition": "disk-nearly-full",
+      "title": "Disk nearly full on Studio",
+      "place": "/Volumes/Archive",
+      "on": true
+    },
+    {
+      "_tag": "AlertSwitched",
+      "condition": "server-offline",
+      "title": null,
+      "place": null,
+      "on": true
+    },
     {
       "_tag": "BoatConnected"
     },

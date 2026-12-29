@@ -316,6 +316,27 @@ test("the audit log tells a replaced token from a new connection", () => {
   );
 });
 
+test("the audit log names the disk whose alert was turned off", () => {
+  const event = {
+    _tag: "AlertSwitched",
+    condition: "disk-nearly-full",
+    title: "Disk nearly full on barn",
+    on: false,
+  } as const;
+
+  const described = (changes: { title?: null; place: string | null }) =>
+    describeEvent({ event: { ...event, ...changes }, detail: null });
+
+  assert.deepEqual(
+    ["/archive", "/"].map((place) => described({ place })),
+    [
+      'Turned off the alert "Disk nearly full on barn" for /archive',
+      'Turned off the alert "Disk nearly full on barn" for Root',
+    ],
+  );
+  assert.equal(described({ title: null, place: null }), 'Turned off "Disk nearly full" alerts');
+});
+
 test("one entry names everything that was changed together", () => {
   const described = (event: HubEvent, detail: OwnerDetail | null) =>
     describeEvent({ event, detail });

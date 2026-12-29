@@ -57,6 +57,14 @@ export const visibleConditions = ({
   readonly signedIn: boolean;
 }): ReadonlyArray<AlertCondition> => (signedIn ? AlertCondition.literals : conditionsWithoutSignIn);
 
+export const placeOnMachine = (
+  subject: string | undefined,
+  machineId: string | null,
+): string | null =>
+  machineId !== null && subject?.startsWith(`${machineId}/`) === true
+    ? subject.slice(machineId.length + 1)
+    : null;
+
 export const alertPath = (id: AlertId) => `/alerts?alert=${id}`;
 
 const alertFields = {
