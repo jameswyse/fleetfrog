@@ -346,6 +346,8 @@ export const SessionsOverview = Html.component({
       const offers = (column: SessionColumn) => project === null || column !== "project";
 
       const simple = phone && !(viewing?.preview ? (viewing.details ?? details) : details);
+      const time = view.hiddenColumns.includes(view.order) ? "active" : view.order;
+      const place = project === null ? "project" : "machine";
 
       const shownView: SessionsView = simple
         ? {
@@ -354,8 +356,7 @@ export const SessionsOverview = Html.component({
             hiddenColumns: sessionTableColumns
               .filter(
                 ({ column }) =>
-                  view.hiddenColumns.includes(column) ||
-                  (column !== view.order && column !== (project === null ? "project" : "machine")),
+                  column !== time && (column !== place || view.hiddenColumns.includes(column)),
               )
               .map(({ column }) => column),
           }

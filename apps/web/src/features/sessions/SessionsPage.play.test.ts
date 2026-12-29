@@ -62,6 +62,33 @@ test(
   ),
 );
 
+for (const route of [
+  list,
+  AppRoute.Project({
+    params: { projectId: ProjectId.make(orchard) },
+    search: { tab: "sessions" },
+  }),
+]) {
+  test(
+    `the short phone list in ${route._tag} keeps the active time when sorting by a hidden start time`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* TestMediaQueries.set(phoneWidth, true);
+        const { play } = yield* openPage(route);
+        const row = () => Locator.textOf(play.root.get(link(/Print a lid/)));
+
+        assert.match(row(), /Active /);
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+        yield* play.click(button("Apply"));
+        yield* TestHost.settle;
+
+        assert.match(row(), /Active /);
+      }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+    ),
+  );
+}
+
 test(
   "a search finds a session, opens it at the match and stays out of the address",
   testEffect(() =>
