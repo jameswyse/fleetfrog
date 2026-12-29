@@ -35,7 +35,7 @@ function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]):
   };
 }
 
-test("Grok Build readings stay current for two hourly checks", () => {
+test("Grok readings stay current for two hourly checks", () => {
   const grok = account("grok-build", { machine: pond, home: "/pond/.grok" });
 
   const statusAt = (minutes: number) =>

@@ -50,10 +50,10 @@ fn place_name<'a>(key: &'a str, path: &'a str) -> &'a str {
 
 pub fn agent_name(tool: &str) -> &str {
     match tool {
-        "claude-code" => "Claude Code",
+        "claude-code" => "Claude",
         "codex" => "Codex",
         "deepseek" => "DeepSeek",
-        "grok-build" => "Grok Build",
+        "grok-build" => "Grok",
         "pi" => "Pi",
         "opencode" => "OpenCode",
         "kimi-code" => "Kimi Code",

@@ -95,7 +95,7 @@ export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse |
         target: rebuildable * 0.27,
         dist: rebuildable * 0.11,
       }),
-      group("sessions", { "Claude Code": share * 0.3, Codex: share * 0.2 }),
+      group("sessions", { Claude: share * 0.3, Codex: share * 0.2 }),
       group(
         "containers",
         { Images: share * 1.4, "Build cache": share * 0.8, Volumes: share * 0.3 },

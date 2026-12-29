@@ -713,7 +713,7 @@ test(
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
         yield* play.expect(Locator.text("Running processes")).toExist();
         yield* play.expect(Locator.text("Installed, version unknown")).toExist();
-        yield* play.expect(Locator.text("Claude Code, Codex, OpenCode")).toExist();
+        yield* play.expect(Locator.text("Claude, Codex, OpenCode")).toExist();
         yield* SubscriptionRef.set(
           state,
           live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),

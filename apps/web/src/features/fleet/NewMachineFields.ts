@@ -61,7 +61,7 @@ export function NewMachineFields<M>(
             .attr("id", "session-details")
             .class("mt-0.5 text-sm text-ink-muted")
             .children(
-              "This includes past and future chats with Claude Code, Codex and other agents, plus tool calls, costs, usage and plan limits.",
+              "This includes past and future chats with Claude, Codex and other agents, plus tool calls, costs, usage and plan limits.",
             ),
           h.div.class("mt-2 flex gap-4").children(
             [true, false].map((answer) =>

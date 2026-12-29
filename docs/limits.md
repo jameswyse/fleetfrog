@@ -4,7 +4,7 @@ Limits shows how much of each plan you have left. A model can have its own limit
 
 The mark on each bar shows how much time was left at the last check. If the bar stops short of the mark, you may run out before the reset. For example, if you've used 62% halfway through the week, you're 12% ahead of pace. Forecasts use your average rate so far and start after a tenth of the period.
 
-A missing Codex credit balance doesn't mean zero. For Claude Code, the amount left under the monthly cap tells you how much more you can spend on extra usage. It doesn't tell you how much prepaid credit you have.
+A missing Codex credit balance doesn't mean zero. For Claude, the amount left under the monthly cap tells you how much more you can spend on extra usage. It doesn't tell you how much prepaid credit you have.
 
 **Recent resets** covers the last 90 days and shows what was left when each limit reset. The hub notices a reset by comparing one reading with the next, so it can miss one while all your computers are off.
 

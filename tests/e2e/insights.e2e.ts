@@ -48,7 +48,7 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     const opened = await figuresTop();
     const scroll = await browser.evaluate<number>("scrollY");
     await screen.getByRole("button", { name: "Provider", exact: true }).click();
-    const provider = screen.getByRole("button", { name: "Claude Code", exact: true });
+    const provider = screen.getByRole("button", { name: "Claude", exact: true });
     await provider.click();
     await expect(browser).toHaveURL(/agent=claude-code/);
     await expect(provider).toBeFocused();
@@ -63,7 +63,7 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await expect(screen.getByRole("heading", { name: "checkout-forms" })).toHaveCount(0);
     await tab("Tools").click();
     await screen.getByRole("button", { name: "Failed", exact: true }).click();
-    await screen.getByRole("link", { name: /latest failure for Bash with Claude Code/ }).click();
+    await screen.getByRole("link", { name: /latest failure for Bash with Claude/ }).click();
     await expect(browser).toHaveURL(/\/sessions\/.+\?at=\d+.*from=insights/);
     await screen.getByRole("link", { name: "Back to Insights" }).click();
     await expect(browser).toHaveURL(/tab=tools/);
@@ -79,7 +79,7 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await expect(browser).toHaveURL(/from=2026-11-02/);
     await expect(browser).toHaveURL(/agent=claude-code/);
     await expect(browser).not.toHaveURL(/range=/);
-    await screen.getByRole("button", { name: /^Remove filter: Claude Code/ }).click();
+    await screen.getByRole("button", { name: /^Remove filter: Claude/ }).click();
     await expect(browser).not.toHaveURL(/agent=/);
     await browser.setViewport({ width: 320, height: 844 });
     await browser.evaluate('document.documentElement.style.fontSize="200%"');

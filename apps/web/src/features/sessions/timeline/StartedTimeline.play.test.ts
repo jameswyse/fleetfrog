@@ -35,9 +35,7 @@ test(
       yield* follow(link("1 session started"));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=sessions`);
       yield* play.expect(row(/^This session Codex on Studio/)).toExist();
-      yield* play
-        .expect(row(/ Compare the valves .*Codex\s+Also used Claude Code on Studio/))
-        .toExist();
+      yield* play.expect(row(/ Compare the valves .*Codex\s+Also used Claude on Studio/)).toExist();
 
       for (const name of [/^This session/, / Compare the valves/]) {
         assert(play.root.query(studioPicture.pipe(Locator.inside(row(name)))));
@@ -51,7 +49,7 @@ test(
         `/sessions/${valveSession}?view=timeline`,
       );
 
-      const stock = row(/^Level 2: Check the stock .*Claude Code subagent on Studio/);
+      const stock = row(/^Level 2: Check the stock .*Claude subagent on Studio/);
       const nested = button("1 session started by Compare the valves");
       yield* play.expect(stock).toBeAbsent();
       yield* play.click(nested);

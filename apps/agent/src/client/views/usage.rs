@@ -315,7 +315,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     if let Some(before) = &usage.claude_usage_may_be_incomplete_before {
         page.note(format!(
-            "Claude Code usage before {} may be incomplete.",
+            "Claude usage before {} may be incomplete.",
             day(before)
         ));
     }

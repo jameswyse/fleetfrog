@@ -12,7 +12,7 @@ Search finds words in titles, messages and tool calls. It looks for the exact ph
 
 To find a command that worked, search a project's sessions for a phrase from the prompt. Open **Last successful command** to see the command and its output in the timeline. FleetFrog skips background commands and calls with no recorded outcome.
 
-**Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Newly collected edits can include both names of a file renamed by Codex and notebooks named in Claude Code edit results. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
+**Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Newly collected edits can include both names of a file renamed by Codex and notebooks named in Claude edit results. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
 The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. Nested sessions use the same columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
@@ -34,7 +34,7 @@ When a message settles something, choose **Record a decision** beside its **Copy
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
-When the tool records a failed or interrupted reply, you can still read any text it produced. A fork links to its original session if you have access and the tool recorded the link. Older forks may have no link until the agent sends the session again. DeepSeek Harness records the source of a side conversation. Its current format omits the source of an ordinary fork. Grok Build records the outcome of a run without identifying the prompt it answered.
+When the tool records a failed or interrupted reply, you can still read any text it produced. A fork links to its original session if you have access and the tool recorded the link. Older forks may have no link until the agent sends the session again. DeepSeek Harness records the source of a side conversation. Its current format omits the source of an ordinary fork. Grok records the outcome of a run without identifying the prompt it answered.
 
 A full copy of a Codex conversation can share one row with its original. Once the messages differ, the sessions appear separately.
 
@@ -44,7 +44,7 @@ If you use [T3 Code](https://t3.codes), sessions from its threads take the threa
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
 
-When an agent starts a session in a Claude Code scratchpad, FleetFrog can use the scratchpad's folder to identify the session that started it. If the new session has no linked folder or repository, it takes the starter's project.
+When an agent starts a session in a Claude scratchpad, FleetFrog can use the scratchpad's folder to identify the session that started it. If the new session has no linked folder or repository, it takes the starter's project.
 
 A folder search includes subfolders and skips linked worktrees. When FleetFrog knows the repository, it filters by that too, so you can tell apart repositories that used the same folder. Remove the repository filter to see them all. In MCP, pass `machine`, `folder` and `repository` to `sessions-list` to find a single checkout.
 
@@ -55,16 +55,16 @@ If you continue a session on another machine, FleetFrog still collects it from t
 | Tool             | Where FleetFrog looks                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------- |
 | Codex            | `~/.codex`, `CODEX_HOME` and folders such as `~/.codex-work`                           |
-| Claude Code      | `~/.claude`, `CLAUDE_CONFIG_DIR` and folders such as `~/.claude-work`                  |
+| Claude           | `~/.claude`, `CLAUDE_CONFIG_DIR` and folders such as `~/.claude-work`                  |
 | DeepSeek Harness | `~/.dsh`, `DSH_HOME` and folders such as `~/.dsh-work`                                 |
-| Grok Build       | `~/.cursor/projects`, which includes sessions started in T3 Code but not in a terminal |
+| Grok             | `~/.cursor/projects`, which includes sessions started in T3 Code but not in a terminal |
 | Pi               | `~/.pi/agent`, `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR`                 |
 | OpenCode         | `~/.local/share/opencode`, `XDG_DATA_HOME` and `OPENCODE_DB`                           |
 | Kimi Code        | `~/.kimi-code` and `KIMI_CODE_HOME`                                                    |
 | Antigravity      | `~/.gemini` and the folders T3 Code gives Antigravity                                  |
 | ZCode            | `~/.zcode/cli/db/db.sqlite`, `ZCODE_SESSION_DB_PATH` and `ZCODE_SESSION_DB`            |
 
-FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers. For Antigravity, background command output appears once the task log has gone ten minutes without a change.
+FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok, it keeps only the final answers. For Antigravity, background command output appears once the task log has gone ten minutes without a change.
 
 Before anything leaves the computer, the FleetFrog agent removes passwords, tokens and keys that it recognises. It can miss some, so treat your sessions as private.
 

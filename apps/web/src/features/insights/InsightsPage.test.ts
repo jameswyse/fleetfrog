@@ -291,13 +291,13 @@ test("Skills only shows matching results and a partial total never stands in for
       { ...skill, first: 115, latest: 115, additions: 2, addedCharacters: 125, measured: 1 },
     ],
   });
-  assert(page.query(Locator.text("Added again by Claude Code 2 times · 125 characters")));
+  assert(page.query(Locator.text("Added again by Claude 2 times · 125 characters")));
   assert(page.query(Locator.text("1 of 7 measured")));
   assert(averageUnknown());
   assert.equal(tip(page.view, "↓ 31 from first"), undefined);
   page.loaded("skills", { ...result, skills: [addedCopy] });
   assert(averageUnknown());
-  assert(page.query(Locator.text("Added again by Claude Code 1 time · 240 characters")));
+  assert(page.query(Locator.text("Added again by Claude 1 time · 240 characters")));
   page.loaded("insights", { ...report, current: { time: [], models: [], tools: [] } });
   assert(page.query(Locator.text("prune")));
   page.loaded("skills", { ...result, from: "2026-06-02", to: "2026-07-01" });
@@ -334,7 +334,7 @@ const overview = {
   incomplete: false,
 };
 
-test("the overview explains measured text when Claude Code adds a copy without a new load", () => {
+test("the overview explains measured text when Claude adds a copy without a new load", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
     route: AppRoute.Insights(),
