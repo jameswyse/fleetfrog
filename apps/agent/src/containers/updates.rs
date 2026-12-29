@@ -1,16 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
 use super::{Inventory, get, request};
-use crate::config::load_policy;
+use crate::config::{config_directory, load_policy, lock_policy};
+use crate::files::replace_private;
 use crate::protocol::Tier;
 use crate::time::Utc;
 
-const HOUR: i64 = 3_600_000;
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +63,7 @@ struct Info {
 
 #[derive(Default)]
 struct Batch {
+    looked_up: bool,
     tags: BTreeMap<String, Result<String, Status>>,
     classic: Option<bool>,
 }
@@ -201,7 +203,7 @@ fn allowed() -> bool {
     load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerControl))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Image {
     name: String,
     id: String,
@@ -248,48 +250,73 @@ impl Image {
     }
 }
 
-#[derive(Default)]
-struct Cache {
-    results: BTreeMap<Image, (Status, Utc)>,
+fn state_path() -> String {
+    crate::paths::join(&config_directory(), "container-updates.json")
+}
+
+pub fn clear() {
+    let _ = std::fs::remove_file(state_path());
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct Checks {
+    results: Vec<(Image, Status, Utc)>,
     limited: BTreeMap<String, Utc>,
+    last_lookup: Option<Utc>,
 }
 
-impl Cache {
-    fn due(&self, image: &Image, now: Utc) -> bool {
-        self.results.get(image).is_none_or(|(status, at)| {
-            let interval = match status {
-                Status::RateLimited | Status::Unavailable => HOUR,
-                _ => DAY,
-            };
-            now.millis() - at.millis() >= interval
-        })
-    }
+fn due(status: Status, at: Utc, now: Utc, requested: bool) -> bool {
+    let interval = match status {
+        _ if requested => 10 * MINUTE,
+        Status::RateLimited | Status::Unavailable => HOUR,
+        _ => DAY,
+    };
+    now.millis() - at.millis() >= interval
 }
-
-#[derive(Default, Clone)]
-pub struct Checks(Arc<Mutex<Cache>>);
 
 impl Checks {
-    pub(super) fn prepare(
-        &self,
-        path: String,
-        inventory: &mut Inventory,
-        force: bool,
-        jobs: &mut JoinSet<()>,
-    ) {
-        if !allowed() {
-            jobs.abort_all();
-            return;
+    fn load(file: &str) -> Self {
+        std::fs::read(file)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn start() -> Self {
+        if allowed() {
+            Self::load(&state_path())
+        } else {
+            clear();
+            Self::default()
         }
-        let mut cache = self.0.lock().unwrap();
-        let images: BTreeSet<_> = inventory.containers.iter().map(Image::from).collect();
-        let now = Utc::now();
-        cache
-            .results
-            .retain(|key, (_, at)| images.contains(key) || now.millis() - at.millis() < DAY);
-        cache.limited.retain(|_, until| *until > now);
+    }
+
+    fn store(&self, file: &str) {
+        if let Ok(data) = serde_json::to_vec(self) {
+            let _ = replace_private(file, &data);
+        }
+    }
+
+    fn save(&self) {
+        let Ok(_lock) = lock_policy() else { return };
+        if allowed() {
+            self.store(&state_path());
+        }
+    }
+
+    fn pending(&mut self, inventory: &mut Inventory, requested: bool, now: Utc) -> Vec<Image> {
+        let mut images: BTreeSet<_> = inventory.containers.iter().map(Image::from).collect();
+        self.results.retain(|(image, _, _)| images.contains(image));
+        self.limited.retain(|_, until| *until > now);
+        let mut results = BTreeMap::new();
+        for (image, status, at) in &self.results {
+            results.insert(image, (*status, *at));
+            if !due(*status, *at, now, requested) {
+                images.remove(image);
+            }
+        }
         for c in &mut inventory.containers {
-            if let Some((status, at)) = cache.results.get(&Image::from(&*c)) {
+            if let Some((status, at)) = results.get(&Image::from(&*c)) {
                 c.update = Some(Check {
                     status: *status,
                     checked_at: *at,
@@ -297,30 +324,62 @@ impl Checks {
                 });
             }
         }
-        if jobs.is_empty() {
-            let pending: Vec<_> = images
-                .into_iter()
-                .filter(|key| force || cache.due(key, now))
-                .collect();
-            if !pending.is_empty() {
-                let checks = self.clone();
-                jobs.spawn(async move {
-                    checks.run(path, pending).await;
-                });
-            }
+        if !requested
+            && self.last_lookup.is_some_and(|at| {
+                now.millis() - at.millis() < super::FULL_INTERVAL.as_millis() as i64
+            })
+        {
+            return Vec::new();
+        }
+        images.into_iter().collect()
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        path: String,
+        inventory: &mut Inventory,
+        requested: bool,
+        jobs: &mut JoinSet<Self>,
+    ) {
+        if !allowed() {
+            *jobs = JoinSet::new();
+            *self = Self::default();
+            clear();
+            return;
+        }
+        let previous = (self.results.len(), self.limited.len());
+        let pending = self.pending(inventory, requested, Utc::now());
+        if jobs.is_empty() && previous != (self.results.len(), self.limited.len()) {
+            self.save();
+        }
+        if jobs.is_empty() && !pending.is_empty() {
+            let mut checks = self.clone();
+            jobs.spawn(async move {
+                checks
+                    .run(&path, pending, requested, allowed, Self::save)
+                    .await;
+                checks
+            });
         }
         inventory.checking_updates = !jobs.is_empty();
     }
 
-    async fn run(&self, path: String, images: Vec<Image>) {
+    async fn run(
+        &mut self,
+        path: &str,
+        images: Vec<Image>,
+        requested: bool,
+        permitted: fn() -> bool,
+        save: impl Fn(&Self),
+    ) {
         let mut batch = Batch::default();
         for image in images {
-            if !allowed() {
+            if !permitted() {
                 return;
             }
             let result = tokio::time::timeout(
                 Duration::from_secs(15),
-                self.check(&path, &image, &mut batch, allowed),
+                self.check(path, &image, &mut batch, permitted),
             )
             .await;
             let status = match result {
@@ -329,16 +388,21 @@ impl Checks {
                 Ok(Err(status)) => status,
                 Err(_) => Status::Unavailable,
             };
-            self.0
-                .lock()
-                .unwrap()
-                .results
-                .insert(image, (status, Utc::now()));
+            self.results.retain(|(key, _, _)| key != &image);
+            self.results.push((image, status, Utc::now()));
+            if batch.looked_up {
+                save(self);
+                if !requested {
+                    return;
+                }
+                batch.looked_up = false;
+            }
         }
+        save(self);
     }
 
     async fn check(
-        &self,
+        &mut self,
         path: &str,
         image: &Image,
         batch: &mut Batch,
@@ -369,9 +433,6 @@ impl Checks {
         }
         let registry = repo.split('/').next().unwrap();
         if self
-            .0
-            .lock()
-            .unwrap()
             .limited
             .get(registry)
             .is_some_and(|until| *until > Utc::now())
@@ -381,9 +442,11 @@ impl Checks {
         if !permitted() {
             return Err(Status::Unavailable);
         }
+        batch.looked_up = true;
+        self.last_lookup = Some(Utc::now());
         let digest = remote_digest(path, &reference).await;
         if digest == Err(Status::RateLimited) {
-            self.0.lock().unwrap().limited.insert(
+            self.limited.insert(
                 registry.to_owned(),
                 Utc::from_millis(Utc::now().millis() + HOUR),
             );
@@ -427,21 +490,20 @@ mod tests {
 
     #[test]
     fn checks_new_images_immediately_and_retries_transient_failures_before_the_next_day() {
-        let mut cache = Cache::default();
-        let image = Image {
-            name: "nginx".to_owned(),
-            id: digest("a"),
-            container: None,
-        };
-        assert!(cache.due(&image, Utc::EPOCH));
         for (status, interval) in [
             (Status::Current, DAY),
             (Status::RateLimited, HOUR),
             (Status::Unavailable, HOUR),
         ] {
-            cache.results.insert(image.clone(), (status, Utc::EPOCH));
-            assert!(!cache.due(&image, Utc::from_millis(interval - 1)));
-            assert!(cache.due(&image, Utc::from_millis(interval)));
+            assert!(!due(
+                status,
+                Utc::EPOCH,
+                Utc::from_millis(interval - 1),
+                false
+            ));
+            assert!(due(status, Utc::EPOCH, Utc::from_millis(interval), false));
+            assert!(!due(status, Utc::EPOCH, Utc::from_millis(599_999), true));
+            assert!(due(status, Utc::EPOCH, Utc::from_millis(600_000), true));
         }
     }
 
@@ -519,6 +581,120 @@ mod tests {
         );
     }
 
+    async fn respond(socket: &tokio::net::UnixListener, url: &str, body: serde_json::Value) {
+        let (stream, _) = socket.accept().await.unwrap();
+        let mut conn = BufReader::new(stream);
+        let mut line = String::new();
+        conn.read_line(&mut line).await.unwrap();
+        assert_eq!(line, format!("GET {url} HTTP/1.1\r\n"));
+        let text = body.to_string();
+        conn.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{text}",
+                text.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn automatic_checks_share_a_limit_across_restarts_and_manual_checks_reuse_fresh_results()
+    {
+        let dir = crate::test_support::Sandbox::new();
+        let file = dir.path("checks.json");
+        let socket = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let images = [("a", "built"), ("b", "one"), ("c", "two"), ("d", "three")];
+        let mut inventory = Inventory {
+            checking_updates: false,
+            containers: images.iter().map(|(id, name)| {
+                super::super::Container::from(serde_json::from_value::<super::super::Summary>(json!({
+                    "Id":id, "Names":[name], "Image":name, "ImageID":digest(id), "Created":1, "State":"running", "Status":"Up"
+                })).unwrap())
+            }).collect(),
+            images: vec![], volumes: vec![], networks: vec![]
+        };
+        let server = async {
+            for (id, name) in images {
+                let repo = format!("docker.io/library/{name}");
+                let identity = if name == "built" {
+                    json!({"Build":[{}]})
+                } else {
+                    json!({"Pull":[{"Repository":repo}]})
+                };
+                let mut requests = vec![(
+                    format!("/images/{}/json", digest(id)),
+                    json!({"Identity":identity,"RepoDigests":[format!("{name}@{}",digest("a"))]}),
+                )];
+                if name != "built" {
+                    requests.push((
+                        format!("/distribution/{repo}:latest/json"),
+                        json!({"Descriptor":{"digest":digest("a")}}),
+                    ));
+                }
+                for (url, body) in requests {
+                    respond(&listener, &url, body).await;
+                }
+            }
+        };
+        let client = async {
+            let mut checks = Checks::load(&file);
+            let automatic = checks.pending(&mut inventory, false, Utc::now());
+            checks
+                .run(&socket, automatic, false, || true, |c| c.store(&file))
+                .await;
+            assert_eq!(checks.results.len(), 2);
+            let mut restarted = Checks::load(&file);
+            assert!(
+                restarted
+                    .pending(&mut inventory, false, Utc::now())
+                    .is_empty()
+            );
+            assert_eq!(
+                inventory.containers[0].update.as_ref().unwrap().status,
+                Status::Local
+            );
+            assert_eq!(
+                inventory.containers[1].update.as_ref().unwrap().status,
+                Status::Current
+            );
+            for expected in [2, 0] {
+                let manual = restarted.pending(&mut inventory, true, Utc::now());
+                assert_eq!(manual.len(), expected);
+                restarted
+                    .run(&socket, manual, true, || true, |c| c.store(&file))
+                    .await;
+            }
+            let mut after = Checks::load(&file);
+            let later = Utc::from_millis(Utc::now().millis() + HOUR);
+            assert!(after.pending(&mut inventory, false, later).is_empty());
+            inventory.containers.pop();
+            after.pending(&mut inventory, false, later);
+            assert_eq!(after.results.len(), 3);
+        };
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(client, server)
+        })
+        .await;
+        std::fs::remove_file(socket).unwrap();
+        result.unwrap();
+    }
+
+    #[test]
+    fn a_damaged_cache_starts_empty_and_a_registry_backoff_survives_restart() {
+        let dir = crate::test_support::Sandbox::new();
+        let path = dir.path("checks.json");
+        std::fs::write(&path, b"broken").unwrap();
+        let mut checks = Checks::load(&path);
+        assert!(checks.results.is_empty());
+        let until = Utc::from_millis(Utc::now().millis() + HOUR);
+        checks.limited.insert("docker.io".to_owned(), until);
+        checks.store(&path);
+        assert_eq!(Checks::load(&path).limited["docker.io"], until);
+    }
+
     #[tokio::test]
     async fn compares_only_matching_repository_digests_and_reuses_the_tag_lookup() {
         let id = digest("a");
@@ -592,25 +768,11 @@ mod tests {
         let socket = tokio::net::UnixListener::bind(&path).unwrap();
         let server = async {
             for (url, body) in requests {
-                let (stream, _) = socket.accept().await.unwrap();
-                let mut conn = BufReader::new(stream);
-                let mut line = String::new();
-                conn.read_line(&mut line).await.unwrap();
-                assert_eq!(line, format!("GET {url} HTTP/1.1\r\n"));
-                let text = body.to_string();
-                conn.write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{text}",
-                        text.len()
-                    )
-                    .as_bytes(),
-                )
-                .await
-                .unwrap();
+                respond(&socket, &url, body).await;
             }
         };
         let client = async {
-            let checks = Checks::default();
+            let mut checks = Checks::default();
             let mut batch = Batch::default();
             assert_eq!(
                 checks.check(&path, &image, &mut batch, || true).await,

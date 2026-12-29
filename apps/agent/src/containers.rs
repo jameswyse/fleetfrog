@@ -428,8 +428,8 @@ pub async fn report(
     mut watching: watch::Receiver<Option<bool>>,
     mut refreshes: mpsc::Receiver<oneshot::Sender<()>>,
     check: Arc<tokio::sync::Notify>,
-    checks: updates::Checks,
 ) {
+    let mut checks = updates::Checks::start();
     let mut jobs = tokio::task::JoinSet::new();
     let mut previous = None;
     let mut full = Instant::now();
@@ -439,7 +439,8 @@ pub async fn report(
         let active = *watching.borrow_and_update();
         let Some(visible) = active.filter(|_| allowed()) else {
             requested = false;
-            jobs.abort_all();
+            jobs = tokio::task::JoinSet::new();
+            checks = updates::Checks::start();
             previous = None;
             full = Instant::now();
             next = full;
@@ -450,7 +451,13 @@ pub async fn report(
         };
         let due = if visible { next.min(full) } else { full };
         let refresh = tokio::select! {
-            _=jobs.join_next(), if !jobs.is_empty()=>{ full=Instant::now(); None },
+            completed=jobs.join_next(), if !jobs.is_empty()=>{
+                if let Some(Ok(updated)) = completed {
+                    checks = updated;
+                }
+                full=Instant::now();
+                None
+            },
             ()=check.notified(), if jobs.is_empty()=>{requested=true; full=Instant::now(); None},
             ()=tokio::time::sleep_until(due)=>None,
             request=refreshes.recv()=>match request {Some(done)=>Some(done),None=>return},

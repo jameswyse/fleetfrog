@@ -417,6 +417,12 @@ pub fn change_policy(allow: &[Tier], deny: &[Tier]) -> Result<PolicyChange, Conf
         audit_defaults(&untouched, &saved);
     }
 
+    if !allowed_tiers.contains(&Tier::Containers)
+        || !allowed_tiers.contains(&Tier::ContainerControl)
+    {
+        crate::containers::updates::clear();
+    }
+
     if changed {
         audit::write(AuditEntry::PolicyChanged { allowed_tiers });
     }

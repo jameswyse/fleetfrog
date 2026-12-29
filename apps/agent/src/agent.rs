@@ -702,7 +702,6 @@ impl Session {
 }
 
 struct Pending {
-    checks: crate::containers::updates::Checks,
     reports: PendingReports,
     recovery: Arc<update::Recovery>,
     menu_bar: MenuBar,
@@ -814,7 +813,6 @@ async fn run_session(
         session.watching_containers.subscribe(),
         refreshes,
         session.check_updates.clone(),
-        pending.checks.clone(),
     )));
     session.track(tokio::spawn(live_usage::report(
         client.clone(),
@@ -1012,7 +1010,6 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
     }
 
     let pending = Pending {
-        checks: Default::default(),
         reports: PendingReports::default(),
         menu_bar: MenuBar::start(&config.agent_url, recovery.installed.clone()),
         recovery,

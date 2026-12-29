@@ -105,7 +105,7 @@ Admins can open **Containers** to see Compose projects on machines reporting now
 
 To let admins read logs and start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
 
-With collection and control enabled, Docker checks daily for updates with the registry each image was pulled from. You can also check a machine from any container's details. Checks never pull images or restart containers. FleetFrog skips local builds, images pinned by digest and tags whose origin Docker can't confirm. It can't check images that require registry sign-in.
+With collection and control enabled, Docker checks daily for updates with the registry each image was pulled from. Automatic checks are spread through the day because Docker Hub counts them as pulls. You can also check a machine from any container's details. A manual check reuses results less than ten minutes old. Checks never pull images or restart containers. FleetFrog skips local builds, images pinned by digest and tags whose origin Docker can't confirm. It can't check images that require registry sign-in.
 
 If FleetFrog loses contact with the machine during an action, Docker may still finish it. Check the containers before trying again.
 
