@@ -59,9 +59,7 @@ test(
       assert.equal(address(), "/sessions");
 
       yield* play
-        .expect(
-          Locator.text("Codex and Claude Code").pipe(Locator.inside(link(/Compare the valves/))),
-        )
+        .expect(Locator.text("Codex and Claude").pipe(Locator.inside(link(/Compare the valves/))))
         .toExist();
 
       yield* follow(link(/Which pump/));
@@ -764,7 +762,7 @@ test(
       const { release } = yield* hub.hold("Sessions");
       yield* play.click(button(/^Filters/));
       yield* play.click(button("Provider"));
-      yield* play.click(button(/^Claude Code/));
+      yield* play.click(button(/^Claude/));
       assert.equal(play.root.query(link(/Which pump|Print a lid/)), undefined);
       assert(play.root.query(Locator.text("Loading sessions…")));
       assert.equal(play.root.query(Locator.text("No sessions match.")), undefined);
@@ -1673,7 +1671,7 @@ test(
       yield* hub.hold("Sessions");
       yield* play.click(button(/^Filters/));
       yield* play.click(button("Provider"));
-      yield* play.click(button(/^Claude Code/));
+      yield* play.click(button(/^Claude/));
       assert.equal(play.root.query(button("Search older sessions")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1923,7 +1921,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(reader(500), (hub) => hub.sendFrom(stockSession));
-      yield* play.expect(heading("From Claude Code")).toExist();
+      yield* play.expect(heading("From Claude")).toExist();
 
       assert.equal(
         play.root.get(link(/^Check the stock$/)).attrs?.href,

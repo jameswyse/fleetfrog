@@ -4,7 +4,7 @@ Limits shows how much of each plan you have left. A model can have its own limit
 
 The mark on each bar shows how much time was left at the last check. If the bar stops short of the mark, you may run out before the reset. For example, if you've used 62% halfway through the week, you're 12% ahead of pace. Forecasts use your average rate so far and start after a tenth of the period.
 
-A missing Codex credit balance doesn't mean zero. For Claude Code, the amount left under the monthly cap tells you how much more you can spend on extra usage. It doesn't tell you how much prepaid credit you have.
+A missing Codex credit balance doesn't mean zero. For Claude, the amount left under the monthly cap tells you how much more you can spend on extra usage. It doesn't tell you how much prepaid credit you have.
 
 To read the limits, the agent on your computer asks the `claude`, `codex` or `grok` program that's already signed in there. It never reads or sends your sign-in. Choose **Refresh** to check again.
 

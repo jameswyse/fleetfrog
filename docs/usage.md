@@ -18,9 +18,9 @@ FleetFrog remembers the period, grouping and order you choose, and whether you l
 
 **Branch** shows what the work on each branch cost, with a link to its pull request if FleetFrog knows of one. For a fork, FleetFrog checks the fork first, then links to the upstream pull request if it knows of just one open match you can see.
 
-Only Claude Code and Codex record a branch:
+Only Claude and Codex record a branch:
 
-- Claude Code records the branch of the folder it's working in, so a session that switches branch counts towards both.
+- Claude records the branch of the folder it's working in, so a session that switches branch counts towards both.
 - Codex records the branch it started on. Once it runs a command to switch branch or add a worktree, the rest of the session has an unknown branch.
 
 Everything else is under **Unknown branch**, so a branch or pull request may have cost more than it shows.
@@ -31,6 +31,6 @@ A cost with a `+` is at least that much. Some models have no known price, so Fle
 
 An admin can set a price for a model FleetFrog doesn't know, such as one you host yourself, in **Settings › Prices**. It changes the cost of past sessions too. If FleetFrog adds its own price for that model later, yours stays in use until you remove it.
 
-Claude Code deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
+Claude deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
 
 To see how much of a plan you have left, open [Limits](limits.md).

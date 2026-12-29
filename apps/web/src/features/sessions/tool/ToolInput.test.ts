@@ -47,7 +47,7 @@ const changedLines = (scene: ReturnType<typeof open>) => ({
 });
 
 const replacements = {
-  "Claude Code": {
+  Claude: {
     file_path: "pump.ts",
     old_string: "start();\nlift(40);\nstop();",
     new_string: "start();\nlift(60);\nrest();\nstop();",
@@ -65,7 +65,7 @@ const replacements = {
     oldString: "lift(40);\nstop();\n",
     newString: "lift(60);\nrest();\nstop();\n",
   },
-  "Grok Build": {
+  Grok: {
     path: "pump.ts",
     old_string: "lift(40);\nstop();",
     new_string: "lift(60);\nrest();\nstop();",
@@ -95,7 +95,7 @@ const numberedLines = (scene: ReturnType<typeof open>) =>
     );
 
 test("an edit is numbered from the line it was made at", () => {
-  const input = JSON.stringify(replacements["Claude Code"]);
+  const input = JSON.stringify(replacements.Claude);
 
   assert.deepEqual(numberedLines(open(input, "", 98)), [
     "98 start();",
@@ -252,7 +252,7 @@ test("a patch that can't be read is shown as it was recorded", () => {
 });
 
 test("a match in a line that an edit kept stands for both of its places", () => {
-  const scene = open(JSON.stringify(replacements["Claude Code"]), "stop");
+  const scene = open(JSON.stringify(replacements.Claude), "stop");
   assert.deepEqual(
     scene.all(marks).map(({ attrs }) => attrs?.["data-match"]),
     ["0 1"],

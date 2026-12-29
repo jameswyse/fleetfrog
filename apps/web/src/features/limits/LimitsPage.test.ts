@@ -280,7 +280,7 @@ test(
       assert(play.root.query(Locator.text(`${cap} monthly cap`)));
       assert(left && play.root.query(Locator.text(left)));
       assert(play.root.query(Locator.text("left under cap")));
-      assert(play.root.query(Locator.text("Grok Build")));
+      assert(play.root.query(Locator.text("Grok")));
       assert(play.root.query(Locator.text("Heron")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -383,7 +383,7 @@ test(
         Effect.provide(context),
       );
 
-      yield* play.expect(Locator.text("Grok Build")).toExist();
+      yield* play.expect(Locator.text("Grok")).toExist();
       yield* play.expect(Locator.text("Machine offline")).toExist();
 
       yield* play.click(refreshButton);
@@ -404,9 +404,7 @@ test(
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
       assert(
         play.root.query(
-          Locator.text(
-            "Couldn’t check Codex. Couldn’t check Grok Build because its machine is offline.",
-          ),
+          Locator.text("Couldn’t check Codex. Couldn’t check Grok because its machine is offline."),
         ),
       );
 
@@ -500,7 +498,7 @@ test(
       limits = [fallback, { ...pending, check: "ready" }];
       yield* TestClock.adjust("2 seconds");
       yield* play.expect(Locator.text("Older reading", { exact: true })).toExist();
-      assert(play.root.query(Locator.text("Showing an older reading for Claude Code.")));
+      assert(play.root.query(Locator.text("Showing an older reading for Claude.")));
       yield* play.expect(Locator.text("Couldn’t check")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -571,7 +569,7 @@ test(
         Effect.provide(context),
       );
 
-      const accounts = HtmlLocator.role("heading", { name: /^Claude Code/ });
+      const accounts = HtmlLocator.role("heading", { name: /^Claude/ });
       const details = HtmlLocator.role("button", { name: /Ultra/ });
       yield* play.click(details);
       const before = play.root.all(accounts).map(Locator.textOf);
