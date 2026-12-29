@@ -41,7 +41,7 @@ export const SwitchBranchMenuEvents = UiSchema.TaggedEnum({
   SelectedWorktree: { path: Schema.String },
 });
 
-const itemClass = `${menuItemClass} disabled:cursor-not-allowed disabled:opacity-60`;
+const itemClass = `${menuItemClass} max-md:min-h-11 disabled:cursor-not-allowed disabled:opacity-60`;
 
 function MenuItemIcon<M>(h: Html.H<M>, icon: View.Content<M>) {
   return h.span.attr("aria-hidden", "true").class("flex shrink-0 text-ink-muted").children(icon);
@@ -154,8 +154,13 @@ export const SwitchBranchMenu = Html.component({
           onOpenChange: (next) => SwitchBranchMenuMessage.ChangedOpen({ open: next }),
           align: "start",
           triggerClass:
-            "inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[0.8125rem] font-medium text-ink hover:bg-surface-raised",
-          trigger: [Icon(h, ArrowLeftRight, "size-4"), "Switch branch"],
+            "inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[0.8125rem] font-medium text-ink hover:bg-surface-raised max-md:min-h-11 max-md:justify-center max-md:@max-[18rem]/checkout:w-11 max-md:@max-[18rem]/checkout:px-0",
+          trigger: [
+            Icon(h, ArrowLeftRight, "size-4"),
+            h.span
+              .class("max-md:@max-[18rem]/checkout:sr-only")
+              .children("Switch", h.span.class("max-md:sr-only").children(" branch")),
+          ],
           content: [
             h.div.class("max-h-80 overflow-y-auto").children(
               free.length > 0 &&

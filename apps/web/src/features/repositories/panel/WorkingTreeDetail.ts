@@ -1,8 +1,9 @@
-import { GitPullRequest, TriangleAlert } from "lucide";
+import { ChevronDown, GitPullRequest, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
 import { fileSize } from "../folderSize.ts";
@@ -92,6 +93,70 @@ function problemText(problem: WorkingTreeProblem) {
   }
 }
 
+function syncCounts(upstream: Upstream) {
+  const counts = [
+    upstream.ahead > 0 && `${upstream.ahead} to push`,
+    upstream.behind > 0 && `${upstream.behind} to pull`,
+  ].filter(Boolean);
+
+  return counts.join(", ");
+}
+
+function branchStatus<M>(
+  h: Html.H<M>,
+  git: GitStatus,
+  checkout: Checkout,
+  merge: MergeProof | null,
+) {
+  const { head } = git;
+  const status = h.span.class("min-w-0 wrap-anywhere");
+
+  switch (head._tag) {
+    case "Branch": {
+      if (head.upstream && !head.upstream.gone) {
+        return status.children(syncCounts(head.upstream) || "Up to date");
+      }
+
+      if (!head.upstream && merge?._tag === "PullRequest") {
+        return status.children(`Merged #${merge.pullRequest.number}`);
+      }
+
+      if (head.upstream?.gone && merge) {
+        return status.children("Upstream deleted after merging");
+      }
+
+      const tip = git.branches.items.find(({ name }) => name === head.name)?.tip;
+
+      const standing =
+        tip && branchStanding({ name: head.name, tip }, checkout.github?.mergedPullRequests ?? []);
+
+      return status
+        .class("text-changes")
+        .children(
+          standing?._tag === "LocalOnly" &&
+            standing.commits > 0 &&
+            `${standing.commits} to push · `,
+          head.upstream ? "Upstream deleted, no merge found" : "No upstream",
+        );
+    }
+
+    case "Detached":
+      return head.unpushedCommits
+        ? status
+            .class("text-changes")
+            .children(`${plural(head.unpushedCommits, "commit")} on no branch`)
+        : status.children("Detached HEAD");
+    case "Unborn":
+      return status.children("No commits yet");
+
+    default: {
+      const unexpected: never = head;
+
+      return unexpected;
+    }
+  }
+}
+
 function UpstreamValue<M>(
   h: Html.H<M>,
   {
@@ -114,17 +179,10 @@ function UpstreamValue<M>(
       : [name, " ", h.span.class("text-changes").children("· deleted, and no merge was found")];
   }
 
-  const counts = [
-    upstream.ahead > 0 && `${upstream.ahead} to push`,
-    upstream.behind > 0 && `${upstream.behind} to pull`,
-  ].filter(Boolean);
-
   return [
     name,
     " ",
-    h.span
-      .class("text-ink-muted")
-      .children("· ", counts.length === 0 ? "up to date" : counts.join(", ")),
+    h.span.class("text-ink-muted").children("· ", syncCounts(upstream) || "up to date"),
   ];
 }
 
@@ -170,6 +228,7 @@ export function WorkingTreeDetail<M>(
   h: Html.H<M>,
   {
     id,
+    details,
     repository,
     machine,
     receivedAt,
@@ -179,6 +238,7 @@ export function WorkingTreeDetail<M>(
     use,
   }: {
     readonly id: string;
+    readonly details: { readonly open: boolean; readonly toggle: M } | null;
     readonly use: CheckoutDiskUse | undefined;
     readonly repository: Repository;
     readonly machine: Machine;
@@ -190,6 +250,8 @@ export function WorkingTreeDetail<M>(
 ) {
   const { git, problem } = tree;
   const head = git?.head ?? null;
+
+  const showDetails = details === null || details.open;
 
   const pullRequest =
     head?._tag === "Branch" ? pullRequestFor(repository.github, checkout, head.name) : null;
@@ -226,77 +288,121 @@ export function WorkingTreeDetail<M>(
             })
           : CheckoutActions(h, {
               key: JSON.stringify([machine.id, clonePath(checkout), checkout.path]),
-              props: { repository, machine, checkout, receivedAt },
+              props: { repository, machine, checkout, receivedAt, phone: details !== null },
               onEmit: { ChosePath: ({ path }) => onShowWorkingTree(path) },
             }),
       ),
-      h.div.class("px-3 py-2.5").children(
-        Facts(h, {
-          children: [
-            use?.changedAt &&
-              Fact(h, {
-                term: "Last changed",
-                children: [
-                  RelativeTime(h, {
-                    key: "changed",
-                    props: { at: use.changedAt, format: "phrase" },
-                  }),
-                ],
-              }),
-            use &&
-              use.rebuildableBytes > 0 &&
-              Fact(h, { term: "Rebuildable", children: [fileSize(use.rebuildableBytes)] }),
-            git !== null && HeadFact(h, { git, merge: tree.merge }),
-            pullRequest !== null &&
-              Fact(h, {
-                term: "Pull request",
-                children: [
-                  h.a
-                    .attr("href", pullRequest.url)
-                    .attr("target", "_blank")
-                    .attr("rel", "noreferrer")
-                    .class("inline-flex items-start gap-1.5 text-accent-text hover:underline")
-                    .children(
-                      Icon(h, GitPullRequest, "mt-0.5 size-3.5 shrink-0"),
+      h.div.class("px-3 md:py-2.5").children(
+        details &&
+          h.div.class("flex flex-wrap items-center gap-x-3 text-sm").children(
+            git && branchStatus(h, git, checkout, tree.merge),
+            pullRequest &&
+              h.a
+                .attrs({ href: pullRequest.url, target: "_blank", rel: "noreferrer" })
+                .class(
+                  "inline-flex min-h-11 min-w-0 items-center gap-1 text-accent-text hover:underline",
+                )
+                .children(
+                  Icon(h, GitPullRequest, "size-4 shrink-0"),
+                  h.span.class("sr-only").children("Pull request "),
+                  h.span.class("min-w-0 wrap-anywhere").children(`#${pullRequest.number}`),
+                  h.span.class("text-ink-muted").children(pullRequest.draft ? "draft" : "open"),
+                  h.span.class("sr-only").children(" (opens in a new tab)"),
+                ),
+            h.button
+              .attrs({
+                type: "button",
+                "aria-expanded": details.open ? "true" : "false",
+                "aria-label": "Checkout details",
+              })
+              .class("ms-auto flex min-h-11 items-center gap-1 text-ink-muted hover:text-ink")
+              .on("click", details.toggle)
+              .children(
+                "Details",
+                Icon(h, ChevronDown, "size-4 shrink-0 " + (details.open ? "rotate-180" : "")),
+              ),
+          ),
+        showDetails &&
+          Facts(h, {
+            children: [
+              use?.changedAt &&
+                Fact(h, {
+                  term: "Last changed",
+                  children: [
+                    RelativeTime(h, {
+                      key: "changed",
+                      props: { at: use.changedAt, format: "phrase" },
+                    }),
+                  ],
+                }),
+              use &&
+                use.rebuildableBytes > 0 &&
+                Fact(h, { term: "Rebuildable", children: [fileSize(use.rebuildableBytes)] }),
+              details && head?._tag === "Branch"
+                ? head.upstream &&
+                  Fact(h, {
+                    term: "Upstream",
+                    children: [
                       h.span
-                        .class("min-w-0")
-                        .children(
-                          "#",
-                          String(pullRequest.number),
-                          " ",
-                          pullRequest.title,
-                          pullRequest.draft && h.span.class("text-ink-muted").children(" · draft"),
-                        ),
-                      h.span.class("sr-only").children(" (opens in a new tab)"),
-                    ),
-                ],
-              }),
-            git !== null &&
-              git.lastCommit !== null &&
-              Fact(h, {
-                term: "Last commit",
-                children: [
-                  h.span.class("block").children(git.lastCommit.subject),
-                  h.span
-                    .class("block text-xs text-ink-muted")
-                    .children(
+                        .class("font-mono text-[0.8125rem] break-all")
+                        .children(head.upstream.name),
+                    ],
+                  })
+                : git !== null && HeadFact(h, { git, merge: tree.merge }),
+              pullRequest !== null &&
+                Fact(h, {
+                  term: "Pull request",
+                  children: details
+                    ? [pullRequest.title]
+                    : [
+                        h.a
+                          .attr("href", pullRequest.url)
+                          .attr("target", "_blank")
+                          .attr("rel", "noreferrer")
+                          .class("inline-flex items-start gap-1.5 text-accent-text hover:underline")
+                          .children(
+                            Icon(h, GitPullRequest, "mt-0.5 size-3.5 shrink-0"),
+                            h.span
+                              .class("min-w-0")
+                              .children(
+                                "#",
+                                String(pullRequest.number),
+                                " ",
+                                pullRequest.title,
+                                pullRequest.draft &&
+                                  h.span.class("text-ink-muted").children(" · draft"),
+                              ),
+                            h.span.class("sr-only").children(" (opens in a new tab)"),
+                          ),
+                      ],
+                }),
+              git !== null &&
+                git.lastCommit !== null &&
+                Fact(h, {
+                  term: "Last commit",
+                  children: [
+                    h.span.class("block").children(git.lastCommit.subject),
+                    h.span.class("block text-xs text-ink-muted").children(
                       h.span.class("font-mono").children(git.lastCommit.sha.slice(0, 7)),
                       " ·",
                       " ",
-                      RelativeTime(h, { key: "commit", props: { at: git.lastCommit.committedAt } }),
+                      RelativeTime(h, {
+                        key: "commit",
+                        props: { at: git.lastCommit.committedAt },
+                      }),
                     ),
+                  ],
+                }),
+              Fact(h, {
+                term: "Folder",
+                children: [
+                  h.span
+                    .class("font-mono text-[0.8125rem] text-ink-muted [overflow-wrap:anywhere]")
+                    .children(PathText(h, checkout.path)),
                 ],
               }),
-            Fact(h, {
-              term: "Folder",
-              children: [
-                h.span
-                  .class("font-mono text-[0.8125rem] text-ink-muted [overflow-wrap:anywhere]")
-                  .children(PathText(h, checkout.path)),
-              ],
-            }),
-          ].flat(),
-        }),
+            ].flat(),
+          }).class("max-md:pb-3"),
       ),
       changes > 0 &&
         h.section

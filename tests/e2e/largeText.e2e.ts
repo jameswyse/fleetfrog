@@ -273,6 +273,72 @@ test("[deterministic] every page and menu grows and fits the screen with text at
   }
 });
 
+test("[deterministic] phone Local work keeps the checkout status and pull request in reach", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/repos/local-work`);
+
+    const row = screen
+      .getByRole("list", { name: "Local work" })
+      .getByRole("link", { name: /^web, feat\/checkout-v2, Mac Studio/ });
+
+    const session = row.getByText(/Split checkout into steps: address/);
+    await expect(row).toContainText("5 changes");
+    await expect(row).toContainText("4 to push");
+    await expect(session).toBeHidden();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("switch", { name: "More details" }).click();
+    await screen.getByRole("button", { name: "Apply" }).click();
+    await expect(session).toBeVisible();
+    await browser.reload();
+    await expect(session).toBeVisible();
+    await browser.setViewport({ width: 320, height: 844 });
+    await row.click();
+
+    const folder = screen.getByRole("region", { name: "Selected folder" });
+    const details = folder.getByRole("button", { name: "Checkout details" });
+    const pull = folder.getByRole("link", { name: /#812/ });
+    const commit = folder.getByText("Last commit");
+    await expect(pull).toContainText("draft");
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(`(() => {
+            const actions = [...document.querySelectorAll('[aria-labelledby="checkout-actions"] button')]
+              .filter(button => button.offsetWidth > 0)
+              .map(button => button.getBoundingClientRect());
+            return actions.length === 5 && actions.every(({ top, width, height }) =>
+              top === actions[0].top && width >= 44 && height >= 44
+            );
+          })()`),
+      )
+      .toBe(true);
+    await expect(folder).toContainText("4 to push");
+    await expect(commit).toBeHidden();
+    await details.click();
+    await expect(commit).toBeVisible();
+    await expect(folder).toContainText("Redesign checkout");
+    await expect(pull).toBeVisible();
+    await expect(folder.getByText("4 to push", { exact: true })).toBeVisible();
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await expect
+      .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth"))
+      .toBe(320);
+    await browser.evaluate('document.documentElement.style.fontSize = ""');
+    await details.click();
+    await expect(commit).toBeHidden();
+    await browser.setViewport({ width: 1280, height: 844 });
+    await expect(commit).toBeVisible();
+    await expect(details).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] the Repos summary fits machine and repo names on a narrow phone", async ({
   browser,
   screen,

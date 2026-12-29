@@ -1,8 +1,10 @@
+import { DateTime } from "effect";
 import { ArrowUp, Archive, GitBranch, FolderGit2, MessageSquare } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { ContextMenu, openInNewTab } from "#/ui/ContextMenu.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
@@ -45,10 +47,16 @@ function checkoutHref(row: LocalWorkRow) {
   });
 }
 
-function status<M>(h: Html.H<M>, row: LocalWorkRow) {
+function status<M>(h: Html.H<M>, row: LocalWorkRow, format: "age" | "phrase") {
+  const label = row.kind === "stashes" ? "Stashed " : "Edited ";
+  const { workedAt } = row;
+
   return h.span
     .key("work")
-    .class(overviewCell + "col-span-6 flex flex-wrap items-center gap-x-3 gap-y-1")
+    .class(
+      overviewCell + "col-span-6 flex flex-wrap items-center gap-y-1",
+      format === "age" ? "gap-x-2 text-[0.8125rem] wrap-anywhere" : "gap-x-3",
+    )
     .children(
       row.kind === "cleanup" && h.span.class("text-clean").children("Merged and clean"),
       row.changes > 0 && h.span.class("text-changes").children("● ", plural(row.changes, "change")),
@@ -64,12 +72,22 @@ function status<M>(h: Html.H<M>, row: LocalWorkRow) {
         h.span
           .class("inline-flex items-center gap-1 text-sync")
           .children(Icon(h, Archive), plural(row.stashes, "stash", "stashes")),
-      row.workedAt &&
+      workedAt &&
         h.span
-          .class("text-ink-muted")
+          .class("text-ink-muted", format === "age" && "ms-auto tabular-nums")
           .children(
-            row.kind === "stashes" ? "Stashed " : "Edited ",
-            RelativeTime(h, { key: rowId(row), props: { at: row.workedAt } }),
+            format === "age"
+              ? [
+                  h.span
+                    .class("sr-only")
+                    .children(label, dateAndTime.format(DateTime.toDate(workedAt))),
+                  h.span
+                    .attr("aria-hidden", "true")
+                    .children(
+                      RelativeTime(h, { key: rowId(row), props: { at: workedAt, format } }),
+                    ),
+                ]
+              : [label, RelativeTime(h, { key: rowId(row), props: { at: workedAt } })],
           ),
     );
 }
@@ -102,15 +120,23 @@ export function localWorkRows<M>(
   options: {
     readonly machines: ReadonlyMap<string, Machine>;
     readonly view: LocalWorkView;
+    readonly phone: boolean;
+    readonly simple: boolean;
     readonly layout: RepositoryLayout | null;
     readonly onVisibility: (edit: typeof GridEdit.cases.Hide.Type) => M;
     readonly menu: OpenContextMenu | null;
     readonly onChange: (change: ContextMenuChange) => M;
   },
 ) {
-  const { view, menu, machines, onChange } = options;
-  const visible = shownColumns(columns, view);
-  const showMachine = visible.some(({ column }) => column === "machine");
+  const { view, phone, simple, menu, machines, onChange } = options;
+
+  const selected = simple ? columns : shownColumns(columns, view);
+  const showMachine = selected.some(({ column }) => column === "machine");
+
+  const visible = phone
+    ? selected.filter(({ column }) => column === "work" || (!simple && column === "session"))
+    : selected;
+
   const target = page.rows.find((row) => rowId(row) === menu?.target);
   const warnings = new Map(page.warnings.map((warning) => [warning.machine, warning]));
 
@@ -195,28 +221,43 @@ export function localWorkRows<M>(
                         : "Not read yet",
                     );
 
+              const device = () => (machine ? MachineLabel(h, { key: id, machine }) : name);
+
               const identity = h.span
                 .attr("data-work-row", id)
-                .class(stackedNameCell + (showMachine ? "col-span-3" : "col-span-6"))
+                .class(stackedNameCell + (!phone && showMachine ? "col-span-3" : "col-span-6"))
                 .children(
-                  h.span.class("block truncate font-semibold").children(row.label),
+                  phone
+                    ? h.span
+                        .class("flex flex-wrap items-center justify-between gap-x-2 wrap-anywhere")
+                        .children(
+                          h.span.class("font-semibold").children(row.label),
+                          showMachine &&
+                            h.span
+                              .class("min-w-0 text-[0.8125rem] text-ink-muted")
+                              .children(device()),
+                        )
+                    : h.span.class("block truncate font-semibold").children(row.label),
                   h.span
                     .class("flex min-w-0 items-center gap-1 text-[0.8125rem] text-ink-muted")
                     .children(
                       Icon(h, row.kind === "stashes" ? Archive : GitBranch, "size-3.5 shrink-0"),
-                      h.span.class("truncate font-mono").attr("title", branch).children(branch),
+                      h.span
+                        .class(phone ? "min-w-0 font-mono wrap-anywhere" : "truncate font-mono")
+                        .attr("title", branch)
+                        .children(branch),
                       row.kind === "parked" && h.span.class("shrink-0").children("· parked"),
                     ),
                   showFolder &&
                     h.span
                       .class("block text-[0.8125rem] wrap-anywhere text-ink-muted")
                       .children(row.path),
-                  (!showMachine || row.unavailableSinceRead) && reading,
+                  (phone || !showMachine || row.unavailableSinceRead) && reading,
                 );
 
               return OverviewRow(h, {
                 id,
-                ...((row.unavailableSinceRead || (!showMachine && warning)) && {
+                ...((row.unavailableSinceRead || ((phone || !showMachine) && warning)) && {
                   describedBy: readingId,
                 }),
                 href: checkoutHref(row),
@@ -227,7 +268,7 @@ export function localWorkRows<M>(
                   ...(showFolder ? [row.path] : []),
                 ].join(", "),
                 identity,
-                compact: view.compact,
+                compact: !simple && view.compact,
                 menu: { area },
                 grid: "work",
                 cells: visible.map(({ column }) => {
@@ -239,13 +280,11 @@ export function localWorkRows<M>(
                           overviewCell + besideStackedName + "col-span-3 @max-machines:text-end",
                         )
                         .children(
-                          h.span
-                            .class("block truncate")
-                            .children(machine ? MachineLabel(h, { key: id, machine }) : name),
+                          h.span.class("block truncate").children(device()),
                           !row.unavailableSinceRead && reading,
                         );
                     case "work":
-                      return status(h, row);
+                      return status(h, row, simple ? "age" : "phrase");
                     case "session":
                       return sessionCell(h, row, view.compact);
 
