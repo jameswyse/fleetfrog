@@ -1,12 +1,42 @@
 import { Effect, Fiber, Redacted, Stream, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { LogEntry } from "@fleetfrog/protocol/domain/containerLogs";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { demoContainers } from "../demo/demoContainers.ts";
+import { logAccessRecorder } from "../machines/containerLogs.ts";
 import { adminClient } from "./testFleetClient.ts";
 import { connect, reply } from "./testMcpClient.ts";
+
+test(
+  "opening logs again within the hour shares a successful audit entry",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const record = yield* logAccessRecorder;
+      let entries = 0;
+
+      const audit = Effect.sync(() => {
+        entries++;
+      });
+
+      yield* Effect.all([record("one", audit), record("one", audit), record("two", audit)], {
+        concurrency: "unbounded",
+      });
+      assert.equal(entries, 2);
+      yield* TestClock.adjust("59 minutes");
+      yield* record("one", audit);
+      assert.equal(entries, 2);
+      yield* TestClock.adjust("1 minute");
+      yield* record("one", audit);
+      assert.equal(entries, 3);
+      yield* record("three", Effect.fail("unavailable")).pipe(Effect.flip);
+      yield* record("three", audit);
+      assert.equal(entries, 4);
+    }),
+  ),
+);
 
 const entry = {
   at: "2026-01-01T00:00:00.123456789Z",
@@ -44,7 +74,7 @@ const viewer = Effect.fnUntraced(function* (allowed = true) {
   const first = reading.inventory.containers[0];
   assert(first);
   yield* hub.agent.ReportContainers({ reading }, hub.asMachine);
-  const input = { machine: machineId, container: first.id, lines: 10 };
+  const input = { machine: machineId, container: first.id };
   const watch = hub.dashboard.WatchContainerLogs(input, { headers: { cookie: owner } });
 
   const answer = (requestId: string, running = true) =>
@@ -65,7 +95,7 @@ test(
   "a client needs separate control access and cannot receive logs after revocation",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, grant, input, answer, read, access } = yield* viewer();
+      const { hub, grant, input, answer, read, access, watch } = yield* viewer();
       const run = () => grant.client("ReadDockerLogs", input);
       assert.equal((yield* access(2, false)).outcome, "Success");
       assert.equal((yield* Effect.flip(run()))._tag, "Denied");
@@ -77,7 +107,7 @@ test(
       );
 
       const command = yield* read();
-      assert.equal(command.window.lines, 10);
+      assert.equal(command.window.lines, 100);
       assert.equal(command.window.since, entry.at);
       yield* answer(command.requestId);
       const result = yield* Fiber.join(task);
@@ -101,6 +131,20 @@ test(
       const failure = yield* Fiber.join(failed);
       assert.equal(failure.isError, true);
       assert.match(reply(failure), { reason: "ContainerLogsFailed" });
+      const firstView = yield* watch.pipe(Stream.runHead, Effect.forkScoped);
+      yield* answer((yield* read()).requestId);
+      yield* Fiber.join(firstView);
+      const secondView = yield* watch.pipe(Stream.runHead, Effect.forkScoped);
+      yield* answer((yield* read()).requestId);
+      yield* Fiber.join(secondView);
+
+      const opens =
+        yield* hub.sql`select client_label from hub_events where event_json::text like '%ContainerLogsOpened%' order by client_label`;
+
+      assert.deepEqual(
+        opens.map((row) => row.client_label),
+        ["Workshop", null],
+      );
       const pending = yield* run().pipe(Effect.flip, Effect.forkScoped);
       const request = yield* read();
       yield* access(4, false);
@@ -129,6 +173,7 @@ test(
       const task = yield* watch.pipe(Stream.runDrain, Effect.forkScoped);
       const initial = yield* read();
       assert.equal(initial.window.since, null);
+      assert.equal(initial.window.lines, 500);
       yield* answer(initial.requestId, false);
       const update = yield* read();
       assert.equal(update.window.since, entry.at);

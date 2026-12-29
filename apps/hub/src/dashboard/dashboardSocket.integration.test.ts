@@ -11,7 +11,9 @@ import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { adminClient } from "../client/testFleetClient.ts";
 import { execute, installation, installationWithMachine } from "../client/testInstallation.ts";
+import { demoContainers } from "../demo/demoContainers.ts";
 import { sessionLibrary } from "../history/testSessions.ts";
 
 const openSocket = Effect.fnUntraced(function* (url: string, headers: Record<string, string>) {
@@ -58,6 +60,72 @@ const watchProjects = Effect.fnUntraced(function* (
 
   return { seen, ended: Fiber.join(watching).pipe(Effect.timeout("5 seconds")) };
 });
+
+for (const reason of ["sign-out", "demotion", "account removal"]) {
+  test(
+    "an active log read is cancelled on " + reason,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const {
+          hub,
+          owner: cookie,
+          machineId,
+          next,
+        } = yield* adminClient({
+          reportsContainers: true,
+          controlsContainers: true,
+          readsContainerLogs: true,
+          allowedTiers: ["containers", "container-control"],
+        });
+
+        const owner = yield* hub.signIn("other-admin");
+        const asAdmin = { headers: { cookie: owner } };
+        const reading = demoContainers("studio", hub.now);
+        assert(reading._tag === "Ready");
+        const first = reading.inventory.containers[0];
+        assert(first);
+        yield* hub.agent.ReportContainers({ reading }, hub.asMachine);
+        const socket = yield* openSocket(hub.url, { cookie });
+
+        const watching = yield* socket
+          .WatchContainerLogs({ machine: machineId, container: first.id })
+          .pipe(Stream.runHead, Effect.flip, Effect.forkScoped);
+
+        const active = yield* next("ReadContainerLogs").pipe(Effect.timeout("5 seconds"));
+
+        if (reason === "sign-out") {
+          yield* hub.post("/auth/logout", cookie, {});
+        } else {
+          const users = yield* hub.dashboard
+            .WatchUsers(undefined, asAdmin)
+            .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+          const member = users.find((user) => user.displayName === "member");
+          assert(member);
+
+          if (reason === "demotion") {
+            yield* hub.dashboard.UpdateUser(
+              {
+                userId: member.id,
+                email: Email.make(member.email),
+                displayName: member.displayName,
+                role: "user",
+              },
+              asAdmin,
+            );
+          } else {
+            yield* hub.dashboard.DeleteUser({ userId: member.id }, asAdmin);
+          }
+        }
+
+        const ended = yield* Fiber.join(watching).pipe(Effect.timeout("5 seconds"));
+        assert.equal(ended._tag, "RpcClientError");
+        const cancel = yield* next("CancelContainerLogs").pipe(Effect.timeout("5 seconds"));
+        assert.equal(cancel.requestId, active.requestId);
+      }),
+    ),
+  );
+}
 
 const orchard = () => ({ projectId: randomUUID(), commandId: randomUUID() });
 

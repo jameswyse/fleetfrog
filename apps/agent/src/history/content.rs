@@ -53,7 +53,7 @@ static UNQUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
 
     Regex::new(&format!(
         r#"(?x)
-        (?P<before>(?:{environment}|\bKEY)=|--(?:password|passphrase)[\ \t=]+)
+        (?P<before>(?:{environment}|(?-u:\b)KEY)=|--(?:password|passphrase)[\ \t=]+)
         [{VALUE}--[/.~|\-%=]][{VALUE}--[.]]{{9,}}
         (?P<after>[\s"'`\\;&|)]|$)"#
     ))
@@ -78,7 +78,7 @@ static NAMED: LazyLock<Regex> = LazyLock::new(|| {
             )
             \\*["'`]?[\ \t]*(?:=>|:?=|:)[\ \t]*|
             --(?:[a-z-]+[_-])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)[\ \t]+|
-            (?-i:\b(?:[A-Z0-9]+_)*KEY)=|
+            (?-iu:\b(?:[A-Z0-9]+_)*KEY)=|
             (?:aws_secret_access_key|authorization[^a-z0-9]{{1,8}}basic|bearer)[\ \t]+|
             (?-i:-u|--user)[\ \t]+["']?[^\s:]+:
         )(?:\\*["'`])?"#

@@ -1,4 +1,4 @@
-import { Context, Layer, Effect, Redacted, Schedule, Stream } from "effect";
+import { Clock, Context, Layer, Effect, Redacted, Schedule, Stream, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
@@ -13,11 +13,37 @@ import { readContainers, reportsContainers } from "./containers.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
+export const logAccessRecorder = Effect.gen(function* () {
+  const expiry = new Map<string, number>();
+  const writer = yield* Semaphore.make(1);
+
+  return <E>(key: string, record: Effect.Effect<void, E>) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+
+      if ((expiry.get(key) ?? 0) > now) {
+        return;
+      }
+
+      for (const [id, until] of expiry) {
+        if (until > now) {
+          break;
+        }
+
+        expiry.delete(id);
+      }
+
+      yield* record;
+      expiry.set(key, now + 3_600_000);
+    }).pipe(writer.withPermits(1));
+});
+
 const makeContainerLogs = Effect.gen(function* () {
   const sessions = yield* AgentSessions;
   const sql = yield* SqlClient.SqlClient;
   const feed = yield* FleetFeed;
   const audit = yield* AuditLog;
+  const recordAccess = yield* logAccessRecorder;
 
   const queries = makeAgentQueries<LogPage>({
     timeout: "7 seconds",
@@ -28,7 +54,7 @@ const makeContainerLogs = Effect.gen(function* () {
     {
       machine: id,
       container,
-      lines = 500,
+      lines,
       since: initial,
       until,
     }: LogQuery & { readonly until?: string },
@@ -68,15 +94,20 @@ const makeContainerLogs = Effect.gen(function* () {
       return Stream.succeed(logProblem("Missing"));
     }
 
-    yield* audit.record(
-      {
-        _tag: "ContainerLogsOpened",
-        machineId: id,
-        machineName: machineLabel(machine),
-        container: target.name,
-      },
-      yield* audit.person(owner),
-      grant,
+    yield* recordAccess(
+      JSON.stringify([owner, grant, id, container]),
+      Effect.flatMap(audit.person(owner), (person) =>
+        audit.record(
+          {
+            _tag: "ContainerLogsOpened",
+            machineId: id,
+            machineName: machineLabel(machine),
+            container: target.name,
+          },
+          person,
+          grant,
+        ),
+      ),
     );
     let since = initial;
     let received = false;
@@ -93,7 +124,12 @@ const makeContainerLogs = Effect.gen(function* () {
             id,
             HubCommand.cases.ReadContainerLogs.make({
               requestId,
-              window: { container, lines, since: since ?? null, until: until ?? null },
+              window: {
+                container,
+                lines: lines ?? (grant ? 100 : 500),
+                since: since ?? null,
+                until: until ?? null,
+              },
             }),
             session.since,
           ),
