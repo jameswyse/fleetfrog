@@ -36,13 +36,38 @@ func instant(_ iso: String?) -> Date? {
 }
 
 struct Usage: Decodable {
+    let through: String?
+    let cost, unpriced: Double?
+    let previous: Comparison?
+    struct Comparison: Decodable {
+        let tokens: Double
+        let cost: Double?
+        let unpriced: Double
+    }
+    let daily: [Day]?
+    struct Day: Decodable {
+        let day: String
+        let tool: String?
+        let cost, unpriced: Double?
+        let tokens: Double
+    }
+
+    var dates: [String] {
+        guard let through, let date = instant(through + "T00:00:00.000Z") else { return [] }
+        return (-6...0).map {
+            date.addingTimeInterval(Double($0) * 86400).ISO8601Format(.iso8601.year().month().day())
+        }
+    }
+
     let plans: [Plan]
     let tokens: Double
     let sessions, uncounted: Int
     let agents: [Agent]
 
-    struct Agent: Decodable {
+    struct Agent: Decodable, Identifiable {
+        var id: String { "agent/" + (tool ?? "") }
         let tool: String?
+        let cost, unpriced: Double?
         let tokens: Double
         let sessions: Int
     }
@@ -91,6 +116,14 @@ struct Recent: Decodable {
 }
 
 struct Conversation: Decodable {
+    let steps: [Step]?
+    struct Step: Decodable, Identifiable {
+        let ordinal: Int
+        let name, summary: String
+        let failed: Bool
+        var id: Int { ordinal }
+    }
+
     let messages: [Message]
     let next: Int?
     struct Message: Decodable, Identifiable {
@@ -151,7 +184,7 @@ enum WorkPage {
 
     func contains(_ id: String) -> Bool {
         switch self {
-        case .usage(let page): id == "totals" || page.plans.contains { $0.id == id }
+        case .usage(let page): page.agents.contains { $0.id == id } || page.plans.contains { $0.id == id }
         case .sessions(let page): page.sessions.contains { $0.id == id }
         case .projects(let page): page.projects.contains { $0.id == id }
         case .pulls(let page): page.rows.contains { $0.id == id }
@@ -160,7 +193,7 @@ enum WorkPage {
 
     static func read(_ work: Work, hub: Hub, page: Int) async throws -> WorkPage {
         switch work {
-        case .usage: .usage(try await hub.read(work.path, as: Usage.self))
+        case .usage: .usage(try await hub.read(work.path + "?timeZone=" + (TimeZone.current.identifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "UTC"), as: Usage.self))
         case .sessions: .sessions(try await hub.read(work.path, as: Recent.self))
         case .projects: .projects(try await hub.read(work.path, as: Projects.self))
         case .pulls: .pulls(try await hub.read(work.path + "?page=\(page)", as: Pulls.self))

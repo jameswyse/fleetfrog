@@ -4,12 +4,12 @@ import { SqlClient } from "effect/sql";
 
 import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { problemOf, summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 import { machineLabel, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetStats } from "@fleetfrog/protocol/domain/fleetStats";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
-import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 
 import { Alerts } from "../alerts/alerts.ts";
 import { shownClient, showUnseen } from "../approvals/untrustedText.ts";
@@ -118,7 +118,9 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
   const fleet = yield* feed.current(role);
 
   const checkouts = Map.groupBy(
-    fleet.repositories.flatMap((repo) => repo.checkouts),
+    fleet.repositories.flatMap(({ label, key, checkouts: copies }) =>
+      copies.map((copy) => ({ ...copy, label, key })),
+    ),
     (row) => row.machineId,
   );
 
@@ -145,9 +147,26 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
     machines: fleet.machines.map((machine) => {
       const { info, usage } = machine;
 
-      const totals = machineRepositoryTotals(
-        (checkouts.get(machine.id) ?? []).map((row) => row.checkout),
-      );
+      const copies = checkouts.get(machine.id) ?? [];
+      const listed = copies.filter(({ checkout }) => checkout.placement._tag === "Repositories");
+
+      const problems = [...Map.groupBy(listed, (copy) => copy.key).values()].flatMap((rows) => {
+        const problem = problemOf(rows.map(({ checkout }) => summariseCheckout(checkout)));
+
+        if (!problem) {
+          return [];
+        }
+
+        const words = {
+          Unavailable: "Unavailable",
+          Unreadable: "A checkout couldn't be read",
+          Conflicts: "Merge conflicts",
+          Operation: "A Git operation is in progress",
+          UpstreamGone: "The upstream branch was deleted without a merge",
+        };
+
+        return rows.slice(0, 1).map(({ label }) => ({ label, reason: words[problem] }));
+      });
 
       return {
         id: machine.id,
@@ -156,7 +175,8 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         picture: picture(machine),
         groupId: machine.groupId,
         runningAgents: usage?.runningCodingAgents ?? null,
-        repoProblems: totals.unavailable ? null : totals.problems,
+        repoProblems: copies.some(({ checkout }) => checkout.unavailable) ? null : problems.length,
+        repositories: problems,
         online: machine.connection._tag === "Online",
         bootedAt: info.system ? DateTime.formatIso(info.system.bootedAt) : null,
         outdated: agentBehindHub(machine, fleet.hubVersion),

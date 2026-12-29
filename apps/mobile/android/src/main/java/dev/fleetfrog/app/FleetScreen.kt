@@ -45,6 +45,8 @@ import java.text.NumberFormat
 import java.time.Instant
 import kotlin.math.roundToInt
 
+val LocalLanding = staticCompositionLocalOf<Modifier> { Modifier }
+
 @Composable
 fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
     Surface(Modifier.fillMaxSize()) {
@@ -77,10 +79,22 @@ fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
 
                 }
             }
-        } else if (hub == null || model.adding) {
-            Connect(model, open)
         } else {
-            key(hub) { Workspace(model, hub, open) }
+            WaterBackdrop()
+            SharedTransitionLayout {
+                AnimatedContent(hub != null && !model.adding, transitionSpec = {
+                    if (targetState) (fadeIn(tween(200, delayMillis = 225)) + slideInVertically(tween(240, delayMillis = 180)) { it / 48 })
+                        .togetherWith(fadeOut(tween(105)))
+                    else EnterTransition.None.togetherWith(ExitTransition.None)
+                }, label = "Show fleet") { connected ->
+                    val landing = Modifier.sharedElement(rememberSharedContentState("pond"), this@AnimatedContent,
+                        boundsTransform = { _, _ -> tween(380, delayMillis = 55) })
+                    CompositionLocalProvider(LocalLanding provides landing) {
+                        if (!connected) Connect(model, open)
+                        else if (hub != null) key(hub) { Workspace(model, hub, open) }
+                    }
+                }
+            }
         }
     }
 }
@@ -109,10 +123,11 @@ private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
         Button({ model.connect(address, open) }, Modifier.fillMaxWidth().heightIn(min = 54.dp),
             enabled = !model.busy && address.isNotBlank(), colors = ButtonDefaults.buttonColors(
                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
-            Text("Connect", style = MaterialTheme.typography.titleMedium)
+            if (model.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Text("Connect", style = MaterialTheme.typography.titleMedium)
         }
         if (BuildConfig.DEBUG) {
-            TextButton({ model.connect("http://10.0.2.2:57420", open) }, enabled = !model.busy) {
+            TextButton({ address = "http://10.0.2.2:57420"; model.connect(address, open) }, enabled = !model.busy) {
                 Text("Connect to local demo")
             }
         }
@@ -397,7 +412,30 @@ private fun MachineDetails(machine: Machine, hub: Hub, picture: Modifier) {
             style = MaterialTheme.typography.bodySmall, color = sectionColor("green"))
         machine.runningAgents?.takeIf { it > 0 }?.let { Text(if (it == 1) "1 agent running" else "$it agents running", style = MaterialTheme.typography.bodySmall) }
     }
-    machine.repoProblems?.takeIf { it > 0 }?.let { Text("Repos needing attention: $it") }
+    (machine.repositories.size.takeIf { it > 0 } ?: machine.repoProblems)?.takeIf { it > 0 }?.let { count ->
+        var expanded by rememberSaveable(machine.id) { mutableStateOf(false) }
+        val canOpen = machine.repositories.isNotEmpty()
+        Surface(Modifier.padding(top = 16.dp, bottom = 4.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp), color = if (isSystemInDarkTheme()) Color(0xFF33280F) else Color(0xFFFDF1DC),
+            contentColor = MaterialTheme.colorScheme.tertiary) {
+            Column {
+                Row(Modifier.fillMaxWidth().clickable(enabled = canOpen) { expanded = !expanded }
+                    .semantics { if (canOpen) stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                    .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, null)
+                    Text(if (count == 1) "1 repo needs attention" else "$count repos need attention",
+                        Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    if (canOpen) Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
+                if (expanded) machine.repositories.forEach { (name, reason) ->
+                    Column(Modifier.padding(start = 52.dp, end = 16.dp, bottom = 16.dp)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
     if (!machine.online) Text("Offline", color = MaterialTheme.colorScheme.error)
     if (machine.outdated) Text("Agent update available")
     Performance(hub, machine)

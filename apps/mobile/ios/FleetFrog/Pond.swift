@@ -72,12 +72,12 @@ struct Pond: View {
             .overlay {
                 GeometryReader { box in
                     let w = box.size.width, h = box.size.height
-                    Ellipse().stroke(Color.pond(0x5aa7c9, 0x4f9cc4), lineWidth: 1.3)
+                    Ellipse().stroke(Color.pond(0x5aa7c9, 0x4f9cc4), lineWidth: 2.2)
                         .frame(width: w * 0.81, height: h * 0.39)
-                        .scaleEffect(arrived ? 1 : 0.45)
-                        .opacity(arrived || reduce ? 0 : 1)
+                        .scaleEffect(arrived ? 1.16 : 0.42)
+                        .opacity(arrived || reduce ? 0 : 0.88)
                         .position(x: w * 0.494, y: h * 0.69)
-                        .animation(reduce ? nil : .easeOut(duration: 0.82), value: arrived)
+                        .animation(reduce ? nil : .easeOut(duration: 0.48).delay(0.31), value: arrived)
                     if refreshing {
                         Ellipse().stroke(Color.linkBlue, lineWidth: 2)
                             .frame(width: w * 0.76, height: h * 0.34)
@@ -99,6 +99,7 @@ struct Pond: View {
 
 struct ConnectScreen: View {
     @Binding var address: String
+    let leaving: Bool
     let busy: Bool
     let landing: Namespace.ID
     let connect: () -> Void
@@ -111,6 +112,7 @@ struct ConnectScreen: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 12)
                     Pond().matchedGeometryEffect(id: "landing", in: landing).aspectRatio(320.0 / 136, contentMode: .fit).frame(maxWidth: 520)
+                    Group {
                     Art(scheme == .dark ? "wordmark_night" : "wordmark_day")
                         .frame(width: 210, height: 58).padding(.bottom, typing ? 20 : 46)
                         .accessibilityRepresentation { Text("FleetFrog").accessibilityAddTraits(.isHeader) }
@@ -139,6 +141,7 @@ struct ConnectScreen: View {
                         #endif
                     }
                     .frame(maxWidth: 420).padding(.horizontal, 24)
+                    }.opacity(leaving ? 0 : 1)
                     Spacer(minLength: 20)
                     if !typing { Spacer(minLength: 20) }
                 }

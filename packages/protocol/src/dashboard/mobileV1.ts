@@ -24,6 +24,7 @@ export const MobileFleetV1 = Schema.Struct({
       picture: Schema.String,
       runningAgents: number,
       repoProblems: number,
+      repositories: Schema.Array(Schema.Struct({ label: Schema.String, reason: Schema.String })),
       online: Schema.Boolean,
       bootedAt: text,
       outdated: Schema.Boolean,
@@ -80,8 +81,15 @@ export const MobileReadingsV1 = Schema.Struct({
   ),
 });
 
+const costFields = { cost: number, unpriced: Schema.Finite };
+
 export const MobileUsageV1 = Schema.Struct({
-  daily: Schema.Array(Schema.Struct({ day: Schema.String, tool: text, tokens: Schema.Finite })),
+  ...costFields,
+  previous: Schema.Struct({ ...costFields, tokens: Schema.Finite }),
+  through: Schema.String,
+  daily: Schema.Array(
+    Schema.Struct({ day: Schema.String, tool: text, tokens: Schema.Finite, ...costFields }),
+  ),
   plans: Schema.Array(
     Schema.Struct({
       tool: Schema.String,
@@ -96,7 +104,9 @@ export const MobileUsageV1 = Schema.Struct({
   sessions: Schema.Int,
   tokens: Schema.Finite,
   uncounted: Schema.Int,
-  agents: Schema.Array(Schema.Struct({ tool: text, sessions: Schema.Int, tokens: Schema.Finite })),
+  agents: Schema.Array(
+    Schema.Struct({ tool: text, sessions: Schema.Int, tokens: Schema.Finite, ...costFields }),
+  ),
 });
 
 export const MobileSessionsV1 = Schema.Struct({

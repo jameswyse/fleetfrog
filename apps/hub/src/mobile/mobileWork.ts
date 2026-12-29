@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryRead, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
-import { totalTokens } from "@fleetfrog/protocol/domain/usage";
+import { TimeZoneName, totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -39,46 +39,84 @@ function history<A, E>(
   );
 }
 
-export const usage = history((reader) =>
-  Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    const plans = yield* readPlanLimits(reader);
-
-    const report = yield* readUsage(reader, {
-      from: DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: 6 })),
-      to: DateTime.formatIsoDateUtc(now),
-      timeZone: "UTC",
-      by: "agent",
-    });
-
-    return {
-      daily: report.series.map(({ start, id, tokens }) => ({ day: start, tool: id, tokens })),
-      plans: plans.map(({ tool, plan, accountNumber, readAt, windows }) => ({
-        tool,
-        plan,
-        account: accountNumber,
-        readAt: DateTime.formatIso(readAt),
-        windows: windows.map(({ name, minutes, usedPercent, resetsAt }) => ({
-          name,
-          minutes,
-          remaining:
-            resetsAt && resetsAt.epochMilliseconds <= now.epochMilliseconds
-              ? null
-              : Math.max(0, 100 - usedPercent),
-          resetsAt: resetsAt && DateTime.formatIso(resetsAt),
-        })),
-      })),
-      sessions: report.total.sessions,
-      tokens: totalTokens(report.total),
-      uncounted: report.uncounted,
-      agents: report.agents.map((agent) => ({
-        tool: agent.id,
-        sessions: agent.sessions,
-        tokens: totalTokens(agent),
-      })),
-    };
-  }),
+const usageQuery = HttpServerRequest.schemaSearchParams(
+  Schema.Struct({ timeZone: Schema.optionalKey(TimeZoneName) }),
 );
+
+export const usage = Effect.gen(function* () {
+  const input = yield* usageQuery.pipe(Effect.option);
+
+  if (Option.isNone(input)) {
+    return null;
+  }
+
+  const timeZone = input.value.timeZone ?? "UTC";
+  const now = DateTime.setZone(yield* DateTime.now, DateTime.zoneMakeNamedUnsafe(timeZone));
+  const day = (days: number) => DateTime.formatIsoDate(DateTime.subtract(now, { days }));
+
+  return yield* history((reader) =>
+    Effect.gen(function* () {
+      const plans = yield* readPlanLimits(reader);
+
+      const report = yield* readUsage(reader, {
+        from: day(6),
+        to: day(0),
+        timeZone,
+        by: "agent",
+      });
+
+      const previous = yield* readUsage(reader, {
+        from: day(13),
+        to: day(7),
+        timeZone,
+        by: "agent",
+      });
+
+      return {
+        through: day(0),
+        cost: report.total.cost,
+        unpriced: report.total.unpriced,
+        previous: {
+          tokens: totalTokens(previous.total),
+          cost: previous.total.cost,
+          unpriced: previous.total.unpriced,
+        },
+        daily: report.series.map(({ start, id, tokens, cost, unpriced }) => ({
+          day: start,
+          tool: id,
+          tokens,
+          cost,
+          unpriced,
+        })),
+        plans: plans.map(({ tool, plan, accountNumber, readAt, windows }) => ({
+          tool,
+          plan,
+          account: accountNumber,
+          readAt: DateTime.formatIso(readAt),
+          windows: windows.map(({ name, minutes, usedPercent, resetsAt }) => ({
+            name,
+            minutes,
+            remaining:
+              resetsAt && resetsAt.epochMilliseconds <= now.epochMilliseconds
+                ? null
+                : Math.max(0, 100 - usedPercent),
+            resetsAt: resetsAt && DateTime.formatIso(resetsAt),
+          })),
+        })),
+        sessions: report.total.sessions,
+        tokens: totalTokens(report.total),
+        uncounted: report.uncounted,
+        agents: report.agents.map((agent) => ({
+          tool: agent.id,
+          cost: agent.cost,
+          unpriced: agent.unpriced,
+          sessions: agent.sessions,
+          tokens: totalTokens(agent),
+        })),
+      };
+    }),
+  );
+});
 
 export const sessions = Effect.gen(function* () {
   const { role } = yield* CurrentCaller;

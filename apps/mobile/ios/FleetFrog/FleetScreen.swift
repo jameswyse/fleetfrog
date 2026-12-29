@@ -78,8 +78,8 @@ struct FleetScreen<HubMenu: View>: View {
         .onScrollGeometryChange(for: Bool.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top > 85
         } action: { _, value in compact = value }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(compact ? "" : "Fleet")
+        .toolbarTitleDisplayMode(.inlineLarge)
         .safeAreaInset(edge: .top) {
             if searching {
                 TextField("Find a machine", text: $search)
@@ -96,6 +96,17 @@ struct FleetScreen<HubMenu: View>: View {
         .onScrollPhaseChange { old, next in
             if old == .interacting && next != .interacting && armed && !refreshing { pullRefresh() }
         }
+        .overlayPreferenceValue(PondPosition.self) { anchor in
+            GeometryReader { proxy in
+                if let anchor, let fleet {
+                    let box = proxy[anchor]
+                    Pond(face: String(fleet.face(unavailable: problem != nil).dropFirst(5)), pull: pull, refreshing: refreshing)
+                        .matchedGeometryEffect(id: "landing", in: landing)
+                        .frame(width: box.width, height: box.height)
+                        .position(x: proxy.size.width - box.width / 2, y: box.midY)
+                }
+            }.allowsHitTesting(false).clipped()
+        }
         .accessibilityAction(named: "Refresh", pullRefresh)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -104,7 +115,7 @@ struct FleetScreen<HubMenu: View>: View {
                         Art(fleet.face(unavailable: problem != nil)).frame(width: 33, height: 28)
                         Text(fleet.online).font(.subheadline.bold()).minimumScaleFactor(0.7)
                     }
-                } else { Text("Fleet").font(.headline) }
+                }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(searching ? "Close search" : "Search", systemImage: searching ? "xmark" : "magnifyingglass") {
@@ -165,10 +176,10 @@ struct FleetScreen<HubMenu: View>: View {
     private func machineRows(_ machines: [Fleet.Machine]) -> some View {
         ForEach(machines) { machine in
             Button { selection = .machine(machine.id) } label: {
-                FleetRow(machine: machine, zoom: zoom).foregroundStyle(Color.ink)
+                FleetRow(machine: machine, zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
             }
             .tag(Destination.machine(machine.id))
-            .listRowBackground(width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id)) ? Color.linkBlue.opacity(0.17) : nil)
+            .listRowBackground(width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id)) ? Color.linkBlue.opacity(0.17) : Color.pond(0xffffff, 0x1d211e))
             .contextMenu {
                 ShareLink(item: machine.hostname) { Label("Share hostname", systemImage: "square.and.arrow.up") }
                 Button("Copy hostname", systemImage: "doc.on.doc") { UIPasteboard.general.string = machine.hostname }
@@ -179,7 +190,7 @@ struct FleetScreen<HubMenu: View>: View {
     @ViewBuilder
     private func summary(_ fleet: Fleet) -> some View {
         if search.isEmpty {
-            FleetOverview(fleet: fleet, unavailable: problem != nil, landing: landing, pull: pull, refreshing: refreshing)
+            FleetOverview(fleet: fleet, unavailable: problem != nil)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -312,12 +323,13 @@ struct MachineScreen: View {
     let hub: Hub
     let machine: Fleet.Machine
     let offline: Bool
+    @State private var compact = false
 
     var body: some View {
         List {
             VStack(spacing: 5) {
                 MachinePicture(machine: machine).frame(width: 154, height: 123)
-                Text(machine.name).font(.title.bold())
+                Text(machine.name).font(.title.bold()).onScrollVisibilityChange { compact = !$0 }
                 Text([machine.processor, machine.os].compactMap { $0 }.joined(separator: " · "))
                     .foregroundStyle(.secondary).font(.subheadline)
                 HStack(spacing: 8) {
@@ -331,10 +343,26 @@ struct MachineScreen: View {
                         }
                     }
                 }.font(.footnote)
-            }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
 
-            if let problems = machine.repoProblems, problems > 0 {
-                LabeledContent("Repos needing attention", value: problems.formatted())
+            if let problems = machine.repositories?.count ?? machine.repoProblems, problems > 0 {
+                Section {
+                    let title = problems == 1 ? "1 repo needs attention" : "\(problems) repos need attention"
+                    if let repositories = machine.repositories, !repositories.isEmpty {
+                        DisclosureGroup {
+                            ForEach(repositories.indices, id: \.self) { index in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(repositories[index].label).font(.headline)
+                                    Text(repositories[index].reason).font(.subheadline)
+                                }.textSelection(.enabled)
+                            }
+                        } label: {
+                            Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+                        }.tint(Color.warning).listRowBackground(Color.pond(0xfdf1dc, 0x33280f))
+                    } else {
+                        Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+                    }
+                }
             }
             if !machine.online || machine.outdated {
                 Section {
@@ -343,6 +371,7 @@ struct MachineScreen: View {
                 }
             }
             Performance(hub: hub, machine: machine).id(machine.id)
+                .listRowBackground(Color.pond(0xffffff, 0x1d211e))
             if let time = instant(machine.sampledAt), time.timeIntervalSinceNow < -180 {
                 Text("Updated \(time, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
             }
@@ -364,7 +393,8 @@ struct MachineScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden).background(Color.shore)
-        .navigationTitle(machine.name)
+        .listSectionSpacing(14)
+        .navigationTitle(compact ? machine.name : "")
         .toolbar { ShareLink(item: machine.hostname) }
     }
 

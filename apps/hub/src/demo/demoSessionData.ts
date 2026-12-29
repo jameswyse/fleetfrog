@@ -187,7 +187,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           },
         ],
         reply:
-          "It finishes. The limit is only checked after an attempt fails, when the next one is scheduled. If the request that crosses the limit succeeds, the delivery is marked as delivered.",
+          "It finishes. The limit is only checked after an attempt fails, when the next one is scheduled. If the request that crosses the limit succeeds, the delivery is marked as delivered.\n\n```ts\nconst response = await post(delivery);\nif (response.ok) return markDelivered(delivery);\n```",
       },
       {
         prompt: "Good. Add a test for the edges and open a PR.",

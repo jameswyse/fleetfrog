@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -41,21 +42,21 @@ fun Pond(modifier: Modifier, face: Int = R.drawable.frog_wink, pull: Float = 0f,
     val motion = android.animation.ValueAnimator.areAnimatorsEnabled()
     LaunchedEffect(refreshing) {
         progress.snapTo(if (motion) 0f else 1f)
-        if (motion) progress.animateTo(1f, tween(650))
+        if (motion) progress.animateTo(1f, tween(490, delayMillis = if (refreshing) 0 else 310))
     }
-    Box(modifier.aspectRatio(320f / 136f)) {
+    Box(modifier.aspectRatio(320f / 136f).then(LocalLanding.current).clipToBounds()) {
         Image(painterResource(if (isSystemInDarkTheme()) R.drawable.pond_night else R.drawable.pond_day),
             null, Modifier.fillMaxSize().graphicsLayer { scaleY = if (motion) 1f + pull * 0.17f else 1f })
         Canvas(Modifier.fillMaxSize()) {
             val amount = progress.value
             val w = size.width * (0.41f + 0.4f * amount)
             val h = size.height * (0.18f + 0.21f * amount)
-            drawOval(Color(0xff4f9cc4), Offset(center.x - w / 2, size.height * 0.69f - h / 2),
-                Size(w, h), alpha = 1f - amount, style = Stroke(1.4.dp.toPx()))
+            drawOval(Color(0xff3792be), Offset(center.x - w / 2, size.height * 0.69f - h / 2),
+                Size(w, h), alpha = (1f - amount) * 0.95f, style = Stroke(2.3.dp.toPx()))
         }
         Image(painterResource(face), null, Modifier.align(Alignment.Center).fillMaxWidth(0.356f)
             .graphicsLayer {
-                translationY = size.height * (0.04f - progress.value * 0.21f)
+                translationY = size.height * (-0.07f - progress.value * 0.10f)
                 scaleY = if (motion) 1f - pull * 0.2f else 1f
             })
     }

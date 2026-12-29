@@ -1,24 +1,26 @@
 import SwiftUI
 
+struct PondPosition: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct FleetOverview: View {
     let fleet: Fleet
     let unavailable: Bool
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduce
-    let landing: Namespace.ID
-    let pull: CGFloat
-    let refreshing: Bool
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 0) {
                 Text(fleet.online).font(.title3.bold()).foregroundStyle(Color.reeds)
                     .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                 Spacer(minLength: 0)
-                Pond(face: String(fleet.face(unavailable: unavailable).dropFirst(5)), pull: pull, refreshing: refreshing)
-                    .matchedGeometryEffect(id: "landing", in: landing)
-                    .aspectRatio(320.0 / 136, contentMode: .fit)
+                Color.clear.aspectRatio(320.0 / 136, contentMode: .fit)
                     .frame(maxWidth: 270)
+                    .anchorPreference(key: PondPosition.self, value: .bounds) { $0 }
                     .padding(.trailing, -20)
             }
             .frame(minHeight: 68)
@@ -72,6 +74,7 @@ struct FleetOverview: View {
 struct FleetRow: View {
     let machine: Fleet.Machine
     let zoom: Namespace.ID
+    let hidden: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
@@ -87,6 +90,8 @@ struct FleetRow: View {
                 }
                 .foregroundStyle(Color.pond(0x525d5a, 0xb5bfbc)).font(.caption)
             }
+            .opacity(hidden ? 0 : 1)
+            .animation(reduce || hidden ? nil : .easeIn(duration: 0.14).delay(0.26), value: hidden)
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
         }

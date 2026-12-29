@@ -1,6 +1,13 @@
 package dev.fleetfrog.app
 
 import android.net.Uri
+import android.content.Intent
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -26,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -35,6 +44,7 @@ import java.time.Instant
 
 @Composable
 fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
+    var readingSession by remember { mutableStateOf(false) }
     var screen by rememberSaveable { mutableStateOf(Screen.Fleet) }
     var widgetRefresh by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(model.usageRequest) {
@@ -57,20 +67,20 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
             if (rail) NavigationRail {
                 Screen.entries.forEachIndexed { index, item ->
                     NavigationRailItem(selected = screen == item, onClick = { screen = item },
-                        icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label) })
+                        icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp)) })
                 }
             }
-            Column(Modifier.weight(1f)) {
+            Column(if (rail) Modifier.weight(1f).navigationBarsPadding() else Modifier.weight(1f)) {
                 Box(Modifier.weight(1f)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
-                        else WorkBrowser(screen, hub, model, widgetRefresh, open)
+                        else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
                 }
-                if (!rail) NavigationBar {
+                if (!rail && !(readingSession && screen == Screen.Sessions)) NavigationBar {
                     Screen.entries.forEachIndexed { index, item ->
                         NavigationBarItem(selected = screen == item, onClick = { screen = item },
-                            icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label) })
+                            icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp)) })
                     }
                 }
             }
@@ -90,7 +100,10 @@ private fun failure(error: Exception) = (error as? HubProblem)?.message ?: "Can'
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int, open: (Uri) -> Unit) {
+private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int, open: (Uri) -> Unit, readingSession: (Boolean) -> Unit) {
+    var cost by rememberSaveable { mutableStateOf(false) }
+    var day by rememberSaveable { mutableStateOf<String?>(null) }
+    var scrolled by remember { mutableStateOf(false) }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var refresh by rememberSaveable { mutableIntStateOf(0) }
@@ -110,9 +123,18 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
         loading = true
         problem = null
         try {
-            val path = screen.path + if (screen == Screen.Pulls) "?page=" + page else ""
+            val path = screen.path + when (screen) {
+                Screen.Pulls -> "?page=" + page
+                Screen.Usage -> "?timeZone=" + Uri.encode(java.time.ZoneId.systemDefault().id)
+                else -> ""
+            }
             val data = WorkPage(hub.request(path), screen)
-            if (screen == Screen.Usage) model.saveLimits(hub, data)
+            if (screen == Screen.Usage) {
+                val totals = data.rows.firstOrNull() as? Totals
+                if (totals?.days?.none { it.toString() == day } != false) day = null
+                if (totals?.current?.dollars == null) cost = false
+                model.saveLimits(hub, data)
+            }
             if (refresh != refreshedDetail) {
                 if (screen == Screen.Sessions) model.conversation = null
                 refreshedDetail = refresh
@@ -133,32 +155,51 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
             loading = false
         }
     }
+    LaunchedEffect(screen, lifecycle) {
+        while (screen == Screen.Usage && lifecycle == Lifecycle.State.RESUMED) {
+            kotlinx.coroutines.delay(60000)
+            if (!loading) refresh++
+        }
+    }
     val data = result
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         val reading = model.conversation?.session?.takeIf {
             screen == Screen.Sessions && (selection == it.id || (wide && selection == null))
         }
-        val item = data?.rows?.firstOrNull { it.id == (selection ?: reading?.id) }
-            ?: reading ?: if (wide) data?.rows?.firstOrNull() else null
+        val rows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
+        val item = rows.firstOrNull { it.id == (selection ?: reading?.id) }
+            ?: reading ?: if (wide) data?.rows?.firstOrNull { it !is Totals } else null
         val detail = !wide && item != null
+        SideEffect { readingSession(detail && item is Session) }
         fun closeDetail() {
             if (screen == Screen.Sessions) model.conversation = null
             selection = null
         }
         BackHandler(selection != null) { closeDetail() }
-        Scaffold(topBar = {
-            TopAppBar(title = { Text(if (detail) heading(item) else screen.title, maxLines = 1) },
+        val context = LocalContext.current
+        var menu by remember { mutableStateOf(false) }
+        Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
+            TopAppBar(title = { Text(if (detail && item is Session) (if (scrolled) item.title else "") else if (detail) heading(item) else screen.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (detail) IconButton({ closeDetail() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title)
                     }
                 }, actions = {
-                    IconButton({ refresh++ }, enabled = !loading) { Icon(Icons.Default.Refresh, "Refresh") }
+                    if (item is Session) {
+                        IconButton({
+                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, item.title)
+                            context.startActivity(Intent.createChooser(share, null))
+                        }) { Icon(Icons.Default.Share, "Share title") }
+                    }
+                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = { menu = false; refresh++ })
+                    }
                 })
         }) { padding ->
-            Column(Modifier.padding(padding)) {
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            PullToRefreshBox(loading, { refresh++ }, Modifier.padding(padding)) {
+            Column(if (detail && item is Session) Modifier.navigationBarsPadding() else Modifier) {
                 problem?.let { Retry(it) { refresh++ } }
                 if (data == null) return@Column
                 Row(Modifier.fillMaxSize()) {
@@ -167,16 +208,40 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                         if (data.rows.isEmpty()) item {
                             Note(if (data.partial) "No pull requests to show" else "No " + screen.title.lowercase())
                         }
-                        if (data.rows.firstOrNull() is Plan) item { SectionTitle("Weekly limits") }
-                        itemsIndexed(data.rows) { index, entry ->
-                            val top = if (index == 0 || entry is Totals) 12.dp else 0.dp
-                            val bottom = if (index == data.rows.lastIndex || data.rows.getOrNull(index + 1) is Totals) 12.dp else 0.dp
-                            if (entry is Totals) SectionTitle("Last 7 days · UTC")
+                        itemsIndexed(rows) { index, entry ->
+                            val start = entry is Plan && rows.getOrNull(index - 1) !is Plan
+                            if (start) SectionTitle("Weekly limits")
+                            val top = if (index == 0 || start) 16.dp else 0.dp
+                            val bottom = if (index == rows.lastIndex || entry !is Plan && rows.getOrNull(index + 1) is Plan) 16.dp else 0.dp
+                            if (entry is Totals) {
+                                Text("Last 7 days", Modifier.padding(start = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall)
+                                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
+                                    Column(Modifier.padding(horizontal = 16.dp)) {
+                                        WeeklyChart(entry, null, cost, { cost = it }, day) { day = it }
+                                        if (entry.pending > 0) Note("Still counting " + entry.pending + " sessions")
+                                    }
+                                }
+                                return@itemsIndexed
+                            }
                             val selected = wide && item == entry
                             val action = { selection = entry.id }
                             val target = if (wide) Modifier.selectable(selected, onClick = action)
                                 else Modifier.clickable(onClick = action)
+                            if (entry is Agent) {
+                                Surface(modifier = Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).then(target),
+                                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+                                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                                        AgentRow(entry, cost, day)
+                                    }
+                                }
+                                return@itemsIndexed
+                            }
                             ListItem(headlineContent = { Summary(entry) },
+                                leadingContent = when (entry) {
+                                    is Plan -> { { AgentMark(entry.tool) } }
+                                    is Session -> { { AgentMark(entry.tool) } }
+                                    else -> null
+                                },
                                 colors = ListItemDefaults.colors(containerColor = if (selected)
                                     MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer),
                                 trailingContent = { if (selected) Icon(Icons.Default.Check, null) },
@@ -186,18 +251,24 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                         if ((page + 1) * 50 < data.total) item { TextButton({ selection = null; page++ }) { Text("Next page") } }
                     }
                     if (wide) VerticalDivider()
-                    if (item != null) key(item.id, refreshedDetail) {
+                    if (item != null) key(item.id, if (screen == Screen.Usage) 0 else refreshedDetail) {
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp)) {
                             if (wide) Text(heading(item), Modifier.padding(vertical = 14.dp),
                                 style = MaterialTheme.typography.headlineMedium)
                             when (item) {
-                                is Session -> ConversationReader(hub, item, model)
+                                is Session -> ConversationReader(hub, item, model) { scrolled = it }
+                                is Agent -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    WeeklyChart(item.totals, item, cost, { cost = it }, day) { day = it }
+                                    Text(if (item.amount.sessions == 1) "1 session" else item.amount.sessions.toString() + " sessions")
+                                    Note(NumberFormat.getIntegerInstance().format(item.amount.tokens) + " tokens")
+                                }
                                 is Project -> key(item) { Problems(hub, item) }
                                 else -> Details(item, open)
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -216,17 +287,29 @@ private fun Note(text: String) {
 }
 
 @Composable
-private fun LimitRow(title: String, window: Limit?) {
+private fun LimitRow(title: String, window: Limit?, tool: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        val now by produceState(Instant.now()) {
+            while (true) {
+                kotlinx.coroutines.delay(60000)
+                value = Instant.now()
+            }
+        }
         val amount = window?.remaining
-        if (amount != null && window.reset?.isAfter(Instant.now()) != false) {
-            val ink = if (amount <= 10) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-            Text(NumberFormat.getPercentInstance().apply { maximumFractionDigits = 1 }.format(amount / 100) + " left",
-                color = if (amount <= 10) ink else MaterialTheme.colorScheme.onSurface)
-            LinearProgressIndicator(progress = { amount.toFloat() / 100 }, color = ink, modifier = Modifier.fillMaxWidth())
-            window.whenReset?.let { Note("Resets " + it) }
-        } else Note(if (window == null) "See limits" else "Waiting for an update")
+        if (amount != null && window.reset?.isAfter(now) != false) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text((if (amount > 0 && amount < 1) "<1%" else amount.toInt().toString() + "%") + " left",
+                    color = if (amount <= 10) sectionColor("amber") else MaterialTheme.colorScheme.onSurface)
+            }
+            LinearProgressIndicator(progress = { amount.toFloat() / 100 }, color = agentColor(tool),
+                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f), drawStopIndicator = {},
+                modifier = Modifier.fillMaxWidth().height(7.dp))
+            window.whenReset(now)?.let { Note(it) }
+        } else {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Note(if (window == null) "See limits" else "Waiting for a new reading")
+        }
     }
 }
 
@@ -237,16 +320,11 @@ private fun relative(time: Instant) = DateUtils.getRelativeTimeSpanString(
 private fun Summary(entry: Entry) {
     Column {
         when (entry) {
-            is Plan -> LimitRow(entry.summary, entry.week)
-            is Totals -> {
-                Text(android.icu.text.CompactDecimalFormat.getInstance(java.util.Locale.getDefault(), android.icu.text.CompactDecimalFormat.CompactStyle.SHORT).format(entry.tokens) + " tokens", style = MaterialTheme.typography.titleMedium)
-                Note(entry.sessions.toString() + " sessions")
-                if (entry.pending > 0) Note("Still counting " + entry.pending + " sessions")
-            }
+            is Plan -> LimitRow(entry.summary, entry.week, entry.tool)
+            is Totals, is Agent -> Unit
             is Session -> {
-                Text(entry.title, maxLines = 2)
-                Note(entry.agent + " · " + entry.machine)
-                entry.at?.let { Note(relative(it)) }
+                Text(entry.title, Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Note(listOfNotNull(entry.agent, entry.machine, entry.at?.let(::relative)).joinToString(" · "))
             }
             is Project -> {
                 Text(entry.title)
@@ -267,12 +345,8 @@ private fun Details(entry: Entry, open: (Uri) -> Unit) {
         when (entry) {
             is Plan -> {
                 entry.plan?.let { Note(it) }
-                entry.windows.forEach { LimitRow(it.label, it) }
+                entry.windows.forEach { LimitRow(it.label, it, entry.tool) }
                 entry.at?.let { Note("Updated " + relative(it)) }
-            }
-            is Totals -> entry.agents.forEach { (name, tokens) ->
-                ListItem(headlineContent = { Text(name) },
-                    supportingContent = { Text(NumberFormat.getIntegerInstance().format(tokens)) })
             }
             is Pull -> {
                 Text(entry.title, style = MaterialTheme.typography.titleLarge)
@@ -289,11 +363,16 @@ private fun Details(entry: Entry, open: (Uri) -> Unit) {
 }
 
 @Composable
-private fun ConversationReader(hub: Hub, session: Session, model: FleetModel) {
+private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, onScroll: (Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var latest by remember { mutableStateOf(false) }
+    var scrollAfterLoad by remember { mutableStateOf(false) }
     val reading = remember {
         model.conversation?.takeIf { it.session.id == session.id } ?: Reading(session)
     }
-    SideEffect { model.conversation = reading }
+    val list = reading.scroll
+    val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    SideEffect { onScroll(scrolled); model.conversation = reading }
     val messages = reading.messages
     var next by reading.next
     var request by remember { mutableIntStateOf(0) }
@@ -308,37 +387,65 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel) {
         loading = true
         problem = null
         try {
-            val batch = hub.messages(session, from)
-            messages.addAll(batch.messages)
-            next = batch.next
+            var cursor: Int? = from
+            while (cursor != null) {
+                val batch = hub.messages(session, cursor)
+                messages.addAll(batch.messages)
+                cursor = batch.next
+                next = cursor
+                if (!latest) break
+            }
+            if (latest) scrollAfterLoad = true
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             problem = failure(error)
-        } finally { loading = false }
+        } finally { loading = false; latest = false }
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text(session.title, style = MaterialTheme.typography.titleLarge)
-            Note(session.agent + " · " + session.machine)
+    val rows = remember(messages.size) { passages(messages) }
+    LaunchedEffect(scrollAfterLoad) {
+        if (scrollAfterLoad) {
+            list.scrollToItem(rows.size + 1)
+            scrollAfterLoad = false
         }
-        items(messages) { message ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(if (message.speaker == "user") "You" else session.agent,
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    SelectionContainer { Text(message.text, Modifier.padding(top = 8.dp)) }
-                    if (message.truncated) Note("Message shortened")
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(9.dp),
+            contentPadding = PaddingValues(vertical = 12.dp)) {
+            item {
+                Text(session.title, style = MaterialTheme.typography.titleLarge)
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    AgentMark(session.tool)
+                    Note(session.agent + " · " + session.machine)
+                }
+            }
+            items(rows, key = { it.message?.ordinal ?: it.steps.first().ordinal }) { PassageBody(it) }
+            item {
+                when {
+                    loading -> LinearProgressIndicator()
+                    problem != null -> Retry(problem.orEmpty()) { request++ }
+                    next != null -> TextButton({ request++ }) { Text("Read more") }
+                    messages.isEmpty() -> Note("No messages")
+                    else -> Spacer(Modifier.height(1.dp))
                 }
             }
         }
-        item {
-            when {
-                loading -> LinearProgressIndicator()
-                problem != null -> Retry(problem.orEmpty()) { request++ }
-                next != null -> TextButton({ request++ }) { Text("Read more") }
-                messages.isEmpty() -> Note("No messages")
+        if (loading && latest) CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).padding(12.dp))
+        val far by remember {
+            derivedStateOf {
+                val info = list.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()
+                val average = info.visibleItemsInfo.sumOf { it.size } / info.visibleItemsInfo.size.coerceAtLeast(1)
+                last != null && (info.totalItemsCount - 1 - last.index) * average + last.offset + last.size -
+                    info.viewportEndOffset > info.viewportSize.height / 2
             }
+        }
+        if (!loading && messages.isNotEmpty() && (far || next != null) && !list.isScrollInProgress) {
+            SmallFloatingActionButton(containerColor = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 10.dp), onClick = {
+                if (next == null) scope.launch { list.animateScrollToItem(rows.size + 1) }
+                else { latest = true; request++ }
+            }) { Icon(Icons.Default.KeyboardArrowDown, "Jump to latest") }
         }
     }
 }

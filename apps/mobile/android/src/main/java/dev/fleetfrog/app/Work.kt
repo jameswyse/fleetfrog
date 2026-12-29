@@ -36,7 +36,19 @@ class Limit(json: JSONObject) {
     val name = json.text("name")
     val reset = instant(json.text("resetsAt"))
     val remaining = json.number("remaining")?.coerceIn(0.0, 100.0)
-    val whenReset get() = reset?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("EEEE h:mm a"))
+    fun whenReset(now: Instant) = reset?.let {
+        val minutes = java.time.Duration.between(now, it).toMinutes()
+        val hours = minutes / 60
+        val rest = minutes % 60
+        when {
+            minutes < 1 -> "Resets now"
+            minutes >= 1440 -> "Resets " + it.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(if (minutes < 8640) "EEEE" else "d MMM"))
+            else -> "Resets in " + listOfNotNull(
+                if (hours > 0) hours.toString() + if (hours == 1L) " hour" else " hours" else null,
+                if (rest > 0) rest.toString() + if (rest == 1L) " minute" else " minutes" else null
+            ).joinToString(" ")
+        }
+    }
     val label get() = if (name == null) duration else if (minutes == null) name else name + " · " + duration
     private val duration get() = when (minutes) {
         10080 -> "Weekly"
@@ -52,7 +64,7 @@ sealed interface Entry {
 }
 
 class Plan(json: JSONObject, duplicates: Set<String>) : Entry {
-    private val tool = json.getString("tool")
+    val tool = json.getString("tool")
     private val account = json.getInt("account")
     override val id = tool + "/" + account
     override val title = agentName(tool) + if (tool in duplicates) " " + account else ""
@@ -64,20 +76,40 @@ class Plan(json: JSONObject, duplicates: Set<String>) : Entry {
     val at = instant(json.text("readAt"))
 }
 
+class Amount(json: JSONObject) {
+    val day = json.text("day")
+    val tool = json.text("tool")
+    val tokens = json.getDouble("tokens")
+    val dollars = json.number("cost")
+    val partial = (json.number("unpriced") ?: 0.0) > 0
+    val sessions = json.optInt("sessions")
+    fun value(cost: Boolean) = if (cost) dollars ?: 0.0 else tokens
+}
+
+class Agent(val amount: Amount, val totals: Totals) : Entry {
+    override val id = "agent/" + amount.tool.orEmpty()
+    override val title = agentName(amount.tool ?: "Other")
+}
+
 class Totals(json: JSONObject) : Entry {
     override val id = "totals"
     override val title = "Tokens by agent"
     val tokens = json.getDouble("tokens").toLong()
     val sessions = json.getInt("sessions")
     val pending = json.getInt("uncounted")
-    val agents = json.items("agents") {
-        agentName(it.text("tool") ?: "Other") to it.getDouble("tokens").toLong()
-    }
+    val current = Amount(json)
+    val previous = json.optJSONObject("previous")?.let(::Amount)
+    val agents = json.items("agents", ::Amount)
+    val daily = if (json.has("daily")) json.items("daily", ::Amount) else emptyList()
+    val days = json.text("through")?.let { end ->
+        (6L downTo 0L).map { java.time.LocalDate.parse(end).minusDays(it) }
+    }.orEmpty()
 }
 
 class Session(json: JSONObject) : Entry {
     override val id = UUID.fromString(json.getString("id")).toString()
-    val agent = agentName(json.getString("tool"))
+    val tool = json.getString("tool")
+    val agent = agentName(tool)
     val machine = json.getString("machine")
     override val title = json.text("title")?.takeIf { it.isNotBlank() } ?: agent + " session"
     val at = instant(json.text("activeAt"))
@@ -119,7 +151,8 @@ class WorkPage(json: JSONObject, screen: Screen) {
         Screen.Usage -> {
             val duplicates = json.items("plans") { it.getString("tool") }
                 .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
-            json.items("plans") { Plan(it, duplicates) } + Totals(json)
+            val totals = Totals(json)
+            listOf(totals) + totals.agents.map { Agent(it, totals) } + json.items("plans") { Plan(it, duplicates) }
         }
         Screen.Sessions -> json.items("sessions", ::Session)
         Screen.Projects -> json.items("projects", ::Project)
@@ -128,19 +161,30 @@ class WorkPage(json: JSONObject, screen: Screen) {
     }
 }
 
-class Message(json: JSONObject) {
+sealed interface Turn { val ordinal: Int }
+
+class Message(json: JSONObject) : Turn {
+    override val ordinal = json.getInt("ordinal")
     val speaker = json.getString("speaker")
     val text = json.getString("text")
     val truncated = json.getBoolean("truncated")
 }
 
+class Step(json: JSONObject) : Turn {
+    override val ordinal = json.getInt("ordinal")
+    val name = json.getString("name")
+    val summary = json.getString("summary")
+    val failed = json.getBoolean("failed")
+}
+
 class Reading(val session: Session) {
-    val messages = androidx.compose.runtime.mutableStateListOf<Message>()
+    val scroll = androidx.compose.foundation.lazy.LazyListState()
+    val messages = androidx.compose.runtime.mutableStateListOf<Turn>()
     var next = androidx.compose.runtime.mutableStateOf<Int?>(0)
 }
 
 class Conversation(json: JSONObject) {
-    val messages = json.items("messages", ::Message)
+    val messages = (json.items("messages", ::Message) + if (json.has("steps")) json.items("steps", ::Step) else emptyList()).sortedBy { it.ordinal }
     val next = json.number("next")?.toInt()
 }
 

@@ -36,6 +36,10 @@ struct Fleet: Decodable {
         let online, outdated: Bool
         let picture, groupId, bootedAt: String?
         let runningAgents, repoProblems: Int?
+        let repositories: [Repository]?
+        struct Repository: Decodable {
+            let label, reason: String
+        }
         let processor, sampledAt: String?
         let memory, usedMemory, cpu, gpu, temperature: Double?
         let disks: [Disk]

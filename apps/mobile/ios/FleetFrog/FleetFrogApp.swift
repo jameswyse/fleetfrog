@@ -68,6 +68,7 @@ struct HubScreen: View {
     @State private var busy = false
     @State private var problem: String?
     @State private var address = ""
+    @State private var leaving = false
     @State private var tab = "Fleet"
     @State private var lastWidgetRequest = 0
 
@@ -109,7 +110,7 @@ struct HubScreen: View {
                     }
                 }
                 .id(hub)
-                .transition(.opacity.combined(with: .offset(y: reduce ? 0 : 28)))
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: reduce ? 0 : 10)).animation(reduce ? nil : .easeOut(duration: 0.22).delay(0.19)), removal: .identity))
                 .onAppear { initial = nil }
                 .onChange(of: widgetRefresh, initial: true) { _, value in
                     if value != lastWidgetRequest {
@@ -119,7 +120,7 @@ struct HubScreen: View {
                 }
             } else {
                 NavigationStack {
-                    ConnectScreen(address: $address, busy: busy, landing: landing, connect: connect)
+                    ConnectScreen(address: $address, leaving: leaving, busy: busy, landing: landing, connect: connect)
                     .disabled(busy)
                     .toolbar {
                         if adding {
@@ -129,6 +130,7 @@ struct HubScreen: View {
                 }
             }
         }
+        .background(LinearGradient(colors: [.water, .shore], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .alert(
             "Couldn't sign out",
             isPresented: Binding(get: { unreachable != nil }, set: { if !$0 { unreachable = nil } }),
@@ -171,9 +173,14 @@ struct HubScreen: View {
                         initial = (hub, first)
                     }
                 }
-                withAnimation(reduce ? nil : .spring(duration: 0.62, bounce: 0.08)) {
+                if !reduce && (adding || hubs.isEmpty) {
+                    withAnimation(.easeOut(duration: 0.12)) { leaving = true }
+                    try? await Task.sleep(for: .milliseconds(125))
+                }
+                withAnimation(reduce ? nil : .easeInOut(duration: 0.36)) {
                     save { try store.select(hub) }
                 }
+                leaving = false
                 if hubs.first != hub { initial = nil }
                 if let previous, hubs.first == hub { _ = try? await previous.request("/logout", body: [:]) }
             } catch ASWebAuthenticationSessionError.canceledLogin {

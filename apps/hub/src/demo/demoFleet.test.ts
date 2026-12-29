@@ -362,10 +362,17 @@ describe("DemoFleet", () => {
           assert(laptop !== undefined);
           const history = await read(`machines/${laptop.id}/day`, MobileReadingsV1);
           assert.greaterThan(history.readings.length, 0);
+          assert.equal(laptop.repoProblems, laptop.repositories.length);
+          assert.greaterThan(laptop.repositories.length, 0);
           assert.equal((await request(`machines/${laptop.id}/year`, { headers })).status, 404);
           const usage = await read("usage", MobileUsageV1);
           assert.greaterThan(usage.daily.length, 0);
           assert.greaterThan(usage.tokens, 0);
+          const local = await read("usage?timeZone=Australia%2FBrisbane", MobileUsageV1);
+          assert.greaterThan(local.tokens, 0);
+          assert(local.daily.every(({ day }) => day <= local.through));
+          assert(local.previous.tokens >= 0);
+          assert.equal((await request("usage?timeZone=Unknown", { headers })).status, 404);
           const recent = await read("sessions", MobileSessionsV1);
           const [first] = recent.sessions;
           assert(first !== undefined);
