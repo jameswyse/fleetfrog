@@ -450,9 +450,11 @@ pub async fn report(
             continue;
         };
         let due = if visible { next.min(full) } else { full };
+        let mut completed = false;
         let refresh = tokio::select! {
-            completed=jobs.join_next(), if !jobs.is_empty()=>{
-                if let Some(Ok(updated)) = completed {
+            result=jobs.join_next(), if !jobs.is_empty()=>{
+                completed = true;
+                if let Some(Ok(updated)) = result {
                     checks = updated;
                 }
                 full=Instant::now();
@@ -490,6 +492,7 @@ pub async fn report(
                     path,
                     &mut inventory,
                     std::mem::take(&mut requested),
+                    completed,
                     &mut jobs,
                 );
                 Some(Reading::Ready { inventory })

@@ -39,6 +39,7 @@ pub(super) struct Check {
 #[serde(rename_all = "PascalCase")]
 struct LocalImage {
     repo_digests: Option<Vec<String>>,
+    descriptor: Option<Descriptor>,
     identity: Option<Identity>,
 }
 
@@ -360,6 +361,7 @@ impl Checks {
         path: String,
         inventory: &mut Inventory,
         requested: bool,
+        completed: bool,
         jobs: &mut JoinSet<Self>,
     ) {
         if !allowed() {
@@ -377,7 +379,7 @@ impl Checks {
         if jobs.is_empty() && previous != (self.results.len(), self.limited.len()) {
             self.save();
         }
-        if jobs.is_empty() && !pending.is_empty() {
+        if !completed && jobs.is_empty() && !pending.is_empty() {
             let mut checks = self.clone();
             jobs.spawn(async move {
                 checks
@@ -410,6 +412,7 @@ impl Checks {
             let status = match result {
                 Ok(Ok(true)) => Status::Available,
                 Ok(Ok(false)) => Status::Current,
+                Ok(Err(Status::RateLimited)) if !requested && !batch.looked_up => continue,
                 Ok(Err(status)) => status,
                 Err(_) => Status::Unavailable,
             };
@@ -433,7 +436,7 @@ impl Checks {
         let local: LocalImage = get(path, &format!("/images/{id}/json"))
             .await
             .map_err(|_| Status::Unavailable)?;
-        let digests: Vec<_> = local
+        let mut digests: Vec<_> = local
             .repo_digests
             .iter()
             .flatten()
@@ -442,6 +445,13 @@ impl Checks {
             .map(|(_, d)| d)
             .collect();
         batch.verify_source(path, &local, &repo).await?;
+        if digests.is_empty()
+            && local.identity.is_some()
+            && let Some(descriptor) = &local.descriptor
+            && valid_digest(&descriptor.digest)
+        {
+            digests.push(&descriptor.digest);
+        }
         if digests.is_empty() {
             return Err(Status::Unverified);
         }
@@ -461,7 +471,6 @@ impl Checks {
         }
         batch.looked_up = true;
         self.last_lookup = Some(Utc::now());
-        self.record(image.clone(), Status::Unavailable);
         if !reserve(self) {
             return Err(Status::Unavailable);
         }
@@ -659,11 +668,10 @@ mod tests {
                         let reservation = Checks::load(&file);
                         assert!(reservation.last_lookup.is_some());
                         assert!(
-                            reservation
+                            !reservation
                                 .results
                                 .iter()
-                                .any(|(image, status, _)| image.name == name
-                                    && *status == Status::Unavailable)
+                                .any(|(image, _, _)| image.name == name)
                         );
                         answer(stream, &url, body).await;
                     } else {
@@ -706,6 +714,77 @@ mod tests {
             inventory.containers.pop();
             after.pending(&mut inventory, false, later);
             assert_eq!(after.results.len(), 3);
+        };
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(client, server)
+        })
+        .await;
+        std::fs::remove_file(socket).unwrap();
+        result.unwrap();
+    }
+
+    #[tokio::test]
+    async fn automatic_checks_keep_the_last_result_until_registry_backoff_ends() {
+        let socket = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let image = Image {
+            name: "app".into(),
+            id: digest("a"),
+            container: None,
+        };
+        let mut checks = Checks::default();
+        checks
+            .results
+            .push((image.clone(), Status::Current, Utc::EPOCH));
+        checks.limited.insert(
+            "docker.io".into(),
+            Utc::from_millis(Utc::now().millis() + HOUR),
+        );
+        let server = async {
+            for _ in 0..2 {
+                respond(
+                    &listener,
+                    &format!("/images/{}/json", image.id),
+                    json!({
+                        "Identity":{"Pull":[{"Repository":"docker.io/library/app"}]},
+                        "RepoDigests":[], "Descriptor":{"digest":image.id}
+                    }),
+                )
+                .await;
+            }
+            respond(
+                &listener,
+                "/distribution/docker.io/library/app:latest/json",
+                json!({"Descriptor":{"digest":digest("b")}}),
+            )
+            .await;
+        };
+        let client = async {
+            for _ in 0..2 {
+                checks
+                    .run(
+                        &socket,
+                        vec![image.clone()],
+                        false,
+                        || true,
+                        |saved| {
+                            if saved.last_lookup.is_some() && saved.results[0].1 == Status::Current
+                            {
+                                assert_eq!(saved.results[0].2, Utc::EPOCH);
+                            }
+                            true
+                        },
+                    )
+                    .await;
+                if checks.limited.remove("docker.io").is_some() {
+                    assert_eq!(
+                        checks.results,
+                        [(image.clone(), Status::Current, Utc::EPOCH)]
+                    );
+                    assert!(checks.last_lookup.is_none());
+                }
+            }
+            assert_eq!(checks.results[0].1, Status::Available);
         };
         let result = tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(client, server)
@@ -798,8 +877,16 @@ mod tests {
                 json!({"Config":{"Image":image.name,"Env":["not returned"]}}),
             ),
             (
+                inspect.clone(),
+                json!({"Identity":pulled,"RepoDigests":[],"Descriptor":{"digest":id}}),
+            ),
+            (
+                inspect.clone(),
+                json!({"Identity":pulled,"RepoDigests":[format!("{repo}@{remote}")],"Descriptor":{"digest":id}}),
+            ),
+            (
                 inspect,
-                json!({"Identity":pulled,"RepoDigests":[format!("{repo}@{remote}")]}),
+                json!({"RepoDigests":[],"Descriptor":{"digest":id}}),
             ),
         ];
         let path = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
@@ -846,7 +933,15 @@ mod tests {
             };
             assert_eq!(
                 checks.check(&path, &moved, &mut batch, |_| true).await,
+                Ok(true)
+            );
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, |_| true).await,
                 Ok(false)
+            );
+            assert_eq!(
+                checks.check(&path, &image, &mut batch, |_| true).await,
+                Err(Status::Unverified)
             );
         };
         let result = tokio::time::timeout(Duration::from_secs(5), async {
