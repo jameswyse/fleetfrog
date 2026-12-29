@@ -129,24 +129,31 @@ impl Settings {
         Ok((root.clone(), sub.into()))
     }
 
-    fn change(&mut self, tier: Tier, folder: &str, add: bool) -> Result<(), String> {
-        let roots = if tier == Tier::Send {
+    fn roots_mut(&mut self, tier: Tier) -> &mut Vec<Root> {
+        if tier == Tier::Send {
             &mut self.send
         } else {
             &mut self.receive
-        };
-        if add {
-            let root = Root::new(folder)?;
-            roots.retain(|r| r.path != root.path);
-            roots.push(root);
-        } else {
-            let old = roots.len();
-            roots.retain(|r| r.path != folder);
-            if old == roots.len() {
-                return Err("That folder isn't in the transfer list.".into());
-            }
         }
+    }
+
+    fn allow(&mut self, tier: Tier, folder: &str) -> Result<(), String> {
+        let root = Root::new(folder)?;
+        let roots = self.roots_mut(tier);
+        roots.retain(|r| r.path != root.path);
+        roots.push(root);
         Ok(())
+    }
+
+    fn remove(&mut self, tier: Tier, folder: &str) -> Result<bool, String> {
+        let roots = self.roots_mut(tier);
+        let old = roots.len();
+        roots.retain(|r| r.path != folder);
+        if old == roots.len() {
+            return Ok(false);
+        }
+        save(self)?;
+        Ok(true)
     }
 }
 
@@ -171,44 +178,64 @@ pub enum Change {
 pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, String> {
     let _lock = config::lock_policy().map_err(|e| e.message)?;
     let mut settings = read()?;
-    if let Some(path) = folder {
-        let resolved;
-        let path = if add || settings.roots(tier).iter().any(|r| r.path == path) {
-            path
-        } else {
-            resolved = paths::resolve_existing(path).map_err(|_| UNAVAILABLE)?;
-            &resolved
-        };
-        let change = settings.change(tier, path, add);
-        if !add
-            && let Some(parent) = settings
-                .roots(tier)
-                .iter()
-                .filter(|r| {
-                    paths::is_below(path, &r.path)
-                        && !protected_directory(&path[r.path.len() + 1..])
-                })
-                .max_by_key(|r| r.path.len())
-            && config::load_policy().map_err(|e| e.message)?.allows(tier)
-        {
-            if change.is_ok() {
-                save(&settings)?;
+    if let Some(path) = folder
+        && !add
+    {
+        let mut removed = settings.remove(tier, path)?;
+        if !removed && let Ok(parent) = paths::resolve_existing(&paths::dirname(path)) {
+            let entry = paths::join(&parent, &paths::basename(path));
+            removed = settings.remove(tier, &entry)?;
+        }
+        if removed && settings.roots(tier).is_empty() {
+            return Ok(Change::SetTier);
+        }
+        let check_failed = |removed: bool, reason: &str| {
+            if removed {
+                format!(
+                    "Removed the folder from the {} list, but couldn't check whether it's still shared. {reason}",
+                    tier.as_str()
+                )
+            } else {
+                reason.to_owned()
             }
+        };
+        let resolved =
+            paths::resolve_existing(path).map_err(|_| check_failed(removed, UNAVAILABLE))?;
+        let removed = removed || settings.remove(tier, &resolved)?;
+        if let Some(parent) = settings
+            .roots(tier)
+            .iter()
+            .filter(|r| {
+                resolved == r.path
+                    || paths::is_below(&resolved, &r.path)
+                        && !protected_directory(&resolved[r.path.len() + 1..])
+            })
+            .max_by_key(|r| r.path.len())
+            && config::load_policy()
+                .map_err(|e| check_failed(removed, &e.message))?
+                .allows(tier)
+        {
             return Ok(Change::Covered(parent.path.clone()));
         }
-        change?;
+        if !removed {
+            return Err("That folder isn't in the transfer list.".into());
+        }
+        return Ok(if settings.roots(tier).is_empty() {
+            Change::SetTier
+        } else {
+            Change::Removed
+        });
+    }
+    if let Some(path) = folder {
+        settings.allow(tier, path)?;
     } else if settings.roots(tier).is_empty() {
         if tier == Tier::Send {
             return Err("Give a folder to send from.".into());
         }
-        settings.change(tier, &default_inbox()?, true)?;
+        settings.allow(tier, &default_inbox()?)?;
     }
     save(&settings)?;
-    Ok(if !add && !settings.roots(tier).is_empty() {
-        Change::Removed
-    } else {
-        Change::SetTier
-    })
+    Ok(Change::SetTier)
 }
 
 pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
@@ -292,7 +319,7 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
     };
     let mut allow = Vec::new();
     for (tier, folder) in folders {
-        settings.change(tier, &folder, true)?;
+        settings.allow(tier, &folder)?;
         allow.push(tier);
     }
     save(&settings)?;
