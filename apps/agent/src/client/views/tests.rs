@@ -1806,20 +1806,52 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
     };
     assert!(updates(Value::Null).contains("FleetFrog 1.4.0 is up to date."));
     assert!(updates(json!("1.5.0")).contains("FleetFrog 1.5.0 is available. This hub runs 1.4.0."));
-    let alerts = |alerts: Value| list("alerts", json!({ "alerts": alerts }));
-    let listed = alerts(json!([
-        {"id":"alert-1","title":"Disk nearly full on barn","dismissed":false},
-        {"id":"alert-2","title":"Atlas is offline","dismissed":true},
-    ]));
+    let alerts =
+        |alerts: Value, off: Value| list("alerts", json!({ "alerts": alerts, "turnedOff": off }));
+    let listed = alerts(
+        json!([
+            {"id":"alert-1","title":"Disk nearly full on barn","condition":"disk-nearly-full","subject":"barn/root","dismissed":false},
+            {"id":"alert-2","title":"Atlas is offline","condition":"server-offline","subject":"atlas","dismissed":true},
+        ]),
+        json!([
+            {"condition":"server-offline","subject":"press","title":"Press is offline"},
+            {"condition":"backup-failed","title":null},
+        ]),
+    );
     for detail in [
         "Disk nearly full on barn",
         "alert-2",
         "Dismissed",
         "fleetfrog settings set alerts id=alert-1 dismissed=true",
+        "fleetfrog settings set alerts condition=disk-nearly-full on=false",
+        "Press is offline",
+        "Everywhere",
+        "backup-failed",
+        "fleetfrog settings set alerts condition=server-offline subject=press on=true",
     ] {
         assert!(listed.contains(detail), "{detail:?} missing from {listed}");
     }
-    assert!(alerts(json!([])).contains("Nothing needs attention."));
+    let barn = "aaaaaaaa-0000-4000-8000-000000000001";
+    let root = format!("{barn}//");
+    let archive = format!("{barn}//archive");
+    let turned_off = json!([
+        {"condition":"disk-nearly-full","subject":root,"title":"Disk nearly full on barn"},
+        {"condition":"disk-nearly-full","subject":archive,"title":"Disk nearly full on barn"},
+        {"condition":"server-offline","subject":"press","title":null},
+    ]);
+    let disks = at(
+        80,
+        "settings-list",
+        &json!({"current":{"alerts":[],"turnedOff":turned_off}}),
+        json!({"area":"alerts"}),
+    );
+    for ending in [root.as_str(), &archive, "press"] {
+        assert!(
+            disks.lines().any(|line| line.ends_with(ending)),
+            "{ending:?} missing from {disks}"
+        );
+    }
+    assert!(alerts(json!([]), json!([])).contains("Nothing needs attention."));
     let github = list(
         "github",
         json!({"connections":[{"owner":"orchard","login":"kit"}],"ignored":[],"owners":[]}),

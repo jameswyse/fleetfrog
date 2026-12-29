@@ -18,11 +18,17 @@ import {
   ActiveAlert,
   alertConditions,
   alertPath,
-  type AlertCondition,
+  AlertTurnedOff,
   PastAlert,
   PastAlerts,
+  type AlertCondition,
   type AlertDismissal,
+  type AlertSwitch,
   type PastAlertsQuery,
+  isTurnedOff,
+  placeOnMachine,
+  switchableSubject,
+  visibleConditions,
 } from "@fleetfrog/protocol/domain/alert";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -40,22 +46,11 @@ export interface AlertReader {
   readonly signedIn: boolean;
 }
 
-const shownWithoutSignIn: ReadonlyArray<AlertCondition> = [
-  "disk-nearly-full",
-  "server-offline",
-  "agent-update-failed",
-  "checkouts-unavailable",
-  "checkout-unreadable",
-];
+const isVisibleTo = ({ role, signedIn }: AlertReader) => {
+  const conditions: ReadonlyArray<string> = role === "admin" ? visibleConditions({ signedIn }) : [];
 
-const visibleTo =
-  ({ role, signedIn }: AlertReader) =>
-  (alerts: ReadonlyArray<ActiveAlert>) =>
-    role === "admin"
-      ? alerts.filter(
-          ({ condition }) => signedIn || shownWithoutSignIn.some((shown) => shown === condition),
-        )
-      : [];
+  return ({ condition }: { readonly condition: string }) => conditions.includes(condition);
+};
 
 const samePast = Schema.toEquivalence(PastAlerts);
 
@@ -63,7 +58,6 @@ const decodeOpen = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       ...Struct.omit(ActiveAlert.fields, ["path"]),
-      subject: Schema.String,
       startedAt: Schema.DateTimeUtcFromDate,
       machineId: Schema.NullOr(MachineId),
     }),
@@ -81,9 +75,33 @@ const decodePast = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeTurnedOff = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ...AlertTurnedOff.fields, subject: Schema.String })),
+);
+
+const decodeAbout = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ title: Schema.String, machineId: Schema.NullOr(MachineId) })),
+);
+
+const decodeSwitched = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      title: Schema.NullOr(Schema.String),
+      machineId: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
 const decodePosition = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ position: Schema.Int })]),
 );
+
+export interface AlertState {
+  readonly active: ReadonlyArray<ActiveAlert>;
+  readonly turnedOff: ReadonlyArray<AlertTurnedOff>;
+}
+
+type Check<E, R> = (state: AlertState) => Effect.Effect<void, E, R>;
 
 export class Alerts extends Context.Service<
   Alerts,
@@ -105,8 +123,16 @@ export class Alerts extends Context.Service<
       reader: AlertReader,
       dismissal: AlertDismissal,
       record: RecordChange<R>,
-      check?: (alerts: ReadonlyArray<ActiveAlert>) => Effect.Effect<void, E, R>,
+      check?: Check<E, R>,
     ) => Effect.Effect<void, StorageError | E, R>;
+    readonly state: (reader: AlertReader) => Effect.Effect<AlertState, StorageError>;
+    readonly watchTurnedOff: (reader: AlertReader) => Stream.Stream<ReadonlyArray<AlertTurnedOff>>;
+    readonly turn: <R = never, E = never>(
+      reader: AlertReader,
+      change: AlertSwitch,
+      record: RecordChange<R>,
+      check?: Check<E, R>,
+    ) => Effect.Effect<{ readonly known: boolean }, StorageError | E, R>;
   }
 >()("fleetfrog/Alerts") {
   static readonly layer = Layer.effect(this)(
@@ -121,9 +147,21 @@ export class Alerts extends Context.Service<
           order by level='critical' desc,started_at desc,id`.pipe(Effect.flatMap(decodeOpen));
 
       const readActive = Effect.map(readOpen, (open) =>
-        open.map(({ subject: _, ...alert }) => ({ ...alert, path: alertPath(alert.id) })),
+        open.map((alert) => ({ ...alert, path: alertPath(alert.id) })),
       );
 
+      const readTurnedOff: Effect.Effect<
+        ReadonlyArray<AlertTurnedOff>,
+        StorageError
+      > = sql`select condition,subject,title,machine_id as "machineId" from alerts_turned_off
+          order by condition,subject`.pipe(
+        Effect.flatMap(decodeTurnedOff),
+        Effect.map((rows) =>
+          rows.map(({ subject, ...row }) => (subject === "" ? row : { ...row, subject })),
+        ),
+      );
+
+      const turnedOff = yield* SubscriptionRef.make(yield* readTurnedOff);
       const active = yield* SubscriptionRef.make<ReadonlyArray<ActiveAlert>>(yield* readActive);
       const oneAtATime = Semaphore.withPermits(yield* Semaphore.make(1), 1);
       let pending: AlertChanges["pending"] = new Map();
@@ -134,10 +172,46 @@ export class Alerts extends Context.Service<
         if (!Equal.equals(yield* SubscriptionRef.get(active), latest)) {
           yield* SubscriptionRef.set(active, latest);
         }
+
+        const off = yield* readTurnedOff;
+
+        if (!Equal.equals(yield* SubscriptionRef.get(turnedOff), off)) {
+          yield* SubscriptionRef.set(turnedOff, off);
+        }
       });
 
+      const readState = (reader: AlertReader) =>
+        Effect.all({ active: readActive, turnedOff: readTurnedOff }).pipe(
+          Effect.map((stored) => ({
+            active: stored.active.filter(isVisibleTo(reader)),
+            turnedOff: stored.turnedOff.filter(isVisibleTo(reader)),
+          })),
+        );
+
       const withDismissed = (reader: AlertReader) =>
-        Effect.map(SubscriptionRef.get(active), visibleTo(reader));
+        Effect.map(SubscriptionRef.get(active), (alerts) => alerts.filter(isVisibleTo(reader)));
+
+      const latestAbout = Effect.fnUntraced(function* (
+        condition: AlertCondition,
+        subject: string | undefined,
+      ) {
+        if (subject === undefined) {
+          return { title: null, machineId: null };
+        }
+
+        const [latest] = yield* sql`select title,machine_id as "machineId" from alerts
+          where condition=${condition} and subject=${subject} order by started_at desc limit 1`.pipe(
+          Effect.flatMap(decodeAbout),
+        );
+
+        if (latest === undefined) {
+          return null;
+        }
+
+        const { title, machineId } = latest;
+
+        return switchableSubject({ condition, machineId })?.about ? { title, machineId } : null;
+      });
 
       const past = Effect.fn("Alerts.past")(function* (
         { role, signedIn }: AlertReader,
@@ -149,7 +223,7 @@ export class Alerts extends Context.Service<
 
         const matching = sql.and([
           sql`ended_at is not null`,
-          ...(signedIn ? [] : [sql.in("condition", shownWithoutSignIn)]),
+          ...(signedIn ? [] : [sql.in("condition", visibleConditions({ signedIn }))]),
           ...(conditions.length > 0 ? [sql.in("condition", conditions)] : []),
           ...(machines.length > 0 ? [sql.in("machine_id", machines)] : []),
         ]);
@@ -161,7 +235,7 @@ export class Alerts extends Context.Service<
 
         const size = Math.max(limit, position);
 
-        const rows = yield* sql`select id,condition,level,title,detail,path as "fixPath",
+        const rows = yield* sql`select id,condition,subject,level,title,detail,path as "fixPath",
           started_at as "startedAt",ended_at as "endedAt",ended_because as "endedBecause",
           machine_id as "machineId" from alerts where ${matching}
           order by ended_at desc,id limit ${size + 1}`.pipe(Effect.flatMap(decodePast));
@@ -204,7 +278,13 @@ export class Alerts extends Context.Service<
       return {
         settle: Effect.fn("Alerts.settle")(function* (answers) {
           const now = yield* DateTime.now;
-          const changes = alertChanges(answers, { open: yield* readOpen, pending, now });
+
+          const changes = alertChanges(answers, {
+            open: yield* readOpen,
+            turnedOff: yield* readTurnedOff,
+            pending,
+            now,
+          });
 
           if (changes.started.length + changes.reworded.length + changes.ended.length > 0) {
             yield* save(changes, now);
@@ -220,9 +300,9 @@ export class Alerts extends Context.Service<
           check = () => Effect.void,
         ) {
           yield* Effect.gen(function* () {
-            const listed = visibleTo(reader)(yield* readActive);
-            yield* check(listed);
-            const alert = listed.find((each) => each.id === id);
+            const state = yield* readState(reader);
+            yield* check(state);
+            const alert = state.active.find((each) => each.id === id);
 
             if (alert === undefined || alert.dismissed === dismissed) {
               return;
@@ -236,6 +316,88 @@ export class Alerts extends Context.Service<
 
           yield* refresh;
         }, oneAtATime),
+        turn: Effect.fn("Alerts.turn")(function* (
+          reader,
+          { condition, subject, on },
+          record,
+          check = () => Effect.void,
+        ) {
+          const key = sql`condition=${condition} and subject=${subject ?? ""}`;
+
+          const switchedEvent = (about: {
+            readonly title: string | null;
+            readonly machineId: string | null;
+          }) =>
+            ({
+              _tag: "AlertSwitched",
+              condition,
+              title: about.title,
+              place: placeOnMachine(subject, about.machineId),
+              on,
+            }) as const;
+
+          const known = yield* Effect.gen(function* () {
+            yield* check(yield* readState(reader));
+
+            if (!isVisibleTo(reader)({ condition })) {
+              return false;
+            }
+
+            if (on) {
+              const [switched] =
+                yield* sql`delete from alerts_turned_off where ${key} returning title,machine_id as "machineId"`.pipe(
+                  Effect.flatMap(decodeSwitched),
+                );
+
+              if (switched !== undefined) {
+                yield* record(switchedEvent(switched));
+              }
+
+              return switched !== undefined;
+            }
+
+            if (
+              isTurnedOff(yield* readTurnedOff, {
+                condition,
+                ...(subject !== undefined && { subject }),
+              })
+            ) {
+              return true;
+            }
+
+            const about = yield* latestAbout(condition, subject);
+
+            if (about === null) {
+              return false;
+            }
+
+            yield* sql`insert into alerts_turned_off ${sql.insert({
+              condition,
+              subject: subject ?? "",
+              title: about.title,
+              machine_id: about.machineId,
+            })}`;
+            yield* sql`update alerts set ended_at=greatest(${DateTime.formatIso(
+              yield* DateTime.now,
+            )},started_at),ended_because='turnedOff' where ended_at is null and ${
+              subject === undefined ? sql`condition=${condition}` : key
+            }`;
+            yield* record(switchedEvent(about));
+
+            return true;
+          }).pipe(sql.withTransaction);
+
+          yield* refresh;
+
+          return { known };
+        }, oneAtATime),
+        state: readState,
+        watchTurnedOff: (reader) =>
+          SubscriptionRef.changes(turnedOff).pipe(
+            Stream.map((each) => each.filter(isVisibleTo(reader))),
+            Stream.changesWith((left, right) => Equal.equals(left, right)),
+            Stream.withSpan("Alerts.watchTurnedOff"),
+          ),
         prune: (cutoff) =>
           sql`delete from alerts where ended_at < ${DateTime.formatIso(cutoff)}`.pipe(
             Effect.asVoid,
@@ -254,7 +416,7 @@ export class Alerts extends Context.Service<
           ),
         watch: (reader) =>
           SubscriptionRef.changes(active).pipe(
-            Stream.map(visibleTo(reader)),
+            Stream.map((alerts) => alerts.filter(isVisibleTo(reader))),
             Stream.changesWith((left, right) => Equal.equals(left, right)),
             Stream.withSpan("Alerts.watch"),
           ),

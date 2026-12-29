@@ -10,7 +10,14 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
-import { ActiveAlert, AlertDismissal, PastAlerts, PastAlertsQuery } from "../domain/alert.ts";
+import {
+  ActiveAlert,
+  AlertDismissal,
+  AlertSwitch,
+  AlertTurnedOff,
+  PastAlerts,
+  PastAlertsQuery,
+} from "../domain/alert.ts";
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
@@ -334,6 +341,8 @@ export const FleetRpcs = RpcGroup.make(
     stream: true,
   }),
   Rpc.make("DismissAlert", { payload: AlertDismissal.fields }),
+  Rpc.make("WatchAlertsTurnedOff", { success: Schema.Array(AlertTurnedOff), stream: true }),
+  Rpc.make("SwitchAlert", { payload: AlertSwitch.fields }),
   Rpc.make("StayPresent", { success: Schema.Void, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchChanges", { success: Schema.Array(ChangeTopic), stream: true }).annotate(
     Access,

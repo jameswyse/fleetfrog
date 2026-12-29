@@ -70,9 +70,9 @@ import {
   type Area,
 } from "./settingActions.ts";
 
-import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 import type { OwnerEvent, SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
+import type { AlertState } from "../alerts/alerts.ts";
 import type { Grant } from "../approvals/approvalRequests.ts";
 import type { MachineRecord } from "../machines/machineStore.ts";
 
@@ -150,7 +150,16 @@ const ownAreas: readonly Area[] = ["about", "repos", "clients", "preferences", "
 
 const alertReader = { role: "admin", signedIn: true } as const;
 
-const dismissable = ({ id, title, dismissed }: ActiveAlert) => ({ id, title, dismissed });
+const alertSettings = ({ active, turnedOff }: AlertState) => ({
+  alerts: active.map(({ id, title, condition, subject, dismissed }) => ({
+    id,
+    title,
+    condition,
+    subject,
+    dismissed,
+  })),
+  turnedOff: turnedOff.map(({ machineId: _, ...each }) => each),
+});
 
 const member = (machine: MachineRecord) => ({
   machineId: machine.id,
@@ -499,11 +508,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return settingsPage(area, { hubVersion, newerVersion });
         }
 
-        case "alerts": {
-          const active = yield* alerts.withDismissed(alertReader);
-
-          return settingsPage(area, { alerts: active.map(dismissable) });
-        }
+        case "alerts":
+          return settingsPage(area, alertSettings(yield* alerts.state(alertReader)));
 
         case "scanning":
         case "cleanup":
@@ -741,16 +747,30 @@ export const ActionHandlers = ActionRpcs.toLayer(
             alertReader,
             action.input,
             record,
-            Effect.fnUntraced(function* (active) {
-              yield* check({ alerts: active.map(dismissable) });
+            Effect.fnUntraced(function* (state) {
+              yield* check(alertSettings(state));
 
-              if (!active.some(({ id }) => id === action.input.id)) {
+              if (!state.active.some(({ id }) => id === action.input.id)) {
                 return yield* invalid("Choose an alert ID from the alerts area.");
               }
 
               return undefined;
             }),
           );
+
+        case "SwitchAlert": {
+          const { known } = yield* alerts.turn(alertReader, action.input, record, (state) =>
+            check(alertSettings(state)),
+          );
+
+          return known
+            ? undefined
+            : yield* invalid(
+                action.input.on
+                  ? "Choose an entry from turnedOff in the alerts area."
+                  : "Choose a condition and subject from alerts-list.",
+              );
+        }
 
         case "ChangeIgnoredGithubOwners":
           return yield* saveIgnoredOwners(

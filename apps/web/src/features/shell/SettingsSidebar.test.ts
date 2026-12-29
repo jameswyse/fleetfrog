@@ -61,6 +61,7 @@ for (const [query, result, page] of [
   ["OpenID Connect", /^OpenID Connect\s*Access › Sign-in$/, AppRoute.Authentication()],
   ["Branch to ignore", /^Ignored branches\s*Features › Cleanup$/, AppRoute.CleanupSettings()],
   ["Every day at", /^Schedule\s*Operations › Backups$/, AppRoute.BackupSettings()],
+  ["Server offline", /^Server offline\s*Operations › Alerts$/, AppRoute.AlertSettings()],
   ["Provider name", /^Name\s*Access › OpenID Connect$/, AppRoute.Oidc()],
   ["OIDC client secret", /^Client secret\s*Access › OpenID Connect$/, AppRoute.Oidc()],
   ["Repository owners", /^Repository owners\s*Integrations › GitHub$/, AppRoute.GithubSettings()],

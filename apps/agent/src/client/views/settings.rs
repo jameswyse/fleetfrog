@@ -18,7 +18,7 @@ fn about(area: &str) -> &'static str {
         "pairing" => "Pair a new machine",
         "account" => "Sign-in methods and linked accounts",
         "clients" => "Clients and their permissions",
-        "alerts" => "Dismiss or restore active alerts",
+        "alerts" => "Dismiss alerts, or turn them off and on",
         "preferences" => "Display and Library scripts",
         "confirm-result" => "Ask to confirm a project result",
         "scanning" => "How often machines and GitHub are checked",
@@ -171,39 +171,90 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         ("alerts", _) => {
             let alerts = current["alerts"].as_array()?;
-            let Some(first) = alerts.first() else {
+            if alerts.is_empty() {
                 page.note("Nothing needs attention.");
-                return Some(());
-            };
-            let rows: Vec<Vec<Cell>> = alerts
-                .iter()
-                .map(|alert| {
-                    let dismissed = alert["dismissed"] == true;
-                    vec![
-                        cell(written(&alert["title"])).strong(),
-                        cell(written(&alert["id"])),
-                        cell(if dismissed { "Dismissed" } else { "" }).quiet(),
-                    ]
-                })
-                .collect();
-            page.table(
-                0,
-                &[column("ALERT").shrinks_to(16), column("ID"), column("")],
-                &rows,
-            );
-            let dismissed = first["dismissed"] == true;
-            page.hint(
-                if dismissed {
-                    "Restore an alert with"
-                } else {
-                    "Dismiss an alert with"
-                },
-                format!(
-                    "fleetfrog settings set alerts id={} dismissed={}",
-                    shell_word(first["id"].as_str()?),
-                    !dismissed
-                ),
-            );
+            } else {
+                let rows: Vec<Vec<Cell>> = alerts
+                    .iter()
+                    .map(|alert| {
+                        let dismissed = alert["dismissed"] == true;
+                        vec![
+                            cell(written(&alert["title"])).strong(),
+                            cell(written(&alert["id"])),
+                            cell(if dismissed { "Dismissed" } else { "" }).quiet(),
+                        ]
+                    })
+                    .collect();
+                page.table(
+                    0,
+                    &[column("ALERT").shrinks_to(16), column("ID"), column("")],
+                    &rows,
+                );
+            }
+            let off = current["turnedOff"].as_array()?;
+            if !off.is_empty() {
+                page.heading("Turned off");
+                let rows: Vec<Vec<Cell>> = off
+                    .iter()
+                    .map(|each| {
+                        let everywhere = each["subject"].is_null();
+                        vec![
+                            cell(if everywhere {
+                                "Everywhere".into()
+                            } else {
+                                one_line(each["title"].as_str().unwrap_or_default())
+                            })
+                            .strong(),
+                            cell(written(&each["condition"])),
+                            cell(each["subject"].as_str().unwrap_or_default()),
+                        ]
+                    })
+                    .collect();
+                page.table(
+                    0,
+                    &[
+                        column("ALERT").shrinks_to(16),
+                        column("CONDITION").shrinks_to(12),
+                        column("SUBJECT").keeps_end(),
+                    ],
+                    &rows,
+                );
+            }
+            if let Some(first) = alerts.first() {
+                let dismissed = first["dismissed"] == true;
+                page.hint(
+                    if dismissed {
+                        "Restore an alert with"
+                    } else {
+                        "Dismiss an alert with"
+                    },
+                    format!(
+                        "fleetfrog settings set alerts id={} dismissed={}",
+                        shell_word(first["id"].as_str()?),
+                        !dismissed
+                    ),
+                );
+                page.hint(
+                    "Turn it off everywhere with",
+                    format!(
+                        "fleetfrog settings set alerts condition={} on=false",
+                        shell_word(first["condition"].as_str()?)
+                    ),
+                );
+            }
+            if let Some(first) = off.first() {
+                let subject = first["subject"]
+                    .as_str()
+                    .map(|subject| format!(" subject={}", shell_word(subject)))
+                    .unwrap_or_default();
+                page.hint(
+                    "Turn one on again with",
+                    format!(
+                        "fleetfrog settings set alerts condition={}{subject} on=true",
+                        shell_word(first["condition"].as_str()?)
+                    ),
+                );
+            }
         }
         ("clients", _) => {
             for client in current["clients"].as_array()? {

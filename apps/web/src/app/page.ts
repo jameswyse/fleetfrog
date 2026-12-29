@@ -99,6 +99,10 @@ const BackupsPage = Component.lazy("BackupsPage", () =>
   import("#/features/settings/backups/BackupsPage.ts").then((module) => module.BackupsPage),
 );
 
+const AlertSettings = Component.lazy("AlertSettings", () =>
+  import("#/features/settings/alerts/AlertSettings.ts").then((module) => module.AlertSettings),
+);
+
 const CleanupSettings = Component.lazy("CleanupSettings", () =>
   import("#/features/settings/cleanup/CleanupSettings.ts").then((module) => module.CleanupSettings),
 );
@@ -213,6 +217,7 @@ export function page<M>(
     Trash: () => TrashPage(h, { fallback, key, props: { owner, admin: user?.role !== "user" } }),
     About: () => AboutPage(h, { fallback, key, props: { access: user?.role ?? "Open" } }),
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
+    AlertSettings: () => AlertSettings(h, { fallback, key, props: { signedIn: user !== null } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
     AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),
     SessionSettings: () => owner && SessionSettings(h, { fallback, key, props: { owner } }),
