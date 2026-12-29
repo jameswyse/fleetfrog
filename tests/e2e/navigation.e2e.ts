@@ -250,11 +250,17 @@ test("[deterministic] container detail returns focus to the matching service", a
     }
 
     await expect(screen.getByText("Docker offline")).toBeVisible();
-    await expect(screen.getByText("dns-backup")).toHaveCount(0);
-    await expect(screen.getByRole("button", { name: "Copy command" })).toBeHidden();
+
+    const enable = screen.getByRole("button", {
+      name: "Turn on container inventory on dns-backup",
+    });
+
+    await expect(enable).toBeHidden();
     await screen.getByText("Add a machine", { exact: true }).click();
-    await expect(screen.getByText("fleetfrog agent allow containers")).toBeVisible();
-    await expect(screen.getByRole("button", { name: "Copy command" })).toBeVisible();
+    await expect(enable).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Copy command" })).toBeHidden();
+    await enable.click();
+    await expect(enable).toBeHidden();
 
     await screen.getByRole("link", { name: "Clean up Mac Studio" }).press("Enter");
     await expect(screen.getByRole("heading", { name: "Clean up Mac Studio" })).toBeFocused();
