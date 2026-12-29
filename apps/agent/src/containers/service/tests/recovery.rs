@@ -3,6 +3,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 
 struct Fixture {
+    daemon: String,
+    exits: bool,
     entry: Journal,
     old: Value,
     new: Value,
@@ -31,7 +33,7 @@ impl Fixture {
             shared: vec![],
         };
         let tag = review.previous.clone();
-        let mut entry = Journal::new(review, &plan, Some(tag.clone()));
+        let mut entry = Journal::new("original".into(), review, &plan, Some(tag.clone()));
         entry.phase = phase;
         let mut new = old.clone();
         new["Id"] = json!("2".repeat(64));
@@ -54,6 +56,8 @@ impl Fixture {
             new["State"] = json!({"Status":"exited","Running":false});
         }
         Self {
+            daemon: "original".into(),
+            exits: false,
             old,
             new,
             entry,
@@ -64,6 +68,9 @@ impl Fixture {
     }
 
     fn reply(&mut self, method: &str, path: &str, data: Value) -> (u16, Value) {
+        if path == "/info" {
+            return (200, json!({"ID":self.daemon}));
+        }
         if path.starts_with("/containers/create?name=") {
             assert_eq!(method, "POST");
             assert_eq!(self.old["State"]["Running"], true);
@@ -148,7 +155,9 @@ impl Fixture {
                     self.new["State"] = json!({"Status":"running","Running":true});
                 } else {
                     assert!(self.new.is_null());
-                    self.old["State"] = json!({"Status":"running","Running":true});
+                    if !self.exits {
+                        self.old["State"] = json!({"Status":"running","Running":true});
+                    }
                 }
             }
             "v=false&force=false" => {
@@ -228,10 +237,17 @@ impl Fixture {
         };
         std::fs::remove_file(socket).unwrap();
         let current = Journal::load(&file).unwrap();
+        if self.exits {
+            assert!(current.is_none());
+        }
         if result.is_ok() {
             assert!(current.is_none())
         } else {
-            self.entry = current.unwrap()
+            if let Some(entry) = current {
+                self.entry = entry;
+            } else {
+                assert!(self.exits);
+            }
         }
         result
     }
@@ -423,8 +439,76 @@ async fn manually_restored_original_releases_the_failed_journal() {
     let mut f = Fixture::new(Phase::Failed);
     f.new = Value::Null;
     f.old["Name"] = json!("/test-app-1");
-    f.old["HostConfig"]["RestartPolicy"] = f.entry.restart.clone();
+    assert_eq!(f.old["HostConfig"]["RestartPolicy"]["Name"], "no");
     f.old["State"] = json!({"Running":true,"Status":"running"});
     f.resume(false).await.unwrap();
+    assert_eq!(f.old["HostConfig"]["RestartPolicy"], f.entry.restart);
+    assert_eq!(f.changes, ["old update"]);
+}
+
+#[tokio::test]
+async fn compose_down_releases_every_journal_after_stage() {
+    for phase in [
+        Phase::Swap,
+        Phase::Starting,
+        Phase::Failed,
+        Phase::Restore,
+        Phase::Restart,
+        Phase::Commit,
+    ] {
+        let mut f = Fixture::new(phase);
+        f.old = Value::Null;
+        f.new = Value::Null;
+        f.entry.review.settings = "approved".into();
+        assert_eq!(f.resume(false).await, Ok(()), "{phase:?}");
+        assert!(f.changes.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_missing_replacement_after_possible_writes_needs_approval() {
+    for phase in [Phase::Starting, Phase::Commit] {
+        let mut f = Fixture::new(phase);
+        f.new = Value::Null;
+        if phase == Phase::Commit {
+            f.old["Name"] = json!("/test-app-1");
+        }
+        assert_eq!(f.resume(false).await, Err(RESTORE), "{phase:?}");
+        assert_eq!(f.entry.phase, Phase::Failed);
+        assert!(f.changes.is_empty());
+        f.resume(true).await.unwrap();
+        assert_eq!(f.old["State"]["Running"], true);
+    }
+}
+
+#[tokio::test]
+async fn a_different_daemon_cannot_clear_the_journal() {
+    let mut f = Fixture::new(Phase::Failed);
+    f.daemon = "other".into();
+    f.old = Value::Null;
+    f.new = Value::Null;
+    assert!(f.resume(false).await.is_err());
     assert!(f.changes.is_empty());
+    f.daemon = "original".into();
+    f.resume(false).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_manually_started_backup_gets_its_name_and_policy_back() {
+    let mut f = Fixture::new(Phase::Failed);
+    f.new = Value::Null;
+    f.old["State"] = json!({"Running":true,"Status":"running"});
+    f.resume(false).await.unwrap();
+    assert_eq!(f.old["Name"], "/test-app-1");
+    assert_eq!(f.old["HostConfig"]["RestartPolicy"], f.entry.restart);
+    assert_eq!(f.changes, ["old rename?name=test-app-1", "old update"]);
+}
+
+#[tokio::test]
+async fn a_confirmed_restore_that_exits_does_not_repeat_forever() {
+    let mut f = Fixture::new(Phase::Restart);
+    f.exits = true;
+    f.new = Value::Null;
+    assert!(f.resume(false).await.is_err());
+    assert_eq!(f.changes.last().unwrap(), "old start");
 }

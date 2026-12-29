@@ -23,6 +23,7 @@ pub(super) enum Phase {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Journal {
+    pub daemon: String,
     pub review: Review,
     pub phase: Phase,
     pub token: String,
@@ -39,8 +40,14 @@ fn sync(path: &str) -> Result<()> {
 }
 
 impl Journal {
-    pub fn new(review: Review, definition: &Definition, tagged: Option<String>) -> Self {
+    pub fn new(
+        daemon: String,
+        review: Review,
+        definition: &Definition,
+        tagged: Option<String>,
+    ) -> Self {
         Self {
+            daemon,
             review,
             phase: Phase::Stage,
             token: crate::actions::trash::random_uuid(),

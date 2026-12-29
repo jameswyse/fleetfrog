@@ -81,6 +81,11 @@ impl Docker<'_> {
         }
     }
 
+    pub async fn daemon(&self) -> Result<String> {
+        let info = self.read("/info").await?.ok_or(INCOMPLETE)?;
+        Ok(text(&info["ID"])?.to_owned())
+    }
+
     pub async fn inspect(&self, container: &str) -> Result<Option<Value>> {
         let current = self
             .read(&format!("/containers/{}/json", id(container)?))

@@ -113,6 +113,16 @@ pub(super) fn mark(containers: &mut [Container]) {
     }
 }
 
+pub async fn recover_at_start() {
+    loop {
+        recover().await;
+        if !matches!(Journal::load(&path()),Ok(Some(entry)) if entry.phase!=Phase::Failed) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    }
+}
+
 pub async fn recover() {
     let Ok(_lock) = control::BUSY.try_lock() else {
         return;

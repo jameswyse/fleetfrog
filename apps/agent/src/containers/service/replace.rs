@@ -63,6 +63,13 @@ impl Docker<'_> {
 }
 
 impl Journal {
+    async fn check_daemon(&self, docker: Docker<'_>) -> Result<()> {
+        if docker.daemon().await? != self.daemon {
+            return Err("Switch back to the Docker engine that started this service update.");
+        }
+        Ok(())
+    }
+
     fn verify_new(&self, new: &Value) -> Result<()> {
         if new["Config"]["Labels"][TOKEN] != self.token
             || new["Config"]["Labels"][SOURCE] != self.review.tag
@@ -269,13 +276,56 @@ impl Journal {
                 .post(&format!("/containers/{}/start", self.review.id), None)
                 .await?;
         }
+        self.clear(path)?;
         if !running(&self.old(docker).await?) {
-            return Err(BLOCKED);
+            return Err(
+                "Docker accepted the start but the previous service isn't running. Check it on the machine.",
+            );
         }
-        self.clear(path)
+        Ok(())
     }
 
     pub async fn recover(&mut self, path: &str, docker: Docker<'_>) -> Result<()> {
+        self.check_daemon(docker).await?;
+        if self.phase != Phase::Stage {
+            let next = self.candidate()?;
+            let new = docker.inspect(next).await?;
+            if new.is_none() {
+                let Some(old) = docker.inspect(&self.review.id).await? else {
+                    return self.clear(path);
+                };
+                if running(&old)
+                    && (name(&old)? == self.review.name || name(&old)? == self.backup())
+                {
+                    let (c, _) = review::group(docker, &self.review.id, None).await?;
+                    control::check_service(&c, &old)?;
+                    if old["Image"] != self.review.previous {
+                        return Err(BLOCKED);
+                    }
+                    if name(&old)? == self.backup() {
+                        docker.rename(&self.review.id, &self.review.name).await?;
+                    }
+                    if policy(&old) == &disabled() {
+                        docker.policy(&self.review.id, &self.restart).await?;
+                    }
+                    return self.clear(path);
+                }
+                if stopped(&old) && matches!(self.phase, Phase::Starting | Phase::Commit) {
+                    self.record(path, Phase::Failed)?;
+                    return Err(RESTORE);
+                }
+            } else if self.phase == Phase::Failed
+                && docker.inspect(&self.review.id).await?.is_none()
+            {
+                let new = new.ok_or(BLOCKED)?;
+                self.verify_new(&new)?;
+                review::group(docker, next, None).await?;
+                if running(&new) && policy(&new) == &disabled() {
+                    docker.policy(next, &self.restart).await?;
+                }
+                return self.clear(path);
+            }
+        }
         match self.phase {
             Phase::Stage => {
                 if let Some(new) = docker
@@ -300,31 +350,13 @@ impl Journal {
                 self.record(path, Phase::Failed)?;
                 Err(RESTORE)
             }
-            Phase::Failed => {
-                if let Some(old) = docker.inspect(&self.review.id).await? {
-                    if old["Image"] == self.review.previous
-                        && running(&old)
-                        && name(&old)? == self.review.name
-                        && docker.inspect(self.candidate()?).await?.is_none()
-                    {
-                        return self.clear(path);
-                    }
-                    return Err(RESTORE);
-                }
-                if let Some(new) = docker.inspect(self.candidate()?).await? {
-                    self.verify_new(&new)?;
-                    review::group(docker, self.candidate()?, None).await?;
-                    if running(&new) && policy(&new) == &disabled() {
-                        docker.policy(self.candidate()?, &self.restart).await?;
-                    }
-                }
-                self.clear(path)
-            }
+            Phase::Failed => Err(RESTORE),
             Phase::Commit => self.finish(path, docker).await,
         }
     }
 
     pub async fn restore_review(&self, docker: Docker<'_>) -> Result<Review> {
+        self.check_daemon(docker).await?;
         let next = self.candidate()?;
         let (c, _) = review::group(docker, &self.review.id, Some(next)).await?;
         let old = self.old(docker).await?;
@@ -334,10 +366,13 @@ impl Journal {
     }
 
     fn review_for(&self, old: &Value, new: Option<&Value>) -> Result<Review> {
-        if !stopped(old) || name(old)? != self.backup() || policy(old) != &disabled() {
+        if !stopped(old) {
             return Err(BLOCKED);
         }
         if let Some(new) = new {
+            if name(old)? != self.backup() || policy(old) != &disabled() {
+                return Err(BLOCKED);
+            }
             self.verify_new(new)?;
             if name(new)? != self.review.name || !stopped(new) || policy(new) != &disabled() {
                 return Err(BLOCKED);
@@ -347,6 +382,7 @@ impl Journal {
         let snapshot = |v: &Value| {
             json!([
                 v["Id"],
+                v["Name"],
                 v["Config"],
                 v["HostConfig"],
                 v["Mounts"],
@@ -385,7 +421,12 @@ pub(super) async fn update(path: &str, docker: Docker<'_>, review: Review) -> Re
         return Err(CHANGED);
     }
     control::check_access()?;
-    let mut entry = Journal::new(expected, &definition, service.tagged);
+    let mut entry = Journal::new(
+        docker.daemon().await?,
+        expected,
+        &definition,
+        service.tagged,
+    );
     let Err(error) = entry
         .swap(
             path,

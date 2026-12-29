@@ -1019,8 +1019,6 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
         Err(error) => log::warning("Could not record the policy's defaults", error.message),
     }
 
-    crate::containers::service::recover().await;
-
     if let Err(error) = crate::store::list_trash(&default_trash_directory()) {
         log::warning("Could not prepare the trash", error);
     }
@@ -1030,10 +1028,26 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
         menu_bar: MenuBar::start(&config.agent_url, recovery.installed.clone()),
         recovery,
     };
-    let stopped = keep_connecting(&config, &stopping, &pending).await;
+    let stopped = connect_during_recovery(
+        crate::containers::service::recover_at_start(),
+        keep_connecting(&config, &stopping, &pending),
+    )
+    .await;
 
     pending.menu_bar.stop().await;
     stopped
+}
+
+async fn connect_during_recovery<T>(
+    recovery: impl Future<Output = ()>,
+    connect: impl Future<Output = T>,
+) -> T {
+    tokio::pin!(connect);
+    tokio::select! {
+        biased;
+        ()=recovery=>connect.await,
+        result=&mut connect=>result,
+    }
 }
 
 async fn keep_connecting(
@@ -1086,6 +1100,26 @@ async fn keep_connecting(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn connects_before_recovery_finishes_and_recovers_without_the_hub() {
+        let (started, recovering) = oneshot::channel();
+        let (connected, ready) = oneshot::channel();
+        let recovery = async {
+            started.send(()).unwrap();
+            ready.await.unwrap();
+        };
+        let connect = async {
+            recovering.await.unwrap();
+            connected.send(()).unwrap();
+        };
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            connect_during_recovery(recovery, connect),
+        )
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn rejects_invalid_commands_and_identifies_runs_to_fail() {
