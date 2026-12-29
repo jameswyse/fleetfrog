@@ -16,6 +16,8 @@ To find a command that worked, search a project's sessions for a phrase from the
 
 The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. In **View options**, you can change the sort order, choose columns and drag them into place. Nested sessions use the same columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
+On a phone, turn on **View options › More details** to see prompt counts and timings or change the row height and columns. Your browser remembers this choice for Sessions.
+
 If you change the row height in one tab and turn off nesting in another, FleetFrog keeps both changes. If you change the same setting in both tabs, the last save wins.
 
 Right-click a session to see the files it edited, move it to another project or delete it. On a touchscreen, hold it instead.
@@ -28,7 +30,7 @@ Right-click a session to see the files it edited, move it to another project or 
 
 Each group on the timeline has its own scale. Breaks in a line mark long waits. Tool times include waits for approval.
 
-The prompt timeline shows CPU and memory use across the machine that recorded the session, including other programs. The hub keeps readings for a week. A short prompt can fall between readings. For long prompts, the chart averages readings in up to 60 intervals. The peak comes from the individual readings.
+The prompt timeline shows CPU, memory and GPU use across the machine that recorded the session, including other programs. The hub keeps readings for a week. A short prompt can fall between readings. For long prompts, the chart averages readings in up to 60 intervals. The peak comes from the individual readings.
 
 When a message settles something, choose **Record a decision** beside its **Copy** button. The [record](projects.md#records) links back to that message, and only people who can open the session can follow the link.
 

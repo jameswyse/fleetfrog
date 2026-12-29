@@ -115,6 +115,7 @@ export function placeOf(
   return at === null ? {} : { at, ...numbered(numbering) };
 }
 
+const incompleteId = (session: string) => `incomplete-${session}`;
 const excerptId = (session: string) => `match-${session}`;
 const starterId = (session: string) => `starter-${session}`;
 const providersId = (session: string) => `providers-${session}`;
@@ -184,6 +185,7 @@ function identity<M>(
     readonly compact: boolean;
     readonly depth: number;
     readonly marksProviders: boolean;
+    readonly warn: boolean;
   },
 ) {
   const { text, compact, depth, marksProviders } = options;
@@ -199,7 +201,7 @@ function identity<M>(
   const size = nested
     ? "truncate font-medium"
     : compact
-      ? "truncate text-[0.9375rem] font-semibold max-xs:line-clamp-4"
+      ? "md:truncate text-[0.9375rem] font-semibold max-md:line-clamp-2 max-md:wrap-anywhere max-xs:line-clamp-4"
       : "line-clamp-2 text-base font-semibold max-xs:line-clamp-4 @machines:block @machines:truncate";
 
   const oneLine = nested || (compact && match === undefined);
@@ -229,6 +231,7 @@ function identity<M>(
                 .children(started === 1 ? " session" : " sessions"),
             ),
       ),
+    options.warn && incompleteNote(h).attr("id", incompleteId(session)),
     match === undefined
       ? !nested && summary(h, item, compact)
       : [noteLine(h, describeOrigin(h, item)), excerpt(h, session, match, text).key("match")],
@@ -240,7 +243,7 @@ function identity<M>(
       h.span
         .class(
           "flex gap-1.5 max-xs:block " +
-            (oneLine ? "items-center " : "items-start ") +
+            (oneLine ? "items-center max-md:items-start " : "items-start ") +
             nestingAt(depth).row,
         )
         .children(
@@ -268,6 +271,7 @@ export function sessionLink<M>(
     readonly icons: typeof MachineIcons.success.Type;
     readonly text: typeof SearchText.Type;
     readonly view: SessionsView;
+    readonly phone: boolean;
     readonly depth: number;
     readonly date: string | null;
     readonly zone: Day["zone"];
@@ -387,7 +391,10 @@ export function sessionLink<M>(
 
   const shown = shownColumns(sessionTableColumns, view);
 
+  const warn = options.phone && item.incomplete && (compact || nested || match !== undefined);
+
   const describedBy = [
+    ...(warn ? [incompleteId(session)] : []),
     ...(marksProviders ? [providersId(session)] : []),
     ...(startedBy !== null && !nested ? [starterId(session)] : []),
     ...(latest !== null && !nested ? [copyId(session)] : []),
@@ -402,7 +409,7 @@ export function sessionLink<M>(
     ...(describedBy !== "" && { describedBy }),
     density: nested ? "nested" : compact ? "compact" : "regular",
     grid: "wideName",
-    identity: identity(h, item, { text, compact, depth, marksProviders }),
+    identity: identity(h, item, { text, compact, depth, marksProviders, warn }),
     cells:
       shown.length === 0
         ? []
@@ -410,7 +417,7 @@ export function sessionLink<M>(
             h.span
               .key("cells")
               .class(
-                "contents @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
+                "contents max-md:mt-1 max-md:mb-1 @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
                   nestingAt(depth).row,
               )
               .children(

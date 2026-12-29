@@ -71,7 +71,7 @@ export function Switch<M>(
               "aria-describedby": options.descriptionId,
             })
             .class(
-              "group relative inline-flex h-6 w-10 shrink-0 items-center rounded-full bg-ink-muted transition-colors after:absolute after:-inset-x-1 after:-inset-y-2 hover:bg-ink disabled:cursor-not-allowed disabled:opacity-60 aria-checked:bg-accent aria-checked:hover:bg-accent-hover forced-colors:border",
+              "group relative inline-flex h-6 w-10 shrink-0 items-center rounded-full bg-ink-muted transition-colors after:absolute after:-inset-x-1 after:-inset-y-2 max-md:after:-inset-y-2.5 hover:bg-ink disabled:cursor-not-allowed disabled:opacity-60 aria-checked:bg-accent aria-checked:hover:bg-accent-hover forced-colors:border",
             ),
         )
         .children(

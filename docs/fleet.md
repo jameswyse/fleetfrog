@@ -4,15 +4,15 @@ Fleet lists your computers and shows whether they're online, how busy and full t
 
 While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by them uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
 
-Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. A machine also shows current GPU use if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
+Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. You can chart GPU use for the last hour, day or week if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
-Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. FleetFrog remembers your choice. Filters don't change the totals. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
+Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see how many machines count towards the totals. FleetFrog remembers your choice. Filters don't change the totals. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
 
 If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone.
 
-Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, change the row height in **View options**.
+Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Sessions and Usage.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
@@ -43,7 +43,7 @@ If pairing fails on a Mac or the agent log says `No route to host`, macOS may ha
 
 ## A machine's page
 
-- **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. On a Linux PC with no device tree, the model comes from the computer's firmware. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
+- **Overview** has charts of CPU, memory and GPU use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. On a Linux PC with no device tree, the model comes from the computer's firmware. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
 - **Repos** lists the repos on the machine.
 - **Disk** breaks down the space used on the machine's main disk and lists its largest working copies. The agent measures once a day at low priority when the machine is plugged in and other work uses less than 20% of the CPU for two readings a minute apart. If the machine gets busy or switches to battery power, the agent stops and waits to try again. You can start a measurement while the machine is online. If the machine disconnects during a measurement, the hub retries on reconnect up to twice. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
 - **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page. Set **SSH name** when you connect using a different hostname, an SSH alias, an IP address or `user@host`.
@@ -97,6 +97,14 @@ When you first pair a machine, the agent looks for `~/code`, `~/src`, `~/dev` an
 
 To archive repos you're finished with, set an **Archive folder** there too.
 
+## See Docker containers
+
+Run `fleetfrog agent allow containers` on each machine you want to include. The agent needs access to the local Docker socket. On a Mac it can use Docker Desktop or OrbStack. Remote Docker contexts are skipped.
+
+Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It only reads the Compose project and service from labels.
+
+Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+
 ## See cloud sandboxes
 
 Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
@@ -129,14 +137,15 @@ FleetFrog recognises a machine by the device its agent reports, not by name, so 
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
+You decide what the hub can ask each computer's agent to do. Docker inventory is off by default. The other permissions start on.
 
-| Permission | What it allows                                                                   |
-| ---------- | -------------------------------------------------------------------------------- |
-| `git`      | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`  | Archive, move to the trash and delete                                            |
-| `update`   | Update the agent to the hub's version                                            |
-| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission   | What it allows                                                                   |
+| ------------ | -------------------------------------------------------------------------------- |
+| `git`        | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`    | Archive, move to the trash and delete                                            |
+| `update`     | Update the agent to the hub's version                                            |
+| `containers` | Read the local Docker inventory                                                  |
+| `sessions`   | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

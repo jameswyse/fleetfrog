@@ -34,7 +34,9 @@ fleetfrog sessions search 'calibration error'
 fleetfrog library search 'bed drawing'
 ```
 
-`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full workarounds for open ones. Use `--limit` to see more.
+`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full descriptions and workarounds for open ones. Use `--limit` to see more.
+
+Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles, descriptions and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
 
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
@@ -47,6 +49,15 @@ Use `fleetfrog machines show <name>` to find the computer's hostname and its con
 Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there. When a machine name could be ambiguous, FleetFrog includes its ID.
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
+
+## Find Docker containers
+
+After signing in, an admin can open **Settings > Clients**, edit the CLI's access and allow Docker with **All projects**. [Allow Docker on each machine](fleet.md#see-docker-containers) too.
+
+```sh
+fleetfrog containers list --compose-project photos
+fleetfrog containers list --kind images --status unused
+```
 
 ## Make changes
 

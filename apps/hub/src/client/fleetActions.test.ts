@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Fiber, Option, Predicate, Stream } from "effect";
+import { DateTime, Effect, Fiber, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -168,12 +168,31 @@ test(
         detail: { viaClient: "Workshop" },
       });
 
+      yield* hub.agent.ReportUsage(
+        {
+          usage: {
+            cpuUsedShare: 0.25,
+            gpuUsedShare: 0.5,
+            memoryUsedBytes: 1024,
+            loadAverage: [1, 2, 3],
+            disks: [],
+            sampledAt: yield* DateTime.now,
+          },
+        },
+        hub.asMachine,
+      );
+      const { call } = yield* connect(grant.env);
+
       for (const area of ["hour", "day", "week"]) {
         assert.match((yield* grant.client("Actions", { area, target: machineId })).current, {
-          readings: [],
+          readings: [{ gpu: 0.5 }],
         });
       }
 
+      assert.match(
+        reply(yield* call("actions-list", { area: "hour", target: machineId })).current,
+        { readings: [{ gpu: 0.5 }] },
+      );
       assert.deepEqual(
         (yield* grant.client("Actions", { area: "disks", target: machineId })).current,
         [],

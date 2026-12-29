@@ -25,6 +25,7 @@ import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { reportsContainers } from "../machines/containers.ts";
 import { LiveUsage, liveUsageSeconds } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
@@ -57,11 +58,17 @@ interface Session extends OnlineAgent {
 
 const shortestUnpacedStatusSeconds = 30;
 
-function sendConfiguration(session: Session, configuration: Configuration, watched: boolean) {
+function sendConfiguration(
+  session: Session,
+  configuration: Configuration,
+  watched: boolean,
+  watchingContainers: boolean,
+) {
   const supported = supportedHistoryTools(session.capabilities);
 
   const next = {
-    ...configuration,
+    ...Struct.omit(configuration, ["watchingContainers"]),
+    ...(reportsContainers(session.capabilities) && { watchingContainers }),
     collectSessions: configuration.collectSessions.filter((tool) => supported.includes(tool)),
     limitTools: configuration.limitTools.filter((tool) => supported.includes(tool)),
     schedule: {
@@ -173,6 +180,11 @@ export class AgentSessions extends Context.Service<
 
       const reconfiguring = yield* Semaphore.make(1);
 
+      const containersWatched = Effect.map(
+        SubscriptionRef.get(presence.containers.watchers),
+        (count) => count > 0,
+      );
+
       const readingsWatched = Effect.map(
         SubscriptionRef.get(liveUsage.watchers),
         (count) => count > 0,
@@ -188,7 +200,7 @@ export class AgentSessions extends Context.Service<
           const session = (yield* online).get(machineId);
 
           if (session !== undefined) {
-            sendConfiguration(session, next, yield* readingsWatched);
+            sendConfiguration(session, next, yield* readingsWatched, yield* containersWatched);
           }
         },
         (effect, machineId) =>
@@ -223,17 +235,25 @@ export class AgentSessions extends Context.Service<
 
       const followWatchedMachines = Effect.gen(function* () {
         const watched = yield* readingsWatched;
+        const containers = yield* containersWatched;
 
         for (const session of (yield* online).values()) {
           if (session.configuration !== null) {
-            sendConfiguration(session, session.configuration, watched);
+            sendConfiguration(session, session.configuration, watched, containers);
           }
         }
       }).pipe(Semaphore.withPermits(reconfiguring, 1));
 
-      yield* SubscriptionRef.changes(liveUsage.watchers).pipe(
-        Stream.map((count) => count > 0),
-        Stream.changes,
+      yield* Stream.merge(
+        SubscriptionRef.changes(liveUsage.watchers).pipe(
+          Stream.map((n) => n > 0),
+          Stream.changes,
+        ),
+        SubscriptionRef.changes(presence.containers.watchers).pipe(
+          Stream.map((n) => n > 0),
+          Stream.changes,
+        ),
+      ).pipe(
         Stream.runForEach(() => followWatchedMachines),
         Effect.forkScoped,
       );
@@ -333,7 +353,7 @@ export class AgentSessions extends Context.Service<
                   }),
                 )
               : Option.none();
-          }),
+          }).pipe(Effect.andThen(followWatchedMachines)),
         ),
         send: Effect.fn("AgentSessions.send")(function* (machineId, command, expectedSince) {
           const session = (yield* online).get(machineId);

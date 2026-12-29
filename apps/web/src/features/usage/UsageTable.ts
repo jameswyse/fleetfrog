@@ -85,7 +85,7 @@ function detailRow<M>(h: Html.H<M>, columns: ReadonlyArray<UsageColumn>, row: Us
 
                   return h.div
                     .key(column)
-                    .class("flex gap-1.5")
+                    .class("flex flex-wrap gap-1.5")
                     .children(
                       h.dt.children(columnLabels[column]),
                       h.dd.attr("title", title).class("text-ink").children(figure),
@@ -100,6 +100,7 @@ function detailRow<M>(h: Html.H<M>, columns: ReadonlyArray<UsageColumn>, row: Us
 export function UsageTable<M>(
   h: Html.H<M>,
   options: {
+    readonly simple: boolean;
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
@@ -137,7 +138,7 @@ export function UsageTable<M>(
       .attr("type", "button")
       .on("click", onSort(column))
       .class(
-        "inline-flex min-h-8 items-center gap-1 rounded text-[0.8125rem] font-medium whitespace-nowrap hover:text-accent-text " +
+        "inline-flex min-h-8 max-md:min-h-11 max-md:min-w-11 items-center gap-1 rounded text-[0.8125rem] font-medium whitespace-nowrap @max-[22rem]/usage-table:whitespace-normal @max-[22rem]/usage-table:wrap-anywhere hover:text-accent-text " +
           (sort === column ? "text-ink" : "text-ink-muted"),
       )
       .children(text, sort === column && Icon(h, ascending ? ArrowUp : ArrowDown, "size-3.25"));
@@ -158,17 +159,18 @@ export function UsageTable<M>(
   const hiddenOnPhone = (column: UsageMeasure) => (column === measure ? "" : "max-sm:hidden ");
 
   const sortCaption = () => {
-    if (sort === "name" || sort === "sessions" || sort === measure) {
+    if (sort === "name" || (!options.simple && sort === "sessions") || sort === measure) {
       return null;
     }
 
     const amount = sort === "cost" || sort === "tokens";
 
-    if (!amount && columns.includes(sort)) {
+    if (!amount && sort !== "sessions" && columns.includes(sort)) {
       return null;
     }
 
-    const name = amount ? measureLabels[sort] : columnLabels[sort];
+    const name =
+      sort === "sessions" ? "Sessions" : amount ? measureLabels[sort] : columnLabels[sort];
 
     return h.caption
       .class("px-3 py-2 text-start text-xs text-ink-muted sm:px-4", amount && "sm:hidden")
@@ -201,21 +203,24 @@ export function UsageTable<M>(
         );
     });
 
-  const rest = (row: UsageTotal) => [
-    h.td
-      .key("sessions")
-      .class(cell + lastWhenNarrow + "text-ink-muted")
-      .children(wholeNumber.format(row.sessions)),
-    ...columns.map((column) => {
-      const { title, figure } = columnFigure(h, column, row);
+  const rest = (row: UsageTotal) =>
+    options.simple
+      ? []
+      : [
+          h.td
+            .key("sessions")
+            .class(cell + lastWhenNarrow + "text-ink-muted")
+            .children(wholeNumber.format(row.sessions)),
+          ...columns.map((column) => {
+            const { title, figure } = columnFigure(h, column, row);
 
-      return h.td
-        .key(column)
-        .class(cell + wideOnly + "text-ink-muted")
-        .attr("title", title)
-        .children(figure);
-    }),
-  ];
+            return h.td
+              .key(column)
+              .class(cell + wideOnly + "text-ink-muted")
+              .attr("title", title)
+              .children(figure);
+          }),
+        ];
 
   const ordered = sortGroups(groups, {
     sort,
@@ -225,9 +230,11 @@ export function UsageTable<M>(
 
   const table = h.div
     .attrs({ tabindex: "0", role: "region", "aria-label": `Usage by ${label.toLowerCase()}` })
-    .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
+    .class(
+      "relative @container/usage-table overflow-x-auto rounded-xl border border-line bg-surface",
+    )
     .children(
-      h.table.class("w-full text-sm").children(
+      h.table.class("usage-table w-full text-sm").children(
         sortCaption(),
         h.thead
           .key("head")
@@ -238,19 +245,20 @@ export function UsageTable<M>(
               UsageMeasure.literals.map((column) =>
                 heading(column, measureLabels[column], hiddenOnPhone(column)),
               ),
-              h.th
-                .key("share")
-                .attr("scope", "col")
-                .class(
-                  "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 2xl:ps-8",
-                )
-                .children(
-                  "Share",
-                  h.span
-                    .class("max-sm:sr-only")
-                    .children(` of ${measureLabels[measure].toLowerCase()}`),
-                ),
-              heading("sessions", "Sessions", lastWhenNarrow),
+              !options.simple &&
+                h.th
+                  .key("share")
+                  .attr("scope", "col")
+                  .class(
+                    "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 2xl:ps-8",
+                  )
+                  .children(
+                    "Share",
+                    h.span
+                      .class("max-sm:sr-only")
+                      .children(` of ${measureLabels[measure].toLowerCase()}`),
+                  ),
+              !options.simple && heading("sessions", "Sessions", lastWhenNarrow),
               columns.map((column) => heading(column, columnLabels[column], wideOnly)),
             ),
             columns.length > 0 &&
@@ -301,7 +309,9 @@ export function UsageTable<M>(
                 )
                 .children(
                   h.span
-                    .class("flex min-h-8 min-w-24 sm:min-w-36 items-center gap-2 sm:gap-3")
+                    .class(
+                      "flex min-h-8 min-w-24 max-md:min-w-0 sm:min-w-36 items-center gap-2 sm:gap-3",
+                    )
                     .children(
                       by !== "day" &&
                         h.span
@@ -319,7 +329,7 @@ export function UsageTable<M>(
                           : h.button
                               .attrs({ type: "button", "aria-label": `Show only ${name}` })
                               .class(
-                                "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
+                                "min-w-0 max-md:min-h-11 max-md:min-w-11 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
                               )
                               .children(name),
                         pullRequest !== undefined &&
@@ -331,7 +341,7 @@ export function UsageTable<M>(
                             })
                             .on("click", () => undefined)
                             .class(
-                              "inline-flex min-h-6 shrink-0 items-center font-normal text-accent-text hover:underline",
+                              "inline-flex min-h-6 max-md:min-h-11 max-md:min-w-11 shrink-0 items-center font-normal text-accent-text hover:underline",
                             )
                             .children(
                               `#${pullRequest.number}`,
@@ -341,44 +351,43 @@ export function UsageTable<M>(
                     ),
                 ),
               amounts(group, "font-semibold", id),
-              h.td
-                .key("share")
-                .class(cell + "ps-3 text-ink-muted")
-                .children(
-                  h.span.class("flex items-center justify-end gap-3").children(
-                    h.svg
-                      .attr("aria-hidden", "true")
-                      .class("h-1.5 w-24 rounded-xs bg-chip max-xl:hidden")
-                      .children(
-                        h.rect
-                          .attrs({ width: `${(share * 100).toFixed(2)}%`, height: "100%" })
-                          .class(paint.fill),
-                      ),
-                    h.span.class("min-w-10 sm:min-w-12").children(shareText(amount, all)),
+              !options.simple &&
+                h.td
+                  .key("share")
+                  .class(cell + "ps-3 text-ink-muted")
+                  .children(
+                    h.span.class("flex items-center justify-end gap-3").children(
+                      h.svg
+                        .attr("aria-hidden", "true")
+                        .class("h-1.5 w-24 rounded-xs bg-chip max-xl:hidden")
+                        .children(
+                          h.rect
+                            .attrs({ width: `${(share * 100).toFixed(2)}%`, height: "100%" })
+                            .class(paint.fill),
+                        ),
+                      h.span.class("min-w-10 sm:min-w-12").children(shareText(amount, all)),
+                    ),
                   ),
-                ),
               rest(group),
             ),
             detailRow(h, columns, group),
           );
         }),
-        h.tfoot
-          .class("border-t border-line bg-surface-raised")
-          .children(
-            h.tr
-              .key("amounts")
-              .class("font-semibold")
-              .children(
-                h.th
-                  .attr("scope", "row")
-                  .class("py-2.5 ps-3 pe-2 text-start sm:ps-4 sm:pe-3")
-                  .children("Total"),
-                amounts(total, ""),
-                h.td.key("share").class(cell),
-                rest(total),
-              ),
-            detailRow(h, columns, total),
-          ),
+        h.tfoot.class("border-t border-line bg-surface-raised").children(
+          h.tr
+            .key("amounts")
+            .class("font-semibold")
+            .children(
+              h.th
+                .attr("scope", "row")
+                .class("py-2.5 ps-3 pe-2 text-start sm:ps-4 sm:pe-3")
+                .children("Total"),
+              amounts(total, ""),
+              !options.simple && h.td.key("share").class(cell),
+              rest(total),
+            ),
+          detailRow(h, columns, total),
+        ),
       ),
     );
 
@@ -387,7 +396,7 @@ export function UsageTable<M>(
     .children(
       table,
       ordered.length > rows &&
-        Button(h, { onPress: onShowMore }).children(
+        Button(h, { className: "max-md:min-h-11", onPress: onShowMore }).children(
           `Show more, ${wholeNumber.format(ordered.length - rows)} left`,
         ),
     );

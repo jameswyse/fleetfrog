@@ -335,3 +335,14 @@ test("only admins can open Alerts, and a hub without sign-in lets anyone", () =>
   assert.equal(redirectFor(route, "Open"), null);
   assert.match(redirectFor(route, "user"), { _tag: "Denied" });
 });
+
+test("the Containers page is restricted to fleet admins when sign-in is on", () => {
+  const route = parse("/containers?kind=volumes&machine=eeeeeeee-0000-4000-8000-000000000001");
+  assert.match(route, {
+    _tag: "Containers",
+    search: { kind: "volumes", machine: "eeeeeeee-0000-4000-8000-000000000001" },
+  });
+  assert.equal(redirectFor(route, "admin"), null);
+  assert.equal(redirectFor(route, "Open"), null);
+  assert.match(redirectFor(route, "user"), { _tag: "Denied" });
+});

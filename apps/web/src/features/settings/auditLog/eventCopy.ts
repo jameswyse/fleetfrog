@@ -201,6 +201,7 @@ function describeClientChange({
   projectsChanged,
   sessionAccess,
   settingsAccess,
+  containersAccess,
   fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
@@ -218,6 +219,14 @@ function describeClientChange({
       sessionAccess
         ? `Allowed ${client} to read sessions`
         : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  if (containersAccess !== undefined) {
+    changes.push((client) =>
+      containersAccess
+        ? `Allowed ${client} to read containers`
+        : `Stopped ${client} from reading containers`,
     );
   }
 

@@ -473,7 +473,7 @@ export class MachineStore extends Context.Service<
 
           const readings =
             yield* sql`select date_bin(make_interval(secs => ${Duration.toSeconds(step)}), at, 'epoch') as at,
-              avg(cpu) as cpu, avg(memory) as memory,
+              avg(cpu) as cpu, avg(memory) as memory, avg(gpu) as gpu,
               avg(network_received) as "networkReceived", avg(network_sent) as "networkSent",
               avg(cpu_celsius) as "cpuCelsius"
             from machine_readings

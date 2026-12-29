@@ -206,9 +206,13 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
             "Words to look for"
         }
         (_, "before" | "after") => "Continue from an earlier page",
+        ("problems-list", "status") => "Show only problems with this status",
+        ("problems-list", "search") => "Search project names, titles, descriptions and workarounds",
+        ("problems-list", "sort") => "Order by report count or last report",
         ("problems-report", "problem") => "Report this known problem again, by title or ID",
-        ("problems-report", "title") => "What goes wrong",
-        (_, "workaround") => "How to get past it",
+        ("problems-report", "title") => "New problem only. Name the symptom in up to 80 characters",
+        ("problems-report", "description") => "When it happens, the error and any known cause",
+        (_, "workaround") => "The command or step that worked",
         (_, "cost") => "What it cost you, such as two failed builds",
         (_, "note") => "What fixed it",
         (_, "title") => "Name to show in the Library",
@@ -246,6 +250,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "startedBy") => "Only sessions this one started",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
+        ("containers-list", "composeProject") => "Compose project name",
+        ("containers-list", "status") => "Container state, unhealthy, used or unused",
+        ("containers-list", "offset") => "Start at this result offset",
         (_, "offset") => "Where to start in a long entry",
         (_, "prompt") => "Show the steps of this prompt",
         (_, "page") => "Starts at 0",
@@ -409,7 +416,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions\n\nOnly the sessions tier takes a folder with allow or deny.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers\n\nOnly the sessions tier takes a folder with allow or deny.\n");
                     }
                     if name == "pair" {
                         text.push_str(

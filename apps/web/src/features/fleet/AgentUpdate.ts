@@ -297,7 +297,7 @@ export const UpdateAllAgents = Html.component({
       return updatable === 0
         ? h.text("")
         : Button(h, {
-            className: "shrink-0 max-lg:px-2.5",
+            className: "shrink-0 max-lg:px-2.5 max-md:min-h-11 max-md:min-w-11",
             disabled: model.pending,
             onPress: UpdateAllAgentsMessage.RequestedUpdateAll(),
           }).children(

@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream, Struct } from "effect";
+import { DateTime, Effect, Schema, Stream, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -8,6 +8,7 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
+import { dayAndTime } from "#/ui/dateFormats.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { projectIcon } from "#/ui/ProjectLabel.ts";
@@ -271,7 +272,11 @@ export const PullRequestsPage = Html.component({
           )
           .children(
             pending > 0
-              ? h.span.children(`Reading ${plural(pending, "repo")}…`)
+              ? h.span.children(
+                  page.limited
+                    ? `${plural(pending, "repo")} not read yet`
+                    : `Reading ${plural(pending, "repo")}…`,
+                )
               : page.latestReadAt &&
                   h.span.children(
                     "Last read ",
@@ -395,7 +400,16 @@ export const PullRequestsPage = Html.component({
                         : "Ask an admin to connect GitHub.",
                   ),
                 page.limited &&
-                  h.p.children("GitHub is limiting requests. Some readings may be old."),
+                  h.p.children(
+                    "GitHub request limit. The hub is checking less often. ",
+                    page.oldestStaleAt && [
+                      "Oldest reading ",
+                      RelativeTime(h, { key: "oldest", props: { at: page.oldestStaleAt } }),
+                      ". ",
+                    ],
+                    page.retryAt &&
+                      `Next check ${dayAndTime.format(DateTime.toDate(page.retryAt))}.`,
+                  ),
                 page.connected &&
                   (page.failed || page.unavailable > 0) &&
                   h.p.children(

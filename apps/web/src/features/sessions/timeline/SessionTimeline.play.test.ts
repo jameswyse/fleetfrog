@@ -313,9 +313,10 @@ test(
           machineId: MachineId.make(studio),
           cpu: { average: 0.5, peak: 0.75, readings: 2 },
           memory: { average: 0.25, peak: 0.25, readings: 1 },
+          gpu: { average: 0.375, peak: 0.75, readings: 2 },
           samples: [
-            { offsetMs: 20000, cpu: 0.25, memory: null },
-            { offsetMs: 80000, cpu: 0.75, memory: 0.25 },
+            { offsetMs: 20000, cpu: 0.25, memory: null, gpu: 0 },
+            { offsetMs: 80000, cpu: 0.75, memory: 0.25, gpu: 0.75 },
           ],
         },
       });
@@ -324,7 +325,8 @@ test(
         .expect(HtmlLocator.role("region", { name: "Machine use during this prompt" }))
         .toExist();
       yield* play.expect(Locator.text("50% average")).toExist();
-      yield* play.expect(Locator.text("75% peak")).toExist();
+      yield* play.expect(Locator.text("Machine GPU")).toExist();
+      yield* play.expect(Locator.text("75% peak")).toHaveCount(2);
       yield* play.expect(Locator.text("1 reading")).toExist();
       assert.equal(play.root.query(Locator.text("25% peak")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),

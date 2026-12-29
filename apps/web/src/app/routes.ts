@@ -16,6 +16,7 @@ import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { AlertCondition, AlertId } from "@fleetfrog/protocol/domain/alert";
 import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { ResourceKind } from "@fleetfrog/protocol/domain/containers";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
@@ -44,6 +45,7 @@ import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ClosedAs,
+  ProblemSort,
   ProjectProblem,
   ProjectRecord,
   RecordTarget,
@@ -193,6 +195,15 @@ export const AppRoute = Route.union({
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Approval: Route.make(approvalPath(":id"), { params: { id: Schema.String } }),
   Home: Route.make("/"),
+  Containers: Route.make("/containers", {
+    search: {
+      machine: Schema.optionalKey(MachineId),
+      kind: Schema.optionalKey(ResourceKind),
+      on: Schema.optionalKey(MachineId),
+      item: Schema.optionalKey(Schema.String),
+      summary: Schema.optionalKey(Schema.Literal(true)),
+    },
+  }),
   Repositories: Route.make("/repos", gridOptions),
   RepositoryGrid: Route.make("/repos/grid", gridOptions),
   LocalWork: Route.make("/repos/local-work", {
@@ -226,6 +237,10 @@ export const AppRoute = Route.union({
   Archive: Route.make("/repos/archive"),
   Projects: Route.make("/projects", {
     search: {
+      tab: Schema.optionalKey(Schema.Literal("problems")),
+      project: Schema.optionalKey(ProjectId),
+      status: Schema.optionalKey(ProjectProblem.fields.status),
+      sort: Schema.optionalKey(ProblemSort),
       group: Schema.optionalKey(ChosenGroup),
       q: Schema.optionalKey(searchText),
       filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ProjectFilter))),
@@ -386,6 +401,7 @@ export const libraryTrashHref = `${AppRoute.Trash.href()}#${libraryTrashId}`;
 
 export const titles = {
   Home: "Home",
+  Containers: "Containers",
   Repositories: "Repos",
   RepositoryGrid: "Repos",
   LocalWork: "Repos",

@@ -35,9 +35,11 @@ export function FleetStats<M>(
   h: Html.H<M>,
   {
     machines,
+    simple,
     animate,
   }: {
     readonly machines: readonly Machine[];
+    readonly simple: boolean;
     readonly animate: boolean;
   },
 ) {
@@ -103,21 +105,22 @@ export function FleetStats<M>(
     .attr("aria-label", "Fleet stats")
     .class(
       "fleet-stats relative isolate overflow-hidden rounded-xl border border-line p-4 max-[365px]:px-2.5 md:flex md:min-h-[140px] md:items-center md:gap-[2vw] md:p-6 md:pe-[min(21vw,345px)] lg:ps-8",
-      animate && "pond-entrance",
+      !simple && animate && "pond-entrance",
     )
     .children(
-      h.h2
-        .class(
-          "flex min-h-[38px] items-center text-[clamp(16px,4.7vw,18px)] font-semibold tracking-tight whitespace-nowrap text-(--section) md:min-w-[132px] md:text-[clamp(18px,1.55vw,24px)]",
-        )
-        .children(plural(stats.machines, "machine")),
+      !simple &&
+        h.h2
+          .class(
+            "flex min-h-[38px] items-center text-[clamp(16px,4.7vw,18px)] font-semibold tracking-tight whitespace-nowrap text-(--section) md:min-w-[132px] md:text-[clamp(18px,1.55vw,24px)]",
+          )
+          .children(plural(stats.machines, "machine")),
       h.dl
-        .class("grid flex-1 grid-cols-3 max-md:mt-4 max-md:gap-1.5")
+        .class("grid flex-1 grid-cols-3 max-md:gap-1.5", !simple && "max-md:mt-4")
         .children(
           figure("CPU cores", "CPU", Cpu, cpuCores),
           figure("Memory", "RAM", MemoryStick, memoryBytes, 1024),
           figure("Disk space", "Disk", HardDrive, diskBytes, 1000),
         ),
-      Pond(h),
+      !simple && Pond(h),
     );
 }

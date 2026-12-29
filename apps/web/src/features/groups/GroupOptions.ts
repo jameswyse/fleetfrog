@@ -31,7 +31,9 @@ import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
 import type { MemberKind } from "./groupMembers.ts";
 
 export const groupPreview = <S extends Schema.Top>(view: S) =>
-  Schema.NullOr(Schema.Struct({ view, groups: GroupSet }));
+  Schema.NullOr(
+    Schema.Struct({ view, groups: GroupSet, details: Schema.optionalKey(Schema.Boolean) }),
+  );
 
 const Tab = Schema.Literals(["display", "groups"]);
 const focusName = HtmlCommand.focus(groupName, () => Component.noop);
@@ -47,9 +49,22 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
 
   const Events = UiSchema.TaggedEnum({
     Previewed: { preview: Preview },
-    Applied: { view: View },
+    Applied: { view: View, details: Schema.optionalKey(Schema.Boolean) },
     Closed: {},
   });
+
+  const applied = (
+    view: typeof View.Type,
+    saved: typeof View.Type,
+    draft: typeof Draft.Type,
+    current: boolean | undefined,
+  ) => {
+    const details = draft?.details ?? current;
+
+    return Equal.equals(view, saved) && details === current
+      ? Events.Closed()
+      : Events.Applied({ view, ...(details !== undefined && { details }) });
+  };
 
   const Message = UiSchema.TaggedEnum({
     Display: { draft: Draft },
@@ -70,6 +85,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
     props: Schema.Struct({
       ...GroupSource.fields,
       dialog: GroupDialog,
+      phoneDetails: Schema.optionalKey(Schema.Boolean),
       view: View,
       columns: Schema.Array(Schema.Struct({ column, label: Schema.String })),
       offered: Schema.optionalKey(Schema.Array(column)),
@@ -156,7 +172,13 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
         }
 
         return $.evolve({ draft }).emit(
-          Events.Previewed({ preview: { view: draft.view, groups: result.next } }),
+          Events.Previewed({
+            preview: {
+              view: draft.view,
+              groups: result.next,
+              ...(draft.details !== undefined && { details: draft.details }),
+            },
+          }),
         );
       },
       Apply: ($, { view }) => {
@@ -172,9 +194,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
         }
 
         if (Equal.equals(groups.expected, result.next)) {
-          return $.emit(
-            Equal.equals(view, $.props.view) ? Events.Closed() : Events.Applied({ view }),
-          );
+          return $.emit(applied(view, $.props.view, $.model.draft, $.props.phoneDetails));
         }
 
         return $.evolve({ pending: true, error: "" }).run(
@@ -195,9 +215,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
 
         const view = appliedView($.props.view, $.model.draft);
 
-        return $.emit(
-          Equal.equals(view, $.props.view) ? Events.Closed() : Events.Applied({ view }),
-        );
+        return $.emit(applied(view, $.props.view, $.model.draft, $.props.phoneDetails));
       },
     },
     view: (h, { groups, tab, draft, pending, reading, error }) => {
@@ -205,6 +223,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
 
       return overviewOptions(h, {
         view: h.props.view,
+        ...(h.props.phoneDetails !== undefined && { phoneDetails: h.props.phoneDetails }),
         defaultView,
         draft,
         columns: h.props.columns,

@@ -31,6 +31,7 @@ export function showMore<M, E>(
           h.p.attr("role", "alert").class("text-danger").children(describe(more.error)),
         note && h.p.key("note").class("text-ink-muted").children(note),
         Button(h, {
+          className: "max-md:min-h-11",
           disabled: more._tag === "Loading",
           focusableWhenDisabled: true,
           onPress,

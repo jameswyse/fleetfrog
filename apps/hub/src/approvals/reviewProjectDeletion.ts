@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
-import { problemLimits } from "@fleetfrog/protocol/projects";
+import { recordLimits } from "@fleetfrog/protocol/projects";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -97,7 +97,7 @@ function deletionTitle(title: string, merged: ReadonlyArray<{ readonly title: st
   }
 
   const names: string[] = [];
-  let remaining = problemLimits.title - title.length - " (merged with )".length;
+  let remaining = recordLimits.title - title.length - " (merged with )".length;
 
   for (const problem of merged) {
     if (problem.title.length <= remaining) {

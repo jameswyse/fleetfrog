@@ -6,6 +6,7 @@ import { Effect } from "effect";
 
 import { machineLabel } from "../../packages/protocol/src/domain/fleet.ts";
 import { MachineGroupId } from "../../packages/protocol/src/domain/machineGroup.ts";
+import { startDemoHub } from "../../tools/demo/demoHub.ts";
 import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
 import { fleetSnapshot } from "./testFleet.ts";
 
@@ -15,6 +16,68 @@ const groups = ["Cloud", "Homelab", "Workstations"].map((name) => ({
   color: null,
   icon: null,
 }));
+
+test("[deterministic] phone fleet stats keep the three totals when More details is off", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/fleet`);
+    const options = screen.getByRole("button", { name: "View options" });
+    const apply = screen.getByRole("button", { name: "Apply", exact: true });
+    const stats = screen.getByRole("region", { name: "Fleet stats" });
+
+    await options.click();
+    await screen.getByRole("switch", { name: "Show fleet stats" }).click();
+    await apply.click();
+    await expect(stats).toContainText("CPU cores");
+    await expect(stats).toContainText("Memory");
+    await expect(stats).toContainText("Disk space");
+    await expect(stats.getByRole("heading")).toHaveCount(0);
+    await options.click();
+    await screen.getByRole("switch", { name: "More details" }).click();
+    await apply.click();
+    await expect(stats.getByRole("heading")).toContainText("machines");
+    await expect(stats).toContainText("CPU cores");
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] a phone shows live machine readings together above the selected chart", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/fleet`);
+    await screen.getByRole("link", { name: "MacBook Pro", exact: true }).click();
+    const performance = screen.getByRole("region", { name: "Performance" });
+    await expect(performance.getByRole("button", { name: /^CPU,/ })).toBeVisible();
+    await expect(performance.getByRole("button", { name: /^Memory,/ })).toBeVisible();
+    await expect(performance.getByRole("button", { name: /^CPU temperature,/ })).toBeVisible();
+    const gpu = performance.getByRole("button", { name: /^GPU,/ });
+    await gpu.click();
+    await expect(gpu).toHaveAttribute("aria-pressed", "true");
+    await expect(performance.getByRole("slider", { name: "GPU over time" })).toBeAttached();
+    const network = performance.getByRole("button", { name: /^Network,/ });
+    await network.click();
+    await expect(network).toHaveAttribute("aria-pressed", "true");
+    await expect(performance.getByRole("slider", { name: "Network over time" })).toBeAttached();
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+    await expect
+      .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth"))
+      .toBe(320);
+  } finally {
+    await hub.close();
+  }
+});
 
 test("[deterministic] a group let go outside the list in Manage groups moves to its start or end", async ({
   app,
@@ -26,7 +89,15 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
 
   try {
     await app.open("/fleet");
-    await screen.getByRole("button", { name: "Manage groups" }).click();
+    const manage = screen.getByRole("button", { name: "Manage groups" });
+
+    if (await manage.isVisible()) {
+      await manage.click();
+    } else {
+      await screen.getByRole("button", { name: "View options" }).click();
+      await screen.getByRole("tab", { name: "Groups" }).click();
+    }
+
     const dialog = screen.getByRole("dialog", { name: "View options" });
     const first = dialog.getByRole("listitem").first();
     await expect(first).toContainText("Cloud");
@@ -226,6 +297,16 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
 
   try {
     await app.open("/fleet");
+    const view = screen.getByRole("button", { name: "View options" });
+    await view.click();
+    const details = screen.getByRole("switch", { name: "More details" });
+
+    if (await details.isVisible()) {
+      await expect(counts).toHaveCount(0);
+      await details.click();
+    }
+
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(counts).toHaveCount(2);
     await app.open("/repos/grid");
     await expect(cloneColumn).toHaveCount(1);

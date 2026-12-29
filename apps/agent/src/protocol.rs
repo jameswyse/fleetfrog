@@ -21,10 +21,17 @@ pub enum Tier {
     Cleanup,
     Update,
     Sessions,
+    Containers,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 4] = [Tier::Git, Tier::Cleanup, Tier::Update, Tier::Sessions];
+    pub const ALL: [Tier; 5] = [
+        Tier::Git,
+        Tier::Cleanup,
+        Tier::Update,
+        Tier::Sessions,
+        Tier::Containers,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -32,6 +39,7 @@ impl Tier {
             Tier::Cleanup => "cleanup",
             Tier::Update => "update",
             Tier::Sessions => "sessions",
+            Tier::Containers => "containers",
         }
     }
 
@@ -45,6 +53,8 @@ impl Tier {
             (Tier::Update, false) => "Agent updates were",
             (Tier::Sessions, true) => "Session collection is",
             (Tier::Sessions, false) => "Session collection was",
+            (Tier::Containers, true) => "Container collection is",
+            (Tier::Containers, false) => "Container collection was",
         }
     }
 
@@ -54,6 +64,7 @@ impl Tier {
     pub fn allowed_by_default(self) -> bool {
         match self {
             Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
+            Tier::Containers => false,
         }
     }
 
@@ -357,6 +368,7 @@ pub struct AgentCapabilities {
     pub updates_itself: bool,
     pub refreshes_limits: bool,
     pub reports_live_usage: bool,
+    pub reports_containers: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
@@ -1079,6 +1091,8 @@ pub struct Configuration {
     pub saves_session_titles: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub records_coding_agents: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watching_containers: Option<bool>,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1662,6 +1676,9 @@ pub enum AgentRequest {
         ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
+    },
+    ReportContainers {
+        reading: crate::containers::Reading,
     },
     ReportLiveUsage {
         usage: LiveUsage,

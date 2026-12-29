@@ -470,7 +470,7 @@ const Bar = Html.component({
             popovertarget: "filter-details",
           })
           .class(
-            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover max-md:h-11",
+            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover max-md:size-11",
             period !== null ? "@min-[36rem]/lead:hidden" : "@min-[25rem]/lead:hidden",
             hideWhenEmpty && "group-has-[input:placeholder-shown]/lead:hidden",
           )
@@ -566,7 +566,7 @@ const Bar = Html.component({
       .attr("data-filter-part", "")
       .class(
         "relative flex min-w-0 flex-1 items-center gap-2 max-md:gap-1 max-xs:basis-full",
-        draft === null ? "h-9 max-md:h-11 max-xs:h-auto max-xs:min-h-15" : "flex-wrap",
+        draft === null ? "md:h-9 max-md:min-h-11 max-xs:min-h-15" : "flex-wrap",
         listed && "max-xs:flex-wrap",
         h.props.navigation && "@max-[22rem]/filters:col-span-full min-[80rem]:col-span-full",
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",

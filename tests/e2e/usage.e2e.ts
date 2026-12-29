@@ -55,7 +55,14 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect(screen.getByRole("region", { name: "Usage by type" })).toBeVisible();
     await expect(extra).toBeHidden();
     await expect(screen.getByRole("button", { name: "Export CSV" })).toBeVisible();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await expect(screen.getByRole("switch", { name: "More details" })).toBeVisible();
+    await expect(screen.getByText("Reset columns")).toBeHidden();
+    await browser.setViewport({ width: 1000, height: 844 });
     await expect(screen.getByRole("button", { name: "View options" })).toBeHidden();
+    await browser.setViewport({ width: 390, height: 844 });
+    await expect(screen.getByRole("button", { name: "View options" })).toBeVisible();
+    await expect(screen.getByRole("dialog", { name: "View options" })).toBeHidden();
     await enlargeText("125%");
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
@@ -87,6 +94,49 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect(screen.getByRole("button", { name: /custom dates$/ })).toBeVisible();
     await enlargeText("200%");
     await expect.poll(sidewaysScroll).toBe(0);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] More details stays on for the chosen phone page only", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+  const view = screen.getByRole("button", { name: "View options" });
+  const details = screen.getByRole("switch", { name: "More details" });
+  const savings = screen.getByText("Saved by caching", { exact: false });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/usage?measure=cost`);
+    await view.click();
+    await expect(details).not.toBeChecked();
+    await details.click();
+    await screen.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(savings).toBeVisible();
+    await browser.keyboard.press("PageDown");
+    await expect(view).not.toBeInViewport();
+    await screen.getByRole("button", { name: "Back to options" }).click();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(view).toBeFocused();
+    await expect(view).toBeInViewport();
+    await expect(savings).toBeHidden();
+    await view.click();
+    await details.click();
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(savings).toBeVisible();
+    await browser.reload();
+    await expect(savings).toBeVisible();
+    await browser.goto(`${hub.url}/fleet`);
+    await view.click();
+    await expect(details).not.toBeChecked();
+    await browser.keyboard.press("Escape");
+    await browser.setViewport({ width: 1440, height: 900 });
+    await view.click();
+    await expect(screen.getByRole("checkbox", { name: "CPU" })).toBeVisible();
+    await expect(details).toBeHidden();
   } finally {
     await hub.close();
   }

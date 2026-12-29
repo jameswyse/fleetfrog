@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Ellipsis, RefreshCw } from "lucide";
 
@@ -13,6 +13,7 @@ import { SaveState } from "#/ui/SaveState.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { menuDivider } from "../overview/overviewMenus.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { MachineLinkList } from "./MachineLinkList.ts";
 import { canRescan, machineActions, removeMachine } from "./machineMenu.ts";
@@ -24,6 +25,7 @@ import { describeProcessorCount, formatMemory, shortHardwareName } from "./syste
 import type { View } from "effect/ui";
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   ToggledMenu: { open: Schema.Boolean },
   Requested: { request: MachineRequest },
   ClosedMenuForRemoval: {},
@@ -67,14 +69,19 @@ export const MachineHeader = Html.component({
   name: "MachineHeader",
   props: Schema.Struct({ machine: Machine, rescanning: Schema.Boolean }),
   model: Schema.Struct({
+    phone: Schema.Boolean,
     menu: Schema.Boolean,
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   events: MachineRequest,
 }).make({
-  init: () => ({ menu: false }),
+  init: () => ({ phone: false, menu: false }),
+  subscriptions: () => [
+    HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+  ],
   update: {
+    Resized: ($, { phone }) => $.evolve({ phone }),
     ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
     Requested: ($, { request }) =>
       request._tag === "RequestedRemoval"
@@ -90,7 +97,7 @@ export const MachineHeader = Html.component({
         state._tag === "Failed" ? iconSave.failed(state.message) : iconSave.cleared,
       ),
   },
-  view: (h, { menu }) => {
+  view: (h, { menu, phone }) => {
     const { machine, rescanning } = h.props;
     const online = machine.connection._tag === "Online";
     const send = (request: MachineRequest) => Message.Requested({ request });
@@ -98,7 +105,7 @@ export const MachineHeader = Html.component({
     return h.div.class("space-y-2").children(
       h.div
         .class(
-          "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 max-xs:grid-cols-1 max-xs:gap-y-2",
+          "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 max-md:gap-x-2 max-xs:grid-cols-[auto_minmax(0,1fr)] max-xs:gap-y-2",
         )
         .children(
           h.div.class("@2xl:row-span-2").children(
@@ -108,36 +115,44 @@ export const MachineHeader = Html.component({
               onEmit: (state) => Message.SavedIcon({ state }),
             }),
           ),
-          h.div
-            .class("flex flex-wrap items-center gap-x-3 gap-y-0.5 @2xl:self-end")
-            .children(
-              h.h2
-                .attrs({ tabindex: "-1", autofocus: "" })
-                .class(
-                  "line-clamp-3 text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl",
-                )
-                .children(machineLabel(machine)),
-              h.span
-                .class(
-                  "flex items-center gap-2 font-medium " +
-                    (online ? "text-clean" : "text-ink-muted"),
-                )
-                .children(
+          h.div.class("flex flex-wrap items-center gap-x-3 gap-y-0.5 @2xl:self-end").children(
+            h.h2
+              .attrs({ tabindex: "-1", autofocus: "" })
+              .class("line-clamp-3 text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl")
+              .children(machineLabel(machine)),
+            h.span
+              .class(
+                "flex flex-wrap items-center gap-x-2 font-medium " +
+                  (online ? "text-clean" : "text-ink-muted"),
+              )
+              .children(
+                h.span
+                  .attr("aria-hidden", "true")
+                  .class(
+                    "size-2 shrink-0 rounded-full " +
+                      (online ? "bg-clean" : "border-[1.5px] border-ink-muted"),
+                  ),
+                online ? "Online" : "Offline",
+                phone &&
+                  online &&
+                  machine.info.system !== null &&
                   h.span
-                    .attr("aria-hidden", "true")
-                    .class(
-                      "size-2 shrink-0 rounded-full " +
-                        (online ? "bg-clean" : "border-[1.5px] border-ink-muted"),
+                    .class("text-ink-muted text-sm font-normal border-s border-line ps-2")
+                    .children(
+                      "Up ",
+                      OnlineUptime(h, {
+                        key: "uptime",
+                        props: { bootedAt: machine.info.system.bootedAt },
+                      }),
                     ),
-                  online ? "Online" : "Offline",
-                ),
-            ),
-          h.div.class("flex gap-2 @2xl:row-span-2").children(
+              ),
+          ),
+          h.div.class("flex flex-wrap gap-2 max-xs:col-span-full @2xl:row-span-2").children(
             machine.features.repositories &&
               Button(h, {
                 disabled: !canRescan(machine) || rescanning,
                 focusableWhenDisabled: true,
-                className: "max-sm:px-2.5",
+                className: "max-md:min-h-11 max-md:min-w-11 max-sm:px-2.5",
                 onPress: send(MachineRequest.RequestedRescan({ machineId: machine.id })),
               }).children(Icon(h, RefreshCw), h.span.class("max-sm:sr-only").children("Rescan")),
             Menu(h, {
@@ -147,7 +162,7 @@ export const MachineHeader = Html.component({
               open: menu,
               onOpenChange: (open) => Message.ToggledMenu({ open }),
               triggerClass:
-                "grid size-9 place-items-center rounded-md border border-line bg-surface text-ink hover:bg-surface-raised",
+                "grid size-9 max-md:size-11 place-items-center rounded-md border border-line bg-surface text-ink hover:bg-surface-raised",
               trigger: [Icon(h, Ellipsis)],
               content: [
                 ...machineActions(h, machine, send).map((entry) =>
@@ -165,23 +180,25 @@ export const MachineHeader = Html.component({
               ],
             }),
           ),
-          h.div
-            .class(
-              "col-span-full mt-2 space-y-1 text-ink-muted @2xl:col-span-1 @2xl:mt-0.5 @2xl:self-start",
-            )
-            .children(
-              h.ul
-                .class("flex flex-wrap gap-x-2")
-                .children(
-                  facts(h, machine).map((fact, index) =>
-                    h.li
-                      .key(String(index))
-                      .class("not-last:after:ms-2 not-last:after:content-['·']")
-                      .children(fact),
-                  ),
-                ),
-              machine.links.length > 0 && MachineLinkList(h, machine.links),
-            ),
+          (!phone || machine.links.length > 0) &&
+            h.div
+              .class(
+                "col-span-full mt-2 space-y-1 text-ink-muted @2xl:col-span-1 @2xl:mt-0.5 @2xl:self-start",
+              )
+              .children(
+                !phone &&
+                  h.ul
+                    .class("flex flex-wrap gap-x-2")
+                    .children(
+                      facts(h, machine).map((fact, index) =>
+                        h.li
+                          .key(String(index))
+                          .class("not-last:after:ms-2 not-last:after:content-['·']")
+                          .children(fact),
+                      ),
+                    ),
+                machine.links.length > 0 && MachineLinkList(h, machine.links),
+              ),
         ),
     );
   },

@@ -23,6 +23,7 @@ import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
+import { watchContainers } from "../machines/containers.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -233,6 +234,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
       SetMenuBar: setMenuBar,
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
+      WatchContainers: () => watchContainers(sql, presence.containers.watch).pipe(streamStorage),
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),

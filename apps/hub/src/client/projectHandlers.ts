@@ -12,6 +12,7 @@ import {
 import { Alerts } from "../alerts/alerts.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
@@ -36,6 +37,7 @@ import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
 import { currentOrigin } from "./currentOrigin.ts";
+import { listContainers } from "./listContainers.ts";
 import { approveSignIn } from "./oauth/clientSignIns.ts";
 import { reviewSignIn } from "./oauth/reviewSignIn.ts";
 
@@ -82,6 +84,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const preferences = yield* PreferencesStore;
     const github = yield* GithubStore;
     const readings = yield* GithubReadings;
+    const { watchers } = yield* DashboardPresence;
     const { demo } = yield* HubConfig;
     const changes = yield* PubSub.unbounded<UserId>();
     const notify = (owner: UserId) => PubSub.publish(changes, owner);
@@ -170,7 +173,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             yield* SubscriptionRef.get(github.connection),
             yield* SubscriptionRef.get(readings),
             yield* DateTime.now,
-            { demo, allowed },
+            { demo, allowed, watched: (yield* SubscriptionRef.get(watchers)) > 0 },
           );
         }).pipe(rpcStorage),
       ReadRepositories: () =>
@@ -182,6 +185,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadAlerts: () => Effect.flatMap(alertReader, alerts.withDismissed),
       ReadPastAlerts: (query) =>
         Effect.flatMap(alertReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
+      ReadContainers: (query) => listContainers(feed, query).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(
           Effect.map(({ fleet, snapshot }) =>

@@ -146,7 +146,7 @@ test(
   "deleting a problem includes all its reports and a further report needs another review",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { socket, owner, editor, project: projectId, dashboard } = yield* librarySetup;
+      const { socket, owner, editor, project: projectId, dashboard, sql } = yield* librarySetup;
       const page = approvalPage({ dashboard: socket }, owner);
 
       const { recordId } = yield* editor.client("ReportProblem", {
@@ -187,13 +187,19 @@ test(
       });
       assert.equal(merged.name, "Pressure low (merged with Low\uFFFD pressure)");
 
-      const long = yield* editor.client("ReportProblem", {
+      const legacy = yield* editor.client("ReportProblem", {
         commandId: randomUUID(),
         projectId,
-        title: "x".repeat(240),
+        title: "Pressure below the threshold",
       });
 
-      yield* editor.client("MergeProblems", { projectId, problem: long.recordId, into: recordId });
+      yield* sql`update project_records set title=${"x".repeat(240)} where record_id=${legacy.recordId}`;
+
+      yield* editor.client("MergeProblems", {
+        projectId,
+        problem: legacy.recordId,
+        into: recordId,
+      });
       const expanded = waiting(yield* page.approve(requestId, merged.revision));
       assert.equal(
         expanded.name,

@@ -8,6 +8,7 @@ import {
   FailedCallsRead,
 } from "../domain/activityReport.ts";
 import { ActiveAlert, PastAlerts, PastAlertsQuery } from "../domain/alert.ts";
+import { ContainerPage, ContainerQuery } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
@@ -84,6 +85,7 @@ import {
   ProblemReport,
   ProjectProblem,
   RankedProblems,
+  ProblemQuery,
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
@@ -172,6 +174,7 @@ export class CurrentCaller extends Context.Service<
         readonly access: "read" | "edit";
         readonly settings: Check<void>;
         readonly fleetActions: Check<void>;
+        readonly containers: Check<void>;
       }
   )
 >()("fleetfrog/CurrentCaller") {}
@@ -238,7 +241,10 @@ export const ProjectRpcs = RpcGroup.make(
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("MergeProblems", {
-    payload: ProblemMerge,
+    payload: Schema.Struct({
+      ...ProblemMerge.fields,
+      expectedOpenGroupSize: Schema.optionalKey(Schema.Int),
+    }),
     success: ProblemMerge,
     error: changeError,
   }).annotate(Changes, ["saves"]),
@@ -253,7 +259,7 @@ export const ProjectRpcs = RpcGroup.make(
     error: ProjectsUnavailable,
   }),
   Rpc.make("RankedProblems", {
-    payload: { limit: Count.check(Schema.isGreaterThanOrEqualTo(1)) },
+    payload: ProblemQuery,
     success: RankedProblems,
     error: ProjectsUnavailable,
   }),
@@ -271,6 +277,7 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
+  Rpc.make("ReadContainers", { payload: ContainerQuery.fields, success: ContainerPage }),
   Rpc.make("ReadMachines", {
     payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },
     success: Schema.Array(VisibleMachine),

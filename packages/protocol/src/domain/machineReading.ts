@@ -17,6 +17,7 @@ export const MachineReading = Schema.Struct({
   at: Schema.DateTimeUtc,
   cpu: Schema.NullOr(Share),
   memory: Schema.NullOr(Share),
+  gpu: Schema.NullOr(Share),
   network: Schema.NullOr(NetworkSpeed),
   cpuCelsius: Schema.NullOr(Schema.Finite),
 });

@@ -83,6 +83,81 @@ See one project's problems in full with fleetfrog problems list Orchard
 }
 
 #[test]
+fn filtered_problems_name_the_status_and_keep_empty_searches_distinct() {
+    let mut fixed = problems();
+    for item in fixed["problems"].as_array_mut().unwrap() {
+        item["status"] = json!("fixed");
+    }
+    assert!(
+        at(80, "problems-list", &fixed, json!({"status":"fixed"})).starts_with("2 fixed problems")
+    );
+    assert_eq!(
+        at(
+            80,
+            "problems-list",
+            &json!({"problems":[],"more":0}),
+            json!({"search":"seed"})
+        ),
+        "No matching problems.\n"
+    );
+}
+
+#[test]
+fn problems_show_descriptions_before_workarounds() {
+    let mut answer = problems();
+    answer["problems"][0]["description"] = json!("Oil is cold.\nThe pump stalls.");
+    answer["problems"][0]["merged"] = json!([{
+        "title": "Press stalls in the cold",
+        "description": "The pump loses pressure.",
+        "workaround": "Warm the oil first.",
+        "status": "open",
+    }]);
+    answer["problems"][1]["description"] = Value::Null;
+    let brief = at(80, "problems-list", &answer, json!({}));
+    assert!(
+        brief.contains(
+            "description: Oil is cold. The pump stalls.\n    workaround: Run it empty once."
+        ),
+        "{brief}"
+    );
+    let full = at(80, "problems-list", &answer, json!({"project": "Orchard"}));
+    assert!(
+        full.contains(
+            "Description: Oil is cold.\n    The pump stalls.\n    Workaround: Run it empty once."
+        ),
+        "{full}"
+    );
+    for view in [brief, full] {
+        assert!(
+            view.contains(
+                "Description: The pump loses pressure.\n      Workaround: Warm the oil first."
+            ),
+            "{view}"
+        );
+    }
+}
+
+#[test]
+fn a_brief_problem_description_keeps_to_two_lines() {
+    let mut answer = problems();
+    answer["problems"][0]["description"] = json!(
+        "The press only starts once the oil is warm, and the valve sticks whenever the room is cold.\nTurn the valve twice before pressing, then wait for the gauge to settle."
+    );
+    let shown = at(50, "problems-list", &answer, json!({}));
+    let description: Vec<&str> = shown
+        .lines()
+        .skip_while(|line| !line.contains("description: "))
+        .take(2)
+        .collect();
+    assert_eq!(description.len(), 2, "{shown}");
+    assert!(description[1].ends_with('…'), "{shown}");
+    assert!(
+        shown.contains("\n    workaround: Run it empty once.\n"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn unfinished_work_keeps_the_branch_and_drops_the_folder_when_narrow() {
     assert_eq!(
         at(120, "repos-local", &local(), json!({})),
@@ -319,6 +394,34 @@ fn a_search_that_paused_does_not_say_nothing_matches() {
 }
 
 #[test]
+fn machine_history_skips_missing_gpu_readings_and_counts_zero() {
+    let input = json!({"area": "hour", "target": "m"});
+    let readings = |rows: Value| {
+        at(
+            80,
+            "actions-list",
+            &json!({"current": {"readings": rows}}),
+            input.clone(),
+        )
+    };
+    let older = json!({"at": "2026-06-10T01:00:00Z", "cpu": 0.25});
+    let missing = json!({"at": "2026-06-10T01:01:00Z", "gpu": null});
+    let shown = readings(json!([older, missing]));
+    assert!(shown.contains("CPU"), "{shown}");
+    assert!(!shown.contains("GPU"), "{shown}");
+    let shown = readings(json!([
+        older, missing,
+        {"at": "2026-06-10T01:02:00Z", "gpu": 0},
+        {"at": "2026-06-10T01:03:00Z", "gpu": 0.5}
+    ]));
+    let row = shown.lines().find(|line| line.contains("GPU")).unwrap();
+    assert_eq!(
+        row.split_whitespace().collect::<Vec<_>>(),
+        ["GPU", "50%", "0%", "25%", "50%"]
+    );
+}
+
+#[test]
 fn prompt_readings_distinguish_a_single_sample_from_a_peak() {
     let shown = at(
         80,
@@ -335,6 +438,23 @@ fn prompt_readings_distinguish_a_single_sample_from_a_peak() {
     );
     assert!(shown.contains("Machine memory 25%"), "{shown}");
     assert!(!shown.contains("25% peak"), "{shown}");
+    assert!(!shown.contains("GPU"), "{shown}");
+}
+
+#[test]
+fn a_prompt_can_have_only_gpu_readings() {
+    let shown = at(
+        80,
+        "sessions-timeline",
+        &json!({"prompt":{"runs":[],"steps":[],"machineUsage":{
+          "gpu":{"average":0.25,"peak":0.5,"readings":2}
+        }}}),
+        json!({"session": "s", "prompt": 1}),
+    );
+    assert!(
+        shown.contains("Machine GPU 25% average, 50% peak"),
+        "{shown}"
+    );
 }
 
 #[test]

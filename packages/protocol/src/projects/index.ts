@@ -23,7 +23,12 @@ export {
   ProblemClosing,
   ProblemMerge,
   problemLimits,
+  shorterProblemTitle,
+  ProblemDescription,
+  NewProblemTitle,
   ProblemReport,
+  ProblemQuery,
+  ProblemSort,
   ProjectProblem,
   RankedProblems,
 } from "./projectProblem.ts";

@@ -45,10 +45,14 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     const closed = await figuresTop();
     await screen.getByRole("button", { name: "Filters", exact: true }).click();
     await expect.poll(figuresTop).toBeGreaterThan(closed);
-    const opened = await figuresTop();
-    const scroll = await browser.evaluate<number>("scrollY");
+    const phone = await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches");
+    const beforeProvider = await figuresTop();
+    const beforeScroll = await browser.evaluate<number>("scrollY");
     await screen.getByRole("button", { name: "Provider", exact: true }).click();
     const provider = screen.getByRole("button", { name: "Claude", exact: true });
+    await expect(provider).toBeVisible();
+    const opened = phone ? await figuresTop() : beforeProvider;
+    const scroll = phone ? await browser.evaluate<number>("scrollY") : beforeScroll;
     await provider.click();
     await expect(browser).toHaveURL(/agent=claude-code/);
     await expect(provider).toBeFocused();

@@ -189,6 +189,7 @@ test(
           access: "read",
           historyRead: false,
           settingsWrite: false,
+          containersRead: false,
           fleetActions: false,
           label: "Test client",
           revision: 1,

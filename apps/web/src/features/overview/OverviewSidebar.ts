@@ -75,7 +75,7 @@ export function OverviewSidebar<M, R>(
 
   return h.nav
     .attr("aria-label", words.title)
-    .class(clearsAppHeader)
+    .class(clearsAppHeader, kind === "machine" && "machine-page max-md:[&_input]:min-h-11")
     .children(
       h.div.class(sidebarList.toolbar).children(
         h.a

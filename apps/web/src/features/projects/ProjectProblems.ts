@@ -1,5 +1,4 @@
-import { Effect, Equal, Layer, Schema, Struct } from "effect";
-import { SecureRandom } from "effect/crypto";
+import { Equal, Layer, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -8,7 +7,6 @@ import { ToastProvider } from "effect/ui/kit";
 import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
-import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import {
   changedMenu,
@@ -23,27 +21,30 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import {
-  ClosedAs,
-  ProjectProblem,
-  ProjectSnapshot,
-  RecordTarget,
-} from "@fleetfrog/protocol/projects";
+import { ProjectProblem, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { withInlineCode } from "../markdown/withInlineCode.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { addTo } from "./addTo.ts";
+import {
+  announcement,
+  Change,
+  ChangeProblem,
+  problemEdit,
+  problemOutcome,
+} from "./changeProblem.ts";
 import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
+import { ProblemDetails } from "./ProblemDetails.ts";
 import { ProblemForm } from "./ProblemForm.ts";
 import { recordActions } from "./recordActions.ts";
 import { recordChoices } from "./recordChoices.ts";
-import { describeLoadFailure, refused } from "./recordFields.ts";
+import { describeLoadFailure } from "./recordFields.ts";
 import { recorderName, recordOrigin, type RecorderNames } from "./recordOrigin.ts";
-import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
+import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
@@ -54,17 +55,6 @@ const addButton = Html.ref("Add problem", "button");
 const editButton = Html.ref("Edit problem", "button");
 const firstAction = Html.ref("First problem action", "button");
 const problemChange = notice("problem-change");
-
-const Change = UiSchema.TaggedEnum({
-  Close: { as: ClosedAs },
-  Reopen: { closing: RecordTarget.fields.recordId, from: ClosedAs },
-  Merge: { into: ProjectProblem.fields.problemId },
-  Separate: { duplicate: ProjectProblem.fields.problemId },
-  Delete: { merged: Schema.Array(ProjectProblem.fields.problemId) },
-});
-type Change = typeof Change.Type;
-
-const problemEdit = { problemId: ProjectProblem.fields.problemId, change: Change };
 
 const List = ProjectProblem.fields.status;
 type List = typeof List.Type;
@@ -83,104 +73,22 @@ const Message = UiSchema.TaggedEnum({
   RequestedDeletion: { problem: ProjectProblem },
   Cancelled: {},
   Submitted: problemEdit,
-  Finished: {
-    problemId: ProjectProblem.fields.problemId,
-    change: Change,
-    error: Schema.NullOr(Schema.String),
-  },
+  Finished: problemOutcome,
 });
 type Message = typeof Message.Type;
 
-const announcement = Change.match({
-  Close: ({ as }) => (as === "fixed" ? "Marked as fixed." : "Marked as not worth fixing."),
-  Reopen: () => "Problem reopened.",
-  Merge: () => "Problems merged.",
-  Separate: () => "Problem separated.",
-  Delete: () => "Problem deleted.",
-});
-
 const deletionDetails = (problem: ProjectProblem) =>
   Object.fromEntries(
-    [problem, ...(problem.merged ?? [])].map(({ problemId, title, workaround }) => [
+    [problem, ...(problem.merged ?? [])].map(({ problemId, title, description, workaround }) => [
       problemId,
-      { title, workaround },
+      { title, description, workaround },
     ]),
   );
 
-const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
-  next._tag !== "Close" && next._tag !== "Reopen"
-    ? problem
-    : { ...problem, status: next._tag === "Close" ? next.as : "open", closing: null };
-
-class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changeProblem", {
-  args: { ...recordsOf, ...problemEdit },
-  success: Message,
-  group: ["problemId"],
-  invalidates: ({ owner, projectId }) => [
-    ReadProblems.entry({ owner, projectId }),
-    CountOpenProblems.entry({ owner }),
-  ],
-  optimistic: ({ owner, projectId, problemId, change: next }) => [
-    ReadProblems.patch({ owner, projectId }, (problems) =>
-      problems.map((problem) =>
-        problem.problemId === problemId ? changed(problem, next) : problem,
-      ),
-    ),
-  ],
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(OwnerClient, (api) => ({ owner, projectId, problemId, change: next }) => {
-      const commandId = SecureRandom.uuidV4Unsafe();
-
-      return api
-        .write(owner, (connection) =>
-          connection.request((client) => {
-            return Change.match(next, {
-              Close: ({ as }) =>
-                client("CloseProblem", { projectId, commandId, problem: problemId, as }).pipe(
-                  Effect.asVoid,
-                ),
-              Merge: ({ into }) =>
-                client("MergeProblems", { projectId, problem: problemId, into }).pipe(
-                  Effect.asVoid,
-                ),
-              Separate: ({ duplicate }) =>
-                client("SeparateProblem", { projectId, problem: duplicate, into: problemId }).pipe(
-                  Effect.asVoid,
-                ),
-              Reopen: ({ closing }) =>
-                client("DeleteRecord", { projectId, recordId: closing }).pipe(Effect.asVoid),
-              Delete: ({ merged }) =>
-                client("DeleteRecord", { projectId, recordId: problemId, merged }).pipe(
-                  Effect.asVoid,
-                ),
-            });
-          }),
-        )
-        .pipe(
-          Effect.match({
-            onSuccess: () => Message.Finished({ problemId, change: next, error: null }),
-            onFailure: (error) =>
-              Message.Finished({
-                problemId,
-                change: next,
-                error:
-                  error._tag === "Denied"
-                    ? refused
-                    : error._tag === "Conflict"
-                      ? "This problem changed. Review the latest list and try again."
-                      : "Could not save the change. Check your connection and try again.",
-              }),
-          }),
-        );
-    }),
-  );
-}
-
 const closedAs = { fixed: "Fixed", dismissed: "Not worth fixing" } as const;
-const lists = { open: "Open", ...closedAs } satisfies Record<List, string>;
+export const lists = { open: "Open", ...closedAs } satisfies Record<List, string>;
 
-const nothingListed = {
+export const nothingListed = {
   open: "No open problems.",
   fixed: "No fixed problems.",
   dismissed: "No problems marked as not worth fixing.",
@@ -252,8 +160,8 @@ function problemActions(
   ];
 }
 
-function closingLine(
-  h: Html.H<Message>,
+export function closingLine<M>(
+  h: Html.H<M>,
   { problemId, status, closing }: ProjectProblem,
   clients: ClientNames,
 ) {
@@ -289,7 +197,7 @@ function problemRow(
   state: RowState,
   area: MenuArea<Message>,
 ) {
-  const { problemId, title, workaround, cost, cameBack, reports } = problem;
+  const { problemId, title, cost, cameBack, reports } = problem;
   const origin = problem.kept ?? problem;
   const { machines, clients, project, saving, amongClosed, chosen } = state;
   const at = instant(problem.reportedAt);
@@ -325,11 +233,7 @@ function problemRow(
             .class("max-w-[95ch] font-semibold")
             .children(withInlineCode(h, title)),
           h.div.class("@lg:col-start-2 @4xl:col-end-4").children(
-            workaround !== null &&
-              h.p
-                .attr("dir", "auto")
-                .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
-                .children("Workaround: ", withInlineCode(h, workaround)),
+            ProblemDetails(h, problem),
             problem.merged?.map((duplicate) =>
               h.div
                 .key(duplicate.problemId)
@@ -351,10 +255,7 @@ function problemRow(
                       .children("Separate"),
                   ),
                   duplicate.status !== "open" && closingLine(h, duplicate, clients),
-                  duplicate.workaround &&
-                    h.p
-                      .class("whitespace-pre-line text-ink-muted")
-                      .children("Workaround: ", withInlineCode(h, duplicate.workaround)),
+                  ProblemDetails(h, duplicate),
                   h.div
                     .class(
                       "mt-1 flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
@@ -490,7 +391,7 @@ function mergeDialog(
         h.p
           .class("text-ink-muted")
           .children(
-            "The selected problem keeps its title and status. Reports and workarounds stay together until you separate the problems.",
+            "The selected problem keeps its title and status. Reports, descriptions and workarounds stay together until you separate the problems.",
           ),
         h.div.class("flex flex-wrap justify-end gap-3").children(
           Button(h, { disabled: saving, onPress: Message.Cancelled() }).children("Cancel"),
@@ -605,7 +506,11 @@ export const ProjectProblems = Html.component({
       Submitted: ($, { problemId, change: next }) => {
         const { owner, projectId } = $.props;
         const { placed } = $.model;
-        const command = ChangeProblem.make({ owner, projectId, problemId, change: next });
+
+        const command = Command.map(
+          ChangeProblem.make({ owner, projectId, problemId, change: next }),
+          Message.Finished,
+        );
 
         if (next._tag !== "Close" && next._tag !== "Reopen") {
           return $.evolve({ announcement: "" })

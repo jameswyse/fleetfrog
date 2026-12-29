@@ -86,6 +86,35 @@ function pageFromAgents(
   );
 }
 
+test("an old machine reading on an ignored repo does not trigger a GitHub limit warning", () => {
+  const fleet = buildFleet(testFleet([testMachine(laptop), [copy([pull(1)], -60)]]));
+  const owner = GithubOwner.make("orchard");
+
+  const result = pullRequestPage(
+    fleet,
+    { filter: "all", page: 0, machine: null, query: "", repositories: null },
+    null,
+    {
+      connections: [{ owner: GithubOwner.make("bee"), token: "github_pat_bee", login: "gardener" }],
+      ignored: [owner],
+    },
+    {
+      repositories: new Map(),
+      checkedAt: now,
+      tokenExpiries: [],
+      rejected: [],
+      failure: null,
+      nearLimit: true,
+    },
+    now,
+    { demo: false },
+  );
+
+  assert.equal(result.stale, 1);
+  assert.equal(result.limited, false);
+  assert.equal(result.oldestStaleAt, undefined);
+});
+
 test("checkout readings keep their original branch matches and exclude transferred requests", () => {
   const fleet = buildFleet(
     testFleet(

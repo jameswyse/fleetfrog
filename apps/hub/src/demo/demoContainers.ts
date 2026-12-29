@@ -1,0 +1,73 @@
+import { DateTime } from "effect";
+
+import type { ContainerReading } from "@fleetfrog/protocol/domain/containers";
+
+import type { DemoMachineKey } from "./demoFleetData.ts";
+
+const services = [
+  ["api", "ghcr.io/lilypad/api:2.4", 8080],
+  ["worker", "ghcr.io/lilypad/worker:2.4", null],
+  ["db", "postgres:17-alpine", 5432],
+  ["cache", "redis:7-alpine", 6379],
+  ["web", "nginx:alpine", 80],
+  ["mail", "axllent/mailpit:latest", 8025],
+] as const;
+
+export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): ContainerReading {
+  if (machine === "dns-primary") {
+    return { _tag: "Missing" };
+  }
+
+  if (machine === "macbook") {
+    return { _tag: "Unavailable" };
+  }
+
+  const projects = {
+    studio: ["lilypad", "recipe-box"],
+    workstation: ["payments", "search"],
+    homelab: ["photos", "music", "dashboard", "metrics"],
+    devbox: ["orders", "reports", "checkout", "garden"],
+    nas: ["archive", "media"],
+    "dns-backup": [],
+  }[machine];
+
+  const created = Math.floor(DateTime.toEpochMillis(now) / 1000) - 648000;
+
+  const containers = projects.flatMap((project) =>
+    services.map(([service, image, port], i) => {
+      const name = project + "-" + service + "-1";
+
+      return {
+        name,
+        id: machine + "-" + name,
+        project,
+        service,
+        image,
+        imageId: "image-" + service,
+        created: created + i,
+        state:
+          name === "payments-worker-1" ? "restarting" : service === "mail" ? "exited" : "running",
+        ...(service === "mail" && { exitCode: 0 }),
+        health: name === "lilypad-api-1" ? "unhealthy" : service === "db" ? "healthy" : null,
+        ports: port ? [`${port} → ${port}/tcp`] : [],
+        volumes: service === "db" ? [project + "_data"] : [],
+        networks: [project + "_default"],
+      };
+    }),
+  );
+
+  return {
+    _tag: "Ready",
+    inventory: {
+      containers,
+      images: services.map(([service, tag], i) => ({
+        id: "image-" + service,
+        created,
+        tags: [tag],
+        size: (i + 1) * 45000000,
+      })),
+      networks: projects.map((name) => ({ id: name, name: name + "_default", driver: "bridge" })),
+      volumes: projects.map((name) => ({ name: name + "_data", driver: "local" })),
+    },
+  };
+}

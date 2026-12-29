@@ -35,6 +35,7 @@ export function readingScale(metric: ChartedMetric, values: ReadonlyArray<number
   switch (metric) {
     case "cpu":
     case "memory":
+    case "gpu":
       return wholeScale;
     case "network":
       return speedScale(Math.max(...values));
@@ -52,6 +53,7 @@ export function readingScale(metric: ChartedMetric, values: ReadonlyArray<number
 const formatReading = {
   cpu: (share) => percent.format(share),
   memory: (share) => percent.format(share),
+  gpu: (share) => percent.format(share),
   network: formatSpeed,
   temperature: formatCelsius,
 } satisfies Record<ChartedMetric, (value: number, unitFor?: number) => string>;

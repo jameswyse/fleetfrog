@@ -89,7 +89,7 @@ function attentionNote<M>(h: Html.H<M>, { name, alerts }: FleetMachine) {
             .key(id)
             .attr("href", path)
             .class(
-              "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
+              "inline-flex min-h-8 max-md:min-h-11 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
               alertTones[level],
             )
             .children(
@@ -142,6 +142,7 @@ export function machineRow<M>(
   machine: FleetMachine,
   {
     compact,
+    simple,
     fahrenheit,
     live,
     columns,
@@ -149,6 +150,7 @@ export function machineRow<M>(
     menu,
   }: {
     readonly compact: boolean;
+    readonly simple: boolean;
     readonly fahrenheit: boolean;
     readonly live: boolean;
     readonly columns: ReadonlyArray<MachineColumn>;
@@ -164,7 +166,7 @@ export function machineRow<M>(
 
   const marksStatus = columns.every(({ column }) => column !== "status");
 
-  const liveCell = (reading: ChartedMetric) =>
+  const liveCell = (reading: ChartedMetric & FleetColumn) =>
     LiveReadingCell(h, {
       key: `${reading}-${id}`,
       props: { machine: machine.machine, reading, compact, live, fahrenheit },
@@ -199,7 +201,9 @@ export function machineRow<M>(
     compact,
     identity: h.span
       .class(stackedNameCell + (marksStatus ? "col-span-6" : "col-span-4"))
-      .children(machineIdentity(h, identity, { compact, marksStatus, row: true })),
+      .children(
+        machineIdentity(h, identity, { compact: simple || compact, marksStatus, row: !simple }),
+      ),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

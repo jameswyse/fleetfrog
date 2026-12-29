@@ -3,11 +3,18 @@ import { Schema } from "effect";
 import { Count } from "../domain/count.ts";
 import { SessionSource } from "../domain/history.ts";
 import { Id } from "./projectFields.ts";
-import { recordText } from "./projectRecord.ts";
+import { recordLimits, recordText } from "./projectRecord.ts";
 
-export const problemLimits = { title: 240, workaround: 1000 } as const;
+export const problemLimits = { title: 80, description: 2000, workaround: 1000 } as const;
 
-const title = recordText(problemLimits.title);
+export const shorterProblemTitle = `Keep the title to ${problemLimits.title} characters. Move the details to the description`;
+
+export const NewProblemTitle = Schema.Trim.check(
+  Schema.isMaxLength(problemLimits.title, { message: shorterProblemTitle }),
+).pipe(Schema.decodeTo(recordText(problemLimits.title)));
+
+const title = recordText(recordLimits.title);
+export const ProblemDescription = recordText(problemLimits.description);
 const workaround = recordText(problemLimits.workaround);
 const cost = recordText(160);
 const note = recordText(500);
@@ -18,6 +25,7 @@ export const ProblemReport = Schema.Struct({
   commandId: Id,
   problem: Schema.optionalKey(Id),
   title: Schema.optionalKey(title),
+  description: Schema.optionalKey(Schema.NullOr(ProblemDescription)),
   workaround: Schema.optionalKey(workaround),
   cost: Schema.optionalKey(cost),
 }).check(
@@ -48,6 +56,7 @@ const ProblemOrigin = Schema.Struct({
 const ProblemDetails = Schema.Struct({
   problemId: Id,
   title,
+  description: Schema.optionalKey(Schema.NullOr(ProblemDescription)),
   workaround: Schema.NullOr(workaround),
   cost: Schema.NullOr(cost),
   status: Schema.Literals(["open", ...ClosedAs.literals]),
@@ -70,6 +79,17 @@ export const ProjectProblem = Schema.Struct({
   merged: Schema.optionalKey(Schema.Array(ProblemDetails)),
 });
 export type ProjectProblem = typeof ProjectProblem.Type;
+
+export const ProblemSort = Schema.Literals(["most", "least", "latest"]);
+
+export const ProblemQuery = Schema.Struct({
+  projectId: Schema.optionalKey(Id),
+  status: Schema.optionalKey(ProjectProblem.fields.status),
+  search: Schema.optionalKey(Schema.String),
+  sort: Schema.optionalKey(ProblemSort),
+  limit: Count.check(Schema.isGreaterThanOrEqualTo(1)),
+});
+export type ProblemQuery = typeof ProblemQuery.Type;
 
 export const RankedProblems = Schema.Struct({
   problems: Schema.Array(

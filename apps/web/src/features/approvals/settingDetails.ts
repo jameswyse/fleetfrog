@@ -209,6 +209,10 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
   compare("Change settings", client && on(client.settingsWrite), on(next.settingsWrite));
   compare("Repo and machine actions", client && on(client.fleetActions), on(next.fleetActions));
 
+  if (client?.containersRead) {
+    compare("Read Docker inventory", on(true), on(all));
+  }
+
   return [...changed, ...rows];
 }
 
@@ -504,6 +508,8 @@ export function settingDetails(review: Review) {
                   }),
                 },
               ],
+              ...(problem.description ? [["Description", problem.description] as const] : []),
+              ...(problem.workaround ? [["Workaround", problem.workaround] as const] : []),
               ["Reports", String(problem.reports)],
               ...(problem.note ? [["Closing note", problem.note] as const] : []),
             ]
