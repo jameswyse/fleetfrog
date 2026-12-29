@@ -16,6 +16,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import { focusQuestion, SignOut, SignOutOutcome } from "../shell/SignOut.ts";
 import {
   ApprovalMessage,
   ApprovalPage,
@@ -279,6 +280,35 @@ test("somebody else's request and a missing one look the same", () => {
   const scene = open(Approval.cases.Missing.make({}));
   assert(scene.query(title("Nothing to approve here")));
   assert(scene.query(button("Sign in with another account")));
+});
+
+test("switching accounts asks about unsaved drafts before signing out", () => {
+  const owner = admin.id;
+
+  const question = open(Approval.cases.Missing.make({}))
+    .click(button("Sign in with another account"))
+    .resolve(
+      SignOut.make({ owner, answer: null, known: 0 }),
+      SignOutOutcome.FoundDrafts({ count: 1 }),
+    )
+    .resolve(focusQuestion, { found: true });
+
+  assert(seen(question, "You have an unsaved Library draft."));
+  assert.equal(question.query(button("Sign in with another account")), undefined);
+
+  const failed = question
+    .click(button("Discard and sign out"))
+    .resolve(
+      SignOut.make({ owner, answer: "Discard", known: 1 }),
+      SignOutOutcome.KeptDrafts({ count: 1 }),
+    )
+    .resolve(focusQuestion, { found: true });
+
+  assert(seen(failed, "Couldn't discard your draft."));
+
+  failed
+    .click(button("Sign out anyway"))
+    .resolve(SignOut.make({ owner, answer: "Keep", known: 1 }), SignOutOutcome.SignedOut());
 });
 
 test("nothing can be approved while sign-in is off", () => {
