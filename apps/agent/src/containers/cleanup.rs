@@ -159,17 +159,20 @@ async fn endpoint(path: &str, item: &Item) -> Result<String, &'static str> {
     }
 }
 
-pub(super) async fn apply(items: Vec<Item>, changed: &mut Vec<String>) -> Result<(), &'static str> {
+pub(super) async fn apply(
+    items: Vec<Item>,
+    outcome: &mut control::Outcome,
+) -> Result<(), &'static str> {
     check_access()?;
     validate(&items)?;
     let path = socket().await.map_err(|_| UNAVAILABLE)?;
-    delete(&path, items, changed, check_access).await
+    delete(&path, items, outcome, check_access).await
 }
 
 async fn delete(
     path: &str,
     items: Vec<Item>,
-    changed: &mut Vec<String>,
+    outcome: &mut control::Outcome,
     access: fn() -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     for item in items {
@@ -179,15 +182,26 @@ async fn delete(
             kind: item.kind,
             id: item.id,
         });
-        let response = request(path, "DELETE", &target)
-            .await
-            .map_err(|_| "Docker didn't reply. Check what was deleted before trying again.")?;
-        match (item.kind, response.status) {
-            (Kind::Images, 200) | (_, 204) => changed.push(item.name),
+        let status = delete_status(path, &target, outcome).await?;
+        match (item.kind, status) {
+            (Kind::Images, 200) | (_, 204) => outcome.changed.push(item.name),
             _ => return Err("Docker couldn't delete the item. Check whether it's still in use."),
         }
     }
     Ok(())
+}
+
+async fn delete_status(
+    path: &str,
+    target: &str,
+    outcome: &mut control::Outcome,
+) -> Result<u16, &'static str> {
+    outcome.unconfirmed = Some(1);
+    let response = request(path, "DELETE", target)
+        .await
+        .map_err(|_| "Docker didn't reply. Check what was deleted before trying again.")?;
+    outcome.unconfirmed = None;
+    Ok(response.status)
 }
 
 #[cfg(test)]
@@ -281,8 +295,9 @@ mod tests {
                 .unwrap();
             }
         });
-        let mut changed = vec![];
-        let result = delete(&path, items, &mut changed, || Ok(())).await;
+        let mut outcome = control::Outcome::default();
+        let result = delete(&path, items, &mut outcome, || Ok(())).await;
+        assert_eq!(outcome.unconfirmed, None);
         if result == Err(PROTECTED) {
             server.abort();
         } else {
@@ -292,7 +307,46 @@ mod tests {
                 .unwrap();
         }
         std::fs::remove_file(path).unwrap();
-        (result, changed)
+        (result, outcome.changed)
+    }
+
+    #[tokio::test]
+    async fn a_lost_reply_or_time_limit_leaves_only_the_pending_delete_unconfirmed() {
+        for stall in [false, true] {
+            let path = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
+            let listener = tokio::net::UnixListener::bind(&path).unwrap();
+            let server = async {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut conn = BufReader::new(stream);
+                let mut line = String::new();
+                conn.read_line(&mut line).await.unwrap();
+                assert_eq!(line, "DELETE /volumes/db HTTP/1.1\r\n");
+                if stall {
+                    tokio::time::pause();
+                    tokio::time::advance(std::time::Duration::from_secs(81)).await;
+                    return Some(conn);
+                }
+                None
+            };
+            let action = control::timed(async |outcome| {
+                tokio::time::pause();
+                tokio::time::advance(std::time::Duration::from_secs(10)).await;
+                tokio::time::resume();
+                delete_status(&path, "/volumes/db", outcome)
+                    .await
+                    .map(|_| ())
+            });
+            let (outcome, _) = tokio::join!(action, server);
+            std::fs::remove_file(path).unwrap();
+            let result = serde_json::to_value(outcome).unwrap();
+            assert_eq!(result["unconfirmed"], 1);
+            assert_eq!(result["changed"], json!([]));
+            assert!(result["problem"].as_str().unwrap().contains(if stall {
+                "too long"
+            } else {
+                "didn't reply"
+            }));
+        }
     }
 
     #[tokio::test]

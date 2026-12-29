@@ -258,6 +258,15 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    cleanup: Schema.optionalKey(
+      Schema.Struct({
+        kind: CleanupItem.fields.kind,
+        deleted: Schema.Array(Schema.String),
+        notDeleted: Schema.Array(Schema.String),
+        unknown: Schema.Array(Schema.String),
+        problem: Schema.NullOr(Schema.String),
+      }),
+    ),
     pairing: Schema.optionalKey(PairingDetails),
     tokenCreated: Schema.optionalKey(Schema.Literal(true)),
     ...approved,

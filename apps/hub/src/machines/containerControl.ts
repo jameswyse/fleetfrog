@@ -30,13 +30,29 @@ export function refused(problem: string): ContainerOutcome {
   return { changed: [], problem };
 }
 
-export const makeControlQueries = () =>
-  makeAgentQueries<ContainerOutcome>({
+export const makeControlQueries = () => {
+  const queries = makeAgentQueries<ContainerOutcome | null>({
     timeout: "95 seconds",
-    timeoutMessage:
-      "FleetFrog couldn't confirm what changed. Check the containers before trying again.",
+    onTimeout: () => null,
     unanswered: refused,
   });
+
+  return {
+    answer: queries.answer,
+    ask: (machine: MachineId, send: Parameters<typeof queries.ask>[1], count = 1) =>
+      queries.ask(machine, send).pipe(
+        Effect.map(
+          (result): ContainerOutcome =>
+            result ?? {
+              changed: [],
+              unconfirmed: count,
+              problem:
+                "FleetFrog couldn't confirm what changed. Check the containers before trying again.",
+            },
+        ),
+      ),
+  };
+};
 
 type Request = ContainerControl & { readonly expected?: readonly ContainerMember[] };
 
@@ -155,15 +171,18 @@ export class ContainerControls extends Context.Service<
           grant,
         );
 
-        return yield* queries.ask(id, (requestId) =>
-          sessions.send(
-            id,
-            HubCommand.cases.ControlContainers.make({
-              requestId,
-              change: { action, project: composeProject ?? null, members: [first, ...rest] },
-            }),
-            session.since,
-          ),
+        return yield* queries.ask(
+          id,
+          (requestId) =>
+            sessions.send(
+              id,
+              HubCommand.cases.ControlContainers.make({
+                requestId,
+                change: { action, project: composeProject ?? null, members: [first, ...rest] },
+              }),
+              session.since,
+            ),
+          members.length,
         );
       });
 

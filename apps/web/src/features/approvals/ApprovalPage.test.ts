@@ -1544,3 +1544,39 @@ test("a session move names the projects clients need and omits empty counts", ()
     ),
   );
 });
+
+test("a clean-up result separates deleted, unconfirmed and untouched items", () => {
+  const problem = "Docker didn't reply. Check what was deleted before trying again.";
+
+  const partial = Approval.cases.Finished.make({
+    ...approved,
+    action: "CleanContainers",
+    batchId: null,
+    done: 1,
+    kept: 1,
+    outcome: { _tag: "Failed", message: problem },
+    cleanup: {
+      kind: "containers",
+      deleted: ["web"],
+      unknown: ["worker"],
+      notDeleted: ["cache"],
+      problem,
+    },
+  });
+
+  const scene = open(partial);
+  assert(scene.query(title("Deletion unconfirmed")));
+
+  for (const label of [
+    problem,
+    "Containers on workshop",
+    "Deleted",
+    "web",
+    "Unconfirmed",
+    "worker",
+    "Not deleted",
+    "cache",
+  ]) {
+    assert(seen(scene, label), label);
+  }
+});

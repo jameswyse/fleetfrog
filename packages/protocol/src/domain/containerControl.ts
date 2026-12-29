@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 
 import type { Container } from "./containers.ts";
@@ -31,6 +32,7 @@ export type ContainerChange = typeof ContainerChange.Type;
 
 export const ContainerOutcome = Schema.Struct({
   changed: Schema.Array(Schema.String),
+  unconfirmed: Schema.optionalKey(Count),
   problem: Schema.NullOr(Schema.String),
 });
 export type ContainerOutcome = typeof ContainerOutcome.Type;

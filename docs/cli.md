@@ -97,6 +97,8 @@ fleetfrog containers control restart --machine <machine-id> --compose-project ph
 
 To request deletion, enable clean-up separately on the machine and for the client. Use full IDs from `fleetfrog containers list --json`. Share the approval link with the person who gave the client access. Each volume needs a separate request because deleting it permanently erases its data.
 
+Check `fleetfrog actions list requests` for the result. If any deletions are unconfirmed, check Docker on the machine before trying again.
+
 ```sh
 fleetfrog containers cleanup --machine <machine-id> --kind images --ids <image-id>,<image-id>
 fleetfrog containers cleanup --machine <machine-id> --kind volumes --ids <volume-name>

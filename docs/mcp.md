@@ -161,6 +161,8 @@ Use `containers-logs` with `machine` and the full `container` ID for a single re
 
 Use `containers-cleanup` with `machine`, `kind` and an array of full `ids` from `containers-list` to request deletion of stopped containers or unused images, networks or volumes. The machine and client each need separate clean-up access. Give your person the approval link for each request. Request one volume at a time. Deleting it permanently erases its data.
 
+Call `actions-list` with area `requests` to check the result. For a finished clean-up, `cleanup` lists names under `deleted`, `notDeleted` and `unknown`. A `Partial` result means some deletions succeeded before one failed. For `Unknown`, check Docker on the machine before retrying any unconfirmed deletion.
+
 Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`) and either a full `container` ID or a `composeProject` name. Both the machine and the client need control enabled. Restart leaves stopped containers alone. If only some containers changed, check `changed` and `problem` before trying again.
 
 | Tool                                                                             | What it does                                                      |
