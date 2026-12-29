@@ -42,7 +42,7 @@ async function trashCheckout(app: App, screen: Screen, name: string) {
   await openCheckout(app, screen, name);
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Move to the trash…", exact: true }).click();
-  const dialog = screen.getByRole("dialog");
+  const dialog = screen.getByRole("dialog", { name: /^Move .+ to the trash\?$/u });
   await dialog.getByRole("button", { name: "Move to the trash", exact: true }).click();
   await expect(dialog).toBeHidden();
   await app.open("/trash");
