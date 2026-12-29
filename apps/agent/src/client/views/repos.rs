@@ -1,4 +1,4 @@
-use super::super::page::{Cell, Page, cell, column, shell_word};
+use super::super::page::{Cell, Page, cell, column, one_line, shell_word, shorten, width};
 use super::super::terminal::Tone;
 use super::super::values::{count, counted};
 use super::{read, repo_name, when};
@@ -477,17 +477,17 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 Some(&pull.url),
             );
             for copy in &pull.copies {
-                let warning = if copy.matches == Some(false) {
-                    "local commit differs"
-                } else {
-                    ""
-                };
+                let mut label = one_line(&copy.name);
+                if copy.matches == Some(false) {
+                    let warning = " · local commit differs";
+                    label = shorten(&label, page.screen.width.saturating_sub(4 + width(warning)));
+                    label.push_str(warning);
+                }
                 let session = copy.last_session.as_ref();
                 page.facts(
                     4,
                     &[
-                        &copy.name,
-                        warning,
+                        &label,
                         session.and_then(|s| s.title.as_deref()).unwrap_or_default(),
                     ],
                     session.map(|s| s.session.as_str()),

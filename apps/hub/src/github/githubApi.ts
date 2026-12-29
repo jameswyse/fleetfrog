@@ -363,6 +363,7 @@ function answerFor(
         visible.map(
           ({
             number,
+            isDraft,
             author,
             headRepository,
             headRefName,
@@ -381,6 +382,7 @@ function answerFor(
             return [
               number,
               {
+                draft: isDraft,
                 author: author?.login ?? null,
                 authorId: author?.id,
                 reviewers:

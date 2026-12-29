@@ -388,7 +388,7 @@ export function pullRequestPage(
       includeReading(at);
 
       const state = {
-        draft: pr.draft,
+        draft: detail && at.epochMilliseconds > readAt.epochMilliseconds ? detail.draft : pr.draft,
         section,
         checks: detail?.checks ?? null,
         stale: old(at),

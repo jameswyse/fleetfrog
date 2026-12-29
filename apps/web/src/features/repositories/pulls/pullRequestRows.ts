@@ -358,7 +358,7 @@ export function pullRequestRows<M>(
     });
 
   return h.div
-    .attrs({ role: "region", "aria-label": "Pull requests" })
+    .attrs({ role: "region", "aria-label": "Pull requests", "data-preview-grid": "" })
     .style({
       "--pull-width": `${18 + visible.reduce((total, { column }) => total + widths[column] * 6 + 1.5, 0)}rem`,
       "--overview-columns": [

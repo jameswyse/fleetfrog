@@ -20,6 +20,7 @@ export function demoPullRequest(
   const mine = number === 47 || number === 1279;
 
   return {
+    draft,
     reviewDecision: number === 47 ? "APPROVED" : draft ? null : "REVIEW_REQUIRED",
     mergeStateStatus: draft ? "DRAFT" : state,
     additions: 12 + ((number * 17) % 220),

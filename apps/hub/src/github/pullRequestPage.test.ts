@@ -154,18 +154,29 @@ test("the latest agent details stay visible with an older branch match", () => {
 
 function pageWithHead(
   fleet: ReturnType<typeof buildFleet>,
-  renamedTo?: string,
-  allowed?: ReadonlySet<string>,
-  selected: ReadonlyArray<RepositoryKey> | null = null,
-  query = "",
+  {
+    renamedTo,
+    allowed,
+    selected,
+    query = "",
+    restrictedDraft,
+  }: {
+    renamedTo?: string;
+    allowed?: ReadonlySet<string>;
+    selected?: ReadonlyArray<RepositoryKey>;
+    query?: string;
+    restrictedDraft?: boolean;
+  } = {},
 ) {
   const key = RepositoryKey.make(`remote:github.com/${path}`);
   const owner = GithubOwner.make("orchard");
   const token = "github_pat_orchard";
+  const onlyOwn = restrictedDraft !== undefined;
+  const request = { ...pull(2, renamedTo), draft: restrictedDraft ?? false };
 
   return pullRequestPage(
     fleet,
-    { filter: "all", page: 0, machine: null, query, repositories: selected },
+    { filter: "all", page: 0, machine: null, query, repositories: selected ?? null },
     null,
     { connections: [{ owner, token, login: "gardener" }], ignored: [] },
     {
@@ -181,18 +192,20 @@ function pageWithHead(
             pullRequests: {
               key,
               readAt: now,
-              onlyOwn: false,
-              pullRequests: [pull(2, renamedTo)],
+              onlyOwn,
+              pullRequests: onlyOwn ? [] : [request],
               ...(renamedTo && { renamedTo }),
             },
             details: {
               incomplete: false,
-              restricted: [],
+              restricted: onlyOwn ? [request] : [],
+              repositoryId: "pump",
               partial: false,
               byNumber: new Map([
                 [
                   2,
                   {
+                    draft: request.draft,
                     author: null,
                     authorId: undefined,
                     reviewers: [],
@@ -200,8 +213,8 @@ function pageWithHead(
                     branch: "main",
                     sha: "tip",
                     checks: null,
-                    reviewDecision: undefined,
-                    mergeStateStatus: undefined,
+                    reviewDecision: null,
+                    mergeStateStatus: request.draft ? "DRAFT" : "CLEAN",
                     additions: undefined,
                     deletions: undefined,
                     createdAt: undefined,
@@ -223,6 +236,20 @@ function pageWithHead(
     { demo: false, allowed },
   );
 }
+
+test("the newest draft flag wins when a checkout reveals a pull request outside the hub's own list", () => {
+  for (const restrictedDraft of [true, false]) {
+    const machine = { ...pull(2), draft: !restrictedDraft };
+
+    const row = (minutes: number) =>
+      pageWithHead(buildFleet(testFleet([testMachine(laptop), [copy([machine], minutes)]])), {
+        restrictedDraft,
+      }).rows[0];
+
+    assert.match(row(-1), { draft: restrictedDraft, status: restrictedDraft ? "draft" : "ready" });
+    assert.equal(row(1)?.draft, machine.draft);
+  }
+});
 
 test("without a hub connection, the newest applicable agent reading adds PRs without a local branch", () => {
   const fleet = buildFleet(
@@ -510,7 +537,7 @@ test("a rename combines visible branches once, keeping project grants and links 
     testFleet([testMachine(laptop), [original]], [testMachine(desktop), [renamed]]),
   );
 
-  const both = pageWithHead(fleet, next, undefined, [nextKey]);
+  const both = pageWithHead(fleet, { renamedTo: next, selected: [nextKey] });
   assert.equal(both.total, 1);
   assert.equal(both.rows[0]?.repository, nextKey);
   assert.deepEqual(
@@ -522,12 +549,15 @@ test("a rename combines visible branches once, keeping project grants and links 
       [nextKey, desktop, null],
     ],
   );
-  const limited = pageWithHead(fleet, next, new Set([oldKey]));
+  const limited = pageWithHead(fleet, { renamedTo: next, allowed: new Set([oldKey]) });
   assert.deepEqual(
     limited.rows.map((row) => [row.url, row.copies.map((c) => c.machine)]),
     [["https://github.com/orchard/valve/pull/2", [laptop]]],
   );
-  assert.equal(pageWithHead(fleet, next, new Set([oldKey]), [nextKey]).total, 0);
+  assert.equal(
+    pageWithHead(fleet, { renamedTo: next, allowed: new Set([oldKey]), selected: [nextKey] }).total,
+    0,
+  );
 });
 
 test("other repos' agent readings cannot replace an open pull request or mark it merged", () => {
@@ -570,8 +600,11 @@ test("agent-only pulls match both confirmed names when filtering by branch and s
     repositories: fleet.repositories.map((repo) => ({ ...repo, label: "github.com/orchard/pump" })),
   };
 
-  assert.equal(pageWithHead(labelled, next, undefined, null, "github.com/orchard/pump").total, 2);
-  const row = pageWithHead(fleet, next).rows.find(({ number }) => number === 7);
+  assert.equal(
+    pageWithHead(labelled, { renamedTo: next, query: "github.com/orchard/pump" }).total,
+    2,
+  );
+  const row = pageWithHead(fleet, { renamedTo: next }).rows.find(({ number }) => number === 7);
   assert.deepEqual(new Set(row?.copies.map(({ machine }) => machine)), new Set([laptop, desktop]));
 });
 

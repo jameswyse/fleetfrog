@@ -248,6 +248,7 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
 
   try {
+    await browser.setViewport({ width: 1280, height: 844 });
     await browser.goto(`${hub.url}/repos/pull-requests`);
     await expect(screen.getByRole("heading", { name: /^Your review\b/ })).toBeVisible();
     await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeHidden();
@@ -280,6 +281,20 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await browser.reload();
     await expect(repo).toBeVisible();
     await expect(list).toContainText("fix/webhook-retries");
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("button", { name: "Show all", exact: true }).click();
+    await screen.getByRole("button", { name: "Preview", exact: true }).click();
+    const back = screen.getByRole("button", { name: "Back to options" });
+    await back.press("ArrowRight");
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(
+          `document.querySelector('[role="region"][aria-label="Pull requests"]').scrollLeft > 0`,
+        ),
+      )
+      .toBe(true);
+    await back.click();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     await browser.setViewport({ width: 390, height: 844 });
     await expect(copy).toBeHidden();
     await expect(change.getByText("Local commit differs from GitHub")).toBeVisible();
