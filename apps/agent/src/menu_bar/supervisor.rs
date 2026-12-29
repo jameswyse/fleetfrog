@@ -169,8 +169,8 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
             Ok(Event::Closed) => menu_bar.open_menu(false),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
-            Ok(Event::ChoseNotifications(on)) => menu_bar.set_notifications(on),
-            Ok(Event::Notified(alerts)) => menu_bar.record_notified(alerts),
+            Ok(Event::ChoseNotifications(topic, on)) => menu_bar.set_notifications(topic, on),
+            Ok(Event::Notified(topic, ids)) => menu_bar.record_notified(topic, ids),
             Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
         }

@@ -23,7 +23,7 @@ impl MenuBar {
             let Ok((open, notifying)) = state
                 .wait_for(|state| state.settings.runs())
                 .await
-                .map(|state| (state.menu_open, state.settings.notifications))
+                .map(|state| (state.menu_open, state.settings.notifies()))
             else {
                 return;
             };
@@ -80,7 +80,7 @@ impl MenuBar {
         }
 
         self.update(|state| state.limits = reading.limits);
-        self.show_alerts(reading.alerts);
+        self.show_news(reading.alerts, reading.resets);
     }
 }
 

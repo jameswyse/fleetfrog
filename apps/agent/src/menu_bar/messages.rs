@@ -1,7 +1,9 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use super::settings::IconStyle;
-use crate::protocol::MenuBarAccount;
+use super::settings::{IconStyle, Topic};
+use crate::protocol::{MenuBarAccount, MenuBarReset};
 use crate::time::Utc;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -13,7 +15,8 @@ pub struct Snapshot {
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
     pub alerts: Option<Vec<Alert>>,
-    pub notifications: bool,
+    pub resets: Vec<Reset>,
+    pub notifies_about: BTreeSet<Topic>,
     pub unseen_alert: bool,
     pub dashboard: Option<String>,
     pub hub_name: String,
@@ -26,6 +29,12 @@ pub struct Alert {
     pub title: String,
     pub detail: String,
     pub address: Option<String>,
+    pub notify: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Reset {
+    pub reset: MenuBarReset,
     pub notify: bool,
 }
 
@@ -54,7 +63,7 @@ pub enum Event {
     Closed,
     ChoseVisible(bool),
     ChoseIcon(IconStyle),
-    ChoseNotifications(bool),
-    Notified(Vec<String>),
+    ChoseNotifications(Topic, bool),
+    Notified(Topic, Vec<String>),
     OpenedAlerts(Vec<String>),
 }

@@ -1753,12 +1753,26 @@ pub struct MenuBarAlert {
 }
 
 #[cfg(any(target_os = "macos", test))]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuBarReset {
+    pub id: String,
+    pub tool: String,
+    pub kind: String,
+    pub limits: Vec<String>,
+    pub every_limit: bool,
+    pub next_reset_at: Option<Utc>,
+}
+
+#[cfg(any(target_os = "macos", test))]
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Debug)]
 pub struct MenuBarReading {
     pub dashboard: Option<String>,
     #[serde(default)]
     pub alerts: Vec<MenuBarAlert>,
+    #[serde(default)]
+    pub resets: Vec<MenuBarReset>,
     pub limits: Vec<MenuBarAccount>,
 }
 

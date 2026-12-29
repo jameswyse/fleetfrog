@@ -952,10 +952,23 @@ export const wireMessages = {
   ReadMenuBar: rpc(
     [{ refresh: true }, { refresh: false }],
     [
-      { dashboard: null, alerts: [], limits: [] },
+      { dashboard: null, alerts: [], resets: [], limits: [] },
       {
         dashboard: "https://fleetfrog.example.com",
         alerts: [],
+        resets: [
+          ["codex", "scheduled"],
+          ["claude-code", "early"],
+          ["grok-build", "saved"],
+          ["antigravity", "unknown"],
+        ].map(([tool, kind]) => ({
+          id: "5c0e8f8a-3a0b-4a6e-8a8e-0d1b7f1f9c22",
+          tool,
+          kind,
+          limits: ["Week"],
+          everyLimit: true,
+          nextResetAt: null,
+        })),
         limits: ["codex", "claude-code", "grok-build", "antigravity"].map((tool) => ({
           tool,
           plan: null,
@@ -971,6 +984,16 @@ export const wireMessages = {
             title: "Orchard's disk is nearly full",
             detail: "96% full, with 310 GB free.",
             path: "/fleet/orchard",
+          },
+        ],
+        resets: [
+          {
+            id: "8d5a2c4e-6f13-4f0a-9d2b-7e4c1b3a5f60",
+            tool: "claude-code",
+            kind: "early",
+            limits: ["Week", "Week, Fable"],
+            everyLimit: false,
+            nextResetAt: at,
           },
         ],
         limits: [

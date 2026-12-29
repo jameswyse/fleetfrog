@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Schema } from "effect";
+import { Array, DateTime, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { LimitTool, LimitWindow } from "@fleetfrog/protocol/domain/limits";
+import { LimitResetKind, LimitTool, LimitWindow } from "@fleetfrog/protocol/domain/limits";
+import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
 import { JsonColumn } from "../persistence/database.ts";
 import { ComparedReading, noticeResets } from "./noticeResets.ts";
 import { planName } from "./planName.ts";
 
+import type { MenuBarReading } from "@fleetfrog/protocol/agent/menuBar";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const ReadingColumn = JsonColumn(ComparedReading);
@@ -26,7 +28,7 @@ const LimitResetRecord = Schema.Struct({
   name: LimitWindow.fields.name,
   minutes: LimitWindow.fields.minutes,
   usedPercent: LimitWindow.fields.usedPercent,
-  kind: Schema.Literals(["scheduled", "early", "saved", "unknown"]),
+  kind: LimitResetKind,
   dueAt: Schema.NullOr(Schema.DateTimeUtcFromDate),
   lastReadAt: Schema.DateTimeUtcFromDate,
   noticedAt: Schema.DateTimeUtcFromDate,
@@ -94,4 +96,59 @@ export const readResets = Effect.fnUntraced(function* (owner: UserId) {
     from limit_resets where owner=${owner} order by noticed_at desc,id`.pipe(
     Effect.flatMap(decodeResets),
   );
+});
+
+const day = 24 * 60;
+
+type LimitName = Pick<LimitWindow, "name" | "minutes">;
+
+const isLong = ({ minutes }: LimitName) => minutes === null || minutes >= day;
+
+const isSameLimit = (left: LimitName, right: LimitName) =>
+  left.name === right.name && left.minutes === right.minutes;
+
+const decodeLatest = Schema.decodeUnknownEffect(
+  Schema.Array(
+    LimitResetRecord.mapFields((fields) => ({
+      ...Struct.pick(fields, ["id", "tool", "account", "name", "minutes", "kind", "noticedAt"]),
+      reading: ReadingColumn,
+    })),
+  ),
+);
+
+export const readLatestResets = Effect.fnUntraced(function* (owner: UserId, now: DateTime.Utc) {
+  const sql = yield* SqlClient.SqlClient;
+  const since = DateTime.subtract(now, { days: 1 });
+
+  const latest = yield* sql`select id,tool,account,name,minutes,kind,noticed_at as "noticedAt",
+      reading_json as reading
+    from limit_resets join limit_readings using (owner,tool,account)
+    where owner=${owner} and noticed_at>${DateTime.formatIso(since)}
+    order by noticed_at,id`.pipe(Effect.flatMap(decodeLatest));
+
+  const together = Array.groupBy(latest.filter(isLong), ({ tool, account, noticedAt }) =>
+    JSON.stringify([tool, account, noticedAt]),
+  );
+
+  return Object.values(together).map((resets): MenuBarReading["resets"][number] => {
+    const [{ id, tool, kind, reading }] = resets;
+    const limits = reading.windows.filter(isLong);
+    const isReset = (limit: LimitName) => resets.some((reset) => isSameLimit(reset, limit));
+
+    const upcoming = limits
+      .filter(isReset)
+      .flatMap(({ resetsAt }) => resetsAt ?? [])
+      .filter((at) => DateTime.isGreaterThan(at, now));
+
+    return {
+      id,
+      tool,
+      kind: resets.find((reset) => reset.kind === "early")?.kind ?? kind,
+      limits: Array.map(resets, limitWindowName),
+      everyLimit: limits.every(isReset),
+      nextResetAt: Array.isReadonlyArrayNonEmpty(upcoming)
+        ? Array.min(upcoming, DateTime.Order)
+        : null,
+    };
+  });
 });

@@ -47,6 +47,8 @@ const reading = {
   payAsYouGo: Schema.optionalKey(LimitSpending),
 };
 
+export const LimitResetKind = Schema.Literals(["scheduled", "early", "saved", "unknown"]);
+
 export const HomeLimits = Schema.TaggedUnion({
   Unchanged: home,
   Read: {

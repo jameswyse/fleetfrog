@@ -1,12 +1,11 @@
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use block2::RcBlock;
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, ProtocolObject};
+use objc2::runtime::{Bool, ProtocolObject};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSString, ns_string};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
@@ -14,7 +13,10 @@ use objc2_user_notifications::{
     UNUserNotificationCenterDelegate,
 };
 
-use super::messages::{Alert, Event, Snapshot};
+use super::local_time::MacClock;
+use super::messages::{Alert, Event, Reset, Snapshot};
+use super::settings::Topic;
+use super::wording;
 
 pub const MOST_SHOWN_SEPARATELY: usize = 3;
 
@@ -26,33 +28,11 @@ struct Message {
     title: String,
     body: String,
     address: Option<String>,
-    alerts: Vec<String>,
+    covers: Vec<String>,
 }
 
-fn messages(alerts: &[&Alert], dashboard: Option<&str>) -> Vec<Message> {
-    if alerts.len() > MOST_SHOWN_SEPARATELY {
-        let titles: Vec<_> = alerts.iter().map(|alert| alert.title.as_str()).collect();
-
-        return vec![Message {
-            id: alerts[0].id.clone(),
-            title: format!("{} new alerts", alerts.len()),
-            body: titles.join("\n"),
-            address: dashboard
-                .map(|dashboard| format!("{}/alerts", dashboard.trim_end_matches('/'))),
-            alerts: alerts.iter().map(|alert| alert.id.clone()).collect(),
-        }];
-    }
-
-    alerts
-        .iter()
-        .map(|alert| Message {
-            id: alert.id.clone(),
-            title: alert.title.clone(),
-            body: alert.detail.clone(),
-            address: alert.address.clone(),
-            alerts: vec![alert.id.clone()],
-        })
-        .collect()
+fn page(dashboard: Option<&str>, path: &str) -> Option<String> {
+    dashboard.map(|dashboard| format!("{}{path}", dashboard.trim_end_matches('/')))
 }
 
 pub struct Opened {
@@ -60,60 +40,127 @@ pub struct Opened {
     pub alerts: Vec<String>,
 }
 
-pub fn read(notification: &UNNotification) -> Option<Opened> {
+pub fn read(notification: &UNNotification) -> Opened {
     let info = notification.request().content().userInfo();
-    let text = |value: Option<Retained<AnyObject>>| {
-        value.and_then(|value| value.downcast::<NSString>().ok())
+    let text = |key: &NSString| {
+        let value = info.objectForKey(key)?.downcast::<NSString>().ok()?;
+
+        Some(value.to_string())
     };
 
-    Some(Opened {
-        address: text(info.objectForKey(ns_string!("address"))).map(|address| address.to_string()),
-        alerts: text(info.objectForKey(ns_string!("alerts")))?
-            .to_string()
-            .split(' ')
-            .map(String::from)
-            .collect(),
-    })
+    Opened {
+        address: text(ns_string!("address")),
+        alerts: text(ns_string!("alerts"))
+            .map(|alerts| alerts.split(' ').map(String::from).collect())
+            .unwrap_or_default(),
+    }
+}
+
+trait Listed: Clone + 'static {
+    const TOPIC: Topic;
+
+    fn id(&self) -> &String;
+    fn notify(&self) -> bool;
+    fn messages(listed: &[&Self], dashboard: Option<&str>) -> Vec<Message>;
+}
+
+impl Listed for Alert {
+    const TOPIC: Topic = Topic::Alerts;
+
+    fn id(&self) -> &String {
+        &self.id
+    }
+
+    fn notify(&self) -> bool {
+        self.notify
+    }
+
+    fn messages(alerts: &[&Self], dashboard: Option<&str>) -> Vec<Message> {
+        if alerts.len() > MOST_SHOWN_SEPARATELY {
+            let titles: Vec<_> = alerts.iter().map(|alert| alert.title.as_str()).collect();
+
+            return vec![Message {
+                id: alerts[0].id.clone(),
+                title: format!("{} new alerts", alerts.len()),
+                body: titles.join("\n"),
+                address: page(dashboard, "/alerts"),
+                covers: alerts.iter().map(|alert| alert.id.clone()).collect(),
+            }];
+        }
+
+        alerts
+            .iter()
+            .map(|alert| Message {
+                id: alert.id.clone(),
+                title: alert.title.clone(),
+                body: alert.detail.clone(),
+                address: alert.address.clone(),
+                covers: vec![alert.id.clone()],
+            })
+            .collect()
+    }
+}
+
+impl Listed for Reset {
+    const TOPIC: Topic = Topic::Resets;
+
+    fn id(&self) -> &String {
+        &self.reset.id
+    }
+
+    fn notify(&self) -> bool {
+        self.notify
+    }
+
+    fn messages(resets: &[&Self], dashboard: Option<&str>) -> Vec<Message> {
+        let clock = MacClock::new();
+
+        resets
+            .iter()
+            .map(|Reset { reset, .. }| Message {
+                id: reset.id.clone(),
+                title: wording::reset_title(reset),
+                body: wording::reset_body(reset, &clock),
+                address: page(dashboard, "/limits"),
+                covers: vec![reset.id.clone()],
+            })
+            .collect()
+    }
 }
 
 #[derive(Default)]
-struct Known {
-    active: Option<BTreeSet<String>>,
-    taken: BTreeSet<String>,
-}
+struct Taken(BTreeSet<String>);
 
-impl Known {
-    fn replace_active(&mut self, alerts: &[Alert]) -> bool {
-        let active: BTreeSet<_> = alerts.iter().map(|alert| alert.id.clone()).collect();
+impl Taken {
+    fn take_new<T: Listed>(&mut self, listed: &[T]) -> Vec<T> {
+        self.0
+            .retain(|id| listed.iter().any(|item| item.notify() && item.id() == id));
 
-        self.taken.retain(|alert| active.contains(alert));
-        self.active.replace(active.clone()) != Some(active)
-    }
-
-    fn take_new(&mut self, alerts: &[Alert]) -> Vec<Alert> {
-        alerts
+        listed
             .iter()
-            .filter(|alert| alert.notify && self.taken.insert(alert.id.clone()))
+            .filter(|item| item.notify() && self.0.insert(item.id().clone()))
             .cloned()
             .collect()
     }
 
-    fn still_active<'a>(&self, alerts: &'a [Alert]) -> Vec<&'a Alert> {
-        alerts
+    fn still_wanted<'a, T: Listed>(&self, waiting: &'a [T]) -> Vec<&'a T> {
+        waiting
             .iter()
-            .filter(|alert| self.taken.contains(&alert.id))
+            .filter(|item| self.0.contains(item.id()))
             .collect()
     }
 
-    fn try_again(&mut self, alerts: &[String]) {
-        self.taken.retain(|alert| !alerts.contains(alert));
+    fn try_again(&mut self, ids: &[String]) {
+        self.0.retain(|id| !ids.contains(id));
     }
 }
 
 #[derive(Default)]
 pub struct Notifications {
-    on: Cell<bool>,
-    known: Arc<Mutex<Known>>,
+    topics: RefCell<BTreeSet<Topic>>,
+    active_alerts: RefCell<Option<BTreeSet<String>>>,
+    alerts: Arc<Mutex<Taken>>,
+    resets: Arc<Mutex<Taken>>,
 }
 
 pub fn answer_clicks(delegate: &ProtocolObject<dyn UNUserNotificationCenterDelegate>) {
@@ -122,33 +169,37 @@ pub fn answer_clicks(delegate: &ProtocolObject<dyn UNUserNotificationCenterDeleg
 
 impl Notifications {
     pub fn follow(&self, snapshot: &Snapshot, report: fn(Event)) {
-        let was_on = self.on.replace(snapshot.notifications);
+        let before = self.topics.replace(snapshot.notifies_about.clone());
 
-        if snapshot.notifications && !was_on {
+        if !snapshot.notifies_about.is_subset(&before) {
             PROMPT_WAITS.store(true, Ordering::Relaxed);
             ask(|_| PROMPT_WAITS.store(false, Ordering::Relaxed));
         }
 
-        if !snapshot.notifications {
-            self.known.lock().unwrap().taken.clear();
+        if let Some(alerts) = &snapshot.alerts {
+            let active: BTreeSet<_> = alerts.iter().map(|alert| alert.id.clone()).collect();
+
+            if self.active_alerts.replace(Some(active.clone())).as_ref() != Some(&active) {
+                withdraw_ended(active);
+            }
+
+            show_new(&self.alerts, alerts, snapshot, report);
         }
 
-        let Some(alerts) = &snapshot.alerts else {
-            return;
-        };
-        let (changed, new) = {
-            let mut known = self.known.lock().unwrap();
+        show_new(&self.resets, &snapshot.resets, snapshot, report);
+    }
+}
 
-            (known.replace_active(alerts), known.take_new(alerts))
-        };
+fn show_new<T: Listed + Send>(
+    taken: &Arc<Mutex<Taken>>,
+    listed: &[T],
+    snapshot: &Snapshot,
+    report: fn(Event),
+) {
+    let new = taken.lock().unwrap().take_new(listed);
 
-        if changed {
-            withdraw_ended(alerts.iter().map(|alert| alert.id.clone()).collect());
-        }
-
-        if !new.is_empty() {
-            show(new, snapshot.dashboard.clone(), self.known.clone(), report);
-        }
+    if !new.is_empty() {
+        show(new, snapshot.dashboard.clone(), taken.clone(), report);
     }
 }
 
@@ -180,48 +231,52 @@ pub fn read_blocked(then: impl Fn(bool) + 'static) {
         .getNotificationSettingsWithCompletionHandler(&read);
 }
 
-fn show(
-    alerts: Vec<Alert>,
+fn show<T: Listed>(
+    waiting: Vec<T>,
     dashboard: Option<String>,
-    known: Arc<Mutex<Known>>,
+    taken: Arc<Mutex<Taken>>,
     report: fn(Event),
 ) {
     ask(move |allowed| {
         if allowed {
-            let active = known.lock().unwrap().still_active(&alerts);
+            let wanted = taken.lock().unwrap().still_wanted(&waiting);
 
-            for message in messages(&active, dashboard.as_deref()) {
-                let known = known.clone();
-                let alerts = message.alerts.clone();
+            for message in T::messages(&wanted, dashboard.as_deref()) {
+                let taken = taken.clone();
+                let covers = message.covers.clone();
 
-                add(&message, move |shown| {
+                add(&message, T::TOPIC, move |shown| {
                     if shown {
-                        report(Event::Notified(alerts.clone()));
+                        report(Event::Notified(T::TOPIC, covers.clone()));
                     } else {
-                        known.lock().unwrap().try_again(&alerts);
+                        taken.lock().unwrap().try_again(&covers);
                     }
                 });
             }
             return;
         }
 
-        let known = known.clone();
-        let alerts: Vec<_> = alerts.iter().map(|alert| alert.id.clone()).collect();
+        let taken = taken.clone();
+        let ids: Vec<_> = waiting.iter().map(|item| item.id().clone()).collect();
 
         read_blocked(move |blocked| {
             if blocked {
-                report(Event::Notified(alerts.clone()));
+                report(Event::Notified(T::TOPIC, ids.clone()));
             } else {
-                known.lock().unwrap().try_again(&alerts);
+                taken.lock().unwrap().try_again(&ids);
             }
         });
     });
 }
 
-fn add(message: &Message, then: impl Fn(bool) + 'static) {
+fn add(message: &Message, topic: Topic, then: impl Fn(bool) + 'static) {
     let content = UNMutableNotificationContent::new();
-    let mut keys = vec![ns_string!("alerts")];
-    let mut values = vec![NSString::from_str(&message.alerts.join(" "))];
+    let thread = match topic {
+        Topic::Alerts => ns_string!("alerts"),
+        Topic::Resets => ns_string!("limits"),
+    };
+    let mut keys = vec![thread];
+    let mut values = vec![NSString::from_str(&message.covers.join(" "))];
 
     if let Some(address) = &message.address {
         keys.push(ns_string!("address"));
@@ -232,7 +287,7 @@ fn add(message: &Message, then: impl Fn(bool) + 'static) {
 
     content.setTitle(&NSString::from_str(&message.title));
     content.setBody(&NSString::from_str(&message.body));
-    content.setThreadIdentifier(ns_string!("alerts"));
+    content.setThreadIdentifier(thread);
     unsafe { content.setUserInfo(info.cast_unchecked()) };
 
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
@@ -259,8 +314,9 @@ fn withdraw_ended(active: BTreeSet<String>) {
         let ended: Vec<_> = unsafe { delivered.as_ref() }
             .iter()
             .filter(|notification| {
-                read(notification)
-                    .is_some_and(|opened| opened.alerts.iter().all(|alert| !active.contains(alert)))
+                let alerts = read(notification).alerts;
+
+                !alerts.is_empty() && alerts.iter().all(|alert| !active.contains(alert))
             })
             .map(|notification| notification.request().identifier())
             .collect();
@@ -295,9 +351,9 @@ mod tests {
         let three: Vec<_> = alerts.iter().take(3).collect();
         let four: Vec<_> = alerts.iter().collect();
 
-        assert_eq!(messages(&three, None).len(), 3);
+        assert_eq!(Alert::messages(&three, None).len(), 3);
 
-        let [message] = &messages(&four, Some("https://frogs.example.test/"))[..] else {
+        let [message] = &Alert::messages(&four, Some("https://frogs.example.test/"))[..] else {
             panic!("expected one notification");
         };
 
@@ -306,32 +362,32 @@ mod tests {
             message.address.as_deref(),
             Some("https://frogs.example.test/alerts")
         );
-        assert_eq!(message.alerts, ["cedar", "maple", "birch", "aspen"]);
+        assert_eq!(message.covers, ["cedar", "maple", "birch", "aspen"]);
     }
 
     #[test]
     fn a_refused_notification_is_tried_again() {
-        let mut known = Known::default();
+        let mut taken = Taken::default();
         let alerts = [alert("cedar")];
 
-        known.replace_active(&alerts);
-        assert_eq!(known.take_new(&alerts), alerts);
-        assert!(known.take_new(&alerts).is_empty());
+        assert_eq!(taken.take_new(&alerts), alerts);
+        assert!(taken.take_new(&alerts).is_empty());
 
-        known.try_again(&["cedar".into()]);
-        assert_eq!(known.take_new(&alerts), alerts);
+        taken.try_again(&["cedar".into()]);
+        assert_eq!(taken.take_new(&alerts), alerts);
     }
 
     #[test]
-    fn an_alert_that_ends_while_the_prompt_waits_is_left_out() {
-        let mut known = Known::default();
-        let alerts = [alert("cedar"), alert("maple")];
+    fn an_alert_that_ends_or_is_turned_off_while_the_prompt_waits_is_left_out() {
+        let mut taken = Taken::default();
+        let alerts = ["cedar", "maple", "birch"].map(alert);
+        let waiting = taken.take_new(&alerts);
+        let turned_off = Alert {
+            notify: false,
+            ..alert("birch")
+        };
 
-        known.replace_active(&alerts);
-
-        let waiting = known.take_new(&alerts);
-
-        known.replace_active(&alerts[1..]);
-        assert_eq!(known.still_active(&waiting), [&alerts[1]]);
+        taken.take_new(&[alert("maple"), turned_off]);
+        assert_eq!(taken.still_wanted(&waiting), [&alerts[1]]);
     }
 }

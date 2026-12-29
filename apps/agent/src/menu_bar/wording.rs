@@ -1,6 +1,6 @@
 use super::messages::{HubState, Machine, Snapshot};
 use crate::client::views::agent_name;
-use crate::protocol::{MenuBarAccount, MenuBarPace, MenuBarWindow};
+use crate::protocol::{MenuBarAccount, MenuBarPace, MenuBarReset, MenuBarWindow};
 use crate::time::Utc;
 
 const MINUTE: i64 = 60_000;
@@ -13,6 +13,7 @@ const MOST_LETTERS: usize = 100;
 pub enum Moment {
     DayAndTime,
     DayAndHour,
+    DayAndDate,
     Date,
 }
 
@@ -296,6 +297,34 @@ fn describe_reset(at: Utc, now: Utc, local: &impl LocalTime) -> String {
     format!("Resets in {}", parts.join(" "))
 }
 
+pub fn reset_title(reset: &MenuBarReset) -> String {
+    let have = if reset.limits.len() == 1 {
+        "limit has"
+    } else {
+        "limits have"
+    };
+
+    format!("{} {have} reset", agent_name(&reset.tool))
+}
+
+pub fn reset_body(reset: &MenuBarReset, local: &impl LocalTime) -> String {
+    let which = (!reset.every_limit).then(|| reset.limits.join(" and "));
+    let how = match reset.kind.as_str() {
+        "early" => Some("Early".into()),
+        "saved" => Some("Used a saved reset".into()),
+        _ => None,
+    };
+    let next = reset
+        .next_reset_at
+        .map(|at| format!("Next reset {}", local.format(at, Moment::DayAndDate)));
+
+    [which, how, next]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(". ")
+}
+
 fn describe_run_out(at: Utc, now: Utc, local: &impl LocalTime) -> String {
     let left = at.millis() - now.millis();
 
@@ -330,6 +359,7 @@ mod tests {
             match moment {
                 Moment::DayAndTime => "Tue 10:20 am",
                 Moment::DayAndHour => "Tue 10 am",
+                Moment::DayAndDate => "Mon 5 Jan",
                 Moment::Date => "9 Jan",
             }
             .into()
@@ -379,7 +409,8 @@ mod tests {
             },
             limits: Vec::new(),
             alerts: None,
-            notifications: false,
+            resets: Vec::new(),
+            notifies_about: Default::default(),
             unseen_alert: false,
             dashboard: None,
             hub_name: "hub.example.test".into(),
@@ -449,6 +480,51 @@ mod tests {
         assert_eq!(shorten("on\ntwo  li"), "on two li");
         assert_eq!(shorten("just over ten"), "just over…");
         assert_eq!(shorten(&"é".repeat(5000)), format!("{}…", "é".repeat(9)));
+    }
+
+    #[test]
+    fn a_reset_notification_says_what_reset_how_and_when_the_next_one_is() {
+        let weekly = MenuBarReset {
+            id: "pond".into(),
+            tool: "codex".into(),
+            kind: "early".into(),
+            limits: vec!["Week".into()],
+            every_limit: true,
+            next_reset_at: Some(from_now(3 * 24 * 60)),
+        };
+        let both = MenuBarReset {
+            kind: "scheduled".into(),
+            limits: vec!["Week".into(), "Week, Fable".into()],
+            ..weekly.clone()
+        };
+        let spent = MenuBarReset {
+            kind: "saved".into(),
+            next_reset_at: None,
+            ..weekly.clone()
+        };
+        let one_of_several = MenuBarReset {
+            limits: vec!["Week, Fable".into()],
+            every_limit: false,
+            ..weekly.clone()
+        };
+
+        for (reset, title, body) in [
+            (
+                weekly,
+                "Codex limit has reset",
+                "Early. Next reset Mon 5 Jan",
+            ),
+            (both, "Codex limits have reset", "Next reset Mon 5 Jan"),
+            (spent, "Codex limit has reset", "Used a saved reset"),
+            (
+                one_of_several,
+                "Codex limit has reset",
+                "Week, Fable. Early. Next reset Mon 5 Jan",
+            ),
+        ] {
+            assert_eq!(reset_title(&reset), title);
+            assert_eq!(reset_body(&reset, &Named), body);
+        }
     }
 
     #[test]

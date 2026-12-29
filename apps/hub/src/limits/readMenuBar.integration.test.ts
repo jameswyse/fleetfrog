@@ -234,3 +234,69 @@ test(
     }),
   ),
 );
+
+test(
+  "a Mac's menu gets the last day's resets of its owner's longer limits, one for each time an account reset",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, stranger, read, agent, asMachine, machines, now, sql } = yield* twoMacs;
+      const hours = (count: number) => DateTime.add(now, { hours: count });
+      const day = 24 * 60;
+
+      const report = (percents: readonly number[], resetsIn: readonly number[]) =>
+        agent.ReportLimits(
+          {
+            homes: [
+              {
+                ...reading("weekly", 0),
+                windows: [
+                  { minutes: 7 * day, name: null },
+                  { minutes: 7 * day, name: "Fable" },
+                  { minutes: null, name: "Month" },
+                  { minutes: day - 1, name: null },
+                ].map((window, index) => ({
+                  ...window,
+                  usedPercent: percents[index] ?? 0,
+                  resetsAt: hours(resetsIn[index] ?? 1),
+                })),
+              },
+            ],
+          },
+          asMachine,
+        );
+
+      const resets = (options = laptop.options) =>
+        read(options).pipe(Effect.map((answer) => answer.resets));
+
+      yield* report([80, 70, 60, 90], [72, 72, 72, 5]);
+      assert.deepEqual(yield* resets(), []);
+
+      yield* sql`update limit_readings set reading_json=jsonb_set(reading_json::jsonb,'{readAt}',
+        to_jsonb(${DateTime.formatIso(hours(-1))}::text))::text`;
+      yield* report([0, 0, 60, 0], [167, 166, 72, 23]);
+      const [both, ...others] = yield* resets();
+
+      assert.deepEqual(others, []);
+      assert.match(both, {
+        tool: "codex",
+        kind: "early",
+        everyLimit: false,
+        nextResetAt: hours(166),
+      });
+      assert.deepEqual(both?.limits.toSorted(), ["Week", "Week, Fable"]);
+      assert.deepEqual(yield* resets(stranger.options), []);
+
+      const sessions = (enabled: boolean) =>
+        machines.setFeature({ machineId: laptop.id, feature: "sessions", enabled });
+
+      yield* sessions(false);
+      assert.deepEqual(yield* resets(), []);
+      yield* sessions(true);
+      assert.equal((yield* resets()).length, 1);
+
+      yield* sql`update limit_resets set last_read_at=last_read_at-interval '1 day',
+        noticed_at=noticed_at-interval '1 day'`;
+      assert.deepEqual(yield* resets(), []);
+    }),
+  ),
+);
