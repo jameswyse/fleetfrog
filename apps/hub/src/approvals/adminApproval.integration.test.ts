@@ -664,6 +664,16 @@ test(
               return;
             }
 
+            if (command.revision === "unconfirmed") {
+              yield* agents.settings.answer({
+                machineId,
+                requestId: command.requestId,
+                value: null,
+              });
+
+              return;
+            }
+
             const folders =
               command.operation._tag === "Folders"
                 ? { excluded: ["/local"], send: [], receive: [] }
@@ -714,13 +724,12 @@ test(
       assert.equal((yield* change).problem, null);
       assert.equal(writes, 1);
 
-      for (const allow of [false, true]) {
-        const before = writes;
+      const grant = yield* ask("machines", "ChangeAgent", input);
+      const withdrawal = yield* ask("machines", "ChangeAgent", revoke);
+      assert.notEqual(grant.id, withdrawal.id);
 
-        const { id, revision } = yield* ask("machines", "ChangeAgent", {
-          ...input,
-          operation: { ...operation, allow },
-        });
+      for (const { id, revision } of [withdrawal, grant]) {
+        const before = writes;
 
         assert.equal(writes, before);
         assert.match(yield* approve({ id, revision }), { _tag: "Finished", outcome: null });
@@ -728,6 +737,18 @@ test(
         yield* approve({ id, revision });
         assert.equal(writes, before + 1);
       }
+
+      yield* advertise(true, "unconfirmed");
+      const missing = yield* dashboard.ManageAgent({ ...input, revision: "unconfirmed" }, admin);
+      assert(missing.problem?.includes("took effect"));
+      assert(
+        (yield* hub.readActivity(owner)).entries.some(
+          (e) =>
+            e._tag === "Event" &&
+            e.event._tag === "AgentPermissionUnconfirmed" &&
+            e.event.request === "turn on Container inventory",
+        ),
+      );
 
       yield* advertise(false, "changed");
       assert((yield* change).problem?.includes("changed"));

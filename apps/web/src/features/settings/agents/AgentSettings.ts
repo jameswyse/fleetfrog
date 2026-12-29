@@ -29,6 +29,8 @@ import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { permissionTarget } from "./EnablePermission.ts";
+
 const Target = Schema.Struct({
   machineId: MachineId,
   revision: Schema.String,
@@ -283,6 +285,7 @@ function reason(machine: Machine, op: AgentSetting) {
 function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, detail: boolean) {
   const tiers = allowed(machine);
   const on = Boolean(tiers?.includes(tier));
+  const pending = h.isRunning(Save);
   const op = permission(tier, !on);
   const blocked = reason(machine, op);
 
@@ -324,13 +327,14 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
 
   return h.button
     .attrs({ "aria-label": name + " · " + status, title: blocked ?? verb(!on) + " " + name })
-    .disabled(h.isRunning(Save) || (Boolean(blocked) && detail))
+    .disabled(Boolean(blocked) && detail)
+    .attr("aria-disabled", pending ? "true" : undefined)
     .class(
       "flex min-h-11 w-full items-center justify-center rounded-md enabled:hover:bg-accent-soft focus-visible:-outline-offset-2",
       detail && "border border-line px-3",
       on ? "text-clean" : "text-ink-muted",
     )
-    .on("click", action)
+    .on("click", () => (pending ? undefined : action))
     .children(detail ? (blocked ? status : verb(!on)) : cell);
 }
 
@@ -414,6 +418,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
         }[op._tag];
 
   return h.div
+    .key(JSON.stringify(op))
     .onMount(focusReview())
     .on("keydown", ({ key }) => (key === "Escape" ? Message.Cancelled() : undefined))
     .class("space-y-2 bg-surface-raised px-4 py-3 wrap-anywhere")
@@ -751,7 +756,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 h.p
                   .class("text-ink-muted")
                   .children(
-                    "This lets the hub see excluded and shared folders, collect sessions, read logs, stop services and delete work or Docker volumes.",
+                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders.",
                   ),
               ),
           !caps && h.p.children("Last reported permissions. Reconnect to make changes."),
@@ -994,13 +999,18 @@ export const AgentSettings = Html.component({
       TypedPath: ($, { path }) => $.evolve({ path }),
     },
     view: (h, model) => {
-      const fleet = currentFleet(h.queries.fleet);
+      const current = currentFleet(h.queries.fleet);
 
-      if (!fleet) {
+      if (!current) {
         return waitingForHub(h, h.queries.fleet, "settings", "Hub");
       }
 
       const { admin } = h.props;
+
+      const fleet = {
+        ...current,
+        machines: current.machines.map((m) => permissionTarget(m, current.machines)),
+      };
 
       const content = () => {
         if (model.detail) {

@@ -30,6 +30,13 @@ test("[deterministic] agent permissions keep the focused cell and confirmation b
     await expect.poll(fits).toBe(true);
 
     await expect(screen.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    const send = screen.getByRole("button", { name: "Send files on MacBook Pro · On" });
+    await send.press("Enter");
+    await expect(screen.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await browser.keyboard.press("Escape");
+    await expect(send).toBeFocused();
+    await receive.press("Enter");
+    await expect(screen.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await browser.keyboard.press("Escape");
     await expect(receive).toBeFocused();
 

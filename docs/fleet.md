@@ -210,7 +210,7 @@ You decide what the hub can ask each computer's agent to do. Docker inventory, c
 | `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md)            |
 | `management`        | Let the hub change permissions, see and edit session exclusions and remove transfer folders |
 
-Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. This lets the hub see excluded and shared folders, collect sessions, read logs, stop services and delete work or Docker volumes. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
+Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
 
 In **Settings › Agents**, a signed-in admin can change permissions, session exclusions and transfer settings on connected machines that allow management. Only the machine can add transfer folders. Turning off a transfer direction keeps the folders for next time. Removing the last folder turns that direction off.
 

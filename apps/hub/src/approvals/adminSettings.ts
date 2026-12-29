@@ -256,6 +256,7 @@ export const adminSettings = Effect.gen(function* () {
           const caps = (yield* agents.online).get(machineId)?.capabilities;
           const problem = settingProblem(caps, expected, operation);
           const facts = [host, machine.pairedAt, expected, operation];
+          const target = machineId + "/" + revisionOf("ChangeAgent", change.input);
 
           if (
             !problem &&
@@ -272,7 +273,7 @@ export const adminSettings = Effect.gen(function* () {
             const transferFolders = folders.folders?.[operation.tier].map(showUnseen) ?? [];
 
             return result(
-              machineId,
+              target,
               version,
               { host, transferFolders },
               folders.problem ??
@@ -281,7 +282,7 @@ export const adminSettings = Effect.gen(function* () {
             );
           }
 
-          return result(machineId, version, { host }, problem, facts);
+          return result(target, version, { host }, problem, facts);
         }
 
         const same =

@@ -1,7 +1,12 @@
 import { Effect } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { changeSummary, settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
+import {
+  AgentSetting,
+  changeSummary,
+  permissionNames,
+  settingProblem,
+} from "@fleetfrog/protocol/domain/agentSettings";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HubEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
@@ -60,6 +65,33 @@ export const manageAgent = Effect.gen(function* () {
       ),
     );
 
+    const requester = client ? { ...person, viaClient: true as const } : person;
+    const machineName = machineLabel(machine);
+
+    if (!result) {
+      if (operation._tag === "Folders") {
+        return agentProblem("The machine didn't respond. Try opening the folders again.");
+      }
+
+      const request = AgentSetting.match(operation, {
+        Permission: ({ allow, tier }) => (allow ? "turn on " : "turn off ") + permissionNames[tier],
+        Include: () => "remove a session exclusion",
+        Exclude: () => "exclude a folder from session collection",
+        RemoveTransferFolder: ({ receive }) =>
+          receive ? "remove a receive folder" : "remove a send folder",
+      });
+
+      yield* audit.record(
+        HubEvent.cases.AgentPermissionUnconfirmed.make({ machineId, machineName, request }),
+        requester,
+        client,
+      );
+
+      return agentProblem(
+        "The machine didn't reply. Check whether the change took effect before trying again.",
+      );
+    }
+
     if (result.problem !== null) {
       return agentProblem(result.problem);
     }
@@ -76,10 +108,10 @@ export const manageAgent = Effect.gen(function* () {
     yield* audit.record(
       HubEvent.cases.AgentPermissionChanged.make({
         machineId,
-        machineName: machineLabel(machine),
+        machineName,
         change: changeSummary(operation),
       }),
-      client ? { ...person, viaClient: true } : person,
+      requester,
       client,
     );
 

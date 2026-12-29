@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
@@ -10,6 +11,7 @@ import {
   consequences,
   permissionNames,
 } from "@fleetfrog/protocol/domain/agentSettings";
+import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -49,6 +51,17 @@ class Enable extends Command.Service<Enable>()("web/EnablePermission", {
   );
 }
 
+export function permissionTarget(machine: Machine, machines: readonly Machine[]) {
+  const name = machineLabel(machine);
+
+  const hint = distinguishingPrefix(
+    machine.id,
+    machines.filter((m) => machineLabel(m) === name),
+  );
+
+  return hint ? { ...machine, customName: name + " (" + hint + ")" } : machine;
+}
+
 export function managed(machine: Machine) {
   return (
     machine.connection._tag === "Online" &&
@@ -69,6 +82,7 @@ export const EnablePermission = Html.component({
     problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
+  queries: { fleet: fleetQuery },
 })
   .make({
     init: () => ({ review: null, problem: null }),
@@ -80,7 +94,13 @@ export const EnablePermission = Html.component({
       Finished: ($, { problem }) => $.evolve({ review: null, problem }),
     },
     view: (h, { review, problem }) => {
-      const { machine, tier } = h.props;
+      const { tier } = h.props;
+
+      const machine = permissionTarget(
+        h.props.machine,
+        currentFleet(h.queries.fleet)?.machines ?? [],
+      );
+
       const caps = machine.connection._tag === "Online" ? machine.connection.capabilities : null;
       const revision = caps?.settings?.revision;
 
