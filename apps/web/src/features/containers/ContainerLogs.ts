@@ -343,7 +343,7 @@ export const ContainerLogs = Html.component({
           lines.length > 0 &&
           next.length === all.length &&
           next.length < maxLines &&
-          (earlier || !model.loaded ? lines.length === 500 || page.limited : model.more),
+          (earlier || !existing.length ? lines.length === 500 || page.limited : model.more),
       });
     },
     Paused: ($) => $.evolve({ paused: true }),
@@ -531,14 +531,14 @@ export const ContainerLogs = Html.component({
           .onMount(position({ loading: Boolean(until), follow: !paused, revision, match, query }))
           .children(
             m.more &&
-              online &&
               available &&
               h.button
                 .class(
                   "block w-full text-center font-sans text-sm text-accent-text hover:underline",
                 )
                 .attr("type", "button")
-                .attr("aria-disabled", until ? "true" : "false")
+                .disabled(!online)
+                .attr("aria-disabled", !online || until ? "true" : "false")
                 .on("click", Message.Earlier())
                 .children(until ? "Loading…" : "Load earlier lines"),
             m.noEarlier &&

@@ -163,13 +163,14 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, page, connect, viewer } = yield* openLogs;
-      yield* page(3);
+      yield* page(3, true, true);
       yield* play.type(search, "line");
       yield* play.click(button("Next match"));
       const match = Locator.text("2 of 3");
       yield* play.expect(match).toExist();
       yield* connect("offline");
       yield* play.expect(match).toExist();
+      yield* play.expect(button("Load earlier lines")).toHaveAttribute("disabled", "");
       assert.match(viewer()?.mount.args, { active: false });
       yield* connect("online");
       yield* play.expect(match).toExist();
@@ -253,6 +254,18 @@ test(
       yield* TestHost.settle;
       yield* play.type(search, "line");
       yield* play.expect(button("Jump to latest")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a burst after an empty log offers earlier lines",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, page } = yield* openLogs;
+      yield* page(0);
+      yield* page(2, true, true);
+      yield* play.expect(button("Load earlier lines")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
