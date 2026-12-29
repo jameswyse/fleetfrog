@@ -903,6 +903,7 @@ export const SessionReader = Html.component({
       };
 
       const showSearch = !phone || searching;
+      const floatingSearch = reading && !showSearch && own.length === 0;
 
       const find = () =>
         h.div
@@ -921,7 +922,9 @@ export const SessionReader = Html.component({
                 },
           )
           .class(
-            "flex flex-wrap items-center gap-2 max-md:@container max-md:gap-1 max-md:py-1 max-md:justify-end max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 md:max-lg:py-2 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
+            floatingSearch
+              ? "pointer-events-none sticky top-(--app-header-height) z-[1] ms-auto mb-3 flex min-h-12 w-fit items-center"
+              : "flex flex-wrap items-center gap-2 max-md:@container max-md:gap-1 max-md:py-1 max-md:justify-end max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 md:max-lg:py-2 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
           )
           .children(
             showSearch &&
@@ -961,7 +964,11 @@ export const SessionReader = Html.component({
                   title: "Search this session",
                   "aria-keyshortcuts": "/",
                 })
-                .class(pageTool)
+                .class(
+                  floatingSearch
+                    ? pageTool + " pointer-events-auto shadow-md ring-1 ring-ink/20"
+                    : pageTool,
+                )
                 .on("click", Message.RequestedSearch())
                 .children(Icon(h, Search)),
             phone &&
@@ -1193,7 +1200,8 @@ export const SessionReader = Html.component({
                 saves: outline.saves.length,
                 onTimeline: (view) => Message.OpenedTimeline({ view }),
               }).class(
-                "max-md:mb-3 md:max-lg:mb-5 max-md:[&_a]:min-h-11 max-md:[&_a]:px-1 max-md:[&_a]:whitespace-normal max-md:wrap-anywhere",
+                "max-md:mb-3 md:max-lg:mb-5 max-md:[&_a]:min-h-11 max-md:[&_a]:px-1 max-md:[&_a]:whitespace-normal max-md:wrap-anywhere " +
+                  (floatingSearch ? "float-start me-1" : ""),
               ),
               reading && find(),
             ),

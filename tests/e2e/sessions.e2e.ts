@@ -536,6 +536,14 @@ testPhoneSearch(
         await expect(steps).toBeVisible();
       } else {
         await expect(steps).toBeHidden();
+
+        const gap = await browser.evaluate<number>(`(() => {
+          const tabs = document.querySelector('nav[aria-label="Session view"]');
+          const first = document.querySelector('main [aria-label="Copy prompt"]').closest('[tabindex]');
+          return first.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+        })()`);
+
+        expect(gap).toBe(12);
       }
 
       await browser.evaluate("window.scrollTo(0, 1400)");
@@ -549,6 +557,23 @@ testPhoneSearch(
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect.poll(position).toBe(1400);
       expect(await paragraph.boundingBox()).toEqual(before);
+
+      if (!hasSteps) {
+        const pinned = await search.boundingBox();
+
+        if (!before || !pinned) {
+          throw new Error("Missing paragraph or search button");
+        }
+
+        const y = pinned.y + pinned.height / 2;
+
+        await browser.evaluate(`window.scrollBy(0, ${before.y + before.height / 2 - y})`);
+        await browser.evaluate(`document.addEventListener("click", event => {
+          event.target.setAttribute("data-tapped", "true");
+        }, { once: true })`);
+        await screen.tapAt({ x: before.x + 8, y });
+        await expect(paragraph).toHaveAttribute("data-tapped", "true");
+      }
     }
   },
 );
