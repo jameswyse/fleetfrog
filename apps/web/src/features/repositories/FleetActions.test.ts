@@ -150,6 +150,28 @@ test(
 );
 
 test(
+  "a duplicate machine's column number stays visible and in its menu button name",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const extra of [{}, { heading: "#2" }]) {
+        const play = yield* HtmlPlay.make(FleetActions, {
+          fleet,
+          machine,
+          live: true,
+          columnName: "studio #2",
+          ...extra,
+        }).pipe(Effect.provide(layer(signedIn("user"))));
+
+        const button = HtmlLocator.role("button", { name: "studio #2, online" });
+
+        assert(play.root.query(button));
+        yield* play.expect(button).toHaveText(/#2/u);
+      }
+    }),
+  ),
+);
+
+test(
   "a user does not see machine settings in the machine menu",
   testEffect(() =>
     Effect.gen(function* () {

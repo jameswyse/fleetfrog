@@ -632,7 +632,8 @@ test(
       const { call } = yield* connectMcp(env);
       assert.match(reply(yield* call("repos-pulls")), {
         transferred: ["orchard/pump"],
-        transferHint: /git remote set-url origin <new-url>/,
+        transferHint:
+          /git remote set-url origin <new-url>.*After FleetFrog rescans, use Edit repo in each linked project/,
       });
       const after = yield* feed.current("user", true);
       assert.deepEqual(
