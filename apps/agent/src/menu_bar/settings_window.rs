@@ -21,6 +21,7 @@ const WIDTH: f64 = 440.0;
 const HEIGHT: f64 = 400.0;
 const EDGE: f64 = 20.0;
 const PAD: f64 = 14.0;
+const GAP: f64 = 8.0;
 const FROG: NSSize = NSSize::new(64.0, 49.0);
 
 pub struct SettingsWindow {
@@ -204,7 +205,11 @@ impl SettingsWindow {
         allow_notifications.setHidden(true);
         sheet.name("Alert notifications", 169.5);
         sheet.right(&notifications, 169.5);
-        sheet.right(&allow_notifications, 169.5);
+        sheet.left(
+            &allow_notifications,
+            notifications.frame().origin.x - GAP - allow_notifications.frame().size.width,
+            169.5 - allow_notifications.frame().size.height / 2.0,
+        );
 
         unsafe {
             notifications.setTarget(Some(&actions.target));
@@ -286,8 +291,8 @@ impl SettingsWindow {
     }
 
     pub fn show_blocked(&self, blocked: bool) {
-        self.allow_notifications.setHidden(!blocked);
-        self.notifications.setHidden(blocked);
+        self.allow_notifications
+            .setHidden(!(blocked && self.chosen_notifications()));
     }
 
     pub fn show(&self, snapshot: &Snapshot) {

@@ -140,11 +140,10 @@ define_class!(
             response: &UNNotificationResponse,
             done: &DynBlock<dyn Fn()>,
         ) {
-            if let Some(opened) = notifications::read(&response.notification()) {
-                if let Some(address) = &opened.address {
-                    open_page(address);
-                }
-
+            if let Some(opened) = notifications::read(&response.notification())
+                && let Some(address) = &opened.address
+            {
+                open_page(address);
                 send(Event::OpenedAlerts(opened.alerts));
             }
 
