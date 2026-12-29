@@ -296,7 +296,7 @@ fn create_policy_lock(file: &str) -> std::io::Result<()> {
     }
 }
 
-pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
+fn policy_lock_file() -> Result<std::fs::File, ConfigUnavailable> {
     let file = paths::join(&config_directory(), "policy.lock");
     let unavailable = |error: std::io::Error| ConfigUnavailable {
         path: file.clone(),
@@ -315,7 +315,21 @@ pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(&file)
         .map_err(unavailable)?;
-    handle.lock().map_err(unavailable)?;
+    Ok(handle)
+}
+
+pub fn try_lock_policy() -> Option<std::fs::File> {
+    let handle = policy_lock_file().ok()?;
+    handle.try_lock().ok()?;
+    Some(handle)
+}
+
+pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
+    let handle = policy_lock_file()?;
+    handle.lock().map_err(|error| ConfigUnavailable {
+        path: paths::join(&config_directory(), "policy.lock"),
+        message: describe_io(&error),
+    })?;
     Ok(handle)
 }
 
@@ -338,8 +352,6 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
     })
     .expect("the policy encodes as JSON");
 
-    // Only the owner may widen what the hub can ask for, and the running agent reads the policy at
-    // any moment.
     replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
 }
 

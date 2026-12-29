@@ -67,7 +67,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
     let policy = crate::management::snapshot();
 
     AgentCapabilities {
-        settings: policy.as_ref().ok().map(|(_, status)| status.clone()),
+        settings: policy.as_ref().ok().and_then(|(_, status)| status.clone()),
         history_tools: HistoryTool::ALL.to_vec(),
         policy_readable: policy.is_ok(),
         allowed_tiers: policy

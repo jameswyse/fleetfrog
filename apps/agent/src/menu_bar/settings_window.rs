@@ -366,7 +366,7 @@ impl SettingsWindow {
         sheet.right(&management, 301.0);
         sheet.left(
             &sheet.label(
-                "This lets the hub see excluded and shared folders, collect sessions,",
+                "Hub admins can change permissions, including ones that delete work",
                 11.0,
                 false,
                 true,
@@ -376,7 +376,7 @@ impl SettingsWindow {
         );
         sheet.left(
             &sheet.label(
-                "read logs, stop services and delete work or Docker volumes.",
+                "or Docker volumes. They can also see excluded and shared folders.",
                 11.0,
                 false,
                 true,

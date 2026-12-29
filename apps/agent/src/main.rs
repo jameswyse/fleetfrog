@@ -184,11 +184,9 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     };
     let agent_url = invite.agent_url.clone();
 
-    if !json
-        && std::io::stdin().is_terminal()
-        && !allow.contains(&Tier::Management)
-        && !management::enabled()
-    {
+    if allow.contains(&Tier::Management) {
+        eprintln!("{}", management::WARNING);
+    } else if !json && std::io::stdin().is_terminal() && !management::enabled() {
         println!("{}", management::WARNING);
         print!("Let admins manage permissions from the dashboard? [y/N] ");
         let _ = std::io::stdout().flush();
@@ -451,6 +449,11 @@ fn keep_sessions(folder: &str, json: bool) -> ExitCode {
         return report_failure(&format!("{folder} is a file. Choose a folder."));
     }
 
+    if management::enabled() {
+        eprintln!(
+            "The hub can remove this exclusion. To stop it, run `fleetfrog agent deny management`."
+        );
+    }
     match private_folders::keep(folder) {
         Err(error) => return list_not_updated(error),
         Ok(changed) if json => {
