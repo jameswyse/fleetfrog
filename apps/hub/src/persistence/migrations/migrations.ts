@@ -149,6 +149,7 @@ import { gpuReadings } from "./0149_gpuReadings.ts";
 import { containers } from "./0150_containers.ts";
 import { problemDescriptions } from "./0151_problemDescriptions.ts";
 import { machineFleetStats } from "./0152_machineFleetStats.ts";
+import { fileTransfers } from "./0157_fileTransfers.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -302,4 +303,5 @@ export const migrations = {
   "0150_containers": containers,
   "0151_problemDescriptions": problemDescriptions,
   "0152_machineFleetStats": machineFleetStats,
+  "0157_fileTransfers": fileTransfers,
 };

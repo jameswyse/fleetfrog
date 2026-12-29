@@ -219,6 +219,19 @@ impl Account {
     }
 
     pub async fn resolve(&self, command: &str, input: &mut Value) -> Result<(), String> {
+        if matches!(command, "files-send" | "files-review" | "files-list") {
+            if input.get("machine").is_none() {
+                input["machine"] = json!(
+                    config::load_agent_config()
+                        .map_err(|e| e.message)?
+                        .ok_or("Give --machine or pair this machine first.")?
+                        .machine_id
+                );
+            }
+            if let Some(name) = input["to"].as_str().filter(|s| !config::is_uuid(s)) {
+                input["to"] = self.ssh_machine(name).await?["machineId"].clone();
+            }
+        }
         if command == "projects-find"
             && ["path", "remote", "jira"]
                 .iter()

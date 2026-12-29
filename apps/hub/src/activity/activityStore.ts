@@ -493,7 +493,14 @@ export class ActivityStore extends Context.Service<
           const eventMatching = [
             ...upTo("at"),
             ...visible,
-            ...anyOf("machine_id", machineIds),
+            ...(machineIds.length === 0
+              ? []
+              : [
+                  sql.or([
+                    sql.in("machine_id", machineIds),
+                    sql`(event = 'FileTransfer' and ${sql.or(machineIds.map((id) => sql`event_json::jsonb ->> 'destinationId' = ${id}`))})`,
+                  ]),
+                ]),
             ...anyOf("event", eventsOfKinds(kinds)),
             ...anyOf("actor", userIds),
           ];

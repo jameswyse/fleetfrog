@@ -19,6 +19,7 @@ mod sandboxes;
 mod sessions;
 pub mod settings;
 mod tidy;
+mod transfers;
 mod usage;
 
 use super::arguments::commands;
@@ -124,6 +125,7 @@ fn view(command: &str) -> Option<View> {
         "repos-show" => repos::show,
         "repos-local" => repos::local,
         "repos-pulls" => repos::pulls,
+        command if command.starts_with("files-") => transfers::show,
         "machines-list" => machines::list,
         "containers-list" => containers::list,
         "alerts-list" => alerts::list,

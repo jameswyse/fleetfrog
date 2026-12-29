@@ -30,6 +30,7 @@ import {
   sessionsShow,
   sessionsTimeline,
 } from "./sessionOperations.ts";
+import { transferOperations } from "./transferOperations.ts";
 import { usageShow } from "./usageOperations.ts";
 
 export { repoPulls } from "./repositoryOperations.ts";
@@ -41,6 +42,7 @@ export const operations = [
   reposLocal,
   machinesList,
   containersList,
+  ...transferOperations,
   alertsList,
   projectsFind,
   projectsRecord,
@@ -97,6 +99,12 @@ export const previousToolNames = {
   "repos-local": "repos",
   "machines-list": "machines",
   "containers-list": "containers-list",
+  "files-list": "files-list",
+  "files-review": "files-review",
+  "files-confirm": "files-confirm",
+  "files-send": "files-send",
+  "files-status": "files-status",
+  "files-cancel": "files-cancel",
   "alerts-list": "alerts-list",
   "limits-show": "plan-limits",
   "limits-refresh": "limits-refresh",

@@ -58,7 +58,8 @@ const tools = everyOperation.map((operation) => {
   });
 });
 
-const readTools = tools.filter(({ name }) => name !== "actions-run");
+const withoutTransfers = tools.filter(({ name }) => !name.startsWith("files-"));
+const readTools = withoutTransfers.filter(({ name }) => name !== "actions-run");
 
 const text = (value: unknown) => [
   McpSchema.TextContent.make({ text: Predicate.isString(value) ? value : JSON.stringify(value) }),
@@ -74,7 +75,9 @@ export function clientTools<E extends ClientFailure, R>(
     list: connection.pipe(
       Effect.flatMap(({ client }) => client("Actions", {})),
       Effect.timeout("5 seconds"),
-      Effect.map(({ areas }) => (areas.length > 0 ? tools : readTools)),
+      Effect.map(({ areas, fileTransfers }) =>
+        fileTransfers ? tools : areas.length > 0 ? withoutTransfers : readTools,
+      ),
       Effect.catchCause(() => Effect.succeed(readTools)),
       Effect.scoped,
     ),

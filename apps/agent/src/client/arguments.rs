@@ -143,7 +143,7 @@ impl Command {
             ("projects-link", "key") => "repo",
             ("projects-edit-link" | "projects-unlink", "linkId") => "repo",
             ("projects-edit-reference" | "projects-remove-reference", "linkId") => "label",
-            ("library-save", "files") => "files...",
+            ("library-save" | "files-send" | "files-review", "files") => "files...",
             ("sessions-search", "text") => "words",
             _ => &field.flag,
         }
@@ -151,6 +151,7 @@ impl Command {
 
     pub fn required(&self, field: &Field) -> bool {
         match (self.name.as_str(), field.key.as_str()) {
+            ("files-send" | "files-review" | "files-list", "machine") => false,
             ("machines-show", "machine")
             | ("settings-set" | "actions-run", "area")
             | ("actions-run", "target") => true,
@@ -209,7 +210,10 @@ impl Command {
                         .ok_or_else(|| format!("Give a value for {name}."))?,
                 };
                 input[&field.key] = field.parse(value)?;
-            } else if self.name == "library-save" {
+            } else if matches!(
+                self.name.as_str(),
+                "files-send" | "files-review" | "library-save"
+            ) {
                 paths.push(arg.clone());
             } else if let Some(key) = positions.find(|key| input.get(key.as_str()).is_none()) {
                 let field = self
@@ -228,6 +232,12 @@ impl Command {
             } else {
                 return Err("That's more than this command takes. Put quotes around a name that has spaces.".into());
             }
+        }
+        if matches!(self.name.as_str(), "files-send" | "files-review") && !paths.is_empty() {
+            if input.get("files").is_some() {
+                return Err("Give the files only once.".into());
+            }
+            input["files"] = json!(paths);
         }
         for field in &self.fields {
             if let Some(value) = input.get(&field.key) {

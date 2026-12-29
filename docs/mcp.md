@@ -82,6 +82,12 @@ Some changes need your [approval](#approve-a-request), even when a client has ac
 
 In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Tokens you create there stay valid until you revoke them.
 
+## Send files
+
+An admin's client with **All projects** and **Allow repo and machine actions** can send files between [machines in a transfer group](fleet.md#send-files-between-machines). Use `machines-list` for machine IDs. Call `files-list` with `machine` to browse a source folder, or add `receive: true` to browse receiving folders.
+
+Call `files-send` with `machine`, `to` and an array of relative names in `files`. Set `folder` and `destination` to change the default folders. For a preview, use `files-review` with the same arguments, then `files-confirm` with the returned `id`. Give the owner the approval link for any replacements. Check progress with `files-status` or stop with `files-cancel`, both by `id`.
+
 ## Approve a request
 
 When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If that changes after you open the page, you review it again.

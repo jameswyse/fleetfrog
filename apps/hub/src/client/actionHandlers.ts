@@ -1092,7 +1092,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
           }
 
           if (requested === undefined && target === undefined) {
-            return { areas: available };
+            return {
+              areas: available,
+              ...(fleet && caller.role === "admin" && { fileTransfers: true }),
+            };
           }
 
           const area = areas.find((value) => value === requested);

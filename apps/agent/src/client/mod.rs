@@ -398,6 +398,9 @@ async fn execute(
         }
         answer => answer?,
     };
+    if name.starts_with("files-") && result["_tag"] == "Failed" {
+        return Err(result.to_string());
+    }
     if name == "repos-show"
         && result["repositories"] == json!([])
         && result["unfinishedElsewhere"].is_null()

@@ -214,32 +214,58 @@ fn frame(message: String, decompressed_limit: usize) -> Message {
     }
 }
 
-impl HubClient {
-    /// Opens the WebSocket, sending the agent's token with the upgrade request.
-    pub async fn connect(config: &AgentConfig) -> Result<HubClient, String> {
-        let agent_url = Url::parse(&config.agent_url).map_err(|error| error.to_string())?;
-        let url = hub_endpoint(&agent_url, "agent");
-        let tls = if url.scheme() == "wss" {
-            Some(tls::client_config(config.certificate_pem.as_deref())?)
+pub async fn socket(
+    config: &AgentConfig,
+    transfer: Option<&str>,
+) -> Result<tokio_tungstenite::WebSocketStream<crate::http::Stream>, String> {
+    let agent_url = Url::parse(&config.agent_url).map_err(|error| error.to_string())?;
+    let url = hub_endpoint(
+        &agent_url,
+        if transfer.is_some() {
+            "transfer"
         } else {
-            None
-        };
-        let stream = open_stream(&url, tls).await?;
-        let mut request = url
-            .as_str()
-            .into_client_request()
-            .map_err(|error| error.to_string())?;
-        let authorization = HeaderValue::from_str(&format!("Bearer {}", config.token))
-            .map_err(|error| error.to_string())?;
+            "agent"
+        },
+    );
+    let tls = if url.scheme() == "wss" {
+        Some(tls::client_config(config.certificate_pem.as_deref())?)
+    } else {
+        None
+    };
+    let stream = open_stream(&url, tls).await?;
+    let mut request = url
+        .as_str()
+        .into_client_request()
+        .map_err(|error| error.to_string())?;
+    let authorization = HeaderValue::from_str(&format!("Bearer {}", config.token))
+        .map_err(|error| error.to_string())?;
 
-        request.headers_mut().insert("authorization", authorization);
+    request.headers_mut().insert("authorization", authorization);
 
-        let upgrade = tokio_tungstenite::client_async(request, stream);
-        let (socket, _) = tokio::time::timeout(OPEN_TIMEOUT, upgrade)
-            .await
-            .map_err(|_| "Timed out opening the connection to the hub".to_string())?
-            .map_err(|error| error.to_string())?;
-        let (mut sink, mut source) = socket.split();
+    let options = if let Some(id) = transfer {
+        request.headers_mut().insert(
+            "x-fleetfrog-transfer",
+            HeaderValue::from_str(id).map_err(|e| e.to_string())?,
+        );
+        Some(
+            tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+                .max_message_size(Some(256 * 1024))
+                .max_frame_size(Some(256 * 1024)),
+        )
+    } else {
+        None
+    };
+    let upgrade = tokio_tungstenite::client_async_with_config(request, stream, options);
+    let (socket, _) = tokio::time::timeout(OPEN_TIMEOUT, upgrade)
+        .await
+        .map_err(|_| "Timed out opening the connection to the hub".to_string())?
+        .map_err(|error| error.to_string())?;
+    Ok(socket)
+}
+
+impl HubClient {
+    pub async fn connect(config: &AgentConfig) -> Result<HubClient, String> {
+        let (mut sink, mut source) = socket(config, None).await?.split();
         let (outgoing, mut queued) = mpsc::unbounded_channel::<Message>();
         let state = Arc::new(Mutex::new(State::default()));
         let dropped = Cancel::new();

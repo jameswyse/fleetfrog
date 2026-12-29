@@ -7,7 +7,15 @@ import { maximumReportedItems, ReportedList, ReportedText } from "./reported.ts"
 import { RepositoryKey } from "./repositoryIdentity.ts";
 import { TrashId } from "./trash.ts";
 
-export const Tier = Schema.Literals(["git", "cleanup", "update", "sessions", "containers"]);
+export const Tier = Schema.Literals([
+  "git",
+  "cleanup",
+  "update",
+  "sessions",
+  "containers",
+  "send",
+  "receive",
+]);
 export type Tier = typeof Tier.Type;
 
 const RefName = Schema.String.check(

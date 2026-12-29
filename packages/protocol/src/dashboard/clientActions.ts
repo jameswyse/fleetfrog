@@ -65,6 +65,7 @@ export const ActionRequest = Schema.Struct({
 
 export const ActionsPage = Schema.Struct({
   areas: Schema.Array(Schema.String),
+  fileTransfers: Schema.optionalKey(Schema.Boolean),
   revision: Schema.optionalKey(Schema.String),
   current: Schema.optionalKey(Schema.Unknown),
   inputs: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),

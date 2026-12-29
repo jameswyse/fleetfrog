@@ -37,6 +37,16 @@ pub enum AuditEntry {
     FolderCreated {
         path: String,
     },
+    FileTransfer {
+        id: String,
+        peer: String,
+        direction: Tier,
+        folder: String,
+        names: Vec<String>,
+        files: usize,
+        replacements: usize,
+        bytes: u64,
+    },
     PolicyChanged {
         allowed_tiers: Vec<Tier>,
     },
