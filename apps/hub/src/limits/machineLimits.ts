@@ -18,7 +18,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
-import { recordResets } from "./limitResets.ts";
+import { readPastResets, recordResets } from "./limitResets.ts";
 import { planName } from "./planName.ts";
 
 import type { Statement } from "effect/sql";
@@ -362,19 +362,25 @@ function latestReading(homes: AccountHomes) {
 
 const limitsKey = randomBytes(32);
 
-function accountKey(owner: UserId, { machine, held, reading }: AccountHomes[number]) {
+function accountOf({ machine, held, reading }: AccountHomes[number]) {
+  return [held.tool, accountId(machine, held.home, reading)] as const;
+}
+
+function accountKey(owner: UserId, home: AccountHomes[number]) {
   return createHmac("sha256", limitsKey)
-    .update(JSON.stringify([owner, held.tool, accountId(machine, held.home, reading)]))
+    .update(JSON.stringify([owner, ...accountOf(home)]))
     .digest("base64url");
 }
 
 export const readLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
   const now = yield* DateTime.now;
   const { accounts } = yield* readAccounts(owner, now);
+  const pastResets = yield* readPastResets(owner, now);
 
   return accounts.map((homes): AccountLimits => ({
     key: accountKey(owner, homes[0]),
     ...latestReading(homes),
+    pastResets: pastResets(...accountOf(homes[0])),
     check: checkOf(homes, online, now),
     homes: Array.map(homes, ({ machine, held: { home } }) => ({ machine, home })),
   }));
@@ -433,14 +439,18 @@ export const readPlanLimits = Effect.fnUntraced(function* ({ owner, projects }: 
 
   const now = yield* DateTime.now;
   const { accounts } = yield* readAccounts(owner, now);
+  const pastResets = yield* readPastResets(owner, now);
 
-  return accounts.map(latestReading).map((account, index) => ({
-    ...account,
-    ...creditsAndResetsAt(account, now.epochMilliseconds),
-    accountNumber: index + 1,
-    ageSeconds: Math.max(
-      0,
-      Math.floor((now.epochMilliseconds - account.readAt.epochMilliseconds) / 1000),
-    ),
-  }));
+  return accounts
+    .map((homes) => ({ homes, account: latestReading(homes) }))
+    .map(({ homes, account }, index) => ({
+      ...account,
+      pastResets: pastResets(...accountOf(homes[0])),
+      ...creditsAndResetsAt(account, now.epochMilliseconds),
+      accountNumber: index + 1,
+      ageSeconds: Math.max(
+        0,
+        Math.floor((now.epochMilliseconds - account.readAt.epochMilliseconds) / 1000),
+      ),
+    }));
 });

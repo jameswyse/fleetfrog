@@ -27,6 +27,11 @@ const encode = Schema.encodeSync(json);
 const startOf = ({ owner, item, path }: TextPlace) =>
   `fleetfrog.draft.${JSON.stringify([owner, item, path])}.`;
 
+const startOfAccount = (owner: string) =>
+  `fleetfrog.draft.${JSON.stringify([owner]).slice(0, -1)},`;
+
+const discarded = "";
+
 export const newDraftKey = (place: TextPlace) => startOf(place) + SecureRandom.uuidV4Unsafe();
 
 export function findDraft(place: TextPlace) {
@@ -49,6 +54,41 @@ export function findDraft(place: TextPlace) {
   } catch {
     return null;
   }
+}
+
+function draftKeysOf(owner: string) {
+  const start = startOfAccount(owner);
+
+  return Object.keys(localStorage).filter((key) => key.startsWith(start));
+}
+
+export function countDrafts(owner: string) {
+  try {
+    return draftKeysOf(owner).length;
+    // oxlint-disable-next-line wyse/no-swallowed-errors -- A browser that blocks site data never kept a draft.
+  } catch {
+    return 0;
+  }
+}
+
+export function discardDrafts(owner: string) {
+  try {
+    for (const key of draftKeysOf(owner)) {
+      localStorage.setItem(key, discarded);
+      localStorage.removeItem(key);
+    }
+
+    return draftKeysOf(owner).length === 0;
+    // oxlint-disable-next-line wyse/no-swallowed-errors -- Signing out stops and says the drafts are still here.
+  } catch {
+    return false;
+  }
+}
+
+export function isDiscardFor(draftKey: string, { key, oldValue, newValue }: StorageEvent) {
+  const account = draftKey.slice(0, draftKey.indexOf(",") + 1);
+
+  return newValue === null && oldValue === discarded && key?.startsWith(account) === true;
 }
 
 function forgetResumed(resumed: DraftKeys["resumed"]) {
