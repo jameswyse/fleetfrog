@@ -204,7 +204,9 @@ function phaseOf(approval: Approval): Phase | null {
     return approval._tag;
   }
 
-  return approval._tag === "Finished" && succeeded(approval) ? "Done" : null;
+  return approval._tag === "Finished" && approval.action !== "Trash" && succeeded(approval)
+    ? "Done"
+    : null;
 }
 
 const isReviewedHere = (
@@ -533,10 +535,6 @@ function doneWords({ action, findings }: WaitingApproval) {
 
   if (action === "RemoveMachine") {
     return { text: "Removed from FleetFrog", trash: false };
-  }
-
-  if (action === "Trash") {
-    return { text: "Moved to the Trash", trash: true };
   }
 
   if (action === "ClearRebuildable") {

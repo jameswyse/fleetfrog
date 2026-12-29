@@ -462,26 +462,53 @@ const copy = (
   ...change,
 });
 
-test("trashing with cache deletion distinguishes what can be restored", () => {
-  const scene = open(
-    waiting({
-      action: "Trash",
-      findings: {
-        _tag: "Trash",
-        ...folder,
-        linkedWorktrees: 1,
-        emptyTrashDays: 7,
-        caches: found("Cache", [{ name: "node_modules", sizeBytes: 40_000_000 }]),
-      },
-    }),
-  );
+const trashing = () =>
+  waiting({
+    action: "Trash",
+    findings: {
+      _tag: "Trash",
+      ...folder,
+      linkedWorktrees: 1,
+      emptyTrashDays: 7,
+      caches: found("Cache", [{ name: "node_modules", sizeBytes: 40_000_000 }]),
+    },
+  });
 
+test("trashing with cache deletion distinguishes what can be restored", () => {
+  const scene = open(trashing());
   assert(scene.query(title("Move orchard on workshop to the Trash and delete its caches?")));
   assert(seen(scene, "1 linked worktree"));
   assert(seen(scene, "after 7 days"));
   assert(seen(scene, "You can't restore anything in the cache folders."));
   assert(seen(scene, "node_modules"));
   assert(scene.query(button("Trash and delete caches")));
+});
+
+test("the open Trash approval shows the same cache result as the reopened link", () => {
+  for (const [freedBytes, message] of [
+    [0, "No cache space was freed."],
+    [40000000, "of caches. Restoring the copy won't bring those files back."],
+  ] as const) {
+    const done = Approval.cases.Finished.make({
+      ...discarded,
+      action: "Trash",
+      outcome: ActionOutcome.cases.Succeeded.make({ result: { _tag: "Trashed", freedBytes } }),
+    });
+
+    const scene = show(
+      open(trashing()),
+      Approval.cases.Running.make({ ...running, action: "Trash" }),
+    ).resolve(focusOutcome, { found: true });
+
+    assert(!seen(scene, "You can't restore anything in the cache folders."));
+    const completed = show(scene, done).resolve(focusPage, { found: true });
+
+    for (const result of [completed, open(done)]) {
+      assert(seen(result, message), message);
+      assert(!seen(result, "You can't restore anything in the cache folders."));
+      assert(result.query(HtmlLocator.role("link", { name: "Open Trash" })));
+    }
+  }
 });
 
 test("deleting a copy leads with everything only it has, by name", () => {
