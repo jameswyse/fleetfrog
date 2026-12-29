@@ -24,6 +24,7 @@ import { projectId, snapshot } from "../projects/testProjects.ts";
 import { backFrom } from "../sessions/sessionOrigin.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
+import { ReadActionsUsage } from "./readActionsUsage.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
@@ -93,7 +94,7 @@ const RoutedUsage = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(UsageRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
+  view: (h, route) => UsageView(h, { props: { owner: "tester", route, admin: true } }),
 });
 
 const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
@@ -117,6 +118,7 @@ const openRoute = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       usage,
+      ReadActionsUsage.toLayer(() => Effect.succeed({ today: "2026-04-01", result: null })),
       LiveProjects.toLayer(() =>
         (directory === null ? Stream.empty : Stream.make(directory)).pipe(
           Stream.concat(Stream.never),
@@ -178,6 +180,23 @@ const openFilter = Effect.fnUntraced(function* (
 });
 
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
+
+test(
+  "a link to Actions without billing access only shows coding agent usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Usage({ search: { source: "actions" } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+      );
+
+      yield* play.expect(HtmlLocator.role("region", { name: "Usage overview" })).toExist();
+      assert.equal(play.root.query(Locator.text("GitHub Actions")), undefined);
+      assert.equal(play.root.query(Locator.text("Coding agents")), undefined);
+      assert.equal(play.root.query(Locator.text("Runner cost")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "waiting for project usage only shows a loader inside the tab",

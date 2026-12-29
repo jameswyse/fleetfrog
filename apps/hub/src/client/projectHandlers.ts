@@ -13,6 +13,7 @@ import { Alerts } from "../alerts/alerts.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { ActionsUsageReader } from "../github/actionsUsage.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
@@ -80,6 +81,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
     const alerts = yield* Alerts;
+    const actionsUsage = yield* ActionsUsageReader;
     const users = yield* UserStore;
     const preferences = yield* PreferencesStore;
     const github = yield* GithubStore;
@@ -98,7 +100,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
 
-    const alertReader = Effect.gen(function* () {
+    const adminReader = Effect.gen(function* () {
       const caller = yield* CurrentCaller;
 
       if (caller.role !== "admin") {
@@ -110,6 +112,25 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       }
 
       return { role: caller.role, signedIn: true };
+    });
+
+    const recheckBillingAccess = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+
+      if (caller._tag === "Grant") {
+        return yield* caller.settings;
+      }
+
+      yield* caller.projects;
+
+      return yield* users.find(caller.owner).pipe(
+        Effect.catchTag("UserNotFound", () => Effect.fail(new Denied())),
+        Effect.filterOrFail(
+          (user) => user.role === "admin",
+          () => new Denied(),
+        ),
+        Effect.asVoid,
+      );
     });
 
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
@@ -182,9 +203,15 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             visibleRepositories(fleet, snapshot, selection),
           ),
         ),
-      ReadAlerts: () => Effect.flatMap(alertReader, alerts.withDismissed),
+      ReadActionsUsage: ({ period }) =>
+        adminReader.pipe(
+          Effect.andThen(actionsUsage(period)),
+          Effect.tap(() => recheckBillingAccess),
+          rpcStorage,
+        ),
+      ReadAlerts: () => Effect.flatMap(adminReader, alerts.withDismissed),
       ReadPastAlerts: (query) =>
-        Effect.flatMap(alertReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
+        Effect.flatMap(adminReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
       ReadContainers: (query) => listContainers(feed, query).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(

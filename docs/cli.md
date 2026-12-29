@@ -42,6 +42,8 @@ To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-t
 
 `fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` to include alerts that have ended. It needs an admin's token that can change settings in all projects.
 
+Run `fleetfrog usage actions` for the last 30 days of [GitHub Actions runner costs](usage.md#github-actions). To choose the dates, add `--from 2026-12-01 --to 2026-12-07`. Both UTC days count. The client needs an admin's **All projects** and **Allow changing settings** permissions.
+
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
 Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there. When a machine name could be ambiguous, FleetFrog includes its ID.

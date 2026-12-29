@@ -1,6 +1,7 @@
 import { Context, Schema, Struct } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
+import { ActionsPeriod, ActionsResult } from "../domain/actionsUsage.ts";
 import {
   ActivityRead,
   ActivityReport,
@@ -274,6 +275,10 @@ export const ProjectRpcs = RpcGroup.make(
     payload: {},
     success: Schema.Array(RepositoryCopies),
     error: ProjectsUnavailable,
+  }),
+  Rpc.make("ReadActionsUsage", {
+    payload: { period: Schema.optionalKey(ActionsPeriod) },
+    success: ActionsResult,
   }),
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),

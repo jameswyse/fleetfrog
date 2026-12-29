@@ -68,6 +68,8 @@ For machine history, call `actions-list` with a machine ID as `target` and `hour
 
 For the hub's version and the other details in **Settings › About**, call `actions-list` with `{"area":"about"}`. To check for a new version, an admin's client can use `{"area":"updates"}`. Both need **Allow changing settings**.
 
+Call `usage-actions` for [GitHub Actions runner costs](usage.md#github-actions) by repo, runner and day. It needs an admin's **All projects** and **Allow changing settings** permissions. Pass `from` and `to` as inclusive UTC dates, or leave them out for the last 30 days.
+
 To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` with `{"area":"sandboxes"}`. The client needs an admin's **All projects** and **Allow changing settings** permissions. The hub refreshes readings on demand, even with Fleet closed. Calls share the dashboard's polling and retry limits.
 
 Look in `current.providers` for each connection. Check `failure` first. A failed refresh can leave a previous `reading` with its original `readAt` time, or no reading at all. A successful reading groups sandboxes into `awake`, `notAwake` and `ended`. Usage shares are fractions. Fly.io costs are estimates. A null cost means no amount was reported.
@@ -159,7 +161,7 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
 | `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly         |
 | `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls              |
-| `usage-show`, `limits-show`                                                      | Show usage and plan limits                                        |
+| `usage-show`, `usage-actions`, `limits-show`                                     | Show usage and plan limits                                        |
 | `repos-pulls`                                                                    | List open pull requests and direct review requests                |
 | `alerts-list`                                                                    | List what needs attention across the fleet                        |
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |

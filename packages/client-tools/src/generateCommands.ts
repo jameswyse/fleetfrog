@@ -48,6 +48,7 @@ const usage = {
   "sessions-show": ["Read a session", ["session"]],
   "sessions-timeline": ["Show prompts, steps and costs", ["session"]],
   "usage-show": ["Show tokens and cost by day, model or agent", []],
+  "usage-actions": ["Show GitHub Actions runner minutes and cost by repo and UTC day", []],
   "limits-show": ["Show the latest plan limits and usage", []],
   "insights-show": ["Count failed calls, repeated work and compactions", []],
   "insights-failures": ["List failed calls and their errors", []],
