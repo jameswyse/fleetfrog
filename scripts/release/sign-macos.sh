@@ -19,7 +19,8 @@ clean_up() {
 trap clean_up EXIT
 
 hide_signer() {
-  sed -E "s/Developer ID Application:.*/Developer ID Application: [hidden]/; s/$team/[team]/g"
+  sed -E "s/Developer ID Application:.*/Developer ID Application: [hidden]/; s/$team/[team]/g;
+    s/$APPLE_NOTARY_KEY_ID/[key]/g; s/$APPLE_NOTARY_ISSUER_ID/[issuer]/g"
 }
 
 run() {
@@ -29,6 +30,9 @@ run() {
     exit 1
   fi
 }
+
+mkdir "$work/build"
+tar -xf "$unsigned" -C "$work/build"
 
 (
   umask 077
@@ -64,8 +68,6 @@ sign() {
     "$file"
 }
 
-mkdir "$work/build"
-tar -xf "$unsigned" -C "$work/build"
 sign "$work/build/$agent" fleetfrog
 sign "$work/build/FleetFrog.app" net.fleetfrog.menu-bar
 run ditto -c -k "$work/build" "$work/submission.zip"

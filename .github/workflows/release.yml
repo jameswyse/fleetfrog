@@ -49,7 +49,7 @@ jobs:
           pr-title: "chore(release): version packages"
       # With no changesets pending, the version in the manifests is released unless it already is.
       - id: release
-        if: steps.changesets.outputs.has-changesets == 'false'
+        if: github.event_name == 'push' && steps.changesets.outputs.has-changesets == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,7 +95,7 @@ jobs:
         run: |
           cargo build --release --locked --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/fleetfrog ${{ matrix.asset }}
-          test "$(./${{ matrix.asset }} --version)" = "$(jq -r .version package.json)"
+          test "$(./${{ matrix.asset }} --version)" = "$(jq -r .version ../hub/package.json)"
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -127,7 +127,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-macos
-      - run: scripts/release/sign-macos.sh unsigned-macos.tar signed
+          path: ${{ runner.temp }}/unsigned
+      - run: scripts/release/sign-macos.sh "$RUNNER_TEMP/unsigned/unsigned-macos.tar" signed
         env:
           APPLE_SIGNING_KEY: ${{ secrets.APPLE_SIGNING_KEY }}
           APPLE_SIGNING_CERTIFICATE: ${{ secrets.APPLE_SIGNING_CERTIFICATE }}
@@ -247,12 +248,16 @@ jobs:
           install: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: assets
+          path: ${{ runner.temp }}/builds
           pattern: fleetfrog-*
-          merge-multiple: true
-      - working-directory: assets
-        run: |
-          test "$(echo *)" = "fleetfrog-linux-aarch64 fleetfrog-linux-x86_64 fleetfrog-macos-aarch64 fleetfrog-macos-aarch64-app.zip"
+      - run: |
+          mkdir assets
+          cd assets
+          builds="$RUNNER_TEMP/builds"
+          mv "$builds/fleetfrog-linux-x86_64/fleetfrog-linux-x86_64" .
+          mv "$builds/fleetfrog-linux-aarch64/fleetfrog-linux-aarch64" .
+          mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64" .
+          mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64-app.zip" .
           cp ../scripts/release/install.sh .
           sha256sum fleetfrog-* install.sh > SHA256SUMS
       - working-directory: assets

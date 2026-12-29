@@ -85,7 +85,11 @@ async fn launch_and_show(
     installed: Option<&Path>,
     stopping: &Cancel,
 ) -> Result<(), String> {
-    match open(&application(installed).await?, stopping).await? {
+    let Some(application) = stopping.unless_cancelled(application(installed)).await else {
+        return Ok(());
+    };
+
+    match open(&application?, stopping).await? {
         Some(connection) => show(menu_bar, connection, stopping).await,
         None => Ok(()),
     }

@@ -73,7 +73,7 @@ The `sign-macos` job signs the Mac agent and `FleetFrog.app` with an Apple Devel
 
 macOS remembers what someone allowed by the signing identifier and the team. Never change the agent's identifier, `fleetfrog`, or the app's, `net.fleetfrog.menu-bar`. A test showed that a new identifier loses access to the local network.
 
-To rehearse signing without publishing, run the workflow by hand on `main` while changesets are pending or when the current version is already released. It builds and signs the agents and keeps them as workflow artifacts. Otherwise a manual run publishes the release.
+To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the agents and keeps them as workflow artifacts, but never publishes them.
 
 The `release` environment holds these secrets:
 

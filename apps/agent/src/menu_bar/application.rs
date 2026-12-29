@@ -37,6 +37,10 @@ fn path() -> PathBuf {
     PathBuf::from(config_directory()).join("FleetFrog.app")
 }
 
+fn unfinished() -> PathBuf {
+    path().with_file_name("FleetFrog.next")
+}
+
 pub async fn uninstall() -> std::io::Result<()> {
     let application = path();
 
@@ -49,6 +53,7 @@ pub async fn uninstall() -> std::io::Result<()> {
         .await;
     }
 
+    remove(&unfinished())?;
     remove(&application)
 }
 
@@ -60,7 +65,7 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
         return Ok(application);
     }
 
-    let folder = application.with_file_name("FleetFrog.next");
+    let folder = unfinished();
     let next = folder.join("FleetFrog.app");
 
     remove(&folder)
