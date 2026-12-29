@@ -13,6 +13,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
+import { GithubIdentity, SaveUsername } from "./GithubIdentity.ts";
 import { LinkedAccounts } from "./LinkedAccounts.ts";
 import { PasswordSection } from "./PasswordSection.ts";
 import { ProfileSection } from "./ProfileSection.ts";
@@ -178,4 +179,20 @@ test("someone the provider created confirms a Tailscale login there, and only fr
   });
 
   assert(!elsewhere.query(link));
+});
+
+test("a GitHub username change in another tab leaves keyboard focus alone after saving", () => {
+  const saved = Story.start(GithubIdentity, { owner: admin.id })
+    .loaded("login", { _tag: "Ready", value: { login: null } })
+    .send({ _tag: "Submitted", username: "gardener" })
+    .resolve(SaveUsername, { _tag: "Saved" })
+    .loaded("login", { _tag: "Ready", value: { login: "gardener" } });
+
+  saved.expectExact(HtmlCommand.Focus);
+  assert.deepEqual(
+    saved
+      .resolve(HtmlCommand.Focus, { found: true })
+      .loaded("login", { _tag: "Ready", value: { login: null } }).pending,
+    [],
+  );
 });

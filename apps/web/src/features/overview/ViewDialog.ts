@@ -115,12 +115,17 @@ export function preview<V>(draft: ViewDraft<V>) {
 export function viewButton<M>(h: Html.H<M>, onPress: M, button = h.button.attr("type", "button")) {
   return button
     .ref(viewTrigger)
-    .attrs({ type: "button", "aria-label": "View options", "aria-haspopup": "dialog" })
+    .attrs({
+      type: "button",
+      title: "View options",
+      "aria-label": "View options",
+      "aria-haspopup": "dialog",
+    })
     .class(
-      "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-2.5",
+      "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised max-md:size-11",
     )
     .on("click", onPress)
-    .children(Icon(h, Settings2), h.span.class("max-md:hidden").children("View"));
+    .children(Icon(h, Settings2));
 }
 
 const Tabs = makeTabs(Schema.Literals(["display", "groups"]));
@@ -145,6 +150,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
     readonly display: View.Children<M, R>;
     readonly groups?: GroupPanel<M, R>;
     readonly columnPanel?: View.Children<M, R>;
+    readonly stackColumns?: boolean;
     readonly reset?: M;
     readonly resetLabel?: string;
   },
@@ -158,20 +164,26 @@ export function ViewDialog<M, V extends object | string, R = never>(
     peeking ? editView(draft, draft.view) : { initial: view, view: applied, preview: true },
   );
 
-  const width = columns !== undefined ? "max-w-[50rem]" : "max-w-[26rem]";
+  const split = columns !== undefined && !options.stackColumns;
+
+  const width =
+    columns === undefined ? "max-w-[26rem]" : split ? "max-w-[50rem]" : "md:max-w-[26rem]";
+
   const { groups } = options;
   const busy = groups?.busy ?? false;
 
   const displayPanel = h.fieldset
     .disabled(busy)
-    .class("min-w-0", columns ? "grid gap-4 md:grid-cols-2 md:gap-6" : "")
+    .class(
+      "min-w-0",
+      columns && "max-md:grid max-md:gap-4",
+      split && "md:grid md:grid-cols-2 md:gap-6",
+    )
     .children(
       h.div.class("min-w-0 space-y-2").children(display),
       columns &&
         h.div
-          .class(
-            "min-w-0 border-line max-md:border-t max-md:pt-3 md:border-s md:ps-6 max-md:has-[>[aria-hidden=true]]:hidden",
-          )
+          .class("min-w-0 border-line max-md:border-t max-md:pt-3", split && "md:border-s md:ps-6")
           .children(columns),
     );
 

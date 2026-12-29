@@ -81,6 +81,23 @@ test("a note an app puts before a prompt names who sent it and stays out of the 
   );
 });
 
+test("extra sentences in a T3 sender notice stay out of the request", () => {
+  for (const extra of [
+    'You are running on "Garden [shed]", not on that environment.',
+    "This is a new notice. Another sentence follows.",
+  ]) {
+    const notice = `[T3 Code: the agent in T3 thread "mcp:launch:orchard" on linked environment "barn" sent this message, not the user. ${extra}]`;
+    const request = `${notice}\n\nAct as the research sub-agent for this task.\n\nInspect the pump`;
+
+    assert.deepEqual(readOpening([request]), {
+      sender: "t3-code:mcp:launch:orchard",
+      message: "Inspect the pump",
+      title: "Inspect the pump",
+    });
+    assert.equal(readOpening([`Explain this notice:\n${request}`]).sender, null);
+  }
+});
+
 test("instructions an app wraps around a request hide neither the request nor who sent it", () => {
   for (const wrap of [wrappedForDeepSeek, wrappedForGrok, wrappedRequest]) {
     assert.deepEqual(readOpening([wrap(sentFromThread("shed-1", "Drain the pond"))]), {

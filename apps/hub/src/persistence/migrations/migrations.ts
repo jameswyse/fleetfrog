@@ -144,6 +144,8 @@ import { dismissedAlerts } from "./0144_dismissedAlerts.ts";
 import { alertsTurnedOff } from "./0145_alertsTurnedOff.ts";
 import { limitResets } from "./0146_limitResets.ts";
 import { projectActions } from "./0147_projectActions.ts";
+import { t3SenderNotices } from "./0148_t3SenderNotices.ts";
+import { gpuReadings } from "./0149_gpuReadings.ts";
 import { containers } from "./0150_containers.ts";
 
 export const migrations = {
@@ -293,5 +295,7 @@ export const migrations = {
   "0145_alertsTurnedOff": alertsTurnedOff,
   "0146_limitResets": limitResets,
   "0147_projectActions": projectActions,
+  "0148_t3SenderNotices": t3SenderNotices,
+  "0149_gpuReadings": gpuReadings,
   "0150_containers": containers,
 };

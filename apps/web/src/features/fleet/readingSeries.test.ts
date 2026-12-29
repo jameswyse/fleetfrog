@@ -9,6 +9,7 @@ const reading = (time: string, cpu: number | null) => ({
   at: DateTime.makeUnsafe(`2026-09-01T${time}:00Z`),
   cpu,
   memory: null,
+  gpu: null,
   network: null,
   cpuCelsius: null,
 });

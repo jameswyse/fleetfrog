@@ -8,7 +8,7 @@ A parked branch isn't checked out in a folder. Stashes belong to the whole clone
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
-Choose **Grid** to find a clean copy or compare machines. When space is tight, focus or tap a machine heading for its full name. Choose a status mark for the branch and checkout details. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. When space is tight, focus or tap a machine heading for its full name. Choose a status mark for the branch and checkout details. In **View options**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **Sessions** in the toolbar to see the latest agent session for each repo on each machine, including linked worktrees. On a phone, look under **View options**.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -19,7 +19,7 @@ Choose **Grid** to find a clean copy or compare machines. When space is tight, f
 | !             | Something needs attention, such as a merge conflict |
 | Dotted circle | The repo isn't on this machine                      |
 
-Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
+Choose a cell to open that repo on one machine. Choose a folder to see its changes, branches, stashes and pull requests. Choose **View options › Groups** to create or edit groups. Pinned repos stay at the top until you unpin them. Choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
 
 When GitHub confirms that two names belong to the same repo under the same owner, the grid shows one row. You can search for either name. Each copy keeps its own remote. If you pinned either name, the row stays pinned. If the names were in different groups, the current name decides the group.
 
@@ -37,7 +37,7 @@ To select text in a repo name or group heading, hold **Alt** while you drag acro
 
 **Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
 
-If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, choose **Profile › Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
+If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, enter your GitHub username on **Pull requests** or in **Settings › Profile**. FleetFrog looks up your account so it can still match your pull requests if you rename it. If GitHub needs a token to find you, FleetFrog can use a connection you added yourself. If GitHub can't find your managed account, save your connection again in **Settings › GitHub**.
 
 Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. When the hub has no GitHub connection, the list also includes open pull requests those machines find that have no local branch. When a machine scans several worktrees of the same repo together, they share one GitHub check. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. For checks, direct review requests and updates while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
@@ -98,7 +98,7 @@ Finish or abort a paused Git operation before removing a worktree. If only that 
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
-To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
+To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View options** on a smaller screen.
 
 If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
 
@@ -112,6 +112,8 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds. The agent searches for new clones less often when a search takes longer. A machine with many copies can take longer to show changes in the ones that have been quiet.
 
-Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. Otherwise it checks every hour. After a restart the hub reads the repos again, so a large collection can take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
+Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. Otherwise it checks every hour. The hub shares GitHub's request allowance with other tools that use the same account. When less than a fifth remains, the hub slows down to the interval in **Settings › Scanning**. If GitHub asks it to wait longer, the hub waits until then.
+
+After a restart the hub reads the repos again, so a large collection can take several rounds. If GitHub stops answering, the hub keeps the last readings and tries again. If it misses the same repo three times in a row, it warns you in **Settings › GitHub**. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.

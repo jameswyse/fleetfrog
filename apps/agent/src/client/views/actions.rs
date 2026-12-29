@@ -972,6 +972,7 @@ fn readings(page: &mut Page, current: &Value) -> Option<()> {
     struct Reading {
         at: Utc,
         cpu: Option<f64>,
+        gpu: Option<f64>,
         cpu_celsius: Option<f64>,
         memory: Option<f64>,
         network: Option<NetworkSpeed>,
@@ -982,9 +983,10 @@ fn readings(page: &mut Page, current: &Value) -> Option<()> {
         return Some(());
     };
     type Measure = (&'static str, fn(&Reading) -> Option<f64>, fn(f64) -> String);
-    let measures: [Measure; 5] = [
+    let measures: [Measure; 6] = [
         ("CPU", |reading| reading.cpu, percent),
         ("Memory", |reading| reading.memory, percent),
+        ("GPU", |reading| reading.gpu, percent),
         (
             "Temperature",
             |reading| reading.cpu_celsius,

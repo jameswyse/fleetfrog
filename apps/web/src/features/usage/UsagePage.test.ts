@@ -2,8 +2,8 @@ import { Array, DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "e
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Html, HtmlFiles } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -609,15 +609,13 @@ test(
       const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
       yield* play.change(grouping, "agent");
-      yield* play.click(button("View options"));
-
-      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
-      assert.equal(link.attrs?.["download"], "usage-by-provider-2026-03-30-to-2026-04-01.csv");
-
-      const [, csv = ""] = (link.attrs?.["href"] ?? "").split(",", 2);
-
-      assert.match(decodeURIComponent(csv), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
-    }).pipe(Effect.provide(TestHost.layer())),
+      yield* play.click(button("Export CSV"));
+      yield* TestHost.settle;
+      const [file] = yield* TestFiles.downloads;
+      assert(file);
+      assert.equal(file.name, "usage-by-provider-2026-03-30-to-2026-04-01.csv");
+      assert.match(yield* HtmlFiles.readAsText(file), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestFiles.layer))),
   ),
 );
 
@@ -740,24 +738,21 @@ test(
 
       const figures = HtmlLocator.role("table");
       const outdated = Locator.attr("aria-busy", "true");
-      const download = HtmlLocator.role("link", { name: "Download as CSV" });
+      const download = button("Export CSV");
 
       yield* play.expect(figures).toExist();
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert.equal(reads, 2);
       assert.equal(play.root.query(outdated), undefined);
-      yield* play.click(button("View options"));
-      yield* play.expect(download).toExist();
-      yield* play.click(button("Cancel"));
+      yield* play.expect(download).toBeDisabled(false);
 
       yield* play.click(button("7d, Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
       yield* play
         .expect(Locator.and(HtmlLocator.role("status"), Locator.text("2 sessions · ")))
         .toHaveAttribute("aria-busy", "true");
-      yield* play.click(button("View options"));
-      yield* play.expect(download).toBeAbsent();
+      yield* play.expect(download).toBeDisabled();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1008,17 +1003,18 @@ test(
       yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
       yield* play.click(button("Apply"));
       yield* play.change(grouping, "type");
-      yield* play.click(view);
-      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
-      assert.equal(link.attrs?.["download"], "usage-by-type-2026-03-30-to-2026-04-01.csv");
+      yield* play.expect(view).toBeAbsent();
+      yield* play.click(button("Export CSV"));
+      yield* TestHost.settle;
+      const [file] = yield* TestFiles.downloads;
+      assert.equal(file?.name, "usage-by-type-2026-03-30-to-2026-04-01.csv");
       yield* play.expect(HtmlLocator.role("checkbox", { name: "Reasoning" })).toBeAbsent();
       yield* play.expect(button("Reset columns")).toBeAbsent();
       yield* play.expect(button("Apply")).toBeAbsent();
-      yield* play.click(view);
       yield* play.change(grouping, "project");
       yield* play.expect(column("Input")).toExist();
       yield* play.expect(column("Reasoning")).toBeAbsent();
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestFiles.layer))),
   ),
 );
 
@@ -1088,14 +1084,12 @@ test(
       );
       yield* play.click(button("Cancel"));
       yield* play.change(grouping, "type");
-      yield* play.click(button("View options"));
       assert.equal(
         play.root.get(HtmlLocator.role("link", { name: "Open Usage" })).attrs?.href,
         AppRoute.Usage.href({
           search: { by: "type", model: "swift", project: projectId, range: "month" },
         }),
       );
-      yield* play.click(button("View options"));
       yield* play.click(button("Remove filter: swift, model"));
       yield* play.expect(button("Filters")).toBeFocused();
       yield* play.change(grouping, "day");

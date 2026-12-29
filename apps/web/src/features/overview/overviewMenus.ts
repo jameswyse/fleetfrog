@@ -6,6 +6,7 @@ import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 
 import { ColumnList } from "./ColumnList.ts";
+import { rowHeights } from "./LayoutButtons.ts";
 import { editView, ViewDialog, type GroupPanel, type ViewOptions } from "./ViewDialog.ts";
 
 import type { View } from "effect/ui";
@@ -33,15 +34,11 @@ export function toggled<Item>(items: ReadonlyArray<Item>, item: Item, on: boolea
   return on ? [...items, item] : items.filter((other) => other !== item);
 }
 
-const rowHeights = [
-  { value: "regular", label: "Regular" },
-  { value: "compact", label: "Compact" },
-] as const;
-
 export function menuChoice<M, Value extends string>(
   h: Html.H<M>,
   options: {
     readonly legend: string;
+    readonly className?: string;
     readonly choices: ReadonlyArray<{ readonly value: Value; readonly label: string }>;
     readonly value: Value;
     readonly onChange: (value: Value) => M;
@@ -52,7 +49,7 @@ export function menuChoice<M, Value extends string>(
 
   return h.div
     .attrs({ role: "radiogroup", "aria-labelledby": name })
-    .class(menuRow)
+    .class(menuRow, options.className)
     .children(
       h.span.attr("id", name).children(legend),
       h.span
@@ -140,9 +137,10 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
   h: Html.H<M>,
   options: ViewOptions<M, V> & {
     readonly defaultView: V;
-    readonly columns: ReadonlyArray<OverviewColumn<Column>> | null;
+    readonly columns: ReadonlyArray<OverviewColumn<Column>>;
     readonly offers?: (column: Column) => boolean;
-    readonly columnPanel?: View.Children<M, R>;
+    readonly columnTitle?: string;
+    readonly layout?: View.Children<M, R>[number];
     readonly groups?: GroupPanel<M, R>;
     readonly order?: View.Children<M, R>;
     readonly grouping?: View.Children<M, R>;
@@ -163,42 +161,42 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
     ...options,
     display: [
       ...order,
-      rows !== null &&
+      options.layout ??
         menuChoice(h, {
           legend: "Row height",
+          className: "md:hidden",
           choices: rowHeights,
           value: compact ? "compact" : "regular",
           onChange: (height) => onChange({ ...view, compact: height === "compact" }),
         }),
       ...grouping,
     ],
-    ...(rows !== null && {
-      columnPanel: [
-        ColumnList(h, {
-          title: "Columns",
-          columns: rows,
-          offers,
-          order: columnOrder,
-          shows: (column) => !hiddenColumns.includes(column),
-          onToggle: (column, shown) =>
-            onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
-          onOrder: (next) => onChange({ ...view, columnOrder: next }),
-          onAll: (shown) =>
-            onChange({
-              ...view,
-              hiddenColumns: [
-                ...hiddenColumns.filter((c) => !offers(c)),
-                ...rows.flatMap(({ column }) => (!shown && offers(column) ? [column] : [])),
-              ],
-            }),
-          onReset: onChange({
+    stackColumns: !order.some(Boolean),
+    columnPanel: [
+      ColumnList(h, {
+        title: options.columnTitle ?? "Columns",
+        columns: rows,
+        offers,
+        order: columnOrder,
+        shows: (column) => !hiddenColumns.includes(column),
+        onToggle: (column, shown) =>
+          onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
+        onOrder: (next) => onChange({ ...view, columnOrder: next }),
+        onAll: (shown) =>
+          onChange({
             ...view,
-            hiddenColumns: defaultView.hiddenColumns,
-            columnOrder: defaultView.columnOrder,
+            hiddenColumns: [
+              ...hiddenColumns.filter((c) => !offers(c)),
+              ...rows.flatMap(({ column }) => (!shown && offers(column) ? [column] : [])),
+            ],
           }),
+        onReset: onChange({
+          ...view,
+          hiddenColumns: defaultView.hiddenColumns,
+          columnOrder: defaultView.columnOrder,
         }),
-      ],
-    }),
+      }),
+    ],
     ...(!Equal.equals(comparable(view), comparable(defaultView)) && {
       reset: onChange(defaultView),
     }),

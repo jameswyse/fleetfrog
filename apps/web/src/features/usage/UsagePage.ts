@@ -1,7 +1,7 @@
-import { Equal, Predicate, Schema, Struct } from "effect";
+import { Effect, Equal, Predicate, Redacted, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ChartNoAxesColumn } from "lucide";
 
@@ -65,7 +65,16 @@ type UsageRoute = typeof UsageRoute.Type;
 const FilterName = Schema.Literals(filterNames);
 const GroupId = Schema.NullOr(Schema.String);
 
+const csvFile = { name: Schema.String, text: Schema.Redacted(Schema.String) };
+
+const downloadCsv = Command.make("Usage/downloadCsv", { args: csvFile }, ({ name, text }) =>
+  HtmlFiles.download(
+    new File([Redacted.value(text)], name, { type: "text/csv;charset=utf-8" }),
+  ).pipe(Effect.as(Component.noop)),
+);
+
 const Message = UiSchema.TaggedEnum({
+  RequestedExport: csvFile,
   ChoseRange: { range: UsageRange },
   ChoseDays: { from: UsageDay, to: UsageDay },
   Grouped: { by: UsageGrouping },
@@ -247,6 +256,7 @@ export const UsageView = Html.component({
   onPropsChange: ({ route }, previous) =>
     Equal.equals(route, previous.route) ? undefined : Message.Refined(),
   update: {
+    RequestedExport: ($, { name, text }) => $.run(downloadCsv.make({ name, text })),
     ChoseRange: ($, { range }) =>
       $.run(
         patch($.props.route, { range, from: undefined, to: undefined }),
@@ -390,14 +400,18 @@ export const UsageView = Html.component({
           draft: viewing,
           onDraft: (draft) => Message.ToggledView({ draft }),
           onApply: (arrangement) => Message.ArrangedColumns({ arrangement }),
-          csv:
-            viewing && period !== null && isCurrent && period.groups.length > 0
-              ? usageCsv(period, {
+        },
+        onExport:
+          isCurrent && period.groups.length > 0
+            ? () => {
+                const { name, text } = usageCsv(period, {
                   names,
                   ...sortOf(route, shownMeasure(period, route.search.measure)),
-                })
-              : null,
-        },
+                });
+
+                return Message.RequestedExport({ name, text: Redacted.make(text) });
+              }
+            : null,
         onGroup: (next) => Message.Grouped({ by: next }),
         onClear: Message.ClearedFilters({ refocus: false }),
         onOpened: (field) => Message.OpenedFilter({ field }),

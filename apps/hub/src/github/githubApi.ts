@@ -1,11 +1,24 @@
-import { DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schedule,
+  Schema,
+  SubscriptionRef,
+} from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { GithubPath } from "@fleetfrog/protocol/domain/github";
+import { GithubPath, githubUsernameProblem } from "@fleetfrog/protocol/domain/github";
 
-import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
+import { askService, callService, giveUpAfter20Seconds } from "../connections/callService.ts";
 import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
+import { GithubStore } from "./githubStore.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
@@ -222,6 +235,68 @@ export const readAccount = (token: string) =>
     Schema.Struct({ viewer: Account }),
   ).pipe(Effect.map(({ answered }) => answered.viewer));
 
+const GithubUser = Schema.Struct({
+  node_id: Schema.NonEmptyString,
+  login: Schema.NonEmptyString,
+  type: Schema.String,
+});
+
+export const lookupGithubUser = Effect.fn("GithubApi.lookupGithubUser")(function* (
+  userId: UserId,
+  username: string,
+) {
+  const login = username.trim().replace(/^@/u, "");
+  const problem = githubUsernameProblem(login);
+
+  if (problem) {
+    return yield* unavailable(problem);
+  }
+
+  const request = HttpClientRequest.get(`https://api.github.com/users/${login}`);
+  let response = yield* askService("GitHub", request);
+
+  if (response.status === 404 || response.status === 403 || response.status === 429) {
+    const settings = yield* SubscriptionRef.get((yield* GithubStore).connection);
+
+    for (const { token, verified } of settings?.connections ?? []) {
+      if (verified?.user === userId) {
+        const lookup = yield* callService("GitHub", token, request);
+
+        if (lookup.status === 200) {
+          response = lookup;
+          break;
+        }
+
+        if (lookup.status === 404) {
+          response = lookup;
+        }
+      }
+    }
+  }
+
+  const missing = "GitHub couldn't find that user. Check the username.";
+
+  if (response.status === 404) {
+    return yield* unavailable(missing);
+  }
+
+  const retry = "GitHub couldn't check the username. Try again later.";
+
+  if (response.status !== 200) {
+    return yield* unavailable(retry);
+  }
+
+  const user = yield* HttpClientResponse.schemaBodyJson(GithubUser)(response).pipe(
+    Effect.mapError(() => unavailable(retry)),
+  );
+
+  if (user.type !== "User" || user.login.toLowerCase() !== login.toLowerCase()) {
+    return yield* unavailable(missing);
+  }
+
+  return { id: user.node_id, login: user.login };
+}, giveUpAfter20Seconds("GitHub"));
+
 export const readTokenExpiry = Effect.fn("GithubApi.readTokenExpiry")(function* (token: string) {
   const { status, headers } = yield* callService(
     "GitHub",
@@ -331,10 +406,10 @@ const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubReposit
   );
 
   const selections = requests.map(
-    (_, index) =>
+    ({ after }, index) =>
       `repository${index}: repository(owner: $owner${index}, name: $name${index}) {
         id nameWithOwner isPrivate viewerPermission
-        pullRequests(states: OPEN, first: 100, after: $after${index}, orderBy: { field: UPDATED_AT, direction: DESC }) {
+        pullRequests(states: OPEN, first: ${after === undefined ? 10 : 100}, after: $after${index}, orderBy: { field: UPDATED_AT, direction: DESC }) {
           pageInfo { hasNextPage endCursor }
           nodes { ...OpenPull }
         }
@@ -443,7 +518,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       return [{ repository, after: info.endCursor }];
     });
 
-  for (let requests = nextRequests(); requests.length && !nearLimit; requests = nextRequests()) {
+  for (let requests = nextRequests(); requests.length; requests = nextRequests()) {
     const page = yield* Effect.result(readPullRequestPage(token, requests));
 
     if (Result.isFailure(page)) {
@@ -451,7 +526,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       break;
     }
 
-    nearLimit = page.success.nearLimit;
+    nearLimit ||= page.success.nearLimit;
 
     for (const next of page.success.answers) {
       const previous = assembled.get(next.repository);
@@ -493,6 +568,10 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
         incomplete: previous.incomplete || next.incomplete,
         partial: previous.partial || next.partial,
       });
+    }
+
+    if (nearLimit) {
+      break;
     }
   }
 

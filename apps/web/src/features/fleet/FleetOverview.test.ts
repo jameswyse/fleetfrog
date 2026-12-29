@@ -175,6 +175,25 @@ const withFleet = <A, E, R>(
   }).pipe(Effect.provide(TestHost.layer()));
 
 test(
+  "changing row height saves only that preference and leaves focus on the chosen button",
+  testEffect(() =>
+    withFleet(({ play, preferences: { saves } }) =>
+      Effect.gen(function* () {
+        const compact = button("Compact");
+        yield* play.expect(button("Regular")).toHaveAttribute("aria-pressed", "true");
+        yield* play.click(compact);
+        assert.deepEqual(yield* Queue.take(saves), { fleet: { compact: true } });
+        yield* play.expect(compact).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(compact).toBeFocused();
+        yield* play.click(compact);
+        yield* play.expectIgnored();
+        assert.equal(yield* Queue.size(saves), 0);
+      }),
+    ),
+  ),
+);
+
+test(
   "a view change is saved, and returns to the saved view when saving fails",
   testEffect(() =>
     withFleet(({ play, preferences: { saves, outcome } }) =>

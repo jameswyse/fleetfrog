@@ -40,6 +40,7 @@ const answerFor = (
     commitError,
   }: TestRepository,
   after: number,
+  first: number,
 ) => ({
   id,
   nameWithOwner: canonical ?? path,
@@ -47,11 +48,11 @@ const answerFor = (
   viewerPermission: permission,
   pullRequests: {
     pageInfo: {
-      hasNextPage: open.length > after + 100,
-      endCursor: open.length > after + 100 ? String(after + 100) : null,
+      hasNextPage: open.length > after + first,
+      endCursor: open.length > after + first ? String(after + first) : null,
     },
     nodes: open
-      .slice(after, after + 100)
+      .slice(after, after + first)
       .map(({ number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" }) => ({
         author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
         headRefOid: sha,
@@ -97,6 +98,8 @@ export function testGithub(
     readonly url: string;
     readonly tokenOwner: string | undefined;
     readonly asked: ReadonlyArray<string>;
+    readonly pageSizes: ReadonlyArray<number>;
+    readonly query: string;
   }> = [];
 
   const tokenExpiries = new Map<string, string | Promise<string>>();
@@ -119,6 +122,25 @@ export function testGithub(
     const request = new Request(input, init);
     const token = request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
     const tokenOwner = tokenOwners.get(token);
+
+    if (
+      request.url.startsWith("https://api.github.com/users/") &&
+      !request.url.includes("/settings/")
+    ) {
+      const login = request.url.split("/").at(-1)?.toLowerCase();
+
+      if (login === "gardenre" && token) {
+        return new Response(null, { status: 401 });
+      }
+
+      if (login === "piper_orchard" && tokenOwner === "orchard") {
+        return Response.json({ login, node_id: "piper-id", type: "User" });
+      }
+
+      return login === "gardener" && !request.headers.has("authorization")
+        ? Response.json({ login, node_id: "gardener-id", type: "User" })
+        : new Response(null, { status: 404 });
+    }
 
     if (request.url === "https://api.github.com/rate_limit") {
       expiryRequests.push(tokenOwner);
@@ -155,7 +177,11 @@ export function testGithub(
       .filter((name) => name.startsWith("owner"))
       .map((name) => `${variables[name]}/${variables[name.replace("owner", "name")]}`);
 
-    requests.push({ url: request.url, tokenOwner, asked });
+    const pageSizes = Array.from(query.matchAll(/pullRequests\([^)]*?first:\s*(\d+)/gu), (match) =>
+      Number(match[1]),
+    );
+
+    requests.push({ url: request.url, tokenOwner, asked, pageSizes, query });
 
     if (tokenOwner === undefined) {
       return Response.json({ message: "Bad credentials" }, { status: 401 });
@@ -223,7 +249,12 @@ export function testGithub(
               const repository = readable(path);
 
               const answer = repository
-                ? answerFor(path, repository, Number(variables[`after${index}`] ?? 0))
+                ? answerFor(
+                    path,
+                    repository,
+                    Number(variables[`after${index}`] ?? 0),
+                    pageSizes[index] ?? 0,
+                  )
                 : null;
 
               return [

@@ -59,7 +59,14 @@ test(
 
       assert.deepEqual((yield* machines.find(id)).usage, usage);
       assert.deepEqual((yield* machines.readings({ machineId: id, range: "week" })).readings, [
-        { at: DateTime.makeUnsafe(at), cpu: 0.5, memory: 0.25, network: null, cpuCelsius: null },
+        {
+          at: DateTime.makeUnsafe(at),
+          cpu: 0.5,
+          memory: 0.25,
+          gpu: null,
+          network: null,
+          cpuCelsius: null,
+        },
       ]);
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(upgrade)))),
   ),

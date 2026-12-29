@@ -681,7 +681,7 @@ export const GithubRpcs = RpcGroup.make(
       stream: true,
     }).annotate(Access, "user"),
     Rpc.make("LinkGithub", {
-      payload: { token: Schema.NullOr(GithubToken) },
+      payload: { username: Schema.NullOr(Schema.String) },
       error: Schema.Union([NotSignedIn, GithubRejected]),
     }).annotate(Access, "user"),
   )

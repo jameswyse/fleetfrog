@@ -48,6 +48,8 @@ export const PullRequestPage = Schema.Struct({
   latestReadAt: Schema.NullOr(Schema.DateTimeUtc),
   connected: Schema.Boolean,
   limited: Schema.Boolean,
+  retryAt: Schema.optionalKey(Schema.DateTimeUtc),
+  oldestStaleAt: Schema.optionalKey(Schema.DateTimeUtc),
   pending: Schema.optionalKey(Count),
   unavailable: Count,
   partial: Count,
