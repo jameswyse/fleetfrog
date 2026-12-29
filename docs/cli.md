@@ -62,6 +62,16 @@ Use a full name or an ID. Capitals don't matter. If a name matches several entri
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
 
+## Sessions and Insights
+
+`fleetfrog sessions list --order active --active-from 2026-06-01` finds sessions active since that day. Use `--from` to filter by start date instead. Pass comma-separated IDs to `--projects` or `--machines`, or agent names to `--agents`. Use `--projects null` for unassigned sessions and `--started-by null` for top-level sessions. Add `--counts` for totals before project, machine, agent, parent and speaker filters. Counts may be unavailable during a search or when a filtered search matches individual words. With `--project` and `--text`, add `--last-command` to preview the last successful shell command for a matching prompt. Leave out `--said-by` and `--started-by` for this lookup.
+
+Run `fleetfrog sessions outline <session>` to find prompts, saves, copies and the source of a fork. Add `--view files` for edits or `--view totals` for time and cost by prompt and child session.
+
+Use `fleetfrog insights --section overview` to compare the last 30 days with the previous 30. Choose `tools` or `turns` for more detail, or `skills` for skill loads and sizes.
+
+`fleetfrog limits refresh` asks online machines for new readings. Check `fleetfrog limits` afterwards. Both need session access across all projects.
+
 ## Find Docker containers
 
 After signing in, an admin can open **Settings > Clients**, edit the CLI's access and allow Docker with **All projects**. [Allow Docker on each machine](fleet.md#see-docker-containers) too.

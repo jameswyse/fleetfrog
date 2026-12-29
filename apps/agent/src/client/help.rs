@@ -155,7 +155,8 @@ fn placeholder(command: &Command, field: &Field) -> String {
         ("boolean", _) => String::new(),
         ("integer", _) => " <number>".into(),
         ("json", _) => " <json>".into(),
-        (_, "from" | "to") => " <date>".into(),
+        (_, "from" | "to" | "activeFrom" | "activeTo") => " <date>".into(),
+        ("ids", _) => " <list>".into(),
         (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
         (_, "project") if field.generate => " <id>".into(),
         (_, "target") if command.name.starts_with("settings-") => " <name or ID>".into(),
@@ -251,7 +252,21 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("sessions-show", "from") => "Entry to start at",
         (_, "from" | "to") => "Day, as YYYY-MM-DD",
         (_, "timeZone") => "Such as Australia/Brisbane (default this machine's)",
-        (_, "startedBy") => "Only sessions this one started",
+        (_, "startedBy") => "Only sessions this one started, or null for top level",
+        ("sessions-list", "projects") => {
+            "Comma-separated project IDs, including null for unassigned"
+        }
+        ("sessions-list", "machines") => "Comma-separated machine IDs",
+        ("sessions-list", "agents") => "Comma-separated agent names",
+        (_, "activeFrom" | "activeTo") => "Day of activity, as YYYY-MM-DD",
+        ("sessions-list", "lastCommand") => {
+            "Find the last successful command in a project text search without --said-by or --started-by"
+        }
+        ("sessions-list", "counts") => {
+            "Count by project, machine and agent before filtering by those fields"
+        }
+        ("sessions-outline", "view") => "Show the outline, edited files or usage totals",
+        ("insights-show", "section") => "Show a dashboard report instead of grouped counts",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
         ("containers-list", "composeProject") => "Compose project name",

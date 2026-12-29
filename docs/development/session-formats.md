@@ -178,7 +178,9 @@ FleetFrog keeps prompts, replies, tool calls and results, and compaction summari
 
 ### Matching calls with results
 
-A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A `GENERIC` result belongs to a tool that has no kind of its own. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
+A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A `GENERIC` result with an `exit_code` belongs to a command. Otherwise the agent matches it to a tool that has no kind of its own. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
+
+Antigravity can mark a command's result as `DONE` even when the command failed. The agent checks `exit_code` on both `GENERIC` and `RUN_COMMAND` results. Older logs can give the exit code in the text of a `RUN_COMMAND` result.
 
 For a `RUN_COMMAND` step marked `RUNNING`, the agent adds the task output to the result once the file has been quiet for ten minutes. It keeps up to 8 MiB through the last complete line of a larger file. When a task log changes, the agent checks that conversation again. The output alone can't tell it whether the command succeeded.
 

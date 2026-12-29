@@ -359,8 +359,10 @@ enum Reader {
 }
 
 pub fn version(tool: HistoryTool, events: Option<u32>) -> u32 {
-    if matches!(tool, HistoryTool::Pi | HistoryTool::KimiCode)
-        || (tool == HistoryTool::ClaudeCode && events >= Some(3))
+    if matches!(
+        tool,
+        HistoryTool::Pi | HistoryTool::KimiCode | HistoryTool::Antigravity
+    ) || (tool == HistoryTool::ClaudeCode && events >= Some(3))
     {
         READER
     } else {
