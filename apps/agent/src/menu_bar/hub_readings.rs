@@ -55,7 +55,7 @@ impl MenuBar {
 
                 if state.menu_open {
                     WHILE_OPEN
-                } else if state.settings.notifications {
+                } else if state.settings.notifies() {
                     WHILE_NOTIFYING
                 } else {
                     WHILE_CLOSED
@@ -83,7 +83,7 @@ impl MenuBar {
             self.set_dashboard(address);
         }
 
-        self.show_alerts(reading.alerts);
+        self.show_news(reading.alerts, reading.resets);
     }
 }
 

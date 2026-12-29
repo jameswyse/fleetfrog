@@ -1,6 +1,6 @@
 use super::messages::{HubState, Machine, Snapshot};
 use crate::client::views::agent_name;
-use crate::protocol::{MenuBarAccount, MenuBarWindow};
+use crate::protocol::{MenuBarAccount, MenuBarReset, MenuBarWindow};
 use crate::time::Utc;
 
 const MINUTE: i64 = 60_000;
@@ -333,6 +333,43 @@ fn join<const COUNT: usize>(separator: &str, parts: [Option<String>; COUNT]) -> 
         .join(separator)
 }
 
+pub fn reset_title(reset: &MenuBarReset) -> String {
+    let one = reset.limits.len() == 1;
+    let news = match (reset.kind.as_str(), one) {
+        ("early", true) => "limit reset early!",
+        ("early", false) => "limits reset early!",
+        (_, true) => "limit has reset!",
+        (_, false) => "limits have reset!",
+    };
+
+    format!("{} {news}", agent_name(&reset.tool))
+}
+
+pub fn reset_body(reset: &MenuBarReset, describe_day: &impl Fn(Utc) -> String) -> String {
+    let which = (!reset.every_limit).then(|| listed(&reset.limits));
+    let how = match reset.kind.as_str() {
+        "early" if reset.every_limit => Some("A nice surprise".into()),
+        "saved" => Some("Used a saved reset".into()),
+        _ => None,
+    };
+    let next = reset
+        .next_reset_at
+        .map(|at| format!("Next reset {}", describe_day(at)));
+
+    [which, how, next]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(". ")
+}
+
+fn listed(names: &[String]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => names.concat(),
+    }
+}
+
 fn read(
     window: &MenuBarWindow,
     has_reset: bool,
@@ -479,7 +516,8 @@ mod tests {
             },
             limits: Vec::new(),
             alerts: None,
-            notifications: false,
+            resets: Vec::new(),
+            notifies_about: Default::default(),
             unseen_alert: false,
             dashboard: None,
             hub_name: "hub.example.test".into(),
@@ -550,6 +588,75 @@ mod tests {
         assert_eq!(shorten("on\ntwo  li"), "on two li");
         assert_eq!(shorten("just over ten"), "just over…");
         assert_eq!(shorten(&"é".repeat(5000)), format!("{}…", "é".repeat(9)));
+    }
+
+    #[test]
+    fn a_reset_notification_says_what_reset_how_and_when_the_next_one_is() {
+        let words = |kind: &str, limits: &[&str], every_limit| {
+            let reset = MenuBarReset {
+                id: "pond".into(),
+                tool: "codex".into(),
+                kind: kind.into(),
+                limits: limits.iter().map(|name| (*name).into()).collect(),
+                every_limit,
+                next_reset_at: Some(from_now(3 * 24 * 60)),
+            };
+
+            (
+                reset_title(&reset),
+                reset_body(&reset, &|_| "Mon 5 Jan".into()),
+            )
+        };
+
+        for (kind, limits, every_limit, title, body) in [
+            (
+                "scheduled",
+                &["Week"][..],
+                true,
+                "Codex limit has reset!",
+                "Next reset Mon 5 Jan",
+            ),
+            (
+                "early",
+                &["Week", "Fable"],
+                true,
+                "Codex limits reset early!",
+                "A nice surprise. Next reset Mon 5 Jan",
+            ),
+            (
+                "early",
+                &["Fable"],
+                false,
+                "Codex limit reset early!",
+                "Fable. Next reset Mon 5 Jan",
+            ),
+            (
+                "scheduled",
+                &["Week", "Fable", "Heron"],
+                false,
+                "Codex limits have reset!",
+                "Week, Fable and Heron. Next reset Mon 5 Jan",
+            ),
+            (
+                "unknown",
+                &["Week", "Fable"],
+                true,
+                "Codex limits have reset!",
+                "Next reset Mon 5 Jan",
+            ),
+            (
+                "saved",
+                &["Week"],
+                true,
+                "Codex limit has reset!",
+                "Used a saved reset. Next reset Mon 5 Jan",
+            ),
+        ] {
+            assert_eq!(
+                words(kind, limits, every_limit),
+                (title.into(), body.into())
+            );
+        }
     }
 
     #[test]
