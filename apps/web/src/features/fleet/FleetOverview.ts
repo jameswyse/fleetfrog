@@ -561,7 +561,11 @@ export const FleetOverview = Html.component({
           ],
         }),
         view.showStats &&
-          FleetStats(h, { machines: fleet.machines, simple, animate: statsEntrance === "playing" }),
+          FleetStats(h, {
+            machines: sections.flatMap(({ items }) => items.map(({ machine }) => machine)),
+            simple,
+            animate: statsEntrance === "playing",
+          }),
         h.div
           .class("@container " + width.container)
           .onMount(

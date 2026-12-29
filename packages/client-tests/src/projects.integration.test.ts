@@ -225,8 +225,12 @@ test(
           .callTool({ tool, arguments: input })
           .pipe(Effect.map(({ structuredContent }) => structuredContent));
 
-      assert.deepEqual(yield* read({ machine: crypto.randomUUID() }), { machines: [] });
+      assert.match(yield* read({ machine: crypto.randomUUID() }), {
+        fleetStats: { machines: 0, diskBytes: { machines: 0, total: null } },
+        machines: [],
+      });
       assert.match(yield* read({ machine: machineId }), {
+        fleetStats: { machines: 1, diskBytes: { machines: 1, total: 9500 } },
         machines: [
           { machineId, hostname: /./, usage: { disks: diskReadings, memoryUsedPercent: 50 } },
         ],
@@ -258,6 +262,14 @@ test(
       yield* machines.rename({ machineId, customName: "Workshop" });
       yield* feed.invalidate;
       assert.match(yield* read({}), { machines: [{ label: "Workshop", hostname: info.hostname }] });
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const output = yield* spawner.string(
+        cliProcess(["machines", "list", "--machine", "Workshop", "--json"], { env }),
+      );
+
+      assert.match(JSON.parse(output), { fleetStats: { machines: 1, diskBytes: { total: 9500 } } });
 
       yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
       yield* feed.invalidate;

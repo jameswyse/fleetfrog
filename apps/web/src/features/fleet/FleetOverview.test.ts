@@ -233,6 +233,64 @@ test(
 );
 
 test(
+  "stats follow the group and search, keeping offline reports and skipping excluded matches",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          const figures = () => play.root.all(Locator.tag("dd")).map(Locator.textOf);
+          yield* play.click(button("Stats"));
+          yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+          yield* play.click(button(/^Homelab\d/));
+          yield* play.expect(HtmlLocator.role("heading", { name: "1 machine" })).toExist();
+          assert.deepEqual(figures(), ["–", "–", "2TB"]);
+
+          yield* play.type(searchBox, "guest");
+          yield* play.expect(link("guest")).toExist();
+          yield* play.expect(HtmlLocator.role("heading", { name: "None included" })).toExist();
+          assert.deepEqual(figures(), ["–", "–", "–"]);
+
+          yield* play.type(searchBox, "missing");
+          yield* play.expect(Locator.text("No machines match.")).toExist();
+          yield* play.expect(HtmlLocator.role("heading", { name: "No machines" })).toExist();
+          assert.deepEqual(figures(), ["–", "–", "–"]);
+          yield* play.click(button("Show all machines"));
+          yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+          assert.deepEqual(figures(), ["–", "–", "2TB"]);
+        }),
+      {
+        shown: {
+          ...grouped,
+          machines: [
+            { ...machine, customName: "guest", groupId: homelab.id, includeInFleetStats: false },
+            { ...machine, id: laptopId, customName: "laptop" },
+            {
+              ...offline,
+              groupId: homelab.id,
+              usage: {
+                sampledAt: machine.pairedAt,
+                cpuUsedShare: null,
+                memoryUsedBytes: null,
+                loadAverage: [0, 0, 0],
+                disks: [
+                  {
+                    name: "/",
+                    holdsHome: true,
+                    totalBytes: 2e12,
+                    freeBytes: 1e12,
+                    purgeableBytes: 0,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ),
+  ),
+);
+
+test(
   "the first machine group can be created in View options",
   testEffect(() =>
     withFleet(
