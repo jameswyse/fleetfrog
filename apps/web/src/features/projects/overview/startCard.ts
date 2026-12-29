@@ -27,20 +27,23 @@ export function startCard<M>(
             .children("Link what this project uses"),
           h.p
             .class("text-ink-muted")
-            .children("Sessions in its repositories and folders then show up here."),
+            .children("Link repositories and folders to include their sessions in this project."),
         ),
       h.div.class("flex flex-wrap gap-2.5").children(
         Button(h, {
           tone: "primary",
           disabled: blocked,
+          className: "max-md:min-h-11",
           onPress: onOpen(Page.LinkMany()),
         }).children("Link repos"),
         Button(h, {
           disabled: blocked,
+          className: "max-md:min-h-11",
           onPress: onOpen(Page.Reference({ value: { ...draft(), kind: "Jira" } })),
         }).children("Add service"),
         Button(h, {
           disabled: blocked,
+          className: "max-md:min-h-11",
           onPress: onOpen(Page.Reference({ value: draft() })),
         }).children("Add folder"),
       ),

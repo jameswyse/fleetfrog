@@ -77,7 +77,9 @@ export function overviewPanel<M, R = never>(
           .children(
             h.a
               .attr("href", href)
-              .class("inline-flex min-h-9 items-center gap-1 rounded hover:text-accent-text")
+              .class(
+                "inline-flex min-h-9 max-md:min-h-11 items-center gap-1 rounded hover:text-accent-text",
+              )
               .children(
                 title,
                 Icon(h, ChevronRight, "size-4 shrink-0 text-ink-muted rtl:-scale-x-100"),

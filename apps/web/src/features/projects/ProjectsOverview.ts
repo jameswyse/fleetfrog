@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -41,6 +41,7 @@ import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
+import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
 import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
@@ -82,7 +83,8 @@ const Message = UiSchema.TaggedEnum({
   Filtered: { patch: ProjectsPatch, focusView: Schema.Boolean },
   ShowedAll: {},
   Previewed: { preview: groupPreview(ProjectsView) },
-  ChangedView: { view: ProjectsView },
+  Resized: PhoneView.fields,
+  ChangedView: { view: ProjectsView, details: Schema.optionalKey(Schema.Boolean) },
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
@@ -119,6 +121,7 @@ export const ProjectsOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
+    ...PhoneView.fields,
     viewing: groupPreview(ProjectsView),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
@@ -139,13 +142,17 @@ export const ProjectsOverview = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, shown, route }, queries, model }) =>
-        shown &&
-        !route.search.tab &&
-        !AsyncResult.isInitial(queries.preferences) &&
-        usesCosts(model.viewing?.view ?? savedView(queries.preferences))
-          ? recentUsage(owner, "project")
-          : undefined,
+      args: ({ props: { owner, shown, route }, queries, model }) => {
+        if (!shown || route.search.tab || AsyncResult.isInitial(queries.preferences)) {
+          return undefined;
+        }
+
+        const view = model.viewing?.view ?? savedView(queries.preferences);
+        const simple = model.phone && !(model.viewing?.details ?? model.details);
+        const needsCost = simple ? view.sort?.by === "cost" : usesCosts(view);
+
+        return needsCost ? recentUsage(owner, "project") : undefined;
+      },
     },
     openProblems: {
       query: CountOpenProblems,
@@ -155,6 +162,8 @@ export const ProjectsOverview = Html.component({
 })
   .make({
     init: () => ({
+      phone: false,
+      details: false,
       viewing: null,
       dialog: null,
       actions: null,
@@ -164,6 +173,7 @@ export const ProjectsOverview = Html.component({
     onPropsChange: ({ busy }, previous) =>
       previous.busy && !busy ? Message.FinishedChange() : undefined,
     update: {
+      Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
         $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
@@ -185,15 +195,23 @@ export const ProjectsOverview = Html.component({
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
-      ChangedView: ($, { view }) => {
-        const { grouped } = savedView($.queries.preferences);
+      ChangedView: ($, { view, details = $.model.details }) => {
+        const saved = savedView($.queries.preferences);
 
-        return $.evolve({ viewing: null, dialog: null }).run(
-          Command.map(saveView($.queries.preferences, "projects", view), (state) =>
-            Message.FinishedSave({ state }),
-          ),
-          ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
+        const next = $.evolve({ viewing: null, dialog: null, details }).run(
+          ...rememberDetails("projects", { current: $.model.details, details }),
         );
+
+        return Equal.equals(view, saved)
+          ? next
+          : next.run(
+              Command.map(saveView($.queries.preferences, "projects", view), (state) =>
+                Message.FinishedSave({ state }),
+              ),
+              ...(saved.grouped && !view.grouped
+                ? [narrow($.props.route, { group: undefined })]
+                : []),
+            );
       },
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("projects", state)),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
@@ -240,11 +258,12 @@ export const ProjectsOverview = Html.component({
       },
     },
     subscriptions: ({ props }) => [
+      watchPhoneView("projects", Message.Resized),
       props.shown &&
         !props.route.search.tab &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, dialog, actions, drag }) => {
+    view: (h, { phone, details, viewing, dialog, actions, drag }) => {
       const { route, snapshot: source, blocked, busy } = h.props;
       const snapshot = source && previewProjects(source, viewing?.groups);
 
@@ -255,20 +274,24 @@ export const ProjectsOverview = Html.component({
       const showingProblems = route.search.tab === "problems";
       const totals = loadedValue(h.queries.openProblems);
 
-      const tabs = h.div.class("border-b border-line").children(
-        PageTabs(h, {
-          label: "Project views",
-          tabs: [
-            { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
-            {
-              label: "Problems",
-              href: AppRoute.Projects.href({ search: { tab: "problems" } }),
-              current: showingProblems,
-              total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
-            },
-          ],
-        }),
-      );
+      const tabs = h.div
+        .class(
+          "border-b border-line max-md:[&_nav]:flex-wrap max-md:[&_a]:max-w-full max-md:[&_a]:whitespace-normal max-md:[&_a]:wrap-anywhere",
+        )
+        .children(
+          PageTabs(h, {
+            label: "Project views",
+            tabs: [
+              { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
+              {
+                label: "Problems",
+                href: AppRoute.Projects.href({ search: { tab: "problems" } }),
+                current: showingProblems,
+                total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
+              },
+            ],
+          }),
+        );
 
       const layout = "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-1 pb-16 sm:px-8";
 
@@ -292,6 +315,7 @@ export const ProjectsOverview = Html.component({
           props: {
             dialog,
             view: saved,
+            ...(phone && { phoneDetails: details }),
             groups,
             revision: snapshot.directory.revision,
             members: groupedProjects(snapshot),
@@ -321,6 +345,7 @@ export const ProjectsOverview = Html.component({
             }),
             groups.length > 0 &&
               Button(h, {
+                className: "max-md:min-h-11",
                 tone: "quiet",
                 onPress: Message.OpenedDialog({ dialog: { _tag: "Manage" } }),
               }).children("Manage groups"),
@@ -329,6 +354,7 @@ export const ProjectsOverview = Html.component({
       }
 
       const view = viewing?.view ?? saved;
+      const simple = phone && !(viewing?.details ?? details);
       const fleet = currentFleet(h.queries.fleet);
       const projects = describeProjects(snapshot, fleet, loadedValue(h.queries.openProblems));
       const several = projects.length > 1;
@@ -369,12 +395,12 @@ export const ProjectsOverview = Html.component({
       const counted = filters.every((filter) => count(filter) !== null);
 
       const uncountedProblems =
-        filters.includes("openProblems") && loadedValue(h.queries.openProblems) === null
+        (simple || filters.includes("openProblems")) && loadedValue(h.queries.openProblems) === null
           ? describeLoadFailure(failureOf(h.queries.openProblems), "open problems")
           : null;
 
       const allColumns = view.hiddenColumns.length === 0;
-      const columns = shownColumns(overviewColumns, view);
+      const columns = simple ? [] : shownColumns(overviewColumns, view);
       const grouped = view.grouped && groups.length > 0;
       const openedProject = snapshot.projects.find((item) => item.projectId === actions?.target);
       const openedGroup = groups.find(({ id }) => id === actions?.target);
@@ -478,6 +504,7 @@ export const ProjectsOverview = Html.component({
                       menu: { area, drag },
                       row: (item) =>
                         projectRow(h, item, {
+                          simple,
                           view,
                           costs,
                           menu: { area, drag, link: projectLinkRef },
@@ -495,7 +522,10 @@ export const ProjectsOverview = Html.component({
                       )
                       .children(
                         "No projects match.",
-                        Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
+                        Button(h, {
+                          className: "max-md:min-h-11",
+                          onPress: Message.ShowedAll(),
+                        }).children("Show all projects"),
                       ),
                 ),
             }),

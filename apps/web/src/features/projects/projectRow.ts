@@ -196,10 +196,68 @@ function activityCell<M>(
 export function projectRow<M>(
   h: Html.H<M>,
   item: OverviewProject,
-  { view, costs, menu }: { view: ProjectsView; costs: RecentCosts | null; menu: RowMenu<M> },
+  {
+    view,
+    simple,
+    costs,
+    menu,
+  }: { view: ProjectsView; simple: boolean; costs: RecentCosts | null; menu: RowMenu<M> },
 ) {
   const { projectId } = item.project;
   const { compact, hiddenColumns } = view;
+
+  if (simple) {
+    const { openProblems, repositories, lastCommit } = item;
+    const issues = repositories?.problems ?? 0;
+
+    const cells: Array<View.Content<M>> = [];
+
+    if (lastCommit && !hiddenColumns.includes("activity")) {
+      cells.push(
+        h.span
+          .key("activity")
+          .class(
+            "col-span-2 max-xs:col-span-full text-end max-xs:text-start text-[0.8125rem] text-ink-muted tabular-nums",
+          )
+          .children(
+            h.span.class("sr-only").children("Last commit "),
+            RelativeTime(h, {
+              key: projectId,
+              props: { at: lastCommit.committedAt, format: "age" },
+            }),
+          ),
+      );
+    }
+
+    if ((openProblems ?? 0) > 0 || issues > 0) {
+      cells.push(
+        h.span
+          .key("warnings")
+          .class(
+            "col-span-full flex flex-wrap gap-x-3 pb-1 ps-8 max-xs:ps-0 text-[0.8125rem] font-medium text-changes",
+          )
+          .children(
+            openProblems !== null &&
+              openProblems > 0 &&
+              h.span.children(plural(openProblems, "open problem")),
+            issues > 0 &&
+              h.span.children(plural(issues, "repo needs attention", "repos need attention")),
+          ),
+      );
+    }
+
+    return OverviewRow(h, {
+      id: projectId,
+      href: AppRoute.Project.href({ params: { projectId } }),
+      label: item.name,
+      menu,
+      compact: true,
+      identity: h.span
+        .class("col-span-4 max-xs:col-span-full flex min-h-11 min-w-0 items-center")
+        .children(projectIdentity(h, item, true)),
+      cells,
+    });
+  }
 
   const spans =
     item.project.links.length >= 10
