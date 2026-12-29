@@ -120,12 +120,15 @@ export const makeContainerCleanup = Effect.fnUntraced(function* (
       grant,
     );
 
-    return yield* queries.ask(machine, (requestId) =>
-      sessions.send(
-        machine,
-        HubCommand.cases.CleanContainers.make({ requestId, items }),
-        current.session.since,
-      ),
+    return yield* queries.ask(
+      machine,
+      (requestId) =>
+        sessions.send(
+          machine,
+          HubCommand.cases.CleanContainers.make({ requestId, items }),
+          current.session.since,
+        ),
+      items.length,
     );
   });
 

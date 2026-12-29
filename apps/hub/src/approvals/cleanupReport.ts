@@ -13,14 +13,7 @@ export const cleanupReport = ({ items }: CleanupSelection, result: ContainerOutc
       ? "FleetFrog couldn't confirm what changed. Check Docker before trying again."
       : result.problem;
 
-  const unconfirmed =
-    result === null ||
-    problem === "FleetFrog couldn't confirm what changed. Check the containers before trying again."
-      ? remaining.length
-      : problem === "Docker didn't reply. Check what was deleted before trying again." ||
-          problem === "Docker took too long. Check the containers before trying again."
-        ? 1
-        : 0;
+  const unconfirmed = result === null ? remaining.length : (result.unconfirmed ?? 0);
 
   return {
     kind: items[0].kind,

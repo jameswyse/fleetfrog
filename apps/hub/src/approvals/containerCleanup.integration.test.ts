@@ -235,7 +235,8 @@ test(
           requestId: command.requestId,
           result: {
             changed: [],
-            problem: "Docker didn't reply. Check what was deleted before trying again.",
+            unconfirmed: 1,
+            problem: "No confirmation.",
           },
         },
         hub.asMachine,
