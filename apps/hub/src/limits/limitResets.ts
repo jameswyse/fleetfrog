@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Schema } from "effect";
+import { Array, DateTime, Duration, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { LimitTool, LimitWindow } from "@fleetfrog/protocol/domain/limits";
+import { LimitTool, LimitWindow, ResetKind } from "@fleetfrog/protocol/domain/limits";
 
 import { JsonColumn } from "../persistence/database.ts";
 import { ComparedReading, noticeResets } from "./noticeResets.ts";
 import { planName } from "./planName.ts";
 
+import type { PastReset } from "@fleetfrog/protocol/domain/limits";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const ReadingColumn = JsonColumn(ComparedReading);
@@ -26,11 +27,13 @@ const LimitResetRecord = Schema.Struct({
   name: LimitWindow.fields.name,
   minutes: LimitWindow.fields.minutes,
   usedPercent: LimitWindow.fields.usedPercent,
-  kind: Schema.Literals(["scheduled", "early", "saved", "unknown"]),
+  kind: ResetKind,
   dueAt: Schema.NullOr(Schema.DateTimeUtcFromDate),
   lastReadAt: Schema.DateTimeUtcFromDate,
   noticedAt: Schema.DateTimeUtcFromDate,
 });
+
+const shownFor = Duration.days(90);
 
 const decodeResets = Schema.decodeUnknownEffect(Schema.Array(LimitResetRecord));
 
@@ -86,12 +89,30 @@ export const recordResets = Effect.fnUntraced(function* ({
   })} on conflict (owner,tool,account) do update set reading_json=excluded.reading_json`;
 });
 
-export const readResets = Effect.fnUntraced(function* (owner: UserId) {
+export const readResets = Effect.fnUntraced(function* (
+  owner: UserId,
+  since: DateTime.Utc = DateTime.makeUnsafe(0),
+) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`select id,tool,account,plan,name,minutes,used_percent as "usedPercent",kind,
       due_at as "dueAt",last_read_at as "lastReadAt",noticed_at as "noticedAt"
-    from limit_resets where owner=${owner} order by noticed_at desc,id`.pipe(
-    Effect.flatMap(decodeResets),
-  );
+    from limit_resets where owner=${owner} and noticed_at>${DateTime.formatIso(since)}
+    order by noticed_at desc,name nulls first,minutes,id`.pipe(Effect.flatMap(decodeResets));
+});
+
+export const readPastResets = Effect.fnUntraced(function* (owner: UserId, now: DateTime.Utc) {
+  const recent = yield* readResets(owner, DateTime.subtractDuration(now, shownFor));
+
+  return (tool: typeof LimitTool.Type, account: string) =>
+    Object.values(
+      Array.groupBy(
+        recent.filter((reset) => reset.tool === tool && reset.account === account),
+        ({ kind, dueAt, noticedAt }) =>
+          JSON.stringify([noticedAt.epochMilliseconds, kind, dueAt?.epochMilliseconds]),
+      ),
+    ).map((resets): PastReset => ({
+      ...Struct.pick(resets[0], ["kind", "dueAt", "lastReadAt", "noticedAt"]),
+      limits: Array.map(resets, Struct.pick(["name", "minutes", "usedPercent"])),
+    }));
 });

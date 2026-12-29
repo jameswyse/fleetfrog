@@ -1,4 +1,4 @@
-import { DateTime, Schema } from "effect";
+import { Array, DateTime, Schema } from "effect";
 
 import { LimitWindow, paceWhenRead, PlanLimits } from "@fleetfrog/protocol/domain/limits";
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
@@ -19,6 +19,10 @@ export const describePlans = (accounts: ReadonlyArray<typeof PlanLimits.Type>) =
 
       return {
         ...account,
+        pastResets: account.pastResets.map((reset) => ({
+          ...reset,
+          limits: Array.map(reset.limits, (limit) => ({ ...limit, name: limitWindowName(limit) })),
+        })),
         windows: account.windows.map((window) => ({
           ...window,
           name: limitWindowName(window),

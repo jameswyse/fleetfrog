@@ -6,7 +6,7 @@ import { brandPaint } from "#/ui/seriesColors.ts";
 import { paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
-import { describeReset, describeRunOut } from "./limitsView.ts";
+import { describeLeft, describeReset, describeRunOut } from "./limitsView.ts";
 import { ResetTime } from "./ResetTime.ts";
 
 import type { Html } from "effect/ui/html";
@@ -24,9 +24,7 @@ export function WindowReading<M>(
   const pace = muted ? null : paceWhenRead(window, readAt, now);
   const near = !muted && !over && window.usedPercent >= 90;
   const full = near && window.usedPercent >= 100;
-  const left = Math.max(0, 100 - window.usedPercent);
-  const fraction = left > 0 && left < 1;
-  const remaining = fraction ? "<1%" : `${Math.floor(left)}%`;
+  const { left, text: remaining } = describeLeft(window);
   const fill = muted ? "bg-ink-muted" : brandPaint(agentBrands[tool]).swatch;
 
   return h.li.children(
