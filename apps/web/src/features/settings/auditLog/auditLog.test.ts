@@ -352,6 +352,11 @@ test("one entry names everything that was changed together", () => {
         sessionAccess: true,
       }),
       described(client, { name: "Study", projectsChanged: true, sessionAccess: false }),
+      described(client, {
+        name: "Study",
+        containerControlAccess: false,
+        containerCleanupAccess: true,
+      }),
       described(client, { name: "Study" }),
       described(client, null),
       described(
@@ -388,6 +393,7 @@ test("one entry names everything that was changed together", () => {
     [
       "Renamed the client Notebook to Study, changed the projects it can use and allowed it to read sessions",
       "Changed the projects Study can use and stopped it from reading sessions",
+      "Stopped Study from controlling containers and allowed it to request Docker clean-up",
       "Named the client Study",
       "Changed a client",
       "Renamed “Lid” to “Lid drawing” in the Library and changed its project",
