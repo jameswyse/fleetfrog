@@ -2047,7 +2047,7 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
             reset("early", "2026-06-07T02:00:00Z", json!("2026-06-07T05:00:00Z")),
             reset("saved", "2026-06-07T02:00:00Z", due.clone()),
             reset("scheduled", "2026-06-04T03:00:00Z", json!("2026-06-05T03:00:00Z")),
-            reset("unknown", "2026-06-04T03:00:00Z", Value::Null),
+            reset("early", "2026-06-04T03:00:00Z", json!("2026-06-05T03:00:00Z")),
             reset("saved", "2026-06-07T02:00:00Z", due),
         ],
     }]});
@@ -2070,7 +2070,7 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
             vec!["reset 7 Jun", used, "early"],
             vec!["reset 7 Jun", used, "saved reset used"],
             vec!["reset 5 Jun", used],
-            vec!["reset 4 Jun to 7 Jun", used],
+            vec!["reset 4 Jun to 7 Jun", used, "early"],
         ],
         "{shown}"
     );

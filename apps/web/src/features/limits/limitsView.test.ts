@@ -234,18 +234,21 @@ test("a past reset shows what was left of each limit, and names all but the plai
   assert.deepEqual(left, ["37% left", "Fable <1%", "5 hours 0%"]);
 });
 
-test("a past reset is dated when it was due, or across the days it may have happened", () => {
+test("a scheduled reset is dated when it was due, and others across the days they may have happened", () => {
   const noonOn = (day: number) => DateTime.makeUnsafe(new Date(2026, 5, day, 12));
 
-  const dated = (lastRead: number, noticed: number, due: number) =>
+  const dated = (kind: PastReset["kind"], lastRead: number, noticed: number, due: number) =>
     describePastReset({
       ...reset,
+      kind,
       dueAt: noonOn(due),
       lastReadAt: noonOn(lastRead),
       noticedAt: noonOn(noticed),
     }).day;
 
-  assert.match(dated(10, 10, 13), /^\D*10\D*$/);
-  assert.match(dated(7, 10, 8), /^\D*8\D*$/);
-  assert.match(dated(7, 10, 11), /7.*10/);
+  assert.match(dated("early", 10, 10, 13), /^\D*10\D*$/);
+  assert.match(dated("scheduled", 7, 10, 8), /^\D*8\D*$/);
+  assert.match(dated("scheduled", 7, 10, 11), /7.*10/);
+  assert.match(dated("early", 7, 10, 8), /7.*10/);
+  assert.match(dated("saved", 7, 10, 8), /7.*10/);
 });

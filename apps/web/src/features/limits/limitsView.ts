@@ -105,10 +105,12 @@ function describeEarly({ dueAt, lastReadAt, noticedAt }: PastReset) {
 export function describePastReset(reset: PastReset) {
   const { kind, dueAt, lastReadAt, noticedAt, limits } = reset;
 
-  const wasDue =
-    dueAt !== null && DateTime.between(dueAt, { minimum: lastReadAt, maximum: noticedAt });
+  const cameWhenDue =
+    kind === "scheduled" &&
+    dueAt !== null &&
+    DateTime.between(dueAt, { minimum: lastReadAt, maximum: noticedAt });
 
-  const happened = wasDue
+  const happened = cameWhenDue
     ? resetDayFormat.format(DateTime.toDate(dueAt))
     : resetDayFormat.formatRange(DateTime.toDate(lastReadAt), DateTime.toDate(noticedAt));
 

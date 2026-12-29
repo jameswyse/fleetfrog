@@ -101,7 +101,7 @@ fn past_reset(page: &Page, reset: &PastReset) -> Vec<Cell> {
     let (from, to) = (reset.last_read_at.millis(), reset.noticed_at.millis());
     let due = reset
         .due_at
-        .filter(|due| (from..=to).contains(&due.millis()));
+        .filter(|due| reset.kind == "scheduled" && (from..=to).contains(&due.millis()));
     let first = page.screen.date(due.unwrap_or(reset.last_read_at));
     let last = page.screen.date(due.unwrap_or(reset.noticed_at));
     let day = if first == last {
