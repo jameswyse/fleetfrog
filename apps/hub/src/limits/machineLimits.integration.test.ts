@@ -17,6 +17,7 @@ import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { setup } from "../history/testHistory.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { readResets } from "./limitResets.ts";
 import { askForLimits, readLimits, recordLimits } from "./machineLimits.ts";
 
 import type { OnlineMachines } from "./machineLimits.ts";
@@ -360,7 +361,7 @@ test(
   "a hub won't start with sign-in off once it holds limits",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { auth, machineId, database, signIn } = yield* installationWithMachine;
+      const { auth, machineId, machines, database, signIn } = yield* installationWithMachine;
       yield* signIn("owner");
 
       const report = recordLimits({
@@ -383,6 +384,8 @@ test(
       yield* openHub;
       yield* auth.update((settings) => ({ ...settings, passwords: true }));
       yield* report;
+      assert.equal((yield* Effect.flip(openHub))._tag, "InvalidHubSetup");
+      yield* machines.remove(machineId);
       assert.equal((yield* Effect.flip(openHub))._tag, "InvalidHubSetup");
     }),
   ),
@@ -798,6 +801,167 @@ test(
       );
 
       assert.equal(Option.getOrThrow(sent)._tag, "RefreshLimits");
+    }),
+  ),
+);
+
+const week = 7 * 24 * 60;
+
+const resettingMachines = Effect.gen(function* () {
+  const hub = yield* refreshingMachines;
+  const { users, database, clock } = hub;
+  const { id } = Option.getOrThrow(yield* users.findByEmail(Email.make("owner@example.test")));
+  const start = yield* DateTime.now.pipe(Effect.provideService(Clock.Clock, clock));
+
+  const weekly = (
+    usedPercent: number,
+    dueInMinutes: number,
+    fields: { account?: string | null; home?: string } = {},
+  ) =>
+    HomeLimits.cases.Read.make({
+      ...read("shared", usedPercent),
+      windows: [
+        {
+          minutes: week,
+          name: null,
+          usedPercent,
+          resetsAt: DateTime.add(start, { minutes: dueInMinutes }),
+        },
+      ],
+      ...fields,
+    });
+
+  const resets = (owner = id) =>
+    readResets(owner).pipe(
+      Effect.map((found) =>
+        found.map(({ usedPercent, kind, lastReadAt, noticedAt }) => ({
+          usedPercent,
+          kind,
+          between: [lastReadAt, noticedAt].map((at) =>
+            Math.round((at.epochMilliseconds - start.epochMilliseconds) / 60_000),
+          ),
+        })),
+      ),
+      Effect.provide(database),
+    );
+
+  return { ...hub, weekly, resets };
+});
+
+test(
+  "one reset is one record, however many computers read the account",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+
+      yield* report(first, [weekly(60, 2000)]);
+      yield* at(10);
+      yield* report(second, [weekly(62, 2000)]);
+      yield* at(20);
+      yield* report(first, [weekly(0, week + 15)]);
+      yield* at(30);
+      yield* report(second, [weekly(1, week + 15)]);
+      yield* report(first, [unchanged]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 62, kind: "early", between: [10, 20] }]);
+    }),
+  ),
+);
+
+test(
+  "a computer that was away doesn't record a reset the hub already has",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+
+      yield* report(first, [weekly(60, 2000)]);
+      yield* at(10);
+      yield* report(second, [weekly(0, week + 5)]);
+      yield* report(second, [weekly(40, 3000, { account: "other" })]);
+      yield* at(500);
+      yield* report(first, [weekly(3, week + 5)]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 60, kind: "early", between: [0, 10] }]);
+    }),
+  ),
+);
+
+test(
+  "accounts are compared only with themselves, and folders without one stay apart",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+      const unnamed = { account: null };
+
+      yield* report(first, [weekly(60, 2000), weekly(50, 2000, { home: "/pond/a", ...unnamed })]);
+      yield* report(second, [weekly(70, 2000, { home: "/pond/a", ...unnamed })]);
+      yield* at(10);
+      yield* report(first, [weekly(0, week, { account: "other" })]);
+      yield* report(second, [weekly(0, week + 5, { home: "/pond/a", ...unnamed })]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 70, kind: "early", between: [0, 10] }]);
+    }),
+  ),
+);
+
+test(
+  "resets stay with the owner after the computer is removed, and nobody else gets them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets, machines, signIn, users, database } =
+        yield* resettingMachines;
+
+      yield* report(first, [weekly(60, 2000)]);
+      yield* at(10);
+      yield* report(first, [weekly(0, week + 5)]);
+      yield* machines.remove(first);
+      assert.equal((yield* resets()).length, 1);
+
+      yield* signIn("other");
+      const other = Option.getOrThrow(yield* users.findByEmail(Email.make("other@example.test")));
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update machines set owner=${other.id} where id=${second}`,
+      ).pipe(Effect.provide(database));
+
+      yield* at(20);
+      yield* report(second, [weekly(0, week + 5)]);
+      assert.deepEqual(yield* resets(other.id), []);
+      assert.equal((yield* resets()).length, 1);
+    }),
+  ),
+);
+
+test(
+  "the hub records no resets where it refuses limits",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, weekly, resets, machines, auth, database } =
+        yield* resettingMachines;
+
+      const resetWhileRefused = Effect.fnUntraced(function* (minute: number) {
+        yield* at(minute);
+        yield* report(first, [weekly(60, 2000)]);
+        yield* at(minute + 10);
+        yield* report(first, [weekly(0, week + minute + 5)]);
+        assert.deepEqual(yield* resets(), []);
+      });
+
+      yield* machines.setSessionCollection({ machineId: first, tool: "codex", enabled: false });
+      yield* resetWhileRefused(0);
+      yield* machines.setSessionCollection({ machineId: first, tool: "codex", enabled: true });
+      yield* machines.setFeature({ machineId: first, feature: "sessions", enabled: false });
+      yield* resetWhileRefused(20);
+      yield* machines.setFeature({ machineId: first, feature: "sessions", enabled: true });
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
+      yield* resetWhileRefused(40);
+
+      assert.deepEqual(
+        yield* SqlClient.SqlClient.use((sql) => sql`select * from limit_readings`).pipe(
+          Effect.provide(database),
+        ),
+        [],
+      );
     }),
   ),
 );

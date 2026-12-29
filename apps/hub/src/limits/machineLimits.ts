@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import { Array, DateTime, Duration, Effect, Order, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
@@ -18,12 +18,13 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { recordResets } from "./limitResets.ts";
 import { planName } from "./planName.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
-import type { AccountLimits, LimitsCheck } from "@fleetfrog/protocol/domain/limits";
+import type { AccountLimits, LimitsCheck, LimitsReading } from "@fleetfrog/protocol/domain/limits";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
 
@@ -151,6 +152,15 @@ function nextTurn(
   );
 }
 
+function accountId(machine: MachineId, home: string, { account }: LimitsReading) {
+  return (
+    account ??
+    createHash("sha256")
+      .update(JSON.stringify([machine, home]))
+      .digest("hex")
+  );
+}
+
 const lockLimits = (machines: Statement.Fragment) =>
   SqlClient.SqlClient.use(
     (sql) =>
@@ -197,6 +207,16 @@ export const recordLimits = Effect.fnUntraced(
         home,
         held: settle(home, prior.find((held) => isSameHome(home, held)) ?? null, now),
       }));
+
+    if (owner) {
+      for (const { home, held } of reported) {
+        if (home._tag === "Read" && held?.reading) {
+          const account = accountId(machine, home.home, held.reading);
+
+          yield* recordResets({ owner, tool: home.tool, account, reading: held.reading });
+        }
+      }
+    }
 
     const held = reported.flatMap((home) => home.held ?? []);
 
@@ -272,7 +292,7 @@ const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.U
     Object.values(
       Array.groupBy(
         homes.filter(({ held }) => held.tool === tool),
-        ({ machine, held, reading }) => reading.account ?? JSON.stringify([machine, held.home]),
+        ({ machine, held, reading }) => accountId(machine, held.home, reading),
       ),
     ).filter((shared) =>
       shared.some(({ reading }) => DateTime.isGreaterThan(reading.readAt, oldest)),
@@ -335,10 +355,8 @@ function latestReading(homes: AccountHomes) {
 const limitsKey = randomBytes(32);
 
 function accountKey(owner: UserId, { machine, held, reading }: AccountHomes[number]) {
-  const group = reading.account ?? [machine, held.home];
-
   return createHmac("sha256", limitsKey)
-    .update(JSON.stringify([owner, held.tool, group]))
+    .update(JSON.stringify([owner, held.tool, accountId(machine, held.home, reading)]))
     .digest("base64url");
 }
 

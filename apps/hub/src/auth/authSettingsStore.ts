@@ -62,7 +62,8 @@ export class AuthSettingsStore extends Context.Service<
 
       const holdsPrivateData = sql`select exists (select from project_installation)
           or exists (select from history_sessions)
-          or exists (select from machines where limits_json <> '[]') as private`.pipe(
+          or exists (select from machines where limits_json <> '[]')
+          or exists (select from limit_readings) as private`.pipe(
         Effect.flatMap(decodePrivate),
         Effect.map(([row]) => row.private),
       );
