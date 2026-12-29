@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
 
 use serde::{Deserialize, Serialize};
 
@@ -80,7 +82,11 @@ fn file() -> String {
 }
 
 pub fn load() -> Settings {
-    match read_optional(&file()) {
+    load_from(&file())
+}
+
+fn load_from(file: &str) -> Settings {
+    match read_optional(file) {
         Ok(None) => Settings::default(),
         Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_default(),
         Err(error) => {
@@ -91,7 +97,12 @@ pub fn load() -> Settings {
 }
 
 pub fn change(change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
-    let saved = load();
+    change_in(&file(), change)
+}
+
+fn change_in(file: &str, change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
+    let _other_changes_wait = lock(file)?;
+    let saved = load_from(file);
     let mut next = saved.clone();
 
     change(&mut next);
@@ -99,15 +110,28 @@ pub fn change(change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
     if next != saved {
         let json = serde_json::to_string(&next)?;
 
-        replace_private(&file(), format!("{json}\n").as_bytes())?;
+        replace_private(file, format!("{json}\n").as_bytes())?;
     }
 
     Ok(next)
 }
 
+fn lock(file: &str) -> std::io::Result<File> {
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(format!("{file}.lock"))?;
+
+    lock.lock()?;
+    Ok(lock)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Sandbox;
 
     #[test]
     fn settings_from_before_notifications_keep_their_choices_and_start_with_them_off() {
@@ -136,5 +160,28 @@ mod tests {
         let kept: Vec<_> = ids(0..150).chain(ids(250..300)).collect();
 
         assert_eq!(settings.notified_alerts, Some(kept));
+    }
+
+    #[test]
+    fn changes_made_at_the_same_time_are_all_saved() {
+        let home = Sandbox::new();
+        let file = home.path("menu-bar.json");
+
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                let file = &file;
+
+                scope.spawn(move || {
+                    for alert in 0..20 {
+                        change_in(file, |settings| {
+                            settings.seen_alerts.push(format!("{writer}-{alert}"));
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+
+        assert_eq!(load_from(&file).seen_alerts.len(), 160);
     }
 }
