@@ -1,3 +1,4 @@
+import { dateOnly } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 
 import type { Html } from "effect/ui/html";
@@ -30,6 +31,8 @@ export function cleanupLoss(items: readonly CleanupItem[]) {
 }
 
 export function cleanupRow<M>(h: Html.H<M>, item: CleanupItem) {
+  const created = Date.parse(item.createdAt ?? "");
+
   return [
     h.span.class("min-w-0 flex-1 wrap-anywhere").children(
       h.bdi.attr("translate", "no").class("block font-medium").children(item.name),
@@ -38,7 +41,9 @@ export function cleanupRow<M>(h: Html.H<M>, item: CleanupItem) {
         .class("block text-[0.8125rem] text-ink-muted")
         .children(
           {
-            volumes: "Local volume",
+            volumes: Number.isNaN(created)
+              ? "Creation date unknown"
+              : "Created " + dateOnly.format(created),
             networks: "Bridge network",
             images: "Image " + item.detail,
             containers: item.detail,

@@ -1,8 +1,9 @@
 import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { dateOnly } from "#/ui/dateFormats.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { controlledHub, machine, takeRequest } from "../fleet/testFleet.ts";
@@ -41,9 +42,12 @@ test(
 
         const button = (name: string) => HtmlLocator.role("button", { name });
 
+        const created = Locator.text("Created " + dateOnly.format(Date.parse(volume.createdAt)));
+        yield* play.expect(created).toExist();
         yield* play.click(HtmlLocator.role("checkbox"));
         yield* play.expect(button("Review deletion")).toExist();
         yield* play.click(button("Review"));
+        yield* play.expect(created).toExist();
         yield* play.expect(button("Delete volume")).toHaveAttribute("disabled", "");
         yield* play.click(HtmlLocator.role("checkbox"));
         yield* play.click(button("Delete volume"));
