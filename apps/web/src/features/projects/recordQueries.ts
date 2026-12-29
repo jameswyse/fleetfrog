@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -7,6 +7,8 @@ import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
   OpenProblems,
   ProjectProblem,
+  ProblemQuery,
+  RankedProblems,
   ProjectRecord,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
@@ -57,6 +59,23 @@ export class CountOpenProblems extends Query.Service<CountOpenProblems>()("Proje
   static readonly layer = this.toLayer(
     stayRefused(({ owner }) =>
       OwnerClient.use((api) => api.request(owner, (client) => client("OpenProblems", {}))),
+    ),
+  );
+}
+
+export class ReadRankedProblems extends Query.Service<ReadRankedProblems>()(
+  "Projects/rankedProblems",
+  {
+    ...options,
+    args: { owner: Schema.String, query: ProblemQuery },
+    success: Schema.Struct({ ...RankedProblems.fields, query: ProblemQuery }),
+  },
+) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, query }) =>
+      OwnerClient.use((api) =>
+        api.request(owner, (client) => client("RankedProblems", query)),
+      ).pipe(Effect.map((result) => ({ ...result, query }))),
     ),
   );
 }

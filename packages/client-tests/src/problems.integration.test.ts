@@ -122,6 +122,12 @@ test(
         },
       );
 
+      assert.match(
+        (yield* call("problems-list", { status: "fixed", search: "GUIDE", sort: "latest" }))
+          .structuredContent,
+        { problems: [{ problemId: guide.recordId, projectId, status: "fixed" }], more: 0 },
+      );
+
       yield* call("problems-report", { ...mcpChange(), problem: guide.recordId });
       assert.match((yield* located).structuredContent, {
         matches: [{ problems: [{ status: "open", reports: 2 }, {}], moreProblems: 0 }],
@@ -245,6 +251,15 @@ test(
       assert.notContains(JSON.stringify(everywhere), guide);
       assert.match(yield* run(["problems", "list", "--limit", "1"]), {
         problems: [{ projectId: orchard }],
+        more: 1,
+      });
+
+      assert.match(yield* run(["problems", "--status", "fixed", "--search", "GUIDE"]), {
+        problems: [{ projectId: pond, problemId: guide }],
+        more: 0,
+      });
+      assert.match(yield* run(["problems", "--sort", "least", "--limit", "1"]), {
+        problems: [{ projectId: pond, status: "open" }],
         more: 1,
       });
 
