@@ -965,7 +965,7 @@ mod tests {
         };
         record.clean().unwrap();
         assert!(fs::exists(home.path(&temp)).unwrap());
-        drop(file);
+        file.unlock().unwrap();
         record.inode += 1;
         record.clean().unwrap();
         assert!(fs::exists(home.path(&temp)).unwrap());

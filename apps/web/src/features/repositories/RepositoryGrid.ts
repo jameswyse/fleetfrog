@@ -36,7 +36,7 @@ import {
 } from "./gridMessages.ts";
 import { GridSessions, sessionByFolder } from "./GridSessions.ts";
 import { GroupDialog } from "./GroupDialog.ts";
-import { compactHeadings, shownMachines } from "./machineColumns.ts";
+import { machineHeadings, shownMachines } from "./machineColumns.ts";
 import { originalFleet, gridAliases } from "./renamedRepositories.ts";
 import { newGroupWith, RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
@@ -114,7 +114,7 @@ export const RepositoryGrid = Html.component({
     sessionOwner: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Struct({
-    compact: Schema.Boolean,
+    compact: Schema.NullOr(Schema.Boolean),
     drag: Schema.NullOr(GroupDrag),
     actions: Schema.NullOr(OpenContextMenu),
     dialog: Schema.NullOr(GridDialog),
@@ -151,7 +151,7 @@ export const RepositoryGrid = Html.component({
 })
   .make({
     init: () => ({
-      compact: false,
+      compact: null,
       drag: null,
       actions: null,
       dialog: null,
@@ -305,10 +305,8 @@ export const RepositoryGrid = Html.component({
         ? sessionByFolder(AsyncResult.getOrElse(h.queries.sessions, () => null))
         : null;
 
-      const headings =
-        compact && machines.length > 1 && !sessions
-          ? compactHeadings(machines.map(machineLabel))
-          : null;
+      const compactColumns = compact === true && machines.length > 1 && !sessions;
+      const headings = machineHeadings(machines.map(machineLabel));
 
       const runs = AsyncResult.isSuccess(h.queries.runs)
         ? h.queries.runs.value
@@ -373,9 +371,9 @@ export const RepositoryGrid = Html.component({
               .key("repository-grid")
               .attr(keepsPlace, "")
               .attr("data-preview-grid", "")
-              .attrs({ "data-compact": headings ? "" : undefined })
+              .attrs({ "data-compact": compactColumns ? "" : undefined })
               .class(
-                `relative min-h-[min(12rem,100dvh)] w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-[min(12rem,100dvh)] w-full max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.div
@@ -409,7 +407,10 @@ export const RepositoryGrid = Html.component({
                           .onMount(keepGridFocusVisible())
                           .attr("tabindex", "-1")
                           .style({ "--machines": String(machines.length) })
-                          .class("w-full border-separate border-spacing-0 text-sm")
+                          .class(
+                            "w-full border-separate border-spacing-0 text-sm",
+                            compact === null && machines.length > 1 && !sessions && "opacity-0",
+                          )
                           .children(
                             h.caption
                               .class("sr-only")
@@ -439,7 +440,10 @@ export const RepositoryGrid = Html.component({
                                 machines.map((machine, index) =>
                                   h.th
                                     .key(machine.id)
-                                    .attr("scope", "col")
+                                    .attrs({
+                                      scope: "col",
+                                      title: compactColumns ? headings[index]?.full : undefined,
+                                    })
                                     .class(
                                       "sticky top-0 z-[3] border-b border-line p-0 text-center align-middle font-normal " +
                                         (arrangement.headed
@@ -454,8 +458,11 @@ export const RepositoryGrid = Html.component({
                                             fleet,
                                             machine,
                                             live,
-                                            ...(headings && {
-                                              heading: headings[index] ?? machineLabel(machine),
+                                            columnName:
+                                              headings[index]?.full ?? machineLabel(machine),
+                                            ...(compactColumns && {
+                                              heading:
+                                                headings[index]?.short ?? machineLabel(machine),
                                             }),
                                           },
                                         }),
@@ -493,7 +500,7 @@ export const RepositoryGrid = Html.component({
                                         selection,
                                         runs,
                                         sessions,
-                                        compact: headings !== null,
+                                        compact: compactColumns,
                                         pinned: layout.pinned.includes(repository.key),
                                         area,
                                         drag,

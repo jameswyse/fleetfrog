@@ -80,7 +80,7 @@ test(
       assert.equal((yield* Effect.flip(limited.client("TransferFiles", selection)))._tag, "Denied");
       assert.equal((yield* client("TransferFiles", selection))._tag, "Failed");
       const starts: string[] = [];
-      const dropped = new Set<string>();
+      const disconnectOnStart = new Set<string>();
 
       for (const [machineId, headers] of [
         [machine, asMachine.headers],
@@ -106,23 +106,22 @@ test(
 
             if (request._tag === "Start") {
               starts.push(machineId);
-            }
 
-            if (
-              machineId === to &&
-              request._tag === "Poll" &&
-              starts.length > 2 &&
-              !dropped.has(request.id)
-            ) {
-              dropped.add(request.id);
-
-              return Effect.void;
+              if (machineId === machine && disconnectOnStart.has(request.id)) {
+                return agents
+                  .disconnect(machine)
+                  .pipe(
+                    Effect.andThen(
+                      agent.ReportTransfer({ requestId, reply: respond(request) }, { headers }),
+                    ),
+                  );
+              }
             }
 
             if (
               machineId === to &&
               (request._tag === "Cancel" || request._tag === "Poll") &&
-              dropped.has(request.id)
+              disconnectOnStart.has(request.id)
             ) {
               return agent.ReportTransfer(
                 {
@@ -202,6 +201,7 @@ test(
       });
       const next = yield* owner("TransferFiles", selection);
       assert(next._tag === "Review");
+      disconnectOnStart.add(next.id);
       yield* owner("TransferFiles", { request: { _tag: "Send", id: next.id, replace: true } });
       const current = owner("TransferFiles", { request: { _tag: "Status", id: next.id } });
 
@@ -210,7 +210,7 @@ test(
           while: (s) => s._tag === "Running",
           schedule: Schedule.spaced("200 millis"),
         }),
-        Effect.timeout("18 seconds"),
+        Effect.timeout("6 seconds"),
       );
 
       assert.equal(reconnecting._tag, "Reconnecting");

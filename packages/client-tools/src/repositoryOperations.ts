@@ -80,7 +80,11 @@ export const repositoryOperations = [
   ),
 ] as const;
 
-const encodePulls = Schema.encodeSync(Schema.toCodecJson(PullRequestPage));
+const encodePulls = Schema.encodeSync(
+  Schema.toCodecJson(
+    Schema.Struct({ ...PullRequestPage.fields, transferHint: Schema.optionalKey(Schema.String) }),
+  ),
+);
 
 export const repoPulls = operation(
   "repos-pulls",
@@ -91,6 +95,13 @@ export const repoPulls = operation(
   (client, { machine, page }) =>
     client("ReadPullRequests", { machine: machine ?? null, page: page ?? 0 }).pipe(
       requestResult,
+      Effect.map((result) => ({
+        ...result,
+        ...(result.transferred?.length && {
+          transferHint:
+            "Pull requests from repos in transferred are hidden because the owner changed. Verify each new clone URL on GitHub, then run git remote set-url origin <new-url> in each clone. After FleetFrog rescans, use Edit repo in each linked project to select the new GitHub path.",
+        }),
+      })),
       Effect.map(encodePulls),
     ),
 );

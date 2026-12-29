@@ -33,6 +33,8 @@ const batchPhrases = {
   RemoveWorktree: { one: "Remove a worktree of", several: "Remove worktrees" },
   DropStashes: { one: "Drop stashes in", several: "Drop stashes" },
   Archive: { one: "Archive", several: "Archive checkouts" },
+  ShareArchive: { one: "Archive to shared folder", several: "Archive to shared folder" },
+  RestoreArchive: { one: "Restore archived copy", several: "Restore archived copies" },
   Unarchive: { one: "Unarchive", several: "Unarchive checkouts" },
   Trash: { one: "Trash", several: "Move checkouts to the trash" },
   Delete: { one: "Permanently delete", several: "Permanently delete checkouts" },
@@ -75,6 +77,7 @@ const tierNames = {
   update: "update",
   sessions: "session collection",
   containers: "Docker inventory",
+  "container-control": "Container control",
   send: "sending files",
   receive: "receiving files",
 } satisfies Record<Tier, string>;
@@ -174,8 +177,9 @@ function describeResult(result: ActionResult) {
     },
     Archived: ({ path, worktrees }) =>
       `Archived to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
+    SharedArchived: () => "Saved to the shared archive and moved the original to Trash",
     Unarchived: ({ path, worktrees }) =>
-      `Moved back to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
+      `Restored to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
     WorktreeRemoved: ({
       branchDeleted,
       stashedFiles,
@@ -299,6 +303,8 @@ const activeVerbs = {
   RemoveWorktree: "Removing a worktree",
   DropStashes: "Dropping stashes",
   Archive: "Archiving",
+  ShareArchive: "Archiving",
+  RestoreArchive: "Restoring",
   Unarchive: "Unarchiving",
   Trash: "Moving to the trash",
   Delete: "Deleting",
@@ -320,6 +326,8 @@ const waitingVerbs = {
   RemoveWorktree: "remove a worktree",
   DropStashes: "drop stashes",
   Archive: "archive",
+  ShareArchive: "archive",
+  RestoreArchive: "restore",
   Unarchive: "unarchive",
   Trash: "move to the trash",
   Delete: "delete",

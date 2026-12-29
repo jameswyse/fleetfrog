@@ -40,6 +40,7 @@ const Model = Schema.Struct({
   selected: Schema.Array(Schema.String),
   historyRead: Schema.Boolean,
   containersRead: Schema.Boolean,
+  containerControl: Schema.Boolean,
   settingsWrite: Schema.Boolean,
   fleetActions: Schema.Boolean,
   stage: Stage,
@@ -54,6 +55,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   CheckedSettings: { checked: Schema.Boolean },
   CheckedFleetActions: { checked: Schema.Boolean },
   CheckedContainers: { checked: Schema.Boolean },
+  CheckedControl: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   Submitted: {},
   Issued: { token: Schema.Redacted(Schema.String) },
@@ -132,6 +134,7 @@ function start(task: ClientTask): Model {
     selected: projects === "all" ? [] : projects,
     historyRead: client?.historyRead ?? false,
     containersRead: client?.containersRead ?? false,
+    containerControl: client?.containerControl ?? false,
     settingsWrite: client?.settingsWrite ?? false,
     fleetActions: client?.fleetActions ?? false,
     stage: { _tag: "Editing", validate: false },
@@ -338,7 +341,7 @@ function form(
             ? h.p
                 .class("text-ink-muted")
                 .children(
-                  `Can edit all projects, including new ones, and read, save and archive items across the whole Library. Can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
+                  `Can edit all projects, including new ones, and read, save and archive Library items. It can move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. It can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
                 )
             : projectChoices(h, { model, data, client }),
           client
@@ -358,6 +361,17 @@ function form(
                 .checked(model.containersRead)
                 .on("change", ({ checked }) => ClientMessage.CheckedContainers({ checked })),
               "Allow reading Docker containers, images, volumes and networks",
+            ),
+          admin &&
+            client &&
+            model.scope === "all" &&
+            h.label.class(choice + " font-medium").children(
+              h.input
+                .class(control)
+                .attrs({ type: "checkbox", name: "container-control" })
+                .checked(model.containerControl)
+                .on("change", ({ checked }) => ClientMessage.CheckedControl({ checked })),
+              "Allow starting, stopping and restarting Docker containers. Includes Docker read access.",
             ),
           model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
           model.scope === "all" && fleetChoice(h, model, ClientMessage.CheckedFleetActions),
@@ -388,6 +402,7 @@ export const ClientEditor = Html.component({
           scope,
           settingsWrite: scope === "all" && $.model.settingsWrite,
           containersRead: scope === "all" && $.model.containersRead,
+          containerControl: scope === "all" && $.model.containerControl,
           fleetActions: scope === "all" && $.model.fleetActions,
         }),
       CheckedProject: ($, { id, checked }) =>
@@ -398,7 +413,13 @@ export const ClientEditor = Html.component({
         }),
       CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
       CheckedFleetActions: ($, { checked }) => $.evolve({ fleetActions: checked }),
-      CheckedContainers: ($, { checked }) => $.evolve({ containersRead: checked }),
+      CheckedContainers: ($, { checked }) =>
+        $.evolve({
+          containersRead: checked,
+          containerControl: checked && $.model.containerControl,
+        }),
+      CheckedControl: ($, { checked }) =>
+        $.evolve({ containerControl: checked, containersRead: checked || $.model.containersRead }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
         const { task, owner } = $.props;
@@ -446,6 +467,7 @@ export const ClientEditor = Html.component({
                 historyRead,
                 ...((task.grant.containersRead || $.model.containersRead) && {
                   containersRead: $.props.admin === true && $.model.containersRead,
+                  containerControl: $.props.admin === true && $.model.containerControl,
                 }),
                 ...(($.model.settingsWrite || task.grant.settingsWrite) && {
                   settingsWrite: $.model.settingsWrite,

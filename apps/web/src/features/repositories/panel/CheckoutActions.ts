@@ -28,6 +28,7 @@ import { actionStart, batchResults, StartBatch, startBatch } from "../../actions
 import { StashDialog } from "../../actions/StashDialog.ts";
 import { planArchive } from "../../archive/archiveAvailability.ts";
 import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
+import { usesSharedArchive } from "../../archive/SharedArchive.ts";
 import { SwitchBranchMenu } from "../../branches/SwitchBranchMenu.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
@@ -250,6 +251,9 @@ export const CheckoutActions = Html.component({
             }
           : planArchive({ machine, checkout: main });
 
+      const archiveProblem =
+        archive._tag === "Blocked" && !(main && usesSharedArchive(machine)) ? archive.reason : null;
+
       const trashBlocked = machineBlocker(machine, linked === null ? "Trash" : "RemoveWorktree");
       const busy = active !== undefined || pending;
       const open = (kind: typeof Kind.Type) => CheckoutMessage.RequestedDialog({ kind });
@@ -346,9 +350,9 @@ export const CheckoutActions = Html.component({
                     }),
                   hasChanges && reason(discardBlocked),
                   MenuItem(h, Archive, "Archive…", open("archive"), {
-                    disabled: archive._tag === "Blocked" || busy,
+                    disabled: archiveProblem !== null || busy,
                   }),
-                  archive._tag === "Blocked" && reason(archive.reason),
+                  reason(archiveProblem),
                   linked === null &&
                     MenuItem(h, Trash2, "Move to the trash…", open("trash"), {
                       disabled: trashBlocked !== null || busy,

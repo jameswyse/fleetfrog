@@ -350,6 +350,8 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
 #[serde(rename_all = "camelCase")]
 struct Pulls {
     rows: Vec<Pull>,
+    #[serde(default)]
+    transferred: Vec<String>,
     total: u64,
     connected: bool,
     failed: bool,
@@ -402,8 +404,22 @@ fn checks(pull: &Pull) -> Cell {
 pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let pulls: Pulls = read(answer)?;
     let start = input["page"].as_u64().unwrap_or(0) * 50;
+    if !pulls.transferred.is_empty() {
+        page.hint(
+            &format!(
+                "{} changed owners. To see pull requests, check the new clone URL on GitHub, then run in each clone",
+                one_line(&pulls.transferred.join(", "))
+            ),
+            "git remote set-url origin <new-url>",
+        );
+        page.note(
+            "After FleetFrog rescans, use Edit repo in each linked project to select the new GitHub path.",
+        );
+    }
     if pulls.rows.is_empty() {
-        page.title(if start > 0 {
+        page.title(if !pulls.transferred.is_empty() {
+            "No open pull requests to show on this page."
+        } else if start > 0 {
             "No more open pull requests."
         } else {
             "No open pull requests."

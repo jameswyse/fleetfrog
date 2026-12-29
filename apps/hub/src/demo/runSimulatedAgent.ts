@@ -17,10 +17,11 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { affected } from "@fleetfrog/protocol/domain/containerControl";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-import { createFolder, inspect, planAction } from "./demoActions.ts";
+import { createFolder, inspect, inspectArchive, planAction } from "./demoActions.ts";
 import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
@@ -59,6 +60,7 @@ const capabilities: AgentCapabilities = {
   measuresDiskUse: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  sharedArchive: true,
   checksGitState: true,
   checksDiscard: true,
   fastForwardsBranches: true,
@@ -92,13 +94,17 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   let statusSeconds = 30;
   const liveUsageSeconds = yield* SubscriptionRef.make<number | null>(null);
 
+  let reading = demoContainers(machine.spec.key, yield* DateTime.now);
+
   const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
     ...capabilities,
     reportsContainers: true,
+    controlsContainers: true,
     ...(machine.spec.key !== "dns-backup" && {
       allowedTiers: [
         ...capabilities.allowedTiers,
         "containers",
+        "container-control",
         ...(["macbook", "studio"].includes(machine.spec.key) ? (["send", "receive"] as const) : []),
       ],
     }),
@@ -148,6 +154,26 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       yield* Effect.sleep(pause);
 
       const plan = planAction({ world, machine, request, now: yield* DateTime.now });
+
+      if (plan.outcome._tag === "Succeeded" && plan.outcome.result._tag === "SharedArchived") {
+        const confirmed = yield* send(
+          client.RegisterArchive({ runId, record: plan.outcome.result.record }),
+        );
+
+        if (!confirmed) {
+          yield* update(
+            runId,
+            ActionUpdate.cases.Finished.make({
+              outcome: ActionOutcome.cases.Failed.make({
+                message: "The hub couldn't confirm the archive.",
+              }),
+              output: [],
+            }),
+          );
+
+          return;
+        }
+      }
 
       plan.apply();
       yield* update(
@@ -215,13 +241,44 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       RunCleanup: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
+      ControlContainers: ({ requestId, change }) =>
+        Effect.gen(function* () {
+          const changed: string[] = [];
+
+          if (reading._tag === "Ready") {
+            const containers = reading.inventory.containers.map((c) => {
+              if (!change.members.some((m) => m.id === c.id) || !affected(change.action, c)) {
+                return c;
+              }
+
+              changed.push(c.name);
+              const { exitCode: _, ...existing } = c;
+
+              return change.action === "stop"
+                ? { ...existing, state: "exited", health: null, exitCode: 0 }
+                : { ...existing, state: "running", health: null };
+            });
+
+            reading = { _tag: "Ready", inventory: { ...reading.inventory, containers } };
+            yield* send(client.ReportContainers({ reading }));
+          }
+
+          yield* send(
+            client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
+          );
+        }),
       Transfer: ({ requestId, request }) =>
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
-      Inspect: ({ requestId, path, worktree }) =>
+      Inspect: ({ requestId, path, worktree, sharedArchive }) =>
         send(
-          client.ReportInspection({ requestId, result: inspect(machine, { path, worktree }) }),
+          client.ReportInspection({
+            requestId,
+            result: sharedArchive
+              ? inspectArchive(machine, path)
+              : inspect(machine, { path, worktree }),
+          }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
       MeasureDiskUse: ({ requestId }) =>
         DateTime.now.pipe(
@@ -286,10 +343,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   );
 
   if (machine.spec.key !== "dns-backup") {
-    const reading = demoContainers(machine.spec.key, yield* DateTime.now);
     yield* configured
       .whenOpen(
-        send(client.ReportContainers({ reading })).pipe(
+        Effect.suspend(() => send(client.ReportContainers({ reading }))).pipe(
           Effect.repeat(Schedule.spaced("5 minutes")),
         ),
       )

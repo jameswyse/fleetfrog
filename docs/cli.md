@@ -38,9 +38,25 @@ fleetfrog library search 'bed drawing'
 
 Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles, descriptions and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
 
+The list includes the latest update on each problem. Use `--problem` to read every update on one problem. Post only information the next person or agent can act on. Skip progress logs. Use `problems report` if you hit the problem again.
+
+```sh
+fleetfrog problems update <problem-id> 'Try the fix in #41 on a fresh checkout.' --project <project>
+fleetfrog problems <project> --problem <problem-id> --json
+```
+
+Use the `updateId` and `version` from that list to correct or delete your own update.
+
+```sh
+fleetfrog problems edit-update <update-id> 'Try #42 instead.' --project <project> --version 1
+fleetfrog problems delete-update <update-id> --project <project> --version 2
+```
+
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
 `fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` to include alerts that have ended. It needs an admin's token that can change settings in all projects.
+
+Run `fleetfrog usage actions` for the last 30 days of [GitHub Actions runner costs](usage.md#github-actions). To choose the dates, add `--from 2026-12-01 --to 2026-12-07`. Both UTC days count. The client needs an admin's **All projects** and **Allow changing settings** permissions.
 
 Run `fleetfrog machines` for total CPU cores, memory and disk space across the machines you can see. To exclude a guest whose host already counts, run `fleetfrog settings set machines --target studio include-in-fleet-stats=false`. This changes the totals for everyone.
 
@@ -67,6 +83,13 @@ After signing in, an admin can open **Settings > Clients**, edit the CLI's acces
 ```sh
 fleetfrog containers list --compose-project photos
 fleetfrog containers list --kind images --status unused
+```
+
+To start, stop or restart containers, allow control on the machine and in the CLI's client access. Use the full ID from `fleetfrog containers list --json` for one container. For a Compose project, use its name and the machine ID. Restart leaves stopped containers alone.
+
+```sh
+fleetfrog containers control start --machine <machine-id> --container <container-id>
+fleetfrog containers control restart --machine <machine-id> --compose-project photos
 ```
 
 ## Send files
@@ -106,6 +129,10 @@ fleetfrog settings set backups run-now=true
 ```
 
 Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf` and use the suggested command to open that file in the Library.
+
+Use `fleetfrog library trash <item>` to move an item to the Trash for 30 days. List it with `fleetfrog library trashed` and bring it back with `fleetfrog library restore <item> --trash`. For a single version, add `--version 2` to `trash` or use it in place of `--trash` with `restore`. Without either flag, `restore` brings back an archived item.
+
+`fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library. To stop an unfinished upload from this client, run `fleetfrog library cancel <save-id>`.
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 
@@ -147,6 +174,15 @@ fleetfrog actions list batch --target "$batch"
 Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. If the batch skipped a copy because it changed, list the targets again before retrying. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
 For `pull`, use a repo name or key, a machine name or ID, or `all`. It only fast-forwards and skips copies with changes to tracked files or commits to push.
+
+For a [shared archive](repos.md#share-an-archive-across-machines), inspect the main copy first. Use its inspection ID to review the files and the destination machine's ID to list saved copies. You can add `path=/full/path/to/new-folder` when restoring.
+
+```sh
+fleetfrog actions list share-archive --target "$inspection"
+fleetfrog actions run share-archive --target "$inspection"
+fleetfrog actions list restore-archive --target "$machine"
+fleetfrog actions run restore-archive --target "$machine" id="$archive"
+```
 
 For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 

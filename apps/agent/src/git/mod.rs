@@ -445,8 +445,6 @@ async fn read_commit(directory: &str, sha: &str) -> Result<Commit, CommandFailed
     })
 }
 
-/// Counts of commits in no remote-tracking branch, by tip, for each repository. They only change
-/// when the remote-tracking branches do, so status passes reuse them.
 /// By common directory: the remote-tracking refs the counts were made against, and the counts by tip.
 type LocalCommitCounts = HashMap<String, (String, HashMap<String, Count>)>;
 
@@ -468,6 +466,14 @@ async fn count_local_commits(
         if let Some(count) = entry.1.get(sha) {
             return Ok(*count);
         }
+    }
+
+    if remotes
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .any(|(_, tip)| tip == sha)
+    {
+        return Ok(0);
     }
 
     let output = run_shared_git(

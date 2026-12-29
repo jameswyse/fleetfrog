@@ -1,7 +1,10 @@
+import { Schema } from "effect";
+
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import {
+  GithubPath,
   githubPullPath,
   openPullRequests,
   pullRequestGroups,
@@ -238,12 +241,34 @@ export function pullRequestPage(
     fleet.machines.map((machine) => [machine.id, machine]),
   );
 
-  const visible = fleet.repositories.filter(
-    (repo) =>
-      (!allowed || allowed.has(repo.key)) &&
+  const visible: Repository[] = [];
+  const transferred: string[] = [];
+
+  for (const repo of fleet.repositories) {
+    if (allowed && !allowed.has(repo.key)) {
+      continue;
+    }
+
+    if (
       !repositories.get(repo.key)?.transferred &&
-      !repo.checkouts.some(({ checkout }) => checkout.githubTransferred),
-  );
+      !repo.checkouts.some(({ checkout }) => checkout.githubTransferred)
+    ) {
+      visible.push(repo);
+      continue;
+    }
+
+    const { identity } = repo;
+
+    if (
+      identity._tag === "Remote" &&
+      identity.host === "github.com" &&
+      Schema.is(GithubPath)(identity.path) &&
+      (!selected || selected.has(repo.key)) &&
+      (!input.machine || repo.checkouts.some(({ machineId }) => machineId === input.machine))
+    ) {
+      transferred.push(identity.path);
+    }
+  }
 
   const byPath = pullRequestGroups(visible, { readings: repositories, useUnmatched: !connected });
 
@@ -430,6 +455,7 @@ export function pullRequestPage(
 
   return {
     rows: rows.slice(start, start + localWorkPageSize),
+    ...(transferred.length > 0 && { transferred }),
     total: personal + sections.other.length,
     personal,
     identified,

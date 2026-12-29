@@ -1,12 +1,11 @@
-import { Effect, SubscriptionRef } from "effect";
+import { Effect } from "effect";
 
-import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { CurrentCaller, Denied, LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
-import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { archiveItem, unarchiveItem } from "./archivedItems.ts";
-import { whyUnavailable } from "./installedLibrary.ts";
+import { wholeLibrary } from "./libraryAccess.ts";
+import { libraryStorageByUser, readStatus, readUsage } from "./libraryBytes.ts";
 import { startDownload } from "./libraryDownloads.ts";
 import { findMissingFiles, LibraryUpkeep } from "./libraryUpkeep.ts";
 import {
@@ -24,15 +23,6 @@ import { savePageStorage } from "./savePageStorage.ts";
 import { cancelSave, startSave } from "./saveToLibrary.ts";
 import { readContent } from "./versionFiles.ts";
 
-export const readStatus = Effect.gen(function* () {
-  const { settings } = yield* LibrarySettingsStore;
-
-  return {
-    unavailable: yield* whyUnavailable,
-    ...(yield* SubscriptionRef.get(settings)),
-  };
-});
-
 const sweepSoon = LibraryUpkeep.use((upkeep) => upkeep.sweepSoon);
 
 export const LibraryHandlers = LibraryRpcs.toLayer({
@@ -45,6 +35,32 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   ShowFromLibrary: (version) => startDownload(version, "1 day"),
   LibraryNeighbours: readNeighbours,
   LibraryStatus: () => readStatus.pipe(rpcStorage),
+  LibrarySpace: ({ all }) =>
+    Effect.gen(function* () {
+      if (all) {
+        const caller = yield* CurrentCaller;
+
+        if (caller.role !== "admin") {
+          return yield* new Denied();
+        }
+
+        if (caller._tag === "Grant") {
+          yield* caller.settings;
+        }
+
+        return yield* readUsage;
+      }
+
+      const owner = yield* wholeLibrary;
+
+      const usage = (yield* libraryStorageByUser(owner)).get(owner);
+
+      if (!usage) {
+        return yield* new Denied();
+      }
+
+      return { ...usage, ...(yield* readStatus) };
+    }).pipe(rpcStorage),
   StartLibrarySave: (input) => startSave(input).pipe(rpcStorage),
   CancelLibrarySave: (input) => cancelSave(input).pipe(Effect.andThen(sweepSoon)),
   EditLibraryItem: editItem,
@@ -58,12 +74,12 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   EraseFromLibrary: (input) => erase(input).pipe(Effect.andThen(sweepSoon)),
   MissingLibraryFiles: () =>
     Effect.gen(function* () {
-      const { owner } = yield* requireOwner;
+      const owner = yield* wholeLibrary;
       yield* findMissingFiles(owner).pipe(
         Effect.catchTag("LibraryUnavailable", () => Effect.void),
         rpcStorage,
       );
 
-      return yield* readMissingFiles();
+      return yield* readMissingFiles(owner);
     }),
 });

@@ -459,9 +459,107 @@ pub fn archived(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     Some(())
 }
 
+fn target(name: &str, version: &Value) -> String {
+    match version.as_u64() {
+        Some(number) => format!("{name} · version {number}"),
+        None => name.to_owned(),
+    }
+}
+
+pub fn trashed(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let items = answer["items"].as_array()?;
+    if items.is_empty() {
+        page.title("The Library Trash is empty.");
+    }
+    for item in items {
+        page.title(target(item["title"].as_str()?, &item["version"]));
+        page.line(2, &[cell(item["item"].as_str()?)]);
+        page.facts(
+            2,
+            &[
+                &bytes(item["size"].as_f64()?),
+                &format!(
+                    "Erased after {}",
+                    when(page, Some(read(&item["erasedAfter"])?))
+                ),
+            ],
+            None,
+        );
+    }
+    Some(())
+}
+
+pub fn trash(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let item = answer["item"].as_str()?;
+    let restore = answer["version"]
+        .as_u64()
+        .map(|n| format!("--version {n}"))
+        .unwrap_or_else(|| "--trash".into());
+    page.title(format!(
+        "{} is in the Trash.",
+        target(typed(input, "item"), &answer["version"])
+    ));
+    page.hint(
+        "Bring it back with",
+        format!("fleetfrog library restore {} {restore}", shell_word(item)),
+    );
+    Some(())
+}
+
+pub fn cancel(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    page.title(format!(
+        "Requested cancellation of upload {}.",
+        answer["save"].as_str()?
+    ));
+    Some(())
+}
+
+pub fn storage(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let used = bytes(answer["used"].as_f64()?);
+    if answer.get("free").is_some() {
+        page.title(format!("All Libraries · {used} used"));
+        if let Some(free) = answer["free"].as_f64() {
+            page.line(2, &[cell(format!("{} free", bytes(free)))]);
+        }
+    } else {
+        let limit = answer["storageAllowanceBytes"]
+            .as_f64()
+            .map(bytes)
+            .unwrap_or_else(|| "Unlimited".into());
+        page.title(format!("Your Library · {used} used · {limit} allowance"));
+    }
+    if let Some(reason) = answer["unavailable"].as_str() {
+        page.line(2, &[cell(format!("Storage unavailable ({reason})"))]);
+    }
+    if let Some(missing) = answer["missing"].as_array() {
+        if missing.is_empty() && answer["unavailable"].is_null() {
+            page.title("No missing files reported in your Library.");
+        }
+        if !missing.is_empty() {
+            page.title("Known missing files in your Library");
+        }
+        for item in missing {
+            page.title(format!(
+                "Missing from {}",
+                target(item["title"].as_str()?, &item["version"])
+            ));
+            page.line(2, &[cell(item["item"].as_str()?)]);
+            for path in item["paths"].as_array()? {
+                page.line(2, &[cell(path.as_str()?)]);
+            }
+        }
+    }
+    Some(())
+}
+
 pub fn restored(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let link = answer["link"].as_str()?;
-    page.title(format!("Restored {}.", typed(input, "item")));
+    let name = target(typed(input, "item"), &answer["version"]);
+    if answer["status"] == "OutOfTrash" {
+        page.title(format!("{name} is out of the Trash."));
+    } else {
+        page.title(format!("Restored {name}."));
+    }
     page.link(0, link);
     Some(())
 }

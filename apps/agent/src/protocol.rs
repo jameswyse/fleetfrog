@@ -22,17 +22,20 @@ pub enum Tier {
     Update,
     Sessions,
     Containers,
+    #[serde(rename = "container-control")]
+    ContainerControl,
     Send,
     Receive,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 7] = [
+    pub const ALL: [Tier; 8] = [
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
         Tier::Sessions,
         Tier::Containers,
+        Tier::ContainerControl,
         Tier::Send,
         Tier::Receive,
     ];
@@ -44,6 +47,7 @@ impl Tier {
             Tier::Update => "update",
             Tier::Sessions => "sessions",
             Tier::Containers => "containers",
+            Tier::ContainerControl => "container-control",
             Tier::Send => "send",
             Tier::Receive => "receive",
         }
@@ -59,6 +63,8 @@ impl Tier {
             (Tier::Update, false) => "Agent updates were",
             (Tier::Sessions, true) => "Session collection is",
             (Tier::Sessions, false) => "Session collection was",
+            (Tier::ContainerControl, true) => "Container control is",
+            (Tier::ContainerControl, false) => "Container control was",
             (Tier::Containers, true) => "Container collection is",
             (Tier::Containers, false) => "Container collection was",
             (Tier::Send, true) => "Sending files is",
@@ -74,7 +80,7 @@ impl Tier {
     pub fn allowed_by_default(self) -> bool {
         match self {
             Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
-            Tier::Containers | Tier::Send | Tier::Receive => false,
+            Tier::Containers | Tier::ContainerControl | Tier::Send | Tier::Receive => false,
         }
     }
 
@@ -150,6 +156,14 @@ pub enum ActionRequest {
     DropStashes {
         path: String,
         stashes: Vec<StashAtCommit>,
+    },
+    ShareArchive {
+        path: String,
+        fingerprint: String,
+    },
+    RestoreArchive {
+        path: String,
+        record: Box<crate::actions::shared::Record>,
     },
     Archive {
         path: String,
@@ -297,6 +311,9 @@ pub enum ActionResult {
         branches: Count,
         skipped: Vec<SkippedBranch>,
     },
+    SharedArchived {
+        record: Box<crate::actions::shared::Record>,
+    },
     Archived {
         path: String,
         worktrees: Vec<MovedFolder>,
@@ -379,6 +396,7 @@ pub struct AgentCapabilities {
     pub refreshes_limits: bool,
     pub reports_live_usage: bool,
     pub reports_containers: bool,
+    pub controls_containers: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
@@ -387,6 +405,8 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    #[serde(default)]
+    pub shared_archive: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar_visible: Option<bool>,
 }
@@ -807,9 +827,19 @@ pub struct WorktreeNames {
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag")]
 pub enum InspectionResult {
-    Inspected { inspection: Inspection },
-    WorktreeInspected { inspection: WorktreeInspection },
-    Failed { message: String },
+    SharedArchive {
+        share: String,
+        review: Option<crate::actions::shared::Review>,
+    },
+    Inspected {
+        inspection: Inspection,
+    },
+    WorktreeInspected {
+        inspection: WorktreeInspection,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 // Folders.
@@ -1169,6 +1199,10 @@ pub enum HubCommand {
     CancelAction {
         run_id: String,
     },
+    ControlContainers {
+        request_id: String,
+        change: crate::containers::control::Change,
+    },
     Transfer {
         request_id: String,
         request: crate::transfer::Request,
@@ -1184,6 +1218,8 @@ pub enum HubCommand {
         worktree: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         local_only: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shared_archive: Option<bool>,
     },
     MeasureDiskUse {
         request_id: String,
@@ -1677,6 +1713,10 @@ pub enum AgentRequest {
     Advertise {
         capabilities: AgentCapabilities,
     },
+    RegisterArchive {
+        run_id: String,
+        record: Box<crate::actions::shared::Record>,
+    },
     ReportAction {
         run_id: String,
         update: ActionUpdate,
@@ -1694,6 +1734,10 @@ pub enum AgentRequest {
         ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
+    },
+    ReportContainerControl {
+        request_id: String,
+        result: crate::containers::control::Outcome,
     },
     ReportContainers {
         reading: crate::containers::Reading,

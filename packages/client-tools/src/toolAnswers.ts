@@ -28,6 +28,8 @@ export const locatedProblem = [
   "description",
   "workaround",
   "reports",
+  "updates",
+  "updateCount",
   "status",
   "merged",
 ] as const;

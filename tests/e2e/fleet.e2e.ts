@@ -79,7 +79,7 @@ test("[deterministic] a phone shows live machine readings together above the sel
   }
 });
 
-test("[deterministic] a group let go outside the list in Manage groups moves to its start or end", async ({
+test("[deterministic] a group let go outside the list in View options moves to its start or end", async ({
   app,
   screen,
 }) => {
@@ -89,14 +89,8 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
 
   try {
     await app.open("/fleet");
-    const manage = screen.getByRole("button", { name: "Manage groups" });
-
-    if (await manage.isVisible()) {
-      await manage.click();
-    } else {
-      await screen.getByRole("button", { name: "View options" }).click();
-      await screen.getByRole("tab", { name: "Groups" }).click();
-    }
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("tab", { name: "Groups" }).click();
 
     const dialog = screen.getByRole("dialog", { name: "View options" });
     const first = dialog.getByRole("listitem").first();

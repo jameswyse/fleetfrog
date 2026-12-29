@@ -5,6 +5,7 @@ import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action
 import { CleanupWorktree, GitGuard, RunId } from "../domain/activity.ts";
 import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
+import { ContainerChange, ContainerOutcome } from "../domain/containerControl.ts";
 import { ContainerReading } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { CleanupTarget, DiskUseResult } from "../domain/diskUse.ts";
@@ -15,6 +16,7 @@ import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { SharedRecord, SharedInspection } from "../domain/sharedArchive.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
@@ -79,9 +81,11 @@ export const HubCommand = Schema.TaggedUnion({
     target: CleanupTarget,
   },
   CancelAction: { runId: RunId },
+  ControlContainers: { requestId: Schema.String, change: ContainerChange },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {
+    sharedArchive: Schema.optionalKey(Schema.Boolean),
     localOnly: Schema.optionalKey(Schema.Boolean),
     requestId: Schema.String,
     path: Schema.String,
@@ -134,6 +138,10 @@ export class AgentRpcs extends RpcGroup.make(
   }),
   Rpc.make("Report", { payload: { report: ScanReport } }),
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
+  Rpc.make("RegisterArchive", {
+    payload: { runId: RunId, record: SharedRecord },
+    success: Schema.Boolean,
+  }),
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportTransfer", { payload: { requestId: Schema.String, reply: TransferReply } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
@@ -144,10 +152,16 @@ export class AgentRpcs extends RpcGroup.make(
       readyToMeasureDisk: Schema.optionalKey(Schema.Boolean),
     },
   }),
+  Rpc.make("ReportContainerControl", {
+    payload: { requestId: Schema.String, result: ContainerOutcome },
+  }),
   Rpc.make("ReportContainers", { payload: { reading: ContainerReading } }),
   Rpc.make("ReportLiveUsage", { payload: { usage: LiveUsage } }),
   Rpc.make("ReportInspection", {
-    payload: { requestId: Schema.String, result: InspectionResult },
+    payload: {
+      requestId: Schema.String,
+      result: Schema.Union([InspectionResult, SharedInspection]),
+    },
   }),
   Rpc.make("ReportDiskUse", {
     payload: { requestId: Schema.String, result: DiskUseResult },

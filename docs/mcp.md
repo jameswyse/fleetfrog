@@ -60,13 +60,15 @@ To reconnect after access expires or you revoke it, use the server name you chos
 A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
 
 - **Allow reading sessions** lets it read your prompts, tool results and usage. With **All projects**, it can also read and refresh plan limits.
-- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items. To grant this access later, sign in again from the client and select this option.
+- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files, archive Library items and move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. To grant this access later, sign in again from the client and select this option.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
 For machine history, call `actions-list` with a machine ID as `target` and `hour`, `day` or `week` as `area`. Each reading gives `cpu`, `memory` and `gpu` as shares from 0 to 1. A missing reading is `null`.
 
 For the hub's version and the other details in **Settings › About**, call `actions-list` with `{"area":"about"}`. To check for a new version, an admin's client can use `{"area":"updates"}`. Both need **Allow changing settings**.
+
+Call `usage-actions` for [GitHub Actions runner costs](usage.md#github-actions) by repo, runner and day. It needs an admin's **All projects** and **Allow changing settings** permissions. Pass `from` and `to` as inclusive UTC dates, or leave them out for the last 30 days.
 
 To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` with `{"area":"sandboxes"}`. The client needs an admin's **All projects** and **Allow changing settings** permissions. The hub refreshes readings on demand, even with Fleet closed. Calls share the dashboard's polling and retry limits.
 
@@ -113,7 +115,7 @@ With **Allow editing projects and saving to the Library**, a client can ask you 
 A client with the same permission can also ask you to delete your own data for good. These requests skip the Trash.
 
 - Deleting a project removes its records, problems and links. Your files, Library items and sessions stay.
-- Deleting a problem removes every report of it. Deleting the latest decision or result brings back the previous one, if any.
+- Deleting a problem removes all its reports and updates. Deleting the latest decision or result brings back the previous one, if any.
 - Deleting a Library item erases all its versions. To keep the others, ask for just one version.
 - Deleting a session also needs **Allow reading sessions**. The hub deletes its copies, subagents and token counts. It stops collecting them even if work continues on your machines.
 
@@ -150,6 +152,8 @@ Session search tries the phrase first, then all its words in one entry in any or
 
 Use `containers-list` to find Docker containers, images, volumes and networks. An admin must [enable collection](fleet.md#see-docker-containers) and allow Docker in **Settings > Clients > Edit access** with **All projects**. Check each machine's status and reading time. Only `Ready` is current.
 
+Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`) and either a full `container` ID or a `composeProject` name. Both the machine and the client need control enabled. Restart leaves stopped containers alone. If only some containers changed, check `changed` and `problem` before trying again.
+
 | Tool                                                                             | What it does                                                      |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | `actions-list`, `actions-run`                                                    | Check settings, repos and machines, and run or ask for one action |
@@ -161,18 +165,23 @@ Use `containers-list` to find Docker containers, images, volumes and networks. A
 | `projects-order-services`                                                        | Put services first by link ID at the project revision             |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
 | `projects-record`                                                                | Saves a decision or result                                        |
+| `problems-update`, `problems-edit-update`, `problems-delete-update`              | Post, edit and delete your own updates                            |
 | `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
 | `sessions-show`, `sessions-outline`, `sessions-timeline`                         | Read events, saves, copies, edits and prompt costs                |
 | `insights-show`, `insights-failures`                                             | Compare periods, inspect skill use and find failed calls          |
-| `usage-show`, `limits-show`, `limits-refresh`                                    | Read usage and plan limits or ask for new readings                |
+| `usage-show`, `usage-actions`, `limits-show`, `limits-refresh`                   | Read usage and plan limits or ask for new readings                |
 | `repos-pulls`                                                                    | List open pull requests and direct review requests                |
 | `alerts-list`                                                                    | List what needs attention across the fleet                        |
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
 | `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                                 |
-| `library-save`, `library-download`                                               | Save and download files                                           |
+| `library-save`, `library-download`, `library-cancel`                             | Save or download files, or cancel an unfinished upload            |
 | `library-edit`                                                                   | Rename a folder, edit an item or set a saved page value           |
-| `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back            |
+| `library-archive`, `library-restore`                                             | Archive an item, unarchive it or restore it from the Trash        |
+| `library-trashed`, `library-trash`                                               | List the Trash or move an item or version there                   |
+| `library-storage`                                                                | Check storage use and missing files                               |
+
+Use `problems-update` only for something the next agent would act on. Skip progress logs. If you hit the problem again, use `problems-report`. Both `projects-show` and `problems-list` include the latest update. Pass the problem ID as `problem` to `problems-list` to read every update, including the `updateId` and `version` needed to edit or delete one.
 
 Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `project-groups` for groups and icons, and `move-session` to request a move.
 

@@ -34,7 +34,7 @@ import { TrackGridDrag } from "./gridDrag.ts";
 import { keepGridFocusVisible } from "./gridFocus.ts";
 import { EditGrid } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
-import { compactHeadings } from "./machineColumns.ts";
+import { machineHeadings } from "./machineColumns.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { testLayoutDashboard } from "./testLayoutDashboard.ts";
@@ -92,10 +92,28 @@ test("compact headings distinguish machines even when short names and initials c
     "workshop",
   ];
 
-  const headings = compactHeadings(labels);
+  const headings = machineHeadings(labels).map(({ short }) => short);
 
   assert.equal(headings[0], "Ash");
+  assert.equal(headings[3], "BRS");
+  assert.equal(headings[4], "#2");
   assert.equal(new Set(headings).size, labels.length);
+});
+
+test("matching full machine names keep their column numbers even when there is room", () => {
+  assert.deepEqual(machineHeadings(["Mac Studio", "Mac Studio", "nas", "nas"]), [
+    { full: "Mac Studio #1", short: "#1" },
+    { full: "Mac Studio #2", short: "#2" },
+    { full: "nas #3", short: "#3" },
+    { full: "nas #4", short: "#4" },
+  ]);
+});
+
+test("numbered machines keep the whole number in the compact heading", () => {
+  assert.deepEqual(
+    machineHeadings(["tower", "Desk 1", "Desk 10", "Desk 100"]).map(({ short }) => short),
+    ["tower", "D1", "D10", "D100"],
+  );
 });
 
 test("machine columns follow the saved order, skip hidden machines and include new ones", () => {
@@ -103,11 +121,13 @@ test("machine columns follow the saved order, skip hidden machines and include n
   const hidden = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000003") };
   const added = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000004") };
 
-  const scene = startGrid({
+  const shown = {
     ...props,
     fleet: { ...fleet, machines: [machine, second, hidden, added] },
     columns: { hiddenColumns: [hidden.id], columnOrder: [second.id, machine.id, hidden.id] },
-  });
+  };
+
+  const scene = startGrid(shown);
 
   scene.mounted(watchOverflow, true);
   assert(
@@ -127,6 +147,16 @@ test("machine columns follow the saved order, skip hidden machines and include n
   }
 
   assert.equal(scene.query(Locator.attr("data-cell", "0:4")), undefined);
+  scene.props({ ...shown, selection });
+  scene
+    .keydown(cell, "End")
+    .expectDefaultPrevented()
+    .emitted({ _tag: "Selected", selection: { repository: repository.key, machine: added.id } });
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene
+    .keydown(Locator.attr("data-cell", "0:3"), "Home")
+    .expectDefaultPrevented()
+    .emitted({ _tag: "Selected", selection: { repository: repository.key, machine: null } });
 });
 
 test("a Sessions cell opens the folder shown for its latest session", () => {

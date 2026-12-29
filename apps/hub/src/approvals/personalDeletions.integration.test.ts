@@ -206,8 +206,86 @@ test(
         "Pressure low (merged with Low\uFFFD pressure and 1 more merged problem)",
       );
       assert.match(expanded.findings, { reports: 4 });
-      yield* page.approve(requestId, expanded.revision);
+
+      const { recordId: updateId } = yield* editor.client("PostProblemUpdate", {
+        projectId,
+        commandId: randomUUID(),
+        problem: duplicate.recordId,
+        text: "Check the valve",
+      });
+
+      const posted = waiting(yield* page.approve(requestId, expanded.revision));
+      assert.match(posted.findings, { updateTexts: ["Check the valve"] });
+      yield* editor.client("EditProblemUpdate", {
+        projectId,
+        updateId,
+        version: 1,
+        text: "Check the pump",
+      });
+      const edited = waiting(yield* page.approve(requestId, posted.revision));
+      assert.match(edited.findings, { updateTexts: ["Check the pump"] });
+      yield* page.approve(requestId, edited.revision);
       assert.deepEqual(yield* dashboard("ReadProblems", { projectId }), []);
+    }),
+  ),
+);
+
+test(
+  "erasing from the Trash requires approval for the same item or version still in the Trash",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { socket, owner, editor, dashboard, save } = yield* librarySetup;
+      const page = approvalPage({ dashboard: socket }, owner);
+      const { item } = yield* save({ "one.md": "a" });
+      yield* save({ "two.md": "b" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
+
+      for (const version of [1, null]) {
+        const target = { item, version };
+
+        const erase = Effect.gen(function* () {
+          yield* editor.client("TrashFromLibrary", target);
+
+          const receipt = yield* version === null
+            ? ask(editor, "library-item", item, "DeleteLibraryItem", { item })
+            : ask(editor, "library-version", item, "DeleteLibraryVersion", {
+                item,
+                version,
+              });
+
+          return receipt.requestId;
+        });
+
+        const stale = yield* erase;
+        const previous = waiting(yield* page.show(stale));
+        assert.equal(previous.problem, null);
+        yield* dashboard("RestoreToLibrary", target);
+        assert(waiting(yield* page.approve(stale, previous.revision)).problem);
+        assert.match(yield* dashboard("LibraryItem", { item }), { item });
+
+        const request = yield* erase;
+        const current = waiting(yield* page.show(request));
+        assert.equal(current.problem, null);
+
+        if (version === null) {
+          assert.match(current.findings, {
+            _tag: "DeleteLibraryItem",
+            versions: [{ version: 2, trashed: true, isNew: false }],
+          });
+        }
+
+        assert.match(yield* dashboard("LibraryTrash", {}), [target]);
+        yield* page.approve(request, current.revision);
+        assert.deepEqual(yield* dashboard("LibraryTrash", {}), []);
+
+        if (version !== null) {
+          assert.match(yield* dashboard("LibraryItem", { item }), { versions: [{ version: 2 }] });
+        }
+      }
+
+      assert.equal(
+        (yield* Effect.flip(dashboard("LibraryItem", { item })))._tag,
+        "LibraryItemMissing",
+      );
     }),
   ),
 );

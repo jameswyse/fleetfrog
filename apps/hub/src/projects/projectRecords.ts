@@ -6,6 +6,7 @@ import { MessagePlace } from "@fleetfrog/protocol/domain/history";
 import { LibraryVersion, LibraryVersionMissing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ProjectRecord,
+  UpdateVersion,
   RecordReceipt,
   type DashboardRecordInput,
   type RecordInput,
@@ -236,6 +237,7 @@ const decodeStates = Schema.decodeUnknownEffect(
     Schema.Struct({
       kind: Schema.Literals(Struct.keys(deletions)),
       merged: Schema.Array(Schema.String),
+      updates: Schema.Array(UpdateVersion),
       duplicate: Schema.Boolean,
       deleted: Schema.Boolean,
       confirmed: Schema.Boolean,
@@ -245,7 +247,10 @@ const decodeStates = Schema.decodeUnknownEffect(
 
 export const manageRecord = Effect.fn("Records.manage")(function* (
   action: "confirm" | "delete",
-  target: Target & { readonly merged?: ReadonlyArray<string> },
+  target: Target & {
+    readonly merged?: ReadonlyArray<string>;
+    readonly updates?: ReadonlyArray<UpdateVersion>;
+  },
 ) {
   const caller = yield* requireOwner;
   const { owner } = caller;
@@ -256,16 +261,21 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
   const [before] =
     yield* sql`select kind,title is null as deleted,confirmed_at is not null as confirmed,
     merged_into is not null as duplicate,
+    array(select json_build_object('updateId',u.record_id,'version',u.update_version) from project_records u
+      where u.owner=r.owner and u.project_id=r.project_id and coalesce(u.merged_into,u.series)=r.series
+        and u.kind='update' and u.title is not null order by u.sequence) as updates,
     array(select d.record_id from project_records d where d.owner=r.owner and d.project_id=r.project_id
       and d.merged_into=r.series and d.replaces is null and d.title is not null order by d.record_id) as merged
-    from project_records r where owner=${owner} and project_id=${projectId} and record_id=${recordId}
+    from project_records r where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind<>'update'
     for update`.pipe(Effect.flatMap(decodeStates));
 
   if (
-    before &&
-    !before.deleted &&
-    (before.duplicate ||
-      (before.kind === "problem" && !Equal.equals(before.merged, (target.merged ?? []).toSorted())))
+    !before ||
+    (!before.deleted &&
+      (before.duplicate ||
+        (before.kind === "problem" &&
+          (!Equal.equals(before.merged, (target.merged ?? []).toSorted()) ||
+            !Equal.equals(before.updates, target.updates ?? [])))))
   ) {
     return yield* new Conflict();
   }
@@ -294,7 +304,7 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     return yield* new Conflict();
   }
 
-  if (before && !(action === "confirm" ? before.confirmed : before.deleted)) {
+  if (!(action === "confirm" ? before.confirmed : before.deleted)) {
     yield* recordChange(
       caller,
       projectId,

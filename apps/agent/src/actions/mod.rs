@@ -7,6 +7,7 @@ pub mod detached;
 pub mod git_actions;
 pub mod moves;
 pub mod runner;
+pub mod shared;
 pub mod stashes;
 pub mod trash;
 pub mod worktree;

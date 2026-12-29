@@ -207,7 +207,7 @@ export function page<M>(
       ContainersPage(h, {
         fallback,
         key: `${revision}:containers:${route.search.kind ?? "containers"}`,
-        props: { route },
+        props: { route, admin: user?.role === "admin" },
       }),
     Repositories: (route) =>
       RepositoriesPage(h, {
@@ -274,7 +274,11 @@ export function page<M>(
     Usage: (route) =>
       owner === null
         ? null
-        : UsagePage(h, { fallback, key: `${revision}:usage`, props: { owner, route } }),
+        : UsagePage(h, {
+            fallback,
+            key: `${revision}:usage`,
+            props: { owner, route, admin: user?.role === "admin" },
+          }),
     Alerts: (route) => AlertsPage(h, { fallback, key, props: { route } }),
     Limits: () => owner && LimitsPage(h, { fallback, key, props: { owner } }),
     Home: () => null,

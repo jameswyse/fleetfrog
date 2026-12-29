@@ -12,7 +12,7 @@ Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn
 
 If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone.
 
-Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Sessions and Usage.
+Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Projects, Sessions and Usage.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
@@ -22,7 +22,7 @@ In the list beside an open machine, your browser remembers which groups you coll
 
 Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to reorder your groups.
 
-In **View options › Groups**, you can change several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+Use **View options › Groups** to create a group or edit several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
@@ -101,9 +101,11 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Run `fleetfrog agent allow containers` on each machine you want to include. The agent needs access to the local Docker socket. On a Mac it can use Docker Desktop or OrbStack. Remote Docker contexts are skipped.
 
-Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It only reads the Compose project and service from labels.
+Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It uses Compose labels to identify projects, services, one-off jobs and dependencies.
 
-Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+To let admins start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
+
+Run `fleetfrog agent deny container-control` to return to read-only access. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 
 ## See cloud sandboxes
 
@@ -123,7 +125,7 @@ FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins s
 
 With [Actions access](repos.md#show-pull-requests-from-github), admins can follow running jobs in **CI runners**. Fleet checks recently pushed repos and repos with active runs first. It checks other repos in turn, so it can miss short scheduled or manually started jobs. Add a custom runner label and its price in **Settings › Prices** to include jobs outside GitHub's default runner group. Fleet counts Boat runners once.
 
-With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open.
+With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open. For runner costs by repo and day, see [Usage](usage.md#github-actions).
 
 ## Watch your Tailscale network
 
@@ -178,17 +180,18 @@ Anyone with the code, including someone controlling a machine while you join it,
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory and both file transfer permissions start off.
+You decide what the hub can ask each computer's agent to do. Docker inventory, container control and both file transfer permissions are off by default.
 
-| Permission   | What it allows                                                                   |
-| ------------ | -------------------------------------------------------------------------------- |
-| `git`        | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`    | Archive, move to the trash and delete                                            |
-| `update`     | Update the agent to the hub's version                                            |
-| `send`       | Send files from locally allowed folders to a machine in the transfer group       |
-| `receive`    | Receive files in locally allowed folders from a machine in the transfer group    |
-| `containers` | Read the local Docker inventory                                                  |
-| `sessions`   | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission          | What it allows                                                                   |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `git`               | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`           | Archive, move to the trash and delete                                            |
+| `update`            | Update the agent to the hub's version                                            |
+| `containers`        | Read the local Docker inventory                                                  |
+| `container-control` | Start, stop and restart Docker containers. Requires `containers`.                |
+| `send`              | Send files from locally allowed folders to a machine in the transfer group       |
+| `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
+| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Stream, PubSub } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { AgentRpcs, CurrentMachine, HubCommand, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
@@ -14,6 +14,7 @@ import { answerT3Code } from "../history/apps/t3CodeThreads.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 import { readMenuBar } from "../limits/readMenuBar.ts";
+import { ContainerControls } from "../machines/containerControl.ts";
 import { clearDisabledInventory, recordContainers } from "../machines/containers.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -24,6 +25,7 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
+import { registerArchive } from "./sharedArchives.ts";
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -34,6 +36,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const checkouts = yield* CheckoutStore;
+    const controls = yield* ContainerControls;
     const feed = yield* FleetFeed;
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
@@ -195,9 +198,17 @@ export const AgentHandlers = AgentRpcs.toLayer(
             .advertise({ machineId: id, capabilities })
             .pipe(Effect.andThen(clearDisabledInventory(sql, id, capabilities)), rpcStorage),
         ),
+      ReportContainerControl: ({ requestId, result }) =>
+        CurrentMachine.use(({ id }) =>
+          controls.answer({ machineId: id, requestId, value: result }),
+        ),
       ReportContainers: ({ reading }) =>
         CurrentMachine.use(({ id }) =>
-          recordContainers(sql, sessions, id, reading).pipe(rpcStorage),
+          recordContainers(sql, sessions, id, reading).pipe(
+            Effect.andThen(PubSub.publish(controls.readings, undefined)),
+            Effect.asVoid,
+            rpcStorage,
+          ),
         ),
       ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk }) =>
         CurrentMachine.use(({ id }) =>
@@ -214,6 +225,11 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ).pipe(rpcStorage),
       ReportLiveUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
+      RegisterArchive: ({ runId, record }) =>
+        CurrentMachine.use(({ id }) => registerArchive(sql, { runId, machineId: id }, record)).pipe(
+          Effect.tap((saved) => (saved ? feed.invalidate : Effect.void)),
+          rpcStorage,
+        ),
       ReportAction: ({ runId, update }) =>
         CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
           rpcStorage,

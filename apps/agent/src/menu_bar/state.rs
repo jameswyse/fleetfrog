@@ -456,6 +456,8 @@ fn checkout(request: &ActionRequest) -> Option<&str> {
         | ActionRequest::DeleteBranches { path, .. }
         | ActionRequest::RemoveWorktree { path, .. }
         | ActionRequest::DropStashes { path, .. }
+        | ActionRequest::ShareArchive { path, .. }
+        | ActionRequest::RestoreArchive { path, .. }
         | ActionRequest::Archive { path }
         | ActionRequest::Unarchive { path }
         | ActionRequest::ClearRebuildable { path, .. }

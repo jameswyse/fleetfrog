@@ -50,7 +50,7 @@ export function Dialog<M, R>(
     content: (p) => [
       h.div
         .class(
-          "sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 max-xs:gap-1 max-xs:px-3",
+          "sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 max-md:py-3 max-xs:gap-1 max-xs:px-3",
         )
         .children(
           p
@@ -73,7 +73,7 @@ export function Dialog<M, R>(
                 h.button
                   .attr("aria-label", "Close")
                   .class(
-                    "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+                    "grid size-9 max-md:size-11 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
                   ),
               )
               .children(Icon(h, X)),

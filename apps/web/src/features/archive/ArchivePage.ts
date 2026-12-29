@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Array as Arr, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -10,7 +10,6 @@ import { repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
@@ -27,6 +26,8 @@ import { actionStart, batchResults, StartBatch, startBatch } from "../actions/St
 import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
 import { UnavailableCheckout } from "../repositories/UnavailableCheckout.ts";
 import { archivedCheckouts, planUnarchive } from "./archiveAvailability.ts";
+import { ArchiveLabel, archiveRow, archiveDetails } from "./ArchiveLabel.ts";
+import { SharedArchive, usesSharedArchive } from "./SharedArchive.ts";
 
 const Entry = Schema.Struct({ machine: Machine, label: Schema.String, checkout: Checkout });
 
@@ -79,19 +80,12 @@ const ArchivedRow = Html.component({
       const { placement } = checkout;
       const worktrees = linkedWorktrees(checkout);
 
-      return h.li.class("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3").children(
+      return h.li.class(archiveRow).children(
         Icon(h, Archive, "mt-0.5 text-ink-muted"),
         h.div
-          .class("min-w-0 flex-1 space-y-0.5 wrap-anywhere max-md:basis-48")
+          .class(archiveDetails)
           .children(
-            h.p
-              .class("flex flex-wrap items-center gap-x-1.5 text-sm")
-              .children(
-                h.span.class("font-medium").children(label),
-                h.span.class("text-ink-muted").children("on"),
-                MachineGlyph(h, { key: machine.id + checkout.path, machine }),
-                h.span.children(machineLabel(machine)),
-              ),
+            ArchiveLabel(h, label, checkout.path, machine, machineLabel(machine)),
             h.p.class("font-mono text-xs break-all text-ink-muted").children(checkout.path),
             worktrees.length > 0 &&
               h.p
@@ -177,13 +171,31 @@ export const ArchivePage = Html.component({
     const { hub, runs } = h.queries;
     const fleet = AsyncResult.isSuccess(hub) ? hub.value.snapshot?.fleet : null;
     const active = AsyncResult.isSuccess(runs) ? runs.value.active : [];
+    const machines = fleet?.machines.filter(usesSharedArchive) ?? [];
     const entries = fleet ? archivedCheckouts(fleet) : [];
+    const shared = machines.length > 0 || Boolean(fleet?.sharedArchiveCount);
+
+    const empty = shared
+      ? "No local archives."
+      : "Nothing is archived. Open a checkout in Repos and choose Archive.";
 
     return SidebarPage(h, {
       title: "Archive",
       parents: [{ label: "Repos", href: AppRoute.Repositories.href() }],
       content: [
         h.div.class("mx-auto w-full max-w-4xl").children(
+          shared &&
+            (Arr.isReadonlyArrayNonEmpty(machines)
+              ? SharedArchive(h, {
+                  key: "shared",
+                  props: { machines, sources: fleet?.machines ?? [] },
+                })
+              : h.p
+                  .attr("role", "status")
+                  .class("mb-6 text-sm text-ink-muted")
+                  .children(
+                    "Shared archive offline. Connect a machine with the share mounted and Clean up allowed.",
+                  )),
           fleet
             ? h.section.attr("aria-labelledby", "archived-checkouts").children(
                 h.div
@@ -192,13 +204,13 @@ export const ArchivePage = Html.component({
                     h.h2
                       .attr("id", "archived-checkouts")
                       .class("text-base font-semibold")
-                      .children("Checkouts"),
+                      .children("Local archives"),
                   ),
                 entries.length === 0
                   ? h.p
                       .key("empty")
                       .class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`)
-                      .children("Nothing is archived. Open a checkout in Repos and choose Archive.")
+                      .children(empty)
                   : h.ul
                       .key("entries")
                       .class(`divide-y divide-line ${sectionBody}`)

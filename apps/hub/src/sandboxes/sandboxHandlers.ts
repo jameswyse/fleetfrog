@@ -8,6 +8,7 @@ import { changeConnections } from "../connections/changeConnections.ts";
 import { adminChange } from "../dashboard/adminChange.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { demoActionsCost } from "../demo/demoActionsUsage.ts";
 import { actionsCost, GithubBilling } from "../github/githubBilling.ts";
 import { GithubJobs, runningJobs, visibleJobReadings } from "../github/githubJobs.ts";
 import { GithubStore } from "../github/githubStore.ts";
@@ -55,7 +56,7 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
                 DateTime.now.pipe(
                   Effect.map((now) => ({
                     since: DateTime.startOf(now, "month"),
-                    dollars: 3.64,
+                    dollars: demoActionsCost(now),
                     partial: false,
                   })),
                 ),

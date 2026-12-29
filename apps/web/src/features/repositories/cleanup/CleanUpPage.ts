@@ -4,7 +4,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Check } from "lucide";
 
 import { AppRoute, CopyAge, CopySort, CopyState } from "#/app/routes.ts";
-import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
+import { currentSnapshot, currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -15,6 +15,8 @@ import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
+import { usesSharedArchive } from "../../archive/SharedArchive.ts";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
@@ -34,6 +36,8 @@ import { FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
 import { Choice, Completed, choice } from "./selection.ts";
 
 const Message = UiSchema.TaggedEnum({
+  Archiving: { open: Schema.Boolean },
+  Archived: {},
   Picked: { machineId: MachineId },
   Measured: { machineId: MachineId, result: CopyScan },
   Started: { ids: Schema.Array(MachineId) },
@@ -97,6 +101,7 @@ export const CleanUpPage = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["CleanUp"]) }),
   model: Schema.Struct({
     open: Schema.NullOr(Schema.Array(Schema.String)),
+    archiving: Schema.Boolean,
     builds: Schema.Boolean,
     ids: Schema.Array(Schema.String),
     picked: Schema.Array(MachineId),
@@ -112,6 +117,7 @@ export const CleanUpPage = Html.component({
 
       return {
         open: null,
+        archiving: false,
         builds: false,
         ids: [],
         picked: machine ? [machine] : [],
@@ -133,6 +139,8 @@ export const CleanUpPage = Html.component({
         HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
+      Archiving: ($, { open }) => $.evolve({ archiving: open }),
+      Archived: ($) => $.evolve({ archiving: false, ids: [] }),
       Picked: ($, { machineId }) =>
         $.evolve({
           picked: $.model.picked.includes(machineId)
@@ -430,6 +438,19 @@ export const CleanUpPage = Html.component({
         );
 
       const count = selectedItems.length;
+
+      const archive =
+        !builds && count === 1
+          ? copies.find(
+              (copy) =>
+                copy.checkout.worktree._tag === "Main" &&
+                usesSharedArchive(copy.machine) &&
+                copy.machine.id === selectedItems[0]?.machineId &&
+                copy.checkout.path === selectedItems[0].path,
+            )
+          : undefined;
+
+      const snapshot = currentSnapshot(hub);
       const suggestedCount = Math.min(suggested.length, maximumBatchRuns);
       const saving = selectedItems.reduce((sum, item) => sum + item.saving, 0);
 
@@ -624,6 +645,25 @@ export const CleanUpPage = Html.component({
                       : null,
                 }),
               }).children("Clear"),
+              archive &&
+                Button(h, { onPress: Message.Archiving({ open: true }) }).children("Archive…"),
+              model.archiving &&
+                archive &&
+                snapshot &&
+                ArchiveDialog(h, {
+                  key: archive.checkout.path,
+                  props: {
+                    machine: archive.machine,
+                    checkout: archive.checkout,
+                    repository: archive.repository,
+                    fromWorktree: null,
+                    receivedAt: snapshot.receivedAt,
+                  },
+                  onEmit: {
+                    Closed: () => Message.Archiving({ open: false }),
+                    Started: () => Message.Archived(),
+                  },
+                }),
               Button(h, {
                 tone: "primary",
                 disabled: count > maximumBatchRuns,

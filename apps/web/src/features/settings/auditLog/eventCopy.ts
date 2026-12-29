@@ -82,6 +82,9 @@ const projectChanges = {
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
   ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemUpdatePosted: (project) => `Posted a problem update in the project ${project}`,
+  ProblemUpdateEdited: (project) => `Edited a problem update in the project ${project}`,
+  ProblemUpdateDeleted: (project) => `Deleted a problem update in the project ${project}`,
   ProblemsMerged: (project) => `Merged duplicate problems in the project ${project}`,
   ProblemSeparated: (project) => `Separated a merged problem in the project ${project}`,
   ProblemEdited: (project) => `Edited a problem in the project ${project}`,
@@ -202,6 +205,7 @@ function describeClientChange({
   sessionAccess,
   settingsAccess,
   containersAccess,
+  containerControlAccess,
   fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
@@ -219,6 +223,14 @@ function describeClientChange({
       sessionAccess
         ? `Allowed ${client} to read sessions`
         : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  if (containerControlAccess !== undefined) {
+    changes.push((client) =>
+      containerControlAccess
+        ? `Allowed ${client} to control containers`
+        : `Stopped ${client} from controlling containers`,
     );
   }
 
@@ -269,6 +281,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     CancellationRequested: ({ runId }) =>
       runId ? "Asked to cancel a run" : "Asked to cancel the rest of a batch",
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
+    ContainerControlRequested: ({ machineName, action, target }) =>
+      `Requested to ${action} ${target} on ${machineName}`,
     MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
     MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
     DiscoveryRootsChanged: ({ machineName, roots }) =>

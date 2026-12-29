@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -11,6 +11,7 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { Project, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { savedColumns } from "../../repositories/machineColumns.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
@@ -47,6 +48,7 @@ const Adding = Schema.Literals(["Record", "Problem"]);
 const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   Opened: { page: Page },
   OpenedForm: { adding: Adding },
   ClosedForm: {},
@@ -85,6 +87,7 @@ export const ProjectOverview = Html.component({
     blocked: Schema.Boolean,
   }),
   model: Schema.Struct({
+    phone: Schema.Boolean,
     adding: Schema.NullOr(Adding),
     announcement: Schema.String,
     error: Schema.NullOr(Schema.String),
@@ -100,21 +103,37 @@ export const ProjectOverview = Html.component({
       query: ReadProblems,
       args: ({ props: { owner, project } }) => ({ owner, projectId: project.projectId }),
     },
-    clients: { query: ReadClients, args: ({ props: { owner } }) => ({ owner }) },
+    clients: {
+      query: ReadClients,
+      args: ({ props: { owner }, model: { phone } }) => (phone ? undefined : { owner }),
+    },
     sessions: {
       query: ReadRecentSessions,
-      args: ({ props: { owner, project } }) => ({
-        owner,
-        project: ProjectId.make(project.projectId),
-      }),
+      args: ({ props: { owner, project }, model: { phone } }) =>
+        phone
+          ? undefined
+          : {
+              owner,
+              project: ProjectId.make(project.projectId),
+            },
     },
-    fleet: repositoryQuery,
-    preferences: { query: CurrentPreferences, args: () => ({}) },
+    fleet: {
+      ...repositoryQuery,
+      args: ({ model: { phone } }) => (phone ? undefined : repositoryQuery.args()),
+    },
+    preferences: {
+      query: CurrentPreferences,
+      args: ({ model: { phone } }) => (phone ? undefined : {}),
+    },
   },
 })
   .make({
-    init: () => ({ adding: null, announcement: "", error: null }),
+    init: () => ({ phone: false, adding: null, announcement: "", error: null }),
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+    ],
     update: {
+      Resized: ($, { phone }) => $.evolve({ phone }),
       Opened: ($, { page }) => $.emit(Events.Opened({ page })),
       OpenedForm: ($, { adding }) => $.evolve({ adding, announcement: "", error: null }),
       ClosedForm: ($) => $.evolve({ adding: null }),
@@ -147,7 +166,7 @@ export const ProjectOverview = Html.component({
           }),
         ),
     },
-    view: (h, { adding, announcement, error }) => {
+    view: (h, { phone, adding, announcement, error }) => {
       const { owner, project, blocked } = h.props;
       const { projectId, links, references } = project;
       const { records, problems, clients, sessions, fleet } = h.queries;
@@ -155,18 +174,28 @@ export const ProjectOverview = Html.component({
       const waiting =
         AsyncResult.isInitial(records) ||
         AsyncResult.isInitial(problems) ||
-        AsyncResult.isInitial(clients) ||
-        AsyncResult.isInitial(sessions) ||
-        isConnecting(fleet);
+        (!phone &&
+          (AsyncResult.isInitial(clients) ||
+            AsyncResult.isInitial(sessions) ||
+            isConnecting(fleet)));
 
-      const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
+      const machines = new Map(
+        phone ? [] : h.props.machines.map(({ machineId, label }) => [machineId, label]),
+      );
+
       const linked = links.length + references.length > 0;
       const live = currentFleet(fleet);
-      const names = { clients: clientNames(clients), machines, icons: live?.machines ?? [] };
 
-      const recorded = [loadedValue(records), loadedValue(problems), loadedValue(sessions)].some(
-        (items) => items === null || items.length > 0,
-      );
+      const names = phone
+        ? null
+        : { clients: clientNames(clients), machines, icons: live?.machines ?? [] };
+
+      const showPanels =
+        phone ||
+        linked ||
+        [loadedValue(records), loadedValue(problems), loadedValue(sessions)].some(
+          (items) => items === null || items.length > 0,
+        );
 
       const tabHref = (tab: ProjectTab) =>
         AppRoute.Project.href({ params: { projectId }, search: { tab } });
@@ -222,37 +251,51 @@ export const ProjectOverview = Html.component({
                 problemRows(h, { projectId, problems: value }),
               ),
             }),
-            overviewPanel(h, {
-              id: "repositories",
-              title: "Repos",
-              href: tabHref("repositories"),
-              body:
-                links.length === 0
-                  ? emptyRow(h, "No repos linked yet.")
-                  : live === null
-                    ? emptyRow(h, "Can't reach the hub. Reconnecting…")
-                    : repositoryTable(h, {
-                        projectId,
-                        ...projectRepositories(
-                          links,
-                          repositoryFleet(live),
-                          savedColumns(h.queries.preferences),
-                        ),
-                      }),
-            }),
-            overviewPanel(h, {
-              id: "sessions",
-              title: "Recent sessions",
-              href: tabHref("sessions"),
-              body: loaded(sessions, "the latest sessions", (value) =>
-                sessionRows(h, {
-                  projectId: ProjectId.make(projectId),
-                  sessions: value,
-                  machines,
-                  icons: live?.machines ?? [],
+            !phone &&
+              overviewPanel(h, {
+                id: "repositories",
+                title: "Repos",
+                href: tabHref("repositories"),
+                body:
+                  links.length === 0
+                    ? emptyRow(h, "No repos linked yet.")
+                    : live === null
+                      ? emptyRow(h, "Can't reach the hub. Reconnecting…")
+                      : repositoryTable(h, {
+                          projectId,
+                          ...projectRepositories(
+                            links,
+                            repositoryFleet(live),
+                            savedColumns(h.queries.preferences),
+                          ),
+                        }),
+              }),
+            phone
+              ? h.div
+                  .class("flex flex-wrap gap-2")
+                  .children(
+                    h.a
+                      .attr("href", tabHref("repositories"))
+                      .class(action, "flex-1 border border-line bg-surface")
+                      .children("Repos ", String(links.length)),
+                    h.a
+                      .attr("href", tabHref("sessions"))
+                      .class(action, "flex-1 border border-line bg-surface")
+                      .children("Sessions"),
+                  )
+              : overviewPanel(h, {
+                  id: "sessions",
+                  title: "Recent sessions",
+                  href: tabHref("sessions"),
+                  body: loaded(sessions, "the latest sessions", (value) =>
+                    sessionRows(h, {
+                      projectId: ProjectId.make(projectId),
+                      sessions: value,
+                      machines,
+                      icons: live?.machines ?? [],
+                    }),
+                  ),
                 }),
-              ),
-            }),
           );
 
       return h.div.class("@container space-y-4 text-sm").children(
@@ -263,10 +306,10 @@ export const ProjectOverview = Html.component({
           .attr("role", "status")
           .class(error === null ? "sr-only" : "text-danger")
           .children(error ?? announcement),
-        waiting ? paneLoadingMark(h, "Hub") : (linked || recorded) && panels(),
+        waiting ? paneLoadingMark(h, "Hub") : showPanels && panels(),
         RefreshNotice(h, {
           subject: "this project",
-          results: [records, problems, sessions],
+          results: phone ? [records, problems] : [records, problems, sessions],
           onRetry: Message.Retried(),
         }),
         adding === "Record" &&

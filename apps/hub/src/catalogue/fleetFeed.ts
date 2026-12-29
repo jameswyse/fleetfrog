@@ -6,6 +6,7 @@ import {
   Exit,
   Layer,
   Queue,
+  Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -46,6 +47,10 @@ import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { Readings } from "../github/githubReadings.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
+
+const archiveCounts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ total: Schema.Int })),
+);
 
 const noCheckouts: ReadonlyMap<string, Checkout> = new Map();
 
@@ -255,8 +260,14 @@ export class FleetFeed extends Context.Service<
           ),
         };
 
+        const [archives] = yield* sql`select count(*)::int as total from shared_archives`.pipe(
+          Effect.flatMap(archiveCounts),
+        );
+
+        const sharedArchiveCount = archives?.total ?? 0;
+
         const partsFor = {
-          admin: Effect.succeed(parts),
+          admin: Effect.succeed(sharedArchiveCount > 0 ? { ...parts, sharedArchiveCount } : parts),
           user: yield* Effect.cached(Effect.sync(() => fleetForUsers(parts))),
         };
 

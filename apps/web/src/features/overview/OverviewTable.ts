@@ -376,7 +376,7 @@ export function OverviewTable<
                     h.button
                       .attr("type", "button")
                       .on("click", onChooseMembers(group))
-                      .class("font-medium text-accent-text hover:underline")
+                      .class("font-medium text-accent-text hover:underline max-md:min-h-11")
                       .children(words.choose),
                   ],
             )

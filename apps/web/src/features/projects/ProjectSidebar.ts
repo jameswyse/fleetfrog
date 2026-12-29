@@ -13,6 +13,7 @@ import {
   OpenContextMenu,
   type MenuArea,
 } from "#/ui/ContextMenu.ts";
+import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultProjectsView, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
@@ -31,7 +32,13 @@ import {
 } from "../groups/groupDrag.ts";
 import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
 import { ungrouped, type OverviewSection } from "../overview/overviewSections.ts";
-import { OverviewSidebar, SidebarGroup, revealGroup } from "../overview/OverviewSidebar.ts";
+import {
+  OverviewSidebar,
+  SidebarGroup,
+  revealGroup,
+  sidebarToggle,
+} from "../overview/OverviewSidebar.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { FoldChange, FoldedGroups, ReadFolds, SaveFold } from "../overview/sidebarFolds.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
@@ -57,6 +64,7 @@ import { describeProjects, projectSections, type OverviewProject } from "./proje
 const Change = Schema.Struct({ ...ListedChange.fields, from: Schema.String });
 
 export const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   Opened: openedFromList,
   ChangedMenu: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
@@ -80,6 +88,7 @@ export const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
+const EscapeList = pageEscape("ProjectSidebar/closeList", Message.ToggledList(), () => false);
 const searchRef = Html.ref("Sidebar project search", "input");
 
 const projectLinkRef = Html.ref("Sidebar project", "a");
@@ -115,7 +124,7 @@ function projectLink(
         })
         .on("click", Message.ChoseProject())
         .class(
-          `group flex items-center aria-disabled:opacity-70 ${compact ? "min-h-9" : "min-h-13 py-1.5"} ` +
+          `group flex items-center aria-disabled:opacity-70 ${compact ? "min-h-9 max-md:min-h-11" : "min-h-13 py-1.5"} ` +
             sidebarList.row(current),
           dragged && draggedClass,
         )
@@ -136,6 +145,7 @@ export const ProjectSidebar = Html.component({
   model: Schema.Struct({
     search: Schema.String,
     listed: Schema.Boolean,
+    phone: Schema.Boolean,
     savedFolds: FoldedGroups,
     folded: Schema.Record(Schema.String, Schema.Boolean),
     menu: Schema.NullOr(OpenContextMenu),
@@ -150,7 +160,8 @@ export const ProjectSidebar = Html.component({
   queries: {
     fleet: {
       ...repositoryQuery,
-      args: ({ queries: { preferences }, model: { viewing } }) =>
+      args: ({ queries: { preferences }, model: { viewing, phone, listed } }) =>
+        (!phone || listed) &&
         AsyncResult.isSuccess(preferences) &&
         (viewing?.view ?? preferences.value.projects).sort?.by === "activity"
           ? repositoryQuery.args()
@@ -159,7 +170,8 @@ export const ProjectSidebar = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner }, queries: { preferences }, model: { viewing } }) =>
+      args: ({ props: { owner }, queries: { preferences }, model: { viewing, phone, listed } }) =>
+        (!phone || listed) &&
         AsyncResult.isSuccess(preferences) &&
         (viewing?.view ?? preferences.value.projects).sort?.by === "cost"
           ? recentUsage(owner, "project")
@@ -172,6 +184,7 @@ export const ProjectSidebar = Html.component({
       $.set({
         search: "",
         listed: false,
+        phone: false,
         folded: {},
         savedFolds: [],
         menu: null,
@@ -254,7 +267,11 @@ export const ProjectSidebar = Html.component({
             )
           : finished;
       },
-      ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
+      Resized: ($, { phone }) => $.evolve({ phone }),
+      ToggledList: ($) =>
+        $.model.listed
+          ? $.evolve({ listed: false }).run(HtmlCommand.focus(sidebarToggle, () => Component.noop))
+          : $.evolve({ listed: true }),
       ReadFolds: ($, { groups }) => $.evolve({ savedFolds: groups }),
       ToggledGroup: ($, { id, folded }) =>
         $.evolve({ folded: (groups) => ({ ...groups, [id]: folded }) }).run(
@@ -262,9 +279,9 @@ export const ProjectSidebar = Html.component({
         ),
       Searched: ($, { search }) => $.evolve({ search, listed: true }),
       RequestedSearch: ($) =>
-        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
-          HtmlCommand.select(searchRef, () => Component.noop),
-        ),
+        $.evolve({ listed: true })
+          .run(HtmlCommand.focus(searchRef, () => Component.noop))
+          .run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) =>
         $.evolve({ search: "" }).run(HtmlCommand.focus(searchRef, () => Component.noop)),
       ChoseProject: ($) => $.evolve({ listed: false }),
@@ -275,9 +292,10 @@ export const ProjectSidebar = Html.component({
       },
     },
     subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { savedFolds, search, listed, folded, menu, drag, dialog, viewing }) => {
+    view: (h, { phone, savedFolds, search, listed, folded, menu, drag, dialog, viewing }) => {
       const { snapshot: source, projectId, overviewUrl, blocked } = h.props;
       const snapshot = source && previewProjects(source, viewing?.groups);
       const { preferences } = h.queries;
@@ -297,17 +315,21 @@ export const ProjectSidebar = Html.component({
       const grouped = view.grouped && groups.length > 0;
       const searching = search.trim() !== "";
 
-      const listedSections = projectSections(
-        snapshot,
-        describeProjects(snapshot, currentFleet(h.queries.fleet), null),
-        {
-          selection: null,
-          search,
-          filters: [],
-          view: { ...view, hideEmptyGroups: true },
-          costs: recentCosts(h.queries.usage),
-        },
-      );
+      const collapsed = phone && !listed;
+
+      const listedSections = collapsed
+        ? []
+        : projectSections(
+            snapshot,
+            describeProjects(snapshot, currentFleet(h.queries.fleet), null),
+            {
+              selection: null,
+              search,
+              filters: [],
+              view: { ...view, hideEmptyGroups: true },
+              costs: recentCosts(h.queries.usage),
+            },
+          );
 
       const openedProject = snapshot.projects.find((item) => item.projectId === menu?.target);
       const openedGroup = groups.find(({ id }) => id === menu?.target);
@@ -369,18 +391,23 @@ export const ProjectSidebar = Html.component({
           onSearch: (text) => Message.Searched({ search: text }),
           onClearSearch: Message.ClearedSearch(),
           onToggleList: Message.ToggledList(),
-          sections: grouped
-            ? withDropTargets(listedSections, groups, drag).map(section)
-            : listedSections.map(({ items }) =>
-                h.ul
-                  .key("all")
-                  .class(sidebarList.ungrouped + " " + sidebarList.rows)
-                  .children(rows(items)),
-              ),
+          picker: phone,
+          sections: collapsed
+            ? []
+            : grouped
+              ? withDropTargets(listedSections, groups, drag).map(section)
+              : listedSections.map(({ items }) =>
+                  h.ul
+                    .key("all")
+                    .class(sidebarList.ungrouped + " " + sidebarList.rows)
+                    .children(rows(items)),
+                ),
         });
       };
 
-      return h.div.children(
+      const root = phone && listed ? h.div.attr(escapeRegion, "").onMount(EscapeList({})) : h.div;
+
+      return root.children(
         h.div
           .onMount(
             followDrag<Message>({

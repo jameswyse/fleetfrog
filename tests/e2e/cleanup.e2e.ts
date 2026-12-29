@@ -265,6 +265,7 @@ test("[deterministic] an archived checkout can be trashed, restored and unarchiv
   expect(existsSync(fixtures.archiveTrash)).toBe(true);
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
+  await screen.getByRole("button", { name: "Use a local folder instead" }).click();
   await screen.getByRole("dialog").getByRole("button", { name: "Archive", exact: true }).click();
   await app.open("/repos/archive");
   const archivedEntry = cleanupEntry(screen, "archive-trash-project");

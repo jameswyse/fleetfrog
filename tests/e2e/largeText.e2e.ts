@@ -36,6 +36,13 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       "document.documentElement.scrollWidth - document.documentElement.clientWidth",
     );
 
+  const overflowingStats = () =>
+    browser.evaluate<
+      ReadonlyArray<string>
+    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd")]
+      .filter(item => item.scrollWidth > item.clientWidth)
+      .map(item => item.textContent)`);
+
   const controlsOffScreen = () =>
     browser.evaluate<ReadonlyArray<string>>(`(() => {
       const menu = document.activeElement.closest("[role='dialog']");
@@ -101,11 +108,21 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     for (const { address, shows } of pages) {
       await browser.goto(address);
       await expect(screen.getByRole("heading", { name: shows }).first()).toBeVisible();
+
+      if (shows === "Fleet") {
+        await screen.getByRole("button", { name: "Stats", exact: true }).click();
+        await expect(screen.getByRole("region", { name: "Fleet stats" })).toBeVisible();
+      }
+
       expect(await labelsLeftSmall()).toEqual([]);
 
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
+
+        if (shows === "Fleet") {
+          await expect.poll(overflowingStats).toEqual([]);
+        }
 
         if (address.includes("/repos/")) {
           await expect
@@ -219,6 +236,36 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await expect(screen.getByRole("button", { name: "Project" })).toBeFocused();
       await expect(screen.getByRole("button", { name: "Project" })).toBeInViewport();
     }
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] the Repos summary fits machine and repo names on a narrow phone", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  const clipped = () =>
+    browser.evaluate<ReadonlyArray<string>>(`(() => {
+      const rows = document.querySelectorAll('#repository-panel :is(h3, a[href^="/fleet/"], [data-summary-selection])');
+      return [...rows].flatMap(row => [row, ...row.querySelectorAll("span:not(.sr-only)")])
+        .filter(item => item.scrollWidth > item.clientWidth)
+        .map(item => item.textContent);
+    })()`);
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.goto(`${hub.url}/repos/grid`);
+    await screen.getByRole("button", { name: "Summary", exact: true }).click();
+    await expect(screen.getByRole("link", { name: /^MacBook Pro/ })).toBeVisible();
+    await expect(
+      screen.getByRole("button", { name: /^excalidraw.*Mac Studio/ }).first(),
+    ).toBeVisible();
+    await expect.poll(clipped).toEqual([]);
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await expect.poll(clipped).toEqual([]);
   } finally {
     await hub.close();
   }
