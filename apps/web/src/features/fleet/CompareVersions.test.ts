@@ -26,6 +26,25 @@ const compare = (machines: Fleet["machines"]) =>
   );
 
 test(
+  "a machine with a custom symbol can appear under several tools",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* compare([
+        {
+          ...pond(1, "0.9.1"),
+          customIcon: { _tag: "Symbol", name: "anchor" },
+          codingAgents: [
+            CodingAgentProgram.cases.Installed.make({ tool: "codex", version: "1.0" }),
+          ],
+        },
+      ]);
+
+      assert(play.root.all(Locator.text("Pond 1")).length > 1);
+    }),
+  ),
+);
+
+test(
   "a hundred machines show who is behind, and fold the rest of the names away",
   testEffect(() =>
     Effect.gen(function* () {

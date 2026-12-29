@@ -1,5 +1,7 @@
 import { SecureRandom } from "effect/crypto";
 
+import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
+
 import { cancelButton } from "./cancelButton.ts";
 import { locked, Message, Submission, type Model, type Snapshot } from "./directoryModel.ts";
 import { projectName } from "./projectLabels.ts";
@@ -20,7 +22,12 @@ export function projectDeletion(
   const changed = !blocked && (project?.revision !== revision || model.edit._tag === "Conflict");
 
   return h.div.class("space-y-4").children(
-    h.p.class("font-medium wrap-anywhere").children(projectName(snapshot, projectId)),
+    h.p.class("font-medium wrap-anywhere").children(
+      ProjectLabel(h, projectId, {
+        name: projectName(snapshot, projectId),
+        icon: projectIcon(snapshot, projectId),
+      }),
+    ),
     changed
       ? h.p
           .attr("role", "alert")

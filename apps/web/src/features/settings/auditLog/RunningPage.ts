@@ -4,9 +4,10 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Spinner } from "#/ui/Button.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -20,6 +21,8 @@ import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts
 import { describeRequester } from "./eventCopy.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
+
 const Message = UiSchema.TaggedEnum({ OpenedBatch: { id: BatchId } });
 
 function runningBatch(
@@ -28,6 +31,7 @@ function runningBatch(
   runs: readonly ActionRun[],
   labelFor: ReturnType<typeof runLabels>,
   href: string,
+  machines: readonly PicturedMachine[],
 ) {
   const total = Object.values(batch.counts).reduce((sum, count) => sum + count, 0);
   const finished = total - batch.counts.Queued - batch.counts.Running;
@@ -106,7 +110,12 @@ function runningBatch(
                 .children(
                   run.repositoryName,
                   h.span.class("font-normal text-ink-muted").children(" on "),
-                  run.machineName,
+                  MachineLabel(h, {
+                    key: run.id,
+                    id: run.machineId,
+                    name: run.machineName,
+                    machines,
+                  }),
                   path !== null &&
                     h.span
                       .class("block font-mono text-xs font-normal break-all text-ink-muted")
@@ -165,9 +174,10 @@ export const RunningPage = Html.component({
             active.filter((run) => run.batchId === batch.id),
             labelFor,
             AppRoute.Running.href({ search: { ...filters, batch: batch.id } }),
+            currentFleet(fleet)?.machines ?? [],
           ),
         ),
-        BatchDetailPanel(h, route),
+        BatchDetailPanel(h, route, currentFleet(h.queries.fleet)?.machines ?? []),
       ],
     });
   },

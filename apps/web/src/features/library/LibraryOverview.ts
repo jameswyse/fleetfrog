@@ -459,6 +459,7 @@ export const LibraryOverview = Html.component({
         : (list?.pages[0]?.archived ?? null);
 
       const filters = libraryFilters({
+        icons: loadedValue(h.queries.icons) ?? [],
         search,
         counts: counted,
         archived,

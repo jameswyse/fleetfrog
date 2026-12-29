@@ -1,3 +1,4 @@
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { agentName, groupName } from "../usage/usageLabels.ts";
@@ -72,16 +73,19 @@ export function Skills<M>(
         detail && h.div.class("text-xs text-ink-muted").children(detail),
       );
 
-  function skillSources({ sources }: SkillInsight) {
-    const labels = sources.map(({ agent, machine, loads }) =>
-      [
-        agentName(agent),
-        manyMachines && groupName("machine", machine, names),
-        sources.length > 1 && plural(loads, "load"),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
+  function skillSources({ skill, sources }: SkillInsight) {
+    const labels = sources.map(({ agent, machine, loads }) => [
+      agentName(agent),
+      manyMachines && " · ",
+      manyMachines &&
+        MachineLabel(h, {
+          key: `${skill}-${agent}-${machine}`,
+          id: machine,
+          name: groupName("machine", machine, names),
+          machines: names.fleet?.machines ?? [],
+        }),
+      sources.length > 1 && " · " + plural(loads, "load"),
+    ]);
 
     if (labels.length === 1) {
       return h.p.class("text-xs text-ink-muted").children(labels[0]);

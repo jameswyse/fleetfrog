@@ -1,7 +1,8 @@
 import { AppRoute } from "#/app/routes.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
-import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionHeading } from "#/ui/sectionBand.ts";
 
@@ -15,7 +16,6 @@ import {
   type RowMenu,
 } from "../overview/OverviewTable.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
-import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { foundTitle, matchId, matchNote } from "./foundText.ts";
 import { dragsAs } from "./libraryDrag.ts";
@@ -143,7 +143,7 @@ export function libraryRow<M>(
 
   const cells = {
     project: () =>
-      cell("project", "").children(projectLabel(h, item.item, projectOf(places, item.project))),
+      cell("project", "").children(ProjectLabel(h, item.item, projectOf(places, item.project))),
     version: () =>
       cell("version", "tabular-nums" + (compact ? " flex items-center gap-1.5" : "")).children(
         versionLabel(item.version),
@@ -152,7 +152,8 @@ export function libraryRow<M>(
       ),
     machine: () =>
       cell("machine", "text-ink-muted").children(
-        MachineCell(h, {
+        MachineLabel(h, {
+          layout: "cell",
           key: item.item,
           id: item.source?.machine ?? null,
           name: [

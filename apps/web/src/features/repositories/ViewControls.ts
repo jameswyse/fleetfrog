@@ -8,6 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { menuItemClass } from "#/ui/Menu.ts";
 import { notice } from "#/ui/notice.ts";
 import { Switch } from "#/ui/TextField.ts";
@@ -181,6 +182,7 @@ function machineList<M>(
       columns: machines.map((machine) => ({
         column: machine.id,
         label: machineLabel(machine),
+        content: MachineLabel(h, { key: machine.id, machine }),
       })),
       order: columns.columnOrder,
       shows: (id) => !columns.hiddenColumns.includes(id),

@@ -853,7 +853,12 @@ test(
 
       const { root } = play;
       assert.equal(root.all(Locator.tag("script")).length, 0);
-      const sources = root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src);
+      const preview = HtmlLocator.role("region", { name: "Preview" });
+
+      const sources = root
+        .all(Locator.tag("img").pipe(Locator.inside(preview)))
+        .map(({ attrs }) => attrs?.src);
+
       assert(sources.length > 0);
       assert(sources.every((source) => source === `/library-files/${itemId(1)}/2/charts/flow.png`));
 
@@ -1137,8 +1142,9 @@ test(
         items: [savedItem(1, { title: "Shed", kind: "image", files: [savedFile("shed.jpg")] })],
       });
 
-      yield* play.fire(Locator.tag("img"), "error");
-      assert.equal(play.root.all(Locator.tag("img")).length, 0);
+      const shown = HtmlLocator.role("img", { name: /^Shed/ });
+      yield* play.fire(shown, "error");
+      assert.equal(play.root.all(shown).length, 0);
 
       for (const unavailable of ["NotResponding", null] as const) {
         yield* Ref.set(hub.unavailable, unavailable);
@@ -1146,10 +1152,7 @@ test(
         yield* TestHost.settle;
       }
 
-      assert.equal(
-        play.root.get(Locator.tag("img")).attrs?.src,
-        `/library-files/${itemId(1)}/1/shed.jpg`,
-      );
+      assert.equal(play.root.get(shown).attrs?.src, `/library-files/${itemId(1)}/1/shed.jpg`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

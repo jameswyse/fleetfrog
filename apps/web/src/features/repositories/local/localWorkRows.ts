@@ -4,8 +4,10 @@ import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { ContextMenu, openInNewTab } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { machineLabel, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { shownColumns } from "../../overview/columnOrder.ts";
 import {
@@ -98,7 +100,7 @@ export function localWorkRows<M>(
   h: Html.H<M>,
   page: LocalWorkPage,
   options: {
-    readonly names: ReadonlyMap<string, string>;
+    readonly machines: ReadonlyMap<string, Machine>;
     readonly view: LocalWorkView;
     readonly layout: RepositoryLayout | null;
     readonly onVisibility: (edit: typeof GridEdit.cases.Hide.Type) => M;
@@ -106,7 +108,7 @@ export function localWorkRows<M>(
     readonly onChange: (change: ContextMenuChange) => M;
   },
 ) {
-  const { view, menu, names, onChange } = options;
+  const { view, menu, machines, onChange } = options;
   const visible = shownColumns(columns, view);
   const showMachine = visible.some(({ column }) => column === "machine");
   const target = page.rows.find((row) => rowId(row) === menu?.target);
@@ -161,7 +163,8 @@ export function localWorkRows<M>(
           .class("border-t border-line")
           .children(
             page.rows.map((row) => {
-              const machine = names.get(row.machine) ?? "Unknown machine";
+              const machine = machines.get(row.machine);
+              const name = machine ? machineLabel(machine) : "Unknown machine";
               const branch = row.kind === "stashes" ? "Stashes" : (row.branch ?? "Detached HEAD");
 
               const showFolder =
@@ -194,7 +197,7 @@ export function localWorkRows<M>(
 
               const identity = h.span
                 .attr("data-work-row", id)
-                .class(stackedNameCell + "col-span-4")
+                .class(stackedNameCell + (showMachine ? "col-span-3" : "col-span-6"))
                 .children(
                   h.span.class("block truncate font-semibold").children(row.label),
                   h.span
@@ -220,7 +223,7 @@ export function localWorkRows<M>(
                 label: [
                   row.label,
                   row.kind === "stashes" ? "Stashes in clone" : branch,
-                  machine,
+                  name,
                   ...(showFolder ? [row.path] : []),
                 ].join(", "),
                 identity,
@@ -233,10 +236,12 @@ export function localWorkRows<M>(
                       return h.span
                         .key(column)
                         .class(
-                          overviewCell + besideStackedName + "col-span-2 @max-machines:text-end",
+                          overviewCell + besideStackedName + "col-span-3 @max-machines:text-end",
                         )
                         .children(
-                          h.span.class("block truncate").children(machine),
+                          h.span
+                            .class("block truncate")
+                            .children(machine ? MachineLabel(h, { key: id, machine }) : name),
                           !row.unavailableSinceRead && reading,
                         );
                     case "work":

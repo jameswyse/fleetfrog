@@ -14,6 +14,7 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { FoundNames, longestName, mostNamesRead } from "@fleetfrog/protocol/dashboard/foundNames";
 import { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 import { Role } from "@fleetfrog/protocol/domain/user";
@@ -376,7 +377,13 @@ export const PaletteSearch = Html.component({
                                     .class(
                                       "truncate text-ink-muted max-sm:text-[0.8125rem] sm:max-w-2/5 sm:shrink-0",
                                     )
-                                    .children(place.within),
+                                    .children(
+                                      place.within,
+                                      place.project && [
+                                        " · ",
+                                        ProjectLabel(h, place.key, place.project),
+                                      ],
+                                    ),
                                 ),
                             ),
                         ),
