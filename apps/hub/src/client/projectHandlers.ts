@@ -194,7 +194,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       RankedProblems: (input) => readRankedProblems(input),
       OpenProblems: () => countOpenProblems(),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
-      ReadPullRequests: ({ machine, page }) =>
+      ReadPullRequests: (input) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
           const { fleet, selection, snapshot } = yield* read;
@@ -208,7 +208,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
           const result = pullRequestPage(
             fleet,
-            { query: "", filter: "all", machine, page, repositories: null },
+            { query: "", filter: "all", ...input, repositories: null },
             Option.getOrNull(account),
             yield* SubscriptionRef.get(github.connection),
             yield* SubscriptionRef.get(readings),

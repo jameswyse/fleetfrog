@@ -50,6 +50,7 @@ const counts = {
   reasoning: null,
   cost: 12.5,
   cacheSaving: 40,
+  cacheHitRate: 90 / 95,
   unpriced: 0,
 };
 
@@ -622,7 +623,14 @@ test(
       yield* play.keydown(savings, "Home");
       yield* play.click(savings);
       yield* play.click(button("Apply"));
-      assert.deepEqual(extras(), ["Cache savings", "Input", "Cache read", "Cache write", "Output"]);
+      assert.deepEqual(extras(), [
+        "Cache savings",
+        "Input",
+        "Cache read",
+        "Cache write",
+        "Output",
+        "Cache hit rate",
+      ]);
 
       yield* play.click(button("View options"));
       yield* play.click(button("Reset columns"));
@@ -633,11 +641,20 @@ test(
         "Cache write",
         "Output",
         "Reasoning",
+        "Cache hit rate",
         "Cache savings",
       ]);
       assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), {
         usage: {
-          columns: ["input", "cacheRead", "cacheWrite", "output", "reasoning", "cacheSaving"],
+          columns: [
+            "input",
+            "cacheRead",
+            "cacheWrite",
+            "output",
+            "reasoning",
+            "cacheHitRate",
+            "cacheSaving",
+          ],
           columnOrder: [],
         },
       });
@@ -668,7 +685,15 @@ test(
       const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
       const checkbox = (name: string) => HtmlLocator.role("checkbox", { name });
-      const others = ["Input", "Cache read", "Cache write", "Output", "Cache savings"];
+
+      const others = [
+        "Input",
+        "Cache read",
+        "Cache write",
+        "Output",
+        "Cache hit rate",
+        "Cache savings",
+      ];
 
       for (const name of [...others, "Reasoning"]) {
         yield* play.expect(column(name)).toExist();
@@ -681,7 +706,7 @@ test(
       yield* play.expect(column("Reasoning")).toBeAbsent();
       assert.deepEqual(yield* Queue.take(saves), {
         usage: {
-          columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"],
+          columns: ["input", "cacheRead", "cacheWrite", "output", "cacheHitRate", "cacheSaving"],
         },
       });
 
@@ -711,7 +736,10 @@ test(
       const [file] = yield* TestFiles.downloads;
       assert(file);
       assert.equal(file.name, "usage-by-provider-2026-03-30-to-2026-04-01.csv");
-      assert.match(yield* HtmlFiles.readAsText(file), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
+      assert.match(
+        yield* HtmlFiles.readAsText(file),
+        /^"Codex",2,5,90,0,5,,100,0,12\.5,40,94\.73684210526315\r$/mu,
+      );
     }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestFiles.layer))),
   ),
 );
@@ -880,6 +908,39 @@ test(
 
       yield* release;
       yield* play.expect(outdated).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the cache hit rate stays the same for cost and tokens, and sorts missing reads below zero",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          groups: [
+            { ...counts, id: null, cacheHitRate: null, cost: 10 },
+            { ...counts, id: projectId, cacheHitRate: 0, cost: 2.5 },
+          ],
+        }),
+      );
+
+      const overview = HtmlLocator.role("region", { name: "Usage overview" });
+      const rate = Locator.text(percent.format(90 / 95)).pipe(Locator.inside(overview));
+      yield* play.expect(rate).toExist();
+      yield* play.click(button("Cache hit rate"));
+      assert.deepEqual(yield* Queue.take(saves), {
+        usage: { sort: { by: "cacheHitRate", descending: true } },
+      });
+      assert.deepEqual(play.root.all(button(/^Show only/)).map(Locator.textOf), [
+        "Orchard",
+        "No project",
+      ]);
+      yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0) })).toExist();
+      yield* play.click(showTokens);
+      yield* play.expect(rate).toExist();
+      yield* play.expect(Locator.text("Read from cache")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1083,6 +1144,7 @@ test(
       yield* play.change(grouping, "type");
       assert.deepEqual(yield* Queue.take(saves), { usage: { by: "type", sort: null } });
       yield* play.expect(column("Type")).toExist();
+      yield* play.expect(column("Cache hit rate")).toBeAbsent();
       yield* play.expect(column("Input")).toBeAbsent();
       yield* play.expect(button("Show only Input")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1160,6 +1222,7 @@ test(
       );
 
       yield* play.expect(button("Show only swift")).toExist();
+      yield* play.expect(column("Cache hit rate")).toExist();
       assert.deepEqual(reads, [{ by: "model", scope: { range: "month", project: projectId } }]);
       yield* play.expect(HtmlLocator.role("option", { name: "Project" })).toBeAbsent();
       yield* play.click(button("Filters"));

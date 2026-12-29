@@ -4,6 +4,9 @@ import { SqlClient } from "effect/sql";
 import { isSignInOn, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { lockHistory } from "./lockHistory.ts";
+
+import type { Statement } from "effect/sql";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -13,6 +16,7 @@ const decodeOwner = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owne
 export const lockCollectionOwner = Effect.fnUntraced(function* (
   machine: MachineId,
   tool: HistoryTool,
+  lock: "limits" | { readonly scope: "history" | "session"; readonly rows: Statement.Fragment },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const auth = yield* AuthSettingsStore;
@@ -23,12 +27,29 @@ export const lockCollectionOwner = Effect.fnUntraced(function* (
     return null;
   }
 
-  yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;
+  const collecting = sql`m.id=${machine} and m.has_sessions and not ${tool}=any(m.uncollected_tools)`;
 
-  const [row] = yield* sql`select m.owner from machines m
-    where m.id=${machine} and m.owner is not null and m.has_sessions
-        and not ${tool}=any(m.uncollected_tools)
-      for share`.pipe(Effect.flatMap(decodeOwner));
+  const [user] = yield* sql`select u.id as owner from users u join machines m on m.owner=u.id
+    where ${collecting} for share of u`.pipe(Effect.flatMap(decodeOwner));
 
-  return row?.owner ?? null;
+  if (!user) {
+    return null;
+  }
+
+  const { owner } = user;
+
+  if (lock !== "limits") {
+    if (lock.scope === "history") {
+      yield* lockHistory(owner);
+    }
+
+    yield* sql`select 1 from history_sessions h
+      where h.owner=${owner} and not h.purged and ${lock.rows}
+      order by h.session for update`;
+  }
+
+  const [paired] = yield* sql`select 1 from machines m
+    where ${collecting} and m.owner=${owner} for share`;
+
+  return paired ? owner : null;
 });

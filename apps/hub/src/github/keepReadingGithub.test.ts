@@ -1758,25 +1758,93 @@ test(
 );
 
 test(
-  "a withheld commit leaves the merge state of other pull requests intact",
+  "a hidden team name only makes that reviewer list partial",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page } = yield* setUp(["orchard/tree"]);
+      yield* open;
+      yield* settled(1);
+      repositories.set("orchard/tree", {
+        open: [
+          { number: 1, branch: "team", team: null },
+          { number: 2, branch: "clean" },
+        ],
+      });
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(2);
+      assert.deepEqual(
+        (yield* page).rows.map((row) => [row.number, row.reviewers?.partial]),
+        [
+          [2, false],
+          [1, true],
+        ],
+      );
+    }),
+  ),
+);
+
+test(
+  "checks with the same label sort together",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, fleet, connection } = yield* setUp(["orchard/tree"]);
+      repositories.set("orchard/tree", {
+        open: ["ERROR", "EXPECTED", "FAILURE", "PENDING", "SUCCESS"].map((checks, number) => ({
+          number: number + 1,
+          branch: checks,
+          checks,
+        })),
+      });
+      yield* open;
+      const latest = yield* settled(1);
+
+      const page = pullRequestPage(
+        fleet,
+        {
+          filter: "all",
+          query: "",
+          page: 0,
+          machine: null,
+          repositories: null,
+          sort: { by: "checks", descending: false },
+        },
+        null,
+        yield* SubscriptionRef.get(connection),
+        latest,
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.deepEqual(
+        page.rows.map((row) => row.checks),
+        ["FAILURE", "ERROR", "SUCCESS", "EXPECTED", "PENDING"],
+      );
+    }),
+  ),
+);
+
+test(
+  "a withheld check keeps the merge state and leaves other pull requests intact",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, settled, repositories, page } = yield* setUp(["orchard/tree"]);
       repositories.set("orchard/tree", {
         id: "tree",
-        commitError: "node",
+        checkError: "rollup",
         open: [
           { number: 1, branch: "blocked" },
           { number: 2, branch: "clean" },
+          { number: 3, branch: "advanced", checksSha: "old" },
         ],
       });
       yield* open;
       yield* settled(1);
       assert.deepEqual(
-        (yield* page).rows.map((row) => [row.number, row.status]),
+        (yield* page).rows.map((row) => [row.number, row.status, row.mergeStateStatus, row.checks]),
         [
-          [2, "ready"],
-          [1, "unknown"],
+          [3, "approved", "CLEAN", null],
+          [2, "ready", "CLEAN", "SUCCESS"],
+          [1, "approved", "CLEAN", null],
         ],
       );
     }),
@@ -1794,7 +1862,7 @@ test(
       for (const number of [3, 4]) {
         repositories.set("orchard/tree", {
           open: [{ number, branch: "new", review: true }],
-          commitError: number === 3 ? "node" : "nodes",
+          checkError: number === 3 ? "commit" : "rollup",
         });
         yield* TestClock.adjust("2 minutes");
         const latest = yield* settled(number - 1);
@@ -1912,6 +1980,59 @@ test(
       const failed = yield* settled(2);
       assert.deepEqual(failed.checkedAt, checkedAt);
       assert.deepEqual(yield* reading("orchard/pump"), previous);
+    }),
+  ),
+);
+
+test(
+  "sorting ranks all pull requests before grouping and cutting pages",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, fleet, settled, connection } = yield* setUp([
+        "orchard/tree",
+        "orchard/leaf",
+      ]);
+
+      repositories.set("orchard/tree", {
+        open: Array.from({ length: 51 }, (_, i) => ({
+          number: i + 1,
+          branch: "tree",
+          updatedAt: DateTime.formatIso(DateTime.makeUnsafe(100000 - i * 1000)),
+        })),
+      });
+      repositories.set("orchard/leaf", {
+        open: [
+          { number: 52, branch: "leaf", updatedAt: DateTime.formatIso(DateTime.makeUnsafe(99500)) },
+        ],
+      });
+      yield* open;
+      const latest = yield* settled(2);
+      const settings = yield* SubscriptionRef.get(connection);
+      const now = yield* DateTime.now;
+
+      const numbers = (page: number, groupByRepo: boolean, descending = true) =>
+        pullRequestPage(
+          fleet,
+          {
+            query: "",
+            filter: "all",
+            machine: null,
+            repositories: null,
+            page,
+            groupByRepo,
+            ...(!descending && { sort: { by: "updated" as const, descending } }),
+          },
+          null,
+          settings,
+          latest,
+          now,
+          { demo: false },
+        ).rows.map((row) => row.number);
+
+      assert.deepEqual(numbers(0, false).slice(0, 3), [1, 52, 2]);
+      assert.deepEqual(numbers(1, false), [50, 51]);
+      assert.deepEqual(numbers(1, true), [51, 52]);
+      assert.deepEqual(numbers(1, false, false), [52, 1]);
     }),
   ),
 );

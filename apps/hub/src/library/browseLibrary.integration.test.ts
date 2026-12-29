@@ -6,15 +6,77 @@ import { Effect, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { common, header, line } from "../history/testHistory.ts";
+import { readItems } from "./readLibrary.ts";
 import { describe, librarySetup, newest, sha256 } from "./testLibrary.ts";
 
 import type { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 
 type Reads = LibraryRead["Items"];
+
+test(
+  "listing items skips unrelated session receipts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, sql, database, machineId } = yield* librarySetup;
+      const id = randomUUID();
+      yield* save({ "other.txt": "Other" }, { client: dashboard });
+      const { item } = yield* save({ "report.txt": "Report" }, { client: dashboard, id });
+
+      const [account] = yield* sql`select owner from library_items where id=${item}`.pipe(
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ owner: UserId })])),
+        ),
+      );
+
+      yield* sql`with sessions as (
+          insert into history_sessions(owner,session,machine,events,target)
+          select ${account.owner},gen_random_uuid(),${machineId},1200,1200 from generate_series(1,12)
+          returning owner,session
+        )
+        insert into history_events(owner,session,ordinal,kind,details,record_receipts)
+        select owner,session,n,'context','{}',case when n=0 then array['written:'||session] end
+        from sessions,generate_series(0,1199) n`;
+      yield* sql`update history_events set record_receipts=array[${"written:" + id}::text]
+        where ordinal=0 and session=(select session from history_sessions limit 1)`;
+      yield* sql`analyze history_events`;
+      yield* sql`analyze history_sessions`;
+
+      yield* Effect.gen(function* () {
+        const eventsRead = sql`select (seq_tup_read+idx_tup_fetch)::integer as read
+          from pg_stat_xact_user_tables where relid='history_events'::regclass`.pipe(
+          Effect.map(([events]) => Number(events?.read)),
+        );
+
+        const before = yield* eventsRead;
+        const page = yield* readItems({ sort: newest });
+        assert.equal(page.items.length, 2);
+        assert.equal(page.items.find((row) => row.item === item)?.source?.machine, machineId);
+
+        const read = (yield* eventsRead) - before;
+        assert(read > 0 && read < 12, `${read} events were read`);
+      }).pipe(
+        sql.withTransaction,
+        Effect.provideService(
+          CurrentCaller,
+          CurrentCaller.of({
+            _tag: "Owner",
+            role: "admin",
+            owner: account.owner,
+            projects: Effect.succeed("all"),
+            history: Effect.succeed("all"),
+            write: Effect.void,
+          }),
+        ),
+        Effect.provide(database),
+      );
+    }),
+  ),
+);
 
 test(
   "every sort pages through each item once, and Previous and Next follow the same order",

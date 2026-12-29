@@ -83,10 +83,13 @@ export function readableSource(
           bool_or(e.record_receipts @> array[${key}]) as shown,
           ${firstPlace(sql, receipt)} as ordinal,
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
-        from history_events e join history_sessions h using(owner,session)
-        where e.owner=${owner} and e.ordinal<h.events
-          and e.record_receipts is not null and e.record_receipts && array[${key},${written}]
-        group by h.owner,h.session
+        from history_events e cross join lateral (
+          select session,copy_of,fork_seen_at,active_at from history_sessions
+          where owner=e.owner and session=e.session and e.ordinal<events offset 0
+        ) h
+        where e.owner=${owner} and e.record_receipts is not null
+          and e.record_receipts && array[${key},${written}]
+        group by h.session,h.copy_of,h.fork_seen_at,h.active_at
         ) found where shown or not any_shown
       ) holders
       where made_save

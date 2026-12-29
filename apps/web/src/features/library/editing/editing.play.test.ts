@@ -753,7 +753,7 @@ test(
       yield* play.click(button("Edit"));
       yield* TestHost.settle;
       yield* play.expect(editor).toHaveValue(chores);
-      assert(kept.has(key));
+      assert([...kept.keys()].some((revision) => revision.startsWith(key)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -991,7 +991,8 @@ for (const action of [
         yield* play.click(button("Continue editing"));
         yield* TestHost.settle;
         yield* play.expect(editor).toHaveValue("My draft\n");
-        assert(kept.has(key));
+        const [revision] = kept.keys();
+        assert(revision && revision.startsWith(key));
 
         if (action === "discard after storage recovers") {
           kept.set = write;
@@ -1002,7 +1003,7 @@ for (const action of [
           yield* TestHost.settle;
           yield* play.expect(Locator.text(unreachable)).toExist();
           assert.equal(kept.size, 1);
-          assert(!kept.has(key));
+          assert(!kept.has(revision));
           assert.equal(findDraft({ owner: "tester", item, path: "report.md" })?.text, "New text\n");
           yield* Ref.set(hub.failing, []);
         }

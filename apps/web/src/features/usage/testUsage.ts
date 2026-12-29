@@ -9,6 +9,7 @@ const free: UsageTotal = {
   reasoning: null,
   cost: 0,
   cacheSaving: 0,
+  cacheHitRate: 0,
   unpriced: 0,
 };
 

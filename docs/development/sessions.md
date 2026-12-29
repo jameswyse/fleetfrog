@@ -16,6 +16,14 @@ When you change how the agent reads or filters sessions, raise [`parser_version`
 
 When you add an event kind or field that an older hub would refuse, raise `eventVersion` in [`history.ts`](../../packages/protocol/src/agent/history.ts). The hub sends it with the positions it holds, and [`EventForm`](../../apps/agent/src/history/transcript.rs) writes events in a form that hub can read. After the hub is updated, the agent sends the sessions that differ.
 
+### Locks during collection
+
+The hub checks sign-in and locks the user row before it waits for history. Position requests, first batches, activity and titles take the [owner's history lock](../../apps/hub/src/history/lockHistory.ts). A continuation skips that lock. The hub locks the existing session rows the report targets before it [locks the machine row](../../apps/hub/src/history/lockCollectionOwner.ts) and checks the owner and collection switches again.
+
+A machine can report its status or stop collecting while an upload waits for those history locks. Once the hub accepts the upload, the checks hold until the transaction ends. Status updates can still wait while the hub writes the report or updates related sessions, such as copies and subagents.
+
+The owner lock protects decisions that can affect several sessions. Two machines can try to claim the same session before it has a row. Deleting or replacing a session can change its copies, project, usage and the threads linked to other sessions. A title or activity update can tell the hub to read a session again while it is working out those links. The hub makes these changes one at a time for each owner.
+
 ## Replacing a transcript
 
 The hub saves a transcript sent again in `history_replacements` and its tables, where nothing reads it. An interrupted upload continues there. Once every event has arrived, the [transcript replacer](../../apps/hub/src/history/replacements/transcriptReplacer.ts) swaps it in with one transaction, which also marks the session's title and copies to be worked out again, and asks the agent for its activity again. Until that arrives, the activity the hub has moves with the events it describes. If the new transcript doesn't have those events at their new places, the hub stops using that activity. The hub makes one swap at a time. The upload waits up to 15 seconds for its swap, which carries on after that. A replacement that gets nothing for a day is removed.
@@ -102,7 +110,9 @@ A prompt can name any thread, so the hub saves that claim as the session's `send
 
 A session can also prove its thread by sending a message. The hub compares the literal text passed to the app with the opening request after removing the app's notes. It skips messages under 64 characters, calls without a time or result, known failures and calls made at or after the new session's start. Two different senders or conflicting thread names leave the message unmatched. A copied call with the same ID, machine, tool and session start counts once.
 
-[`history_thread_evidence`](../../apps/hub/src/history/threadEvidence.ts) holds the calls, thread names and message hashes. When a session arrives, changes or disappears, the hub checks the affected senders again. One match can identify the starter of other sessions that name the same thread. When a message is the only evidence, the view shows the T3 title and link only to readers with access to all projects. `historyReader` sets `fleetfrog.history_owner` for that transaction. Without it the view falls back to the session's own title. The hub links them only when all of these hold:
+[`history_thread_evidence`](../../apps/hub/src/history/threadEvidence.ts) holds the calls, thread names and message hashes. When a session arrives, changes or disappears, the hub checks the affected senders again. It gathers every copy of the messages those sessions sent, including copies outside the batch. A failure recorded on any copy rules out that call. The same checks determine the first successful send and which session started a thread.
+
+One match can identify the starter of other sessions that name the same thread. When a message is the only evidence, the view shows the T3 title and link only to readers with access to all projects. `historyReader` sets `fleetfrog.history_owner` for that transaction. Without it the view falls back to the session's own title. The hub links them only when all of these hold:
 
 - Both sessions belong to the same owner.
 - The starter responded strictly earlier than the new session began, which rules out loops.

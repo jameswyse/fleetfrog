@@ -238,6 +238,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         }
         ("problems-list", "status") => "Show only problems with this status",
         ("problems-list", "search") => "Search project names, titles, descriptions and workarounds",
+        ("repos-pulls", "sort") => "Sort by column, updated by default",
+        ("repos-pulls", "direction") => "Sort in ascending or descending order",
+        ("repos-pulls", "groupByRepo") => "Keep each repo together (default true)",
         ("problems-list", "sort") => "Order by report count or last report",
         ("problems-report", "problem") => "Report this known problem again, by title or ID",
         ("problems-report", "title") => "New problem only. Name the symptom in up to 80 characters",

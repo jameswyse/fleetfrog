@@ -131,7 +131,7 @@ export const UserMenu = Html.component({
         $.props.user === null || $.model.signOut === "Pending"
           ? $.model
           : $.evolve({ signOut: "Pending" }).run(
-              signOut({ owner: $.props.user.id, answer: null, known: 0 }),
+              signOut({ owner: $.props.user.id, answer: null, known: [] }),
             ),
       AnsweredDrafts: ($, { answer }) => {
         const { user } = $.props;
@@ -142,18 +142,18 @@ export const UserMenu = Html.component({
           : $.evolve({
               signOut: "Pending",
               question: { ...question, answer },
-            }).run(signOut({ owner: user.id, answer, known: question.count }));
+            }).run(signOut({ owner: user.id, answer, known: question.drafts }));
       },
       FinishedSignOut: ($, { outcome }) =>
         SignOutOutcome.match(outcome, {
           SignedOut: () => $.evolve({ open: false }),
-          FoundDrafts: ({ count }) =>
+          FoundDrafts: ({ drafts }) =>
             $.evolve({
               signOut: "Idle",
-              question: { count, answer: null, failed: false },
+              question: { drafts, answer: null, failed: false },
             }).run(focusQuestion),
-          KeptDrafts: ({ count }) =>
-            $.evolve({ signOut: "Idle", question: { count, answer: null, failed: true } }).run(
+          KeptDrafts: ({ drafts }) =>
+            $.evolve({ signOut: "Idle", question: { drafts, answer: null, failed: true } }).run(
               focusQuestion,
             ),
           Unconfirmed: () => {

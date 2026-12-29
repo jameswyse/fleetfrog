@@ -159,6 +159,86 @@ test(
 );
 
 test(
+  "a queued upload lets the machine report its status and honours collection being turned off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machines, machineId, key, position, database, reader } = yield* setup;
+      const owner = yield* machineOwner(machineId).pipe(Effect.provide(database));
+
+      const [, reply] = yield* overlapWrites(
+        lockHistory(owner),
+        history.append(machineId, { ...key, position, target: 2, pieces: [header, call] }),
+        Effect.gen(function* () {
+          yield* machines.recordSeen(machineId);
+          yield* machines.setSessionCollection({ machineId, tool: key.tool, enabled: false });
+        }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Denied");
+      assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
+    }),
+  ),
+);
+
+test(
+  "removing a machine while an append waits for its session prevents the write",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machines, machineId, key, database, sql } = yield* collected;
+      const saved = yield* history.position(machineId, key);
+      assert(saved._tag === "Position");
+
+      const [, reply] = yield* overlapWrites(
+        sql`select 1 from history_sessions where session=${key.session} for update`,
+        history.append(machineId, {
+          ...key,
+          position: saved.position,
+          target: 3,
+          pieces: [correction],
+        }),
+        machines.remove(machineId),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Denied");
+      assert.deepEqual(
+        yield* sql`select ordinal from history_events where session=${key.session}
+        order by ordinal`,
+        [{ ordinal: 0 }, { ordinal: 1 }],
+      );
+    }),
+  ),
+);
+
+test(
+  "activity waiting for a session reader lets the machine report and rechecks the owner",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machines, machineId, key, database, sql, signIn } = yield* collected;
+      const saved = yield* history.position(machineId, key);
+      assert(saved._tag === "Position");
+      yield* signIn("other");
+
+      const [, reply] = yield* overlapWrites(
+        sql`select 1 from history_sessions where session=${key.session} for share`,
+        history.activity(machineId, {
+          ...key,
+          transcript: saved.position,
+          rows: [{ kind: "tool", key: "one", event: 1, outcome: "ok" }],
+        }),
+        Effect.gen(function* () {
+          yield* machines.recordSeen(machineId);
+          yield* sql`update machines set owner=(select id from users where email='other@example.test')
+            where id=${machineId}`;
+        }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Denied");
+      assert.deepEqual(yield* sql`select 1 from history_activity where session=${key.session}`, []);
+    }),
+  ),
+);
+
+test(
   "a machine without an owner collects nothing",
   liveEffect(() =>
     Effect.gen(function* () {

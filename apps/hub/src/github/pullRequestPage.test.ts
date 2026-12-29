@@ -208,7 +208,15 @@ function pageWithHead(
                     draft: request.draft,
                     author: null,
                     authorId: undefined,
-                    reviewers: [],
+                    requestedUserIds: [],
+                    reviewers: {
+                      approved: [],
+                      changesRequested: [],
+                      awaitingReview: [],
+                      partial: false,
+                    },
+                    comments: null,
+                    canConfirmMerge: true,
                     path: renamedTo ?? path,
                     branch: "main",
                     sha: "tip",
@@ -717,8 +725,8 @@ test("only a current clean GitHub merge state with no outstanding review is read
 
   assert.equal(pullRequestStatus(ready), "ready");
   assert.equal(pullRequestStatus({ ...ready, reviewDecision: null, checks: null }), "ready");
-  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: null }), "unknown");
-  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "UNKNOWN" }), "unknown");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: null }), "approved");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "UNKNOWN" }), "approved");
   assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "DIRTY" }), "conflicts");
   assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "BLOCKED" }), "blocked");
   assert.equal(

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
@@ -10,6 +10,10 @@ import {
   pullRequestGroups,
   type PullMatches,
 } from "@fleetfrog/protocol/domain/github";
+import {
+  defaultPullRequestSort,
+  type PullRequestSort,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import { sameSecret } from "../auth/sameSecret.ts";
 import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
@@ -163,7 +167,9 @@ export function pullRequestStatus({
   reviewDecision,
   mergeStateStatus,
   stale,
-}: Pick<
+  current = true,
+  canConfirmMerge = true,
+}: { readonly current?: boolean; readonly canConfirmMerge?: boolean } & Pick<
   PullRequestRow,
   "draft" | "section" | "checks" | "reviewDecision" | "mergeStateStatus" | "stale"
 >): PullRequestStatus {
@@ -195,13 +201,14 @@ export function pullRequestStatus({
     return "blocked";
   }
 
-  if (!mergeStateStatus || mergeStateStatus === "UNKNOWN") {
+  if (!current) {
     return "unknown";
   }
 
   if (
     mergeStateStatus === "CLEAN" &&
     !stale &&
+    canConfirmMerge &&
     (reviewDecision === "APPROVED" || reviewDecision === null) &&
     (checks === "SUCCESS" || checks === null)
   ) {
@@ -209,6 +216,85 @@ export function pullRequestStatus({
   }
 
   return reviewDecision === "APPROVED" ? "approved" : "open";
+}
+
+function sortValue(row: PullRequestRow, by: PullRequestSort["by"]) {
+  switch (by) {
+    case "opened":
+      return row.createdAt?.epochMilliseconds ?? null;
+    case "updated":
+      return row.updatedAt?.epochMilliseconds ?? null;
+    case "changes":
+      return row.additions === null || row.deletions === null
+        ? null
+        : row.additions + row.deletions;
+    case "reviewers":
+      return !row.reviewers || row.reviewers.partial
+        ? null
+        : row.reviewers.approved.length +
+            row.reviewers.changesRequested.length +
+            row.reviewers.awaitingReview.length;
+    case "local":
+      return row.copies.length;
+
+    case "checks":
+      switch (row.checks ?? "") {
+        case "ERROR":
+        case "FAILURE":
+          return "Failed";
+        case "EXPECTED":
+          return "Pending";
+        case "PENDING":
+          return "Running";
+        case "SUCCESS":
+          return "Passed";
+        default:
+          return null;
+      }
+
+    case "status":
+      if (row.status === "your-review") {
+        return "Review requested";
+      }
+
+      return row.status === "unknown" ? "open" : row.status;
+    case "author":
+    case "branch":
+    case "comments":
+    case "title":
+      return row[by];
+
+    default: {
+      const unexpected: never = by;
+
+      return unexpected;
+    }
+  }
+}
+
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function sortedPullRequests(
+  rows: PullRequestRow[],
+  { sort = defaultPullRequestSort, groupByRepo }: PullRequestQuery,
+) {
+  rows.sort((left, right) => {
+    const a = sortValue(left, sort.by);
+    const b = sortValue(right, sort.by);
+
+    if (a === null || b === null) {
+      return Number(a === null) - Number(b === null);
+    }
+
+    const compared =
+      Predicate.isNumber(a) && Predicate.isNumber(b)
+        ? a - b
+        : collator.compare(String(a), String(b));
+
+    return sort.descending ? -compared : compared;
+  });
+
+  return groupByRepo ? [...Map.groupBy(rows, (row) => row.label).values()].flat() : rows;
 }
 
 export function pullRequestPage(
@@ -358,7 +444,7 @@ export function pullRequestPage(
       const detail = demo ? demoPullRequest(path, pr, readAt) : details?.byNumber.get(pr.number);
 
       const section: PullRequestRow["section"] =
-        id && detail?.reviewers.includes(id)
+        id && detail?.requestedUserIds.includes(id)
           ? "review"
           : id && detail?.authorId === id
             ? "opened"
@@ -428,7 +514,13 @@ export function pullRequestPage(
         label: path,
         ...state,
         author,
-        status: pullRequestStatus(state),
+        status: pullRequestStatus({
+          ...state,
+          current: Boolean(current),
+          canConfirmMerge: Boolean(detail?.canConfirmMerge),
+        }),
+        comments: detail?.comments ?? null,
+        reviewers: detail?.reviewers ?? null,
         additions: detail?.additions ?? null,
         deletions: detail?.deletions ?? null,
         createdAt: detail?.createdAt ?? null,
@@ -454,7 +546,7 @@ export function pullRequestPage(
   const retryAt = watched ? latest.retry?.watched : latest.retry?.idle;
 
   return {
-    rows: rows.slice(start, start + localWorkPageSize),
+    rows: sortedPullRequests(rows, input).slice(start, start + localWorkPageSize),
     ...(transferred.length > 0 && { transferred }),
     total: personal + sections.other.length,
     personal,
