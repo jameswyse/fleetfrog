@@ -51,7 +51,7 @@ const screens = {
   project: {
     path: "/projects",
     link: 'main a[href^="/projects/"]',
-    ready: "Claude Code on MacBook Pro",
+    ready: "Claude on MacBook Pro",
   },
   library: { path: "/library", ready: "Checkout release", height: 700 },
   "library-item": {

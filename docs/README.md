@@ -27,7 +27,7 @@ If a page is taking a while, you can leave it open. It keeps loading even after 
 
 ## Connecting agents
 
-- [Connect your agents](mcp.md): give Claude Code, Codex and other tools access over MCP
+- [Connect your agents](mcp.md): give Claude, Codex and other tools access over MCP
 - [Use the command line](cli.md): `fleetfrog` for scripts and terminals
 
 ## Working on FleetFrog

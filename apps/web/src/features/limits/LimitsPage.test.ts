@@ -16,13 +16,14 @@ import { LimitsView } from "./LimitsPage.ts";
 import { describeSpending } from "./limitsView.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 
-import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
+import type { AccountLimits, PastReset } from "@fleetfrog/protocol/domain/limits";
 
 const account: AccountLimits = {
   key: "alpha",
   tool: "claude-code",
   plan: "Ultra",
   readAt: DateTime.makeUnsafe(0),
+  pastResets: [],
   check: "ready",
   homes: [
     { machine: MachineId.make("00000000-0000-4000-8000-000000000001"), home: "/pond/.claude" },
@@ -280,7 +281,7 @@ test(
       assert(play.root.query(Locator.text(`${cap} monthly cap`)));
       assert(left && play.root.query(Locator.text(left)));
       assert(play.root.query(Locator.text("left under cap")));
-      assert(play.root.query(Locator.text("Grok Build")));
+      assert(play.root.query(Locator.text("Grok")));
       assert(play.root.query(Locator.text("Heron")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -383,7 +384,7 @@ test(
         Effect.provide(context),
       );
 
-      yield* play.expect(Locator.text("Grok Build")).toExist();
+      yield* play.expect(Locator.text("Grok")).toExist();
       yield* play.expect(Locator.text("Machine offline")).toExist();
 
       yield* play.click(refreshButton);
@@ -404,9 +405,7 @@ test(
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
       assert(
         play.root.query(
-          Locator.text(
-            "Couldn’t check Codex. Couldn’t check Grok Build because its machine is offline.",
-          ),
+          Locator.text("Couldn’t check Codex. Couldn’t check Grok because its machine is offline."),
         ),
       );
 
@@ -500,7 +499,7 @@ test(
       limits = [fallback, { ...pending, check: "ready" }];
       yield* TestClock.adjust("2 seconds");
       yield* play.expect(Locator.text("Older reading", { exact: true })).toExist();
-      assert(play.root.query(Locator.text("Showing an older reading for Claude Code.")));
+      assert(play.root.query(Locator.text("Showing an older reading for Claude.")));
       yield* play.expect(Locator.text("Couldn’t check")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -571,7 +570,7 @@ test(
         Effect.provide(context),
       );
 
-      const accounts = HtmlLocator.role("heading", { name: /^Claude Code/ });
+      const accounts = HtmlLocator.role("heading", { name: /^Claude/ });
       const details = HtmlLocator.role("button", { name: /Ultra/ });
       yield* play.click(details);
       const before = play.root.all(accounts).map(Locator.textOf);
@@ -664,6 +663,67 @@ test(
       assert(!play.root.query(Locator.text("Limit reached")));
       assert(play.root.query(Locator.text("<1% left")));
       assert(play.root.query(Locator.text("Near limit")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "past resets from every account are listed newest first, five until you ask for the rest",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const resetOn = (day: number, usedPercent: number): PastReset => ({
+        kind: "early",
+        dueAt: DateTime.makeUnsafe({ year: 2026, month: 6, day: day + 1 }),
+        lastReadAt: DateTime.makeUnsafe({ year: 2026, month: 6, day }),
+        noticedAt: DateTime.makeUnsafe({ year: 2026, month: 6, day }),
+        limits: [{ name: null, minutes: 10_080, usedPercent }],
+      });
+
+      const context = yield* showing(
+        Effect.succeed([
+          { ...account, pastResets: [resetOn(20, 90), resetOn(16, 50), resetOn(12, 10)] },
+          {
+            ...account,
+            key: "beta",
+            tool: "codex" as const,
+            pastResets: [resetOn(18, 70), resetOn(14, 30), resetOn(10, 1)],
+          },
+        ]),
+      );
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      const rows = HtmlLocator.role("listitem").pipe(
+        Locator.inside(HtmlLocator.role("region", { name: "Recent resets" })),
+      );
+
+      yield* play.expect(rows).toHaveCount(5);
+
+      const shown = play.root.all(rows).map((row) => /(\d+)% left/.exec(Locator.textOf(row))?.[1]);
+      assert.deepEqual(shown, ["10", "30", "50", "70", "90"]);
+
+      yield* play.click(HtmlLocator.role("button", { name: "Show all 6 resets" }));
+      yield* play.expect(rows).toHaveCount(6);
+      yield* play.click(HtmlLocator.role("button", { name: "Show fewer" }));
+      yield* play.expect(rows).toHaveCount(5);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "accounts that haven't reset show no list of resets",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const context = yield* showing(Effect.succeed([account]));
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      assert(play.root.query(HtmlLocator.role("heading", { name: /^Claude/ })));
+      assert.equal(play.root.query(Locator.text("Recent resets")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -47,8 +47,6 @@ const reading = {
   payAsYouGo: Schema.optionalKey(LimitSpending),
 };
 
-export const LimitResetKind = Schema.Literals(["scheduled", "early", "saved", "unknown"]);
-
 export const HomeLimits = Schema.TaggedUnion({
   Unchanged: home,
   Read: {
@@ -98,11 +96,29 @@ export const LimitsCheck = Schema.Literals([
 ]);
 export type LimitsCheck = typeof LimitsCheck.Type;
 
+export const ResetKind = Schema.Literals(["scheduled", "early", "saved", "unknown"]);
+
+export const PastReset = Schema.Struct({
+  kind: replyName(ResetKind),
+  dueAt: Schema.NullOr(Schema.DateTimeUtc),
+  lastReadAt: Schema.DateTimeUtc,
+  noticedAt: Schema.DateTimeUtc,
+  limits: Schema.NonEmptyArray(
+    Schema.Struct({
+      name: LimitWindow.fields.name,
+      minutes: LimitWindow.fields.minutes,
+      usedPercent: LimitWindow.fields.usedPercent,
+    }),
+  ),
+});
+export type PastReset = typeof PastReset.Type;
+
 export const AccountLimits = Schema.Struct({
   key: Schema.String,
   tool: replyName(LimitTool),
   ...reading,
   readAt: Schema.DateTimeUtc,
+  pastResets: Schema.Array(PastReset),
   check: LimitsCheck,
   homes: Schema.NonEmptyArray(Schema.Struct({ machine: MachineId, home: Schema.String })),
 });
@@ -111,6 +127,7 @@ export type AccountLimits = typeof AccountLimits.Type;
 export const PlanLimits = Schema.Struct({
   tool: replyName(LimitTool),
   ...reading,
+  pastResets: Schema.Array(PastReset),
   readAt: Schema.DateTimeUtc,
   ageSeconds: Count,
   accountNumber: Count,

@@ -1,7 +1,7 @@
 import { Schema, Struct } from "effect";
 
 import { ActiveAlert } from "../domain/alert.ts";
-import { LimitResetKind, LimitTool, LimitWindow } from "../domain/limits.ts";
+import { LimitTool, LimitWindow, ResetKind } from "../domain/limits.ts";
 
 export const MenuBarWindow = Schema.Struct({
   name: Schema.String,
@@ -21,7 +21,7 @@ export const MenuBarAlert = ActiveAlert.mapFields(Struct.pick(["id", "title", "d
 export const MenuBarReset = Schema.Struct({
   id: Schema.String,
   tool: LimitTool,
-  kind: LimitResetKind,
+  kind: ResetKind,
   limits: Schema.NonEmptyArray(Schema.String),
   everyLimit: Schema.Boolean,
   nextResetAt: Schema.NullOr(Schema.DateTimeUtc),
