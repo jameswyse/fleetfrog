@@ -11,7 +11,7 @@ You run the hub on one machine and a small agent on each computer. The agents se
 
 ## Share it with your agents
 
-Connect Claude Code, Codex and your other agents over [MCP](docs/mcp.md) and allow them to read sessions. Then they all share the same projects, sessions and files, whichever computer they run on. You can start something with one agent and continue with another, and the second can look up what the first one did.
+Connect Claude, Codex and your other agents over [MCP](docs/mcp.md) and allow them to read sessions. Then they all share the same projects, sessions and files, whichever computer they run on. You can start something with one agent and continue with another, and the second can look up what the first one did.
 
 Agents can use what's in FleetFrog:
 
@@ -101,7 +101,7 @@ Open an item to view or download it. FleetFrog keeps every version, with links t
 
 ## Sessions
 
-Find and read your Codex, Claude Code, DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode sessions from every computer.
+Find and read your Codex, Claude, DeepSeek Harness, Grok, Pi, OpenCode, Kimi Code, Antigravity and ZCode sessions from every computer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.webp">

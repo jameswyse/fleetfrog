@@ -146,7 +146,7 @@ export function Skills<M>(
               h.p
                 .class("mt-1 text-xs text-ink-muted")
                 .children(
-                  "Added again by Claude Code " +
+                  "Added again by Claude " +
                     plural(additions, "time") +
                     " · " +
                     plural(addedCharacters, "character"),

@@ -207,7 +207,7 @@ test(
       );
 
       const claude = HtmlLocator.role("checkbox", {
-        name: "Collect Claude Code sessions on studio",
+        name: "Collect Claude sessions on studio",
       });
 
       yield* play.expect(box).toBeAbsent();
