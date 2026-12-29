@@ -64,13 +64,14 @@ pub enum AgentStopped {
 }
 
 fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
-    let policy = load_policy();
+    let policy = crate::management::snapshot();
 
     AgentCapabilities {
+        settings: policy.as_ref().ok().map(|(_, status)| status.clone()),
         history_tools: HistoryTool::ALL.to_vec(),
         policy_readable: policy.is_ok(),
         allowed_tiers: policy
-            .map(|policy| policy.allowed_tiers)
+            .map(|(policy, _)| policy.allowed_tiers)
             .unwrap_or_default(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
@@ -489,6 +490,45 @@ impl Session {
                 request_id,
                 crate::containers::control::Operation::Cleanup(items),
             ),
+            HubCommand::AgentSettings {
+                request_id,
+                revision,
+                actor,
+                operation,
+            } => {
+                let client = self.client.clone();
+                let menu_bar = self.menu_bar.clone();
+                self.track(tokio::spawn(async move {
+                    let result = tokio::task::spawn_blocking(move || {
+                        crate::management::apply(&revision, actor, operation)
+                    })
+                    .await;
+                    let (folders, problem) = match result {
+                        Ok(Ok(folders)) => (folders, None),
+                        Ok(Err(problem)) => (None, Some(problem)),
+                        Err(_) => (None, Some("Check the settings on the machine.".into())),
+                    };
+                    if folders.is_none()
+                        && let Err(error) = client
+                            .call(AgentRequest::Advertise {
+                                capabilities: read_capabilities(&menu_bar),
+                            })
+                            .await
+                    {
+                        log::warning("Could not report agent permissions", error);
+                    }
+                    if let Err(error) = client
+                        .call(AgentRequest::ReportAgentSettings {
+                            request_id,
+                            problem,
+                            folders,
+                        })
+                        .await
+                    {
+                        log::warning("Could not report agent settings", error);
+                    }
+                }));
+            }
             HubCommand::Transfer {
                 request_id,
                 request,

@@ -32,6 +32,7 @@ mod log;
 #[cfg(target_os = "macos")]
 mod mach_host;
 mod machine;
+mod management;
 mod memory_usage;
 #[cfg(target_os = "macos")]
 mod menu_bar;
@@ -133,10 +134,10 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.",
+            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.")
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
         }),
     }
 }
@@ -183,6 +184,21 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     };
     let agent_url = invite.agent_url.clone();
 
+    if !json
+        && std::io::stdin().is_terminal()
+        && !allow.contains(&Tier::Management)
+        && !management::enabled()
+    {
+        println!("{}", management::WARNING);
+        print!("Let admins manage permissions from the dashboard? [y/N] ");
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        if std::io::stdin().read_line(&mut answer).is_ok()
+            && matches!(answer.trim().to_ascii_lowercase().as_str(), "yes" | "y")
+        {
+            allow.push(Tier::Management);
+        }
+    }
     match runtime().block_on(pairing::pair_with_hub(invite, insecure)) {
         Ok(machine_id) => {
             if let Err(error) = config::change_policy(&allow, &[]) {
@@ -532,6 +548,9 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
         _ => return usage_error("Only sessions can be allowed or denied for one folder."),
     }
 
+    if allow && tier == Tier::Management {
+        eprintln!("{}", management::WARNING);
+    }
     let (allowed, denied, verb) = if allow {
         (vec![tier], vec![], "allowed")
     } else {
@@ -544,6 +563,11 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             error.path, error.message
         )),
         Ok(change) => {
+            if !allow && management::enabled() {
+                eprintln!(
+                    "The hub can turn this back on. To stop it, run `fleetfrog agent deny management`."
+                );
+            }
             if json {
                 return client::output_line(
                     json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged}),

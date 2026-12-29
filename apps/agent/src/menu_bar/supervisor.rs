@@ -176,6 +176,13 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
             Ok(Event::OpenedLimits) => menu_bar.open_menu(Some(Menu::Limits)),
             Ok(Event::Closed) => menu_bar.open_menu(None),
             Ok(Event::Refresh) => menu_bar.refresh_limits(),
+            Ok(Event::ChoseManagement(on)) => {
+                let tiers = [crate::protocol::Tier::Management];
+                let (allow, deny): (&[_], &[_]) = if on { (&tiers, &[]) } else { (&[], &tiers) };
+                if let Err(e) = crate::config::change_policy(allow, deny) {
+                    crate::log::warning_only(&e.message);
+                }
+            }
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
             Ok(Event::ChoseNotifications(topic, on)) => menu_bar.set_notifications(topic, on),

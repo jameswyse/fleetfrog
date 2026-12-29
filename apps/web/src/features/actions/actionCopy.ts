@@ -81,6 +81,7 @@ const tierNames = {
   "container-cleanup": "Container clean-up",
   send: "sending files",
   receive: "receiving files",
+  management: "dashboard management",
 } satisfies Record<Tier, string>;
 
 function capitalised(text: string) {

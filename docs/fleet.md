@@ -197,19 +197,22 @@ Anyone with the code, including someone controlling a machine while you join it,
 
 You decide what the hub can ask each computer's agent to do. Docker inventory, container control, container clean-up and both file transfer permissions are off by default.
 
-| Permission          | What it allows                                                                   |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `git`               | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`           | Archive, move to the trash and delete                                            |
-| `update`            | Update the agent to the hub's version                                            |
-| `containers`        | Read the local Docker inventory                                                  |
-| `container-control` | Control containers, read logs and update services. Requires `containers`.        |
-| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.    |
-| `send`              | Send files from locally allowed folders to a machine in the transfer group       |
-| `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
-| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission          | What it allows                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `git`               | Fetch, pull, clone, switch branches and stash                                               |
+| `cleanup`           | Archive, move to the trash and delete                                                       |
+| `update`            | Update the agent to the hub's version                                                       |
+| `containers`        | Read the local Docker inventory                                                             |
+| `container-control` | Control containers, read logs and update services. Requires `containers`.                   |
+| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.               |
+| `send`              | Send files from locally allowed folders to a machine in the transfer group                  |
+| `receive`           | Receive files in locally allowed folders from a machine in the transfer group               |
+| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md)            |
+| `management`        | Let the hub change permissions, see and edit session exclusions and remove transfer folders |
 
-Change them on the computer itself:
+Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. This lets the hub see excluded and shared folders, collect sessions, read logs, stop services and delete work or Docker volumes. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
+
+You can always change permissions on the computer itself.
 
 ```sh
 fleetfrog agent deny cleanup

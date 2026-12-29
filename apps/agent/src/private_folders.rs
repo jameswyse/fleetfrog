@@ -142,6 +142,9 @@ pub fn is_missing(path: &str) -> bool {
 
 pub fn keep(path: &str) -> Result<bool, ConfigUnavailable> {
     let _lock = lock_policy()?;
+    keep_locked(path)
+}
+pub fn keep_locked(path: &str) -> Result<bool, ConfigUnavailable> {
     let mut folders = load()?;
     let is_new = folders.add(named(path));
 
@@ -154,6 +157,9 @@ pub fn keep(path: &str) -> Result<bool, ConfigUnavailable> {
 
 pub fn share(path: &str) -> Result<Result<(), NotShared>, ConfigUnavailable> {
     let _lock = lock_policy()?;
+    share_locked(path)
+}
+pub fn share_locked(path: &str) -> Result<Result<(), NotShared>, ConfigUnavailable> {
     let mut folders = load()?;
     let before = folders.clone();
     let shared = folders.remove(&named(path));

@@ -444,6 +444,14 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
             client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
           );
         }),
+      AgentSettings: ({ requestId }) =>
+        send(
+          client.ReportAgentSettings({
+            requestId,
+            problem: "Update the agent first.",
+            folders: null,
+          }),
+        ),
       Transfer: ({ requestId, request }) =>
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>

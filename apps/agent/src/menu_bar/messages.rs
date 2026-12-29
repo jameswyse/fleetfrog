@@ -11,6 +11,8 @@ pub const LIMIT_TOOLS: [&str; 4] = ["codex", "claude-code", "grok-build", "antig
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub visible: bool,
+    #[serde(default)]
+    pub management: bool,
     pub icon: IconStyle,
     pub hub: HubState,
     pub activity: Option<String>,
@@ -84,6 +86,7 @@ pub enum Event {
     Closed,
     Refresh,
     ChoseVisible(bool),
+    ChoseManagement(bool),
     ChoseIcon(IconStyle),
     ChoseNotifications(Topic, bool),
     ChoseLimit { tool: String, shown: bool },
