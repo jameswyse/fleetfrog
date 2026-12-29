@@ -58,6 +58,7 @@ import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
 import { FleetAction, fleetActions, fleetAreasFor } from "./fleetActions.ts";
 import { blockedAction } from "./gitActions.ts";
+import { applyProjectAction, readProjectAction } from "./projectActions.ts";
 import {
   areaOf,
   areas,
@@ -128,6 +129,13 @@ function invalidInput({ issue }: Schema.SchemaError) {
 
 const changed = () => new ActionChanged();
 
+const projectAreas: readonly Area[] = [
+  "confirm-result",
+  "problem",
+  "project-groups",
+  "move-session",
+];
+
 const requireSettings = Effect.fnUntraced(function* (area: Area) {
   const caller = yield* CurrentCaller;
 
@@ -135,8 +143,12 @@ const requireSettings = Effect.fnUntraced(function* (area: Area) {
     return yield* new Denied();
   }
 
-  if (area === "confirm-result") {
+  if (projectAreas.includes(area)) {
     yield* libraryEditor;
+
+    if (area === "move-session" && (yield* caller.history) !== "all") {
+      return yield* new Denied();
+    }
   } else {
     yield* caller.settings;
   }
@@ -230,14 +242,19 @@ export const ActionHandlers = ActionRpcs.toLayer(
         area !== "machines" &&
         area !== "prices" &&
         !(area === "backups" && target === "folder") &&
+        area !== "problem" &&
+        area !== "move-session" &&
         area !== "confirm-result"
       ) {
-        return yield* invalid(
-          "Only machines, prices, confirm-result and backups (folder) take a target.",
-        );
+        return yield* invalid("This area does not take a target. List it again without one.");
       }
 
       switch (area) {
+        case "problem":
+        case "project-groups":
+        case "move-session":
+          return yield* readProjectAction(owner, area, target);
+
         case "about": {
           const { hubCommit, newerVersion, machines: paired } = yield* feed.current(role);
 
@@ -532,7 +549,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
       const area = areaOf[action._tag];
       const caller = yield* requireSettings(area);
 
-      if (!ownAreas.includes(area) && area !== "confirm-result" && caller.role !== "admin") {
+      if (!ownAreas.includes(area) && !projectAreas.includes(area) && caller.role !== "admin") {
         return yield* new Denied();
       }
 
@@ -563,6 +580,12 @@ export const ActionHandlers = ActionRpcs.toLayer(
       const edit = machineChanges(record);
 
       switch (action._tag) {
+        case "EditProblem":
+        case "SeparateProblem":
+        case "SaveProjectGroup":
+        case "ArrangeProjectGroups":
+        case "SetProjectAppearance":
+          return yield* applyProjectAction(caller, action, revision);
         case "SetDisplay":
           return yield* sql.withTransaction(
             Effect.gen(function* () {
@@ -607,6 +630,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "UnlinkGithub":
         case "EnableLibraryScripts":
         case "ShowPersonalDetails":
+        case "DismissProblem":
+        case "ReopenProblem":
+        case "DeleteProjectGroup":
+        case "MoveSession":
         case "ConfirmResult":
         case "ConnectGithub":
         case "DisconnectGithub":
@@ -1027,10 +1054,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const available = [
             ...(canChangeSettings
               ? caller.role === "admin"
-                ? areas.filter((a) => a !== "confirm-result")
+                ? areas.filter((a) => !projectAreas.includes(a))
                 : ownAreas
               : []),
-            ...(editing ? ["confirm-result"] : []),
+            ...(editing ? projectAreas.filter((a) => a !== "move-session" || sessionsAllowed) : []),
             ...(fleet ? fleetAreasFor(caller.role) : []),
             ...(editing
               ? deletionAreas.filter((area) => area !== "delete-session" || sessionsAllowed)

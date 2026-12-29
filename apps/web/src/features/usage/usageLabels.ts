@@ -20,6 +20,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
+import { projectIcon } from "#/ui/ProjectLabel.ts";
 import { BranchKey, branchOf } from "@fleetfrog/protocol/domain/branchKey";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -292,6 +293,18 @@ function repositoryName(key: string | null, fleet: Fleet | null) {
     : `Local repository (${key.replace(/^root:/u, "").slice(0, 7)})`;
 }
 
+export function groupFilterPicture(
+  by: UsageGrouping,
+  id: string | null,
+  { snapshot, fleet }: UsageNames,
+) {
+  if (by === "machine") {
+    return fleet?.machines.find((machine) => machine.id === id);
+  }
+
+  return by === "project" && id !== null ? projectIcon(snapshot, id) : undefined;
+}
+
 export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
   switch (by) {
     case "project":
@@ -345,13 +358,11 @@ export function GroupPicture<M>(
         return Icon(h, CircleDashed, "size-5");
       }
 
-      const icon = names.snapshot?.directory.appearances.find(
-        ({ projectId }) => projectId === id,
-      )?.icon;
+      const icon = projectIcon(names.snapshot, id);
 
       return PickedIcon(h, {
         key,
-        icon: icon ?? null,
+        icon,
         fallback: "project",
         className: "size-5",
       });

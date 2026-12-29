@@ -279,7 +279,7 @@ test("repo totals span machines, separate identical names and use build sizes in
       [repository.key, 200000],
     ],
   );
-  assert.equal(repoGroups(rows, {}, { builds: true })[1]?.machines, "studio");
+  assert.deepEqual(repoGroups(rows, {}, { builds: true })[1]?.machines, [machine]);
   assert.deepEqual(initialOpen(groups, {}), []);
   assert.deepEqual(initialOpen(groups, { q: "shop" }), []);
   assert.deepEqual(initialOpen(groups, { q: "/src" }), [repository.key, fork]);

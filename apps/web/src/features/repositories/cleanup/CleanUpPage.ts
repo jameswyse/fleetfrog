@@ -367,7 +367,7 @@ export const CleanUpPage = Html.component({
           ...statuses,
           ReviewRemoval(h, {
             key: "review",
-            props: { items: review, builds },
+            props: { items: review, builds, machines },
             onEmit: { Closed: Message.ClosedReview },
           }),
         );
@@ -493,6 +493,7 @@ export const CleanUpPage = Html.component({
             scans.length > 1 &&
               singleFilter({
                 id: "machine",
+                picture: (id) => machines.find((machine) => machine.id === id),
                 active: search.machine,
                 label: (id) => {
                   const machine = machines.find((item) => item.id === id);

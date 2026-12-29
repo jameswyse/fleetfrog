@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Pencil, Plus } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { backToList } from "#/ui/backToList.ts";
 import { Button } from "#/ui/Button.ts";
@@ -222,6 +223,7 @@ export const LibraryItemPage = Html.component({
   }),
   message: Message,
   queries: {
+    icons: { query: MachineIcons, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
@@ -677,7 +679,13 @@ export const LibraryItemPage = Html.component({
                   "min-w-0 space-y-4 wrap-anywhere max-xs:wrap-break-word sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
                 )
                 .children(
-                  itemFacts(h, { item, shown, places, search }),
+                  itemFacts(h, {
+                    item,
+                    shown,
+                    places,
+                    search,
+                    icons: loadedValue(h.queries.icons) ?? [],
+                  }),
                   itemFiles(h, {
                     item,
                     path,

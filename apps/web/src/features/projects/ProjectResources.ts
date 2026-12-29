@@ -4,6 +4,8 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
+import { MachineIcons } from "#/rpc/Hub.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import {
   changedMenu,
   ContextMenu,
@@ -15,6 +17,7 @@ import {
 } from "#/ui/ContextMenu.ts";
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { copyText } from "#/ui/copyText.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { notice } from "#/ui/notice.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { SortableRows } from "#/ui/SortableRows.ts";
@@ -122,6 +125,7 @@ function referenceRow(
   h: Html.H<Message>,
   item: ProjectReference,
   snapshot: ProjectSnapshot,
+  machines: typeof MachineIcons.success.Type,
   blocked: boolean,
   area: MenuArea<Message>,
 ) {
@@ -158,7 +162,9 @@ function referenceRow(
             h.span
               .class(provider + " @max-lg:w-full")
               .attr("title", target.machineId)
-              .children(icon(h, "machine"), name),
+              .children(
+                MachineLabel(h, { key: item.linkId, id: target.machineId, name, machines }),
+              ),
             h.div
               .class("min-w-0 flex-1")
               .children(
@@ -211,6 +217,7 @@ function directory(
   h: Html.H<Message>,
   project: Project,
   snapshot: ProjectSnapshot,
+  machines: typeof MachineIcons.success.Type,
   blocked: boolean,
   area: MenuArea<Message>,
 ) {
@@ -256,7 +263,7 @@ function directory(
             rows: services.map((item) => ({
               id: item.linkId,
               name: [item.label, referenceContext(item)].filter(Boolean).join(" · "),
-              content: [referenceRow(h, item, snapshot, blocked, area)],
+              content: [referenceRow(h, item, snapshot, machines, blocked, area)],
             })),
             onOrder: (linkIds) => Message.Ordered({ linkIds, revision: project.revision }),
           })
@@ -265,7 +272,9 @@ function directory(
               .class(`${unclippedBody} divide-y divide-line`)
               .children(
                 rows.map((item) =>
-                  h.li.key(item.linkId).children(referenceRow(h, item, snapshot, blocked, area)),
+                  h.li
+                    .key(item.linkId)
+                    .children(referenceRow(h, item, snapshot, machines, blocked, area)),
                 ),
               )
           : h.p
@@ -301,6 +310,7 @@ export const ProjectResources = Html.component({
     snapshot: Schema.NullOr(Snapshot),
     blocked: Schema.Boolean,
   }),
+  queries: { icons: { query: MachineIcons, args: () => ({}) } },
   model: Schema.Struct({ menu: Schema.NullOr(OpenContextMenu) }),
   reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
@@ -349,7 +359,8 @@ export const ProjectResources = Html.component({
       open: target ? menu : null,
       onChange: (change) => Message.ChangedMenu({ change }),
       sections: target ? resourceActions(h, target, blocked) : [],
-      view: (area) => directory(h, project, snapshot, blocked, area),
+      view: (area) =>
+        directory(h, project, snapshot, loadedValue(h.queries.icons) ?? [], blocked, area),
     });
   },
 });

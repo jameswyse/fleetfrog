@@ -232,7 +232,10 @@ impl Account {
                 "delete-record" | "confirm-result" => {
                     return Err(invalid("Choose a record with --target <record-id>."));
                 }
-                "delete-session" => {
+                "problem" => {
+                    return Err(invalid("Choose a problem with --target <problem-id>."));
+                }
+                "delete-session" | "move-session" => {
                     return Err(invalid("Choose a session with --target <session-id>."));
                 }
                 _ => {}
@@ -316,6 +319,7 @@ impl Account {
                     fields.remove("target");
                     fields.remove("project-id");
                     fields.remove("record-id");
+                    fields.remove("problem");
                     fields.remove("session");
                 }
                 page["fields"] = json!(fields);
@@ -438,12 +442,11 @@ impl Account {
                 Some("library-item" | "library-version") => "item",
                 Some("delete-project") => "project-id",
                 Some("delete-record" | "confirm-result") => "record-id",
-                Some("delete-session") => "session",
+                Some("delete-session" | "move-session") => "session",
+                Some("problem") => "problem",
                 Some("prices") => "model",
                 _ => {
-                    return Err(invalid(
-                        "Only machines, prices and confirm-result take --target.",
-                    ));
+                    return Err(invalid("This area does not take --target."));
                 }
             };
             if given

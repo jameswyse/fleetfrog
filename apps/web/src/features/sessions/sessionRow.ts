@@ -7,9 +7,9 @@ import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { formatMinutes } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
-import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { shownColumns } from "../overview/columnOrder.ts";
@@ -43,7 +43,7 @@ import type { ListedSession, ProjectId } from "@fleetfrog/protocol/domain/histor
 import type { SessionColumn, SessionsView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { Day, SearchText } from "./sessionQueries.ts";
-import type { SessionPlaces, SessionProject } from "./sessionsView.ts";
+import type { SessionPlaces } from "./sessionsView.ts";
 
 export const sessionTableColumns = [
   { column: "project", label: "Project", minimumRem: 5 },
@@ -68,18 +68,6 @@ export const sessionColumnWidths = {
   duration: "@machines:basis-22 @min-[68rem]:basis-27 @machines:shrink-0 ",
   working: "@machines:basis-24 @min-[68rem]:basis-27 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
-
-export function projectLabel<M>(h: Html.H<M>, key: string, { name, icon, group }: SessionProject) {
-  return h.span
-    .attr("data-color", group?.color ?? "none")
-    .class("flex min-w-0 items-center gap-2")
-    .children(
-      h.span
-        .class("group-mark")
-        .children(PickedIcon(h, { key, icon, fallback: "project", className: "size-4" })),
-      h.span.class("truncate").children(name),
-    );
-}
 
 export function incompleteNote<M>(h: Html.H<M>) {
   return h.span
@@ -302,13 +290,14 @@ export function sessionLink<M>(
       h.span
         .key("project")
         .class(cellClass + sessionColumnWidths.project)
-        .children(projectLabel(h, item.session, projectOf(places, item.project))),
+        .children(ProjectLabel(h, item.session, projectOf(places, item.project))),
     machine: () =>
       h.span
         .key("machine")
         .class(cellClass + sessionColumnWidths.machine + "text-ink-muted")
         .children(
-          MachineCell(h, {
+          MachineLabel(h, {
+            layout: "cell",
             key: item.session,
             id: item.machine,
             name: [machineName(places, item.machine)],

@@ -17,6 +17,8 @@ import { outsideFolders } from "./groups/libraryGroups.ts";
 import { LibraryType, typeNames } from "./libraryTypes.ts";
 import { madeOn } from "./libraryView.ts";
 
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
+
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
 import type { LibraryCounted, LibrarySearch } from "./libraryView.ts";
 
@@ -48,6 +50,7 @@ export function libraryFilters<M>(options: {
   readonly counts: LibraryCounted;
   readonly archived: number | null;
   readonly places: SessionPlaces;
+  readonly icons: readonly PicturedMachine[];
   readonly project: typeof ProjectId.Type | null;
   readonly onChange: (patch: LibraryPatch) => M;
 }) {
@@ -64,6 +67,7 @@ export function libraryFilters<M>(options: {
     project === null &&
       choiceFilter({
         id: "project",
+        picture: (id) => (id === null ? undefined : places.projects.get(id)?.icon),
         options: counts.projects,
         active: search.projects,
         label: (id) => projectOf(places, id).name,
@@ -78,6 +82,7 @@ export function libraryFilters<M>(options: {
     }),
     choiceFilter({
       id: "machine",
+      picture: (id) => options.icons.find((machine) => machine.id === id),
       options: counts.machines,
       active: search.machines,
       label: (id) => madeOn(places, id),

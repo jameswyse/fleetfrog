@@ -25,10 +25,12 @@ import { previewProjects } from "./projectGroupCommands.ts";
 import { missingProject, projectPanel } from "./projectPanel.ts";
 import { namedProject, type ProjectsRoute } from "./projectSelection.ts";
 
+import type { MachineIcons } from "#/rpc/Hub.ts";
+
 interface Children<OverviewServices, SidebarServices, EditorServices> {
   readonly overview: View.Content<Message, OverviewServices> | null;
   readonly sidebar: View.Content<Message, SidebarServices> | null;
-  readonly resources: View.Content<Message> | null;
+  readonly resources: View.Content<Message, MachineIcons> | null;
   readonly editor: View.Content<Message, EditorServices> | null;
 }
 

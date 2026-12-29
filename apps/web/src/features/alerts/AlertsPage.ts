@@ -192,6 +192,7 @@ export const AlertsView = Html.component({
         }),
         choiceFilter({
           id: "machine",
+          picture: (id) => fleet?.machines.find((machine) => machine.id === id),
           options: facetOptions(null, machineNames.keys(), (id) => machineNames.get(id) ?? id),
           active: machines,
           label: (id) => machineNames.get(id) ?? "Unknown machine",

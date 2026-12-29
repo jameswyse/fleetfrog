@@ -22,6 +22,7 @@ import {
 
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { FilePath } from "@fleetfrog/protocol/domain/history";
 
 import { formatDate, formatDates, SessionPeriod } from "../../sessions/sessionDates.ts";
@@ -85,7 +86,18 @@ export const periodNames = {
   quarter: "Last 90 days",
 } satisfies Record<FilterPeriod, string>;
 
-const Named = Schema.Struct({ key: Schema.String, label: Schema.String });
+const Picture = Schema.Union([
+  Machine.mapFields(Struct.pick(["id", "customIcon", "info"])),
+  Schema.NullOr(Schema.String),
+]);
+export type FilterPicture = typeof Picture.Type;
+
+const Named = Schema.Struct({
+  key: Schema.String,
+  label: Schema.String,
+  picture: Schema.optional(Picture),
+});
+
 const Counted = Schema.NullOr(Count);
 
 const StateSymbol = Schema.Struct({ text: Schema.String, className: Schema.String });
@@ -172,6 +184,7 @@ export interface ActiveFilter {
   readonly field: FieldId;
   readonly label: string;
   readonly name: string;
+  readonly picture?: FilterPicture | undefined;
   readonly editable: boolean;
   readonly removal: FilterChange;
 }
@@ -214,7 +227,8 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
 
   switch (filter.kind) {
     case "choices":
-      return filter.chosen.map(({ key, label }) => ({
+      return filter.chosen.map(({ key, label, picture }) => ({
+        picture,
         key: `${field}-${key}`,
         field,
         label,

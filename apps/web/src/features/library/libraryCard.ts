@@ -1,10 +1,10 @@
 import { AppRoute } from "#/app/routes.ts";
 import { plural } from "#/ui/plural.ts";
+import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { draggedAcross, draggedItem } from "../groups/groupDrag.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
-import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { foundTitle, matchNote } from "./foundText.ts";
 import { dragsAs } from "./libraryDrag.ts";
@@ -109,7 +109,7 @@ export function libraryCard<M>(
               .class("flex items-center justify-between gap-3 text-ink-muted")
               .children(
                 !view.hiddenColumns.includes("project") &&
-                  projectLabel(h, item.item, projectOf(places, item.project)),
+                  ProjectLabel(h, item.item, projectOf(places, item.project)),
                 saved !== null &&
                   h.span
                     .class("shrink-0 tabular-nums")

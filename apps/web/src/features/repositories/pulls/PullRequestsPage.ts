@@ -10,6 +10,7 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
+import { projectIcon } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
@@ -199,7 +200,8 @@ export const PullRequestsPage = Html.component({
 
       const machines = fleet.machines.filter((m) => m.features.repositories);
       const names = new Map(machines.map((machine) => [machine.id, machineLabel(machine)]));
-      const list = AsyncResult.getOrElse(projects, () => null)?.projects ?? [];
+      const snapshot = AsyncResult.getOrElse(projects, () => null);
+      const list = snapshot?.projects ?? [];
 
       const groups = AsyncResult.getOrElse(h.queries.layout, () => null)?.groups ?? [];
 
@@ -288,6 +290,7 @@ export const PullRequestsPage = Html.component({
               }),
             singleFilter({
               id: "machine",
+              picture: (id) => machines.find((machine) => machine.id === id),
               active: search.machine,
               label: (value) => names.get(value) ?? "Unknown machine",
               options: machines.map((machine) => ({
@@ -300,6 +303,7 @@ export const PullRequestsPage = Html.component({
             (h.props.owner !== null || missingProject) &&
               singleFilter({
                 id: "project",
+                picture: (id) => projectIcon(snapshot, id),
                 active: search.project,
                 label: (value) =>
                   list.find(({ projectId }) => projectId === value)?.name ?? "Unknown project",
@@ -407,7 +411,7 @@ export const PullRequestsPage = Html.component({
                   : "Requests without a local branch stay visible.",
               ),
           page.rows.length
-            ? pullRequestRows(h, page, view.compact ? "compact" : "regular", readings)
+            ? pullRequestRows(h, page, machines, view.compact ? "compact" : "regular", readings)
             : h.div
                 .class("flex flex-col items-center gap-2 py-16 text-center text-sm text-ink-muted")
                 .children(count > 0 ? "This page is empty." : noResults, readings),

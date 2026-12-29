@@ -6,6 +6,7 @@ import { SortableRows } from "#/ui/SortableRows.ts";
 
 import { inColumnOrder, rearrangedColumns } from "./columnOrder.ts";
 
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { OverviewColumn } from "./OverviewTable.ts";
@@ -16,7 +17,9 @@ export function ColumnList<M, Column extends string>(
   h: Html.H<M>,
   options: {
     readonly title: string;
-    readonly columns: ReadonlyArray<Pick<OverviewColumn<Column>, "column" | "label">>;
+    readonly columns: ReadonlyArray<
+      Pick<OverviewColumn<Column>, "column" | "label"> & { readonly content?: View.Content<M> }
+    >;
     readonly offers?: (column: Column) => boolean;
     readonly order: ReadonlyArray<Column>;
     readonly shows: (column: Column) => boolean;
@@ -72,7 +75,7 @@ export function ColumnList<M, Column extends string>(
       onOrder: (arranged) => onOrder(rearrangedColumns(columns, order, arranged)),
       rows: inColumnOrder(columns, order)
         .filter(({ column }) => offers(column))
-        .map(({ column, label }) => ({
+        .map(({ column, label, content }) => ({
           id: column,
           name: label,
           content: [
@@ -81,7 +84,7 @@ export function ColumnList<M, Column extends string>(
                 "flex min-h-9 min-w-0 grow cursor-pointer items-center gap-2.5 rounded-md px-1.5 text-sm hover:bg-surface-raised pointer-coarse:min-h-11",
               )
               .children(
-                h.span.class("me-auto min-w-0 wrap-anywhere").children(label),
+                h.span.class("me-auto min-w-0 wrap-anywhere").children(content ?? label),
                 h.input
                   .attr("type", "checkbox")
                   .checked(shows(column))
