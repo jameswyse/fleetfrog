@@ -517,8 +517,13 @@ impl Conversation {
     }
 }
 
-pub(super) fn step_of(row: &Value) -> Option<u64> {
-    tokens(row, "step_index")
+pub(super) fn step_of(row: &Value) -> Option<(u64, &str)> {
+    let kind = match row["type"].as_str()? {
+        "GENERIC" if row["exit_code"].is_i64() => "RUN_COMMAND",
+        kind => kind,
+    };
+
+    Some((tokens(row, "step_index")?, kind))
 }
 
 pub(super) fn recorded_at(row: &Value) -> Option<Utc> {
@@ -603,7 +608,7 @@ impl Transcript {
             self.started = true;
         }
 
-        let (Some(step), Some(kind)) = (step_of(row), row["type"].as_str()) else {
+        let Some((step, kind)) = step_of(row) else {
             return emit(json!({"kind":"gap","at":self.at,"model":null,"turn":null}));
         };
         let reply_usage = if is_result(row) {
