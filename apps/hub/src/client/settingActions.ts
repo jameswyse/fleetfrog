@@ -31,6 +31,7 @@ import {
   sameRunner,
   type RunnerPrices,
 } from "@fleetfrog/protocol/domain/runnerPrices";
+import { isStorableText } from "@fleetfrog/protocol/domain/storableText";
 import { IgnoredTailscaleDeviceChange } from "@fleetfrog/protocol/domain/tailscale";
 import { LibrarySettings } from "@fleetfrog/protocol/library/libraryItem";
 import { ProjectProblem } from "@fleetfrog/protocol/projects";
@@ -82,7 +83,8 @@ export const SettingAction = Schema.TaggedUnion({
   EditProblem: {
     input: Schema.Struct({
       problem: ProjectProblem.fields.problemId,
-      title: ProjectProblem.fields.title,
+      title: Schema.Trim.check(Schema.isMinLength(1), isStorableText),
+      description: ProjectProblem.fields.description,
       workaround: ProjectProblem.fields.workaround,
     }),
   },
@@ -247,7 +249,7 @@ const help: Record<Area, string> = {
   preferences:
     "For SetDisplay send only changed fields. Arrays replace the whole list. Give columnOrder in full or [] for default order. Usage defaults to month, project, all columns and cost (tokens if unavailable). Set usage.sort to null for highest amount first or newest day first when grouped by day. Showing personal details or allowing Library scripts needs approval.",
   problem:
-    "Use the problem ID as target. EditProblem replaces title and workaround (null clears it) without reporting again. For an open problem, SeparateProblem takes a merged duplicate ID. Dismissing or reopening needs your person's approval.",
+    "Use the problem ID as target. EditProblem changes the title (80 characters), description and workaround without reporting again. Keep an existing long title unchanged or shorten it. Omit description to keep it. Use null to clear description or workaround. For an open problem, SeparateProblem takes a merged duplicate ID. Dismissing or reopening needs your person's approval.",
   "project-groups":
     "Use a new lowercase UUID for a new group. SaveProjectGroup replaces its full membership. SetProjectAppearance takes the project's current revision (0 if absent) and groupId (null for none). For either action omit icon to keep it, use null to clear it or give a Lucide name such as tree-pine or a 64×64 PNG data URL. Deleting a group needs approval and keeps its projects.",
   "move-session":

@@ -55,6 +55,7 @@ export function textField<M>(
     readonly placeholder?: string;
     readonly value: string;
     readonly limit: number;
+    readonly showCount?: boolean;
     readonly autofocus: boolean;
     readonly saving: boolean;
     readonly error: string | null;
@@ -69,13 +70,18 @@ export function textField<M>(
 
   return h.div.key(name).children(
     h.label.class("block font-medium").children(
+      options.showCount &&
+        h.span
+          .attr("aria-hidden", "true")
+          .class("float-right font-normal text-ink-muted tabular-nums")
+          .children(`${options.value.trim().length} / ${options.limit}`),
       options.label,
       h.textarea
         .ref(options.ref)
         .attrs({
           name,
           rows: "1",
-          maxlength: String(options.limit),
+          maxlength: options.showCount ? undefined : String(options.limit),
           placeholder: options.placeholder,
           autofocus: options.autofocus ? "" : undefined,
           autocomplete: "off",

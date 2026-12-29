@@ -26,14 +26,24 @@ function shortenInput(key: string, value: Schema.Json) {
     : value;
 }
 
-export const inputJsonSchema = (
-  schema: Schema.Top & { readonly fields: Schema.Struct.Fields },
-) => ({
-  ...(Object.keys(schema.fields).length === 0
-    ? { type: "object" as const, properties: {} }
-    : rewrite(schema, shortenInput)),
-  additionalProperties: false,
-});
+export const inputJsonSchema = (schema: Schema.Top & { readonly fields: Schema.Struct.Fields }) => {
+  if (Object.keys(schema.fields).length === 0) {
+    return { type: "object" as const, properties: {}, additionalProperties: false };
+  }
+
+  const input = rewrite(schema, shortenInput);
+
+  const properties = Object.fromEntries(
+    Object.entries(input.properties ?? {}).map(([key, value]) => {
+      const field = schema.fields[key];
+      const description = field && Schema.resolveAnnotationsKey(field)?.description;
+
+      return [key, description && !Predicate.isBoolean(value) ? { ...value, description } : value];
+    }),
+  );
+
+  return { ...input, properties, additionalProperties: false };
+};
 
 const limits = new Set([
   "additionalProperties",

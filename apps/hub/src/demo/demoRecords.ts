@@ -62,13 +62,14 @@ export const resend = entry("result", "Failed deliveries can be resent from the 
 
 interface ProblemDetails {
   readonly title: string;
+  readonly description?: string;
   readonly workaround?: string;
   readonly cost?: string;
   readonly hoursAgo: ReadonlyArray<number>;
   readonly closing?: { kind: "fixed" | "dismissed"; note: string | null; hoursAgo: number };
 }
 
-function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails) {
+function problem({ title, description, workaround, cost, hoursAgo, closing }: ProblemDetails) {
   const problemId = uuidFrom("problem", title, "0");
   const shared = { title, series: problemId };
 
@@ -78,6 +79,7 @@ function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails)
     record_id: uuidFrom("problem", title, `${index}`),
     command_id: uuidFrom("problem command", title, `${index}`),
     replaces: index === 0 ? null : problemId,
+    description: index === 0 ? (description ?? null) : null,
     workaround: index === 0 ? (workaround ?? null) : null,
     cost: index === 0 ? (cost ?? null) : null,
     explanation: null,
@@ -103,6 +105,8 @@ function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails)
 
 const staleSeed = {
   title: "pnpm seed fails until the database has finished starting",
+  description:
+    "On a fresh checkout, the first connection to Postgres is refused. The seed script starts as soon as the container is running, before it accepts connections.",
   workaround: "Run pnpm db:wait first, then pnpm seed.",
   cost: "Two failed runs before the cause was clear",
 };
@@ -136,11 +140,12 @@ export const seedProblem = {
 const problems = [
   problem({ ...staleSeed, hoursAgo: [190, 121, 73, 26, 1.8] }),
   problem({
-    title:
-      "The end-to-end tests time out in a new worktree because the test runner waits for the API's port and not for its database migrations to finish",
+    title: "End-to-end tests time out in a fresh worktree",
+    description:
+      'On the first run, `pnpm test:e2e` retries the sign-in request until it times out. The API accepts connections before the database migrations finish, so the first request fails with `relation "users" does not exist`.\n\nThe same tests pass on the next run.',
     workaround:
-      "`pnpm --filter api migrate && pnpm test:e2e --workers=1`, run from the worktree's root. The API opens its port before the tables exist, so the first requests fail and each test retries until it gives up. One worker also stops two suites from adding the same test customer, which times out in the same way and hides the real cause.",
-    cost: "About 12 minutes a run, and three runs before the migrations were suspected",
+      "Run `pnpm --filter api migrate` from the root of the new worktree. Once it finishes, run `pnpm test:e2e` again.",
+    cost: "Two failed test runs",
     hoursAgo: [27, 3.5],
   }),
   problem({

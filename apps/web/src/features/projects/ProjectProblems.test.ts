@@ -51,7 +51,8 @@ const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payloa
   requests.filter(({ tag }) => tag !== "ListGrants");
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
-const description = HtmlLocator.role("textbox", { name: "Describe the problem" });
+const titleField = HtmlLocator.role("textbox", { name: "Title" });
+const description = HtmlLocator.role("textbox", { name: "Description (optional)" });
 const workaround = HtmlLocator.role("textbox", { name: "Workaround (optional)" });
 const rows = HtmlLocator.role("listitem");
 const list = HtmlLocator.role("list");
@@ -290,12 +291,21 @@ test(
       const save = Locator.inside(HtmlLocator.role("dialog"), button("Add problem"));
       yield* play.click(button("Add problem"));
       yield* play.click(save);
-      yield* play.expect(description).toBeFocused();
+      yield* play.expect(titleField).toBeFocused();
       assert.deepEqual(changes(hub.requests), []);
-      yield* play.type(description, "The seed fails");
+      yield* play.type(titleField, "x".repeat(81));
+      yield* play.click(save);
+      yield* play.expect(titleField).toHaveValue("x".repeat(81));
+      yield* play
+        .expect(HtmlLocator.role("dialog"))
+        .toHaveText(/Move the details to the description/u);
+      yield* play.type(titleField, "The seed fails");
+      yield* play.type(description, "The first run stops before creating any users.");
       yield* play.click(save);
       yield* TestHost.settle;
-      yield* play.expect(rows).toHaveText(/The seed fails.*You/su);
+      yield* play
+        .expect(rows)
+        .toHaveText(/The seed fails.*The first run stops before creating any users.*You/su);
       yield* play.expect(Locator.text("Workaround:")).toBeAbsent();
       yield* play.expect(button("Add problem")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -309,7 +319,7 @@ test(
       const seed = testProblem("The seed script fails");
       const { hub, play } = yield* open([seed]);
       yield* play.click(button("Edit The seed script fails"));
-      yield* play.type(description, "The seed script needs a database");
+      yield* play.type(titleField, "The seed script needs a database");
       yield* play.type(workaround, "Start the database first");
       hub.problems.splice(0, 1, { ...seed, workaround: "Wait a minute" });
       yield* play.click(button("Save"));
@@ -534,6 +544,25 @@ test(
         assert.contains(String(link.attrs?.href), session);
         assert.contains(String(link.attrs?.href), `at=${from}`);
       }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "editing a description keeps an unchanged legacy title",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const title = "Legacy ".padEnd(240, "x");
+      const { hub, play } = yield* open([testProblem(title)]);
+      yield* play.click(button("Edit " + title));
+      yield* play.expect(titleField).toHaveValue(title);
+      yield* play.type(description, "The database is still starting.");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.match(changes(hub.requests), [
+        { payload: { title, description: "The database is still starting." } },
+      ]);
+      yield* play.expect(rows).toHaveText(/The database is still starting/u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

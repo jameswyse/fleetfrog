@@ -58,7 +58,20 @@ test(
       const located = call("projects-find", { remote: "example.test/orchard" });
       const change = () => ({ projectId, commandId: crypto.randomUUID() });
       const mcpChange = () => ({ project: projectId, commandId: crypto.randomUUID() });
-      const again = () => call("problems-report", { ...mcpChange(), problem: seed.recordId });
+      const description = "The first connection is refused before Postgres is ready.";
+
+      const again = () =>
+        call("problems-report", { ...mcpChange(), problem: seed.recordId, description });
+
+      const reportTool = tools.find((tool) => tool.name === "problems-report");
+      assert.match(reportTool?.inputSchema.properties, {
+        title: { description: /80 characters/u },
+        description: { description: /when it happens/u },
+        workaround: { description: /step that worked/u },
+      });
+      const tooLong = yield* call("problems-report", { ...mcpChange(), title: "x".repeat(81) });
+      assert(tooLong.isError);
+      assert.contains(JSON.stringify(tooLong.content), "Move the details to the description.");
 
       yield* again();
       yield* dashboard("CloseProblem", { ...change(), problem: seed.recordId, as: "dismissed" });
@@ -79,6 +92,7 @@ test(
               {
                 problemId: seed.recordId,
                 ...reworded,
+                description,
                 reports: 2,
                 status: "dismissed",
               },
@@ -109,7 +123,7 @@ test(
 
       assert.match((yield* call("problems-list", { project: projectId })).structuredContent, {
         problems: [
-          { status: "dismissed" },
+          { status: "dismissed", description },
           { status: "fixed", closing: { note: "Rewrote the guide" } },
         ],
         more: 0,

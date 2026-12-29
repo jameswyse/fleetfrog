@@ -39,6 +39,7 @@ import {
 } from "./changeProblem.ts";
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { Snapshot } from "./directoryModel.ts";
+import { ProblemDetails } from "./ProblemDetails.ts";
 import { projectTitle } from "./projectLabels.ts";
 import { closingLine, lists, nothingListed } from "./ProjectProblems.ts";
 import { OverviewRoute } from "./projectSelection.ts";
@@ -163,6 +164,7 @@ function mergeChoices(
 
   const matches = (problem: ProjectProblem) =>
     problem.title.toLowerCase().includes(match) ||
+    problem.description?.toLowerCase().includes(match) ||
     problem.workaround?.toLowerCase().includes(match);
 
   const choices = others?.filter((p) => matches(p) || p.merged?.some(matches));
@@ -412,16 +414,7 @@ export const ProblemsOverview = Html.component({
       const machines = new Map(snapshot.machines.map((m) => [m.machineId, m.label]));
 
       const row = (problem: Problem) => {
-        const {
-          projectId,
-          problemId,
-          title,
-          workaround,
-          reports,
-          reportedAt,
-          closing,
-          projectName,
-        } = problem;
+        const { projectId, problemId, title, reports, reportedAt, closing, projectName } = problem;
 
         const rowProject = {
           name: names.get(projectId) ?? projectName,
@@ -526,21 +519,12 @@ export const ProblemsOverview = Html.component({
             ),
             expanded &&
               h.div.class("mt-1 space-y-2 px-4 lg:ps-10").children(
-                workaround &&
-                  h.p
-                    .class("max-w-[95ch] whitespace-pre-line text-ink-muted")
-                    .children("Workaround: ", withInlineCode(h, workaround)),
+                ProblemDetails(h, problem),
                 problem.merged?.map((d) =>
                   h.div
                     .key(d.problemId)
                     .class("border-s-2 border-line ps-3")
-                    .children(
-                      h.p.children(withInlineCode(h, d.title)),
-                      d.workaround &&
-                        h.p
-                          .class("whitespace-pre-line text-ink-muted")
-                          .children(withInlineCode(h, d.workaround)),
-                    ),
+                    .children(h.p.children(withInlineCode(h, d.title)), ProblemDetails(h, d)),
                 ),
                 closing && closingLine(h, problem, clients),
                 h.div
@@ -555,7 +539,7 @@ export const ProblemsOverview = Html.component({
                       clients,
                       machines,
                     }),
-                    problem.cost,
+                    problem.cost && h.span.attr("dir", "auto").children(problem.cost),
                     problem.cameBack &&
                       h.span.class("text-changes").children("Came back after a fix"),
                   ),
