@@ -188,7 +188,11 @@ export const ArchivePage = Html.component({
             (Arr.isReadonlyArrayNonEmpty(machines)
               ? SharedArchive(h, {
                   key: "shared",
-                  props: { machines, sources: fleet?.machines ?? [] },
+                  props: {
+                    machines,
+                    sources: fleet?.machines ?? [],
+                    count: fleet?.sharedArchiveCount ?? 0,
+                  },
                 })
               : h.p
                   .attr("role", "status")

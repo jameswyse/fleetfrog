@@ -170,10 +170,9 @@ export const ArchiveDialog = Html.component({
               ),
             review && reviewFiles(h, review, "archive"),
             review && h.p(`The original moves to Trash on ${name} once the copy is checked.`),
-            machine.archiveFolder !== null &&
-              Button(h, { tone: "secondary", onPress: Message.Picked({ shared: false }) }).children(
-                "Use a local folder instead",
-              ),
+            Button(h, { tone: "secondary", onPress: Message.Picked({ shared: false }) }).children(
+              "Use a local folder instead",
+            ),
           ],
         });
       }

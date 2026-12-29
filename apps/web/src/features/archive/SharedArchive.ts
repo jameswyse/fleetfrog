@@ -115,15 +115,16 @@ export function reviewFiles<M>(h: Html.H<M>, review: ArchiveReview, action: "arc
 
 const Message = UiSchema.TaggedEnum({
   ...formMessages,
+  CountChanged: {},
   Selected: { machineId: MachineId },
-  Received: { machineId: MachineId, result: SharedArchivePage },
+  Received: { machineId: MachineId, count: Schema.Int, result: SharedArchivePage },
   Reviewed: { entry: SharedArchiveEntry },
   Changed: { path: Schema.String },
 });
 
-const load = (machineId: MachineId) =>
+const load = (machineId: MachineId, count: number) =>
   ReviewSharedArchive.make({ machineId, path: "" }).pipe(
-    Command.map((result) => Message.Received({ machineId, result })),
+    Command.map((result) => Message.Received({ machineId, count, result })),
   );
 
 function archiveStatus(machine: Machine | undefined, result: SharedArchivePage | null) {
@@ -146,7 +147,11 @@ function archiveStatus(machine: Machine | undefined, result: SharedArchivePage |
 
 export const SharedArchive = Html.component({
   name: "SharedArchive",
-  props: Schema.Struct({ machines: Schema.NonEmptyArray(Machine), sources: Schema.Array(Machine) }),
+  props: Schema.Struct({
+    machines: Schema.NonEmptyArray(Machine),
+    sources: Schema.Array(Machine),
+    count: Schema.Int,
+  }),
   model: Schema.Struct({
     ...submission,
     machineId: MachineId,
@@ -161,14 +166,19 @@ export const SharedArchive = Html.component({
       const machineId = $.props.machines[0].id;
 
       return $.set({ ...ready, machineId, result: null, entry: null, path: "" }).run(
-        load(machineId),
+        load(machineId, $.props.count),
       );
     },
+    onPropsChange: ({ count }, previous) =>
+      count !== previous.count ? Message.CountChanged() : undefined,
     update: {
+      CountChanged: ($) => $.run(load($.model.machineId, $.props.count)),
       Selected: ($, { machineId }) =>
-        $.evolve({ ...ready, machineId, entry: null, result: null }).run(load(machineId)),
-      Received: ($, { machineId, result }) =>
-        machineId === $.model.machineId ? $.evolve({ result }) : $.model,
+        $.evolve({ ...ready, machineId, entry: null, result: null }).run(
+          load(machineId, $.props.count),
+        ),
+      Received: ($, { machineId, count, result }) =>
+        machineId === $.model.machineId && count === $.props.count ? $.evolve({ result }) : $.model,
       Reviewed: ($, { entry }) => {
         const { record } = entry;
         const machine = $.props.machines.find((m) => m.id === $.model.machineId);

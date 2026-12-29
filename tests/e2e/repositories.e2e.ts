@@ -529,4 +529,15 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
   const copy = path.join(fixtures.secondProjects, "shared-copy");
   await expect.poll(() => readFileSync(path.join(copy, "ignored.txt"), "utf8")).toBe("Local notes");
   await expect.poll(() => git(copy, "branch", "--show-current")).toBe("main");
+
+  await screen.getByRole("combobox", { name: "Restore on" }).selectOption({ label: "E2E machine" });
+  await archived.getByRole("button", { name: "Restore…", exact: true }).click();
+  await screen.getByRole("textbox", { name: "New folder" }).fill("~/fixture-repos/restored-copy");
+  await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
+  await expect
+    .poll(() => existsSync(path.join(fixtures.projects, "restored-copy", ".git")))
+    .toBe(true);
+  await app.open("/repos/grid");
+  const restored = screen.getByRole("row", { name: /^(shared-copy|restored-copy) / });
+  await expect(restored.getByRole("button", { name: /main/ })).toHaveCount(2);
 });

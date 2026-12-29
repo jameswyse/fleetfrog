@@ -761,8 +761,13 @@ impl ActionRunner {
 
                 scanner.report_trash().await
             }
-            // Only a clone this agent made is added, so a refused one can't point it elsewhere.
-            Work::RestoreArchive(path, _) | Work::Clone { path, .. } => match result {
+            Work::RestoreArchive(..) => match result {
+                Some(ActionResult::Unarchived { path, .. }) => {
+                    scanner.follow_repository(None, Some(path)).await
+                }
+                _ => Ok(()),
+            },
+            Work::Clone { path, .. } => match result {
                 Some(_) => scanner.follow_repository(None, Some(path)).await,
                 None => Ok(()),
             },
