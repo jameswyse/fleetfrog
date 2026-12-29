@@ -9,6 +9,7 @@ use super::MenuBar;
 use super::application::prepare;
 use super::launch::{Connection, open};
 use super::messages::Event;
+use super::state::Menu;
 use crate::cpu_usage::read_ticks;
 use crate::log;
 use crate::memory_usage::{read_memory_used, read_total_memory};
@@ -64,7 +65,7 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
             Err(error) => Err(error),
         };
 
-        menu_bar.open_menu(false);
+        menu_bar.open_menu(None);
 
         if shown.is_ok() || started.elapsed() >= HEALTHY {
             delay = FIRST_RESTART_DELAY;
@@ -171,12 +172,14 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
     while let Ok(Some(line)) = events.next_line().await {
         match serde_json::from_str(&line) {
             Ok(Event::Started) => {}
-            Ok(Event::Opened) => menu_bar.open_menu(true),
-            Ok(Event::Closed) => menu_bar.open_menu(false),
+            Ok(Event::Opened) => menu_bar.open_menu(Some(Menu::Frog)),
+            Ok(Event::OpenedLimits) => menu_bar.open_menu(Some(Menu::Limits)),
+            Ok(Event::Closed) => menu_bar.open_menu(None),
             Ok(Event::Refresh) => menu_bar.refresh_limits(),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
             Ok(Event::ChoseNotifications(topic, on)) => menu_bar.set_notifications(topic, on),
+            Ok(Event::ChoseLimit { tool, shown }) => menu_bar.show_limit(tool, shown),
             Ok(Event::Notified(topic, ids)) => menu_bar.record_notified(topic, ids),
             Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
@@ -189,7 +192,7 @@ async fn measure(menu_bar: &MenuBar) {
     let mut ticks = read_ticks();
 
     loop {
-        let open = state.borrow_and_update().menu_open;
+        let open = state.borrow_and_update().open_menu == Some(Menu::Frog);
         let now = read_ticks();
         let cpu = ticks
             .zip(now)
@@ -215,7 +218,7 @@ async fn measure(menu_bar: &MenuBar) {
         } else {
             MEASURE_WHILE_CLOSED
         };
-        let opened = state.wait_for(|state| state.menu_open && !open);
+        let opened = state.wait_for(|state| state.open_menu == Some(Menu::Frog) && !open);
         let _ = tokio::time::timeout(interval, opened).await;
     }
 }
@@ -252,7 +255,10 @@ mod tests {
             }
 
             output.write_all(b"\"Opened\"\n").await.unwrap();
-            state.wait_for(|state| state.menu_open).await.unwrap();
+            state
+                .wait_for(|state| state.open_menu.is_some())
+                .await
+                .unwrap();
             stopping.cancel();
             while snapshots.next_line().await.unwrap().is_some() {}
         };

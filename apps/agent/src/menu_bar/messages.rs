@@ -6,6 +6,8 @@ use super::settings::{IconStyle, Topic};
 use crate::protocol::{MenuBarAccount, MenuBarReset};
 use crate::time::Utc;
 
+pub const LIMIT_TOOLS: [&str; 4] = ["codex", "claude-code", "grok-build", "antigravity"];
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub visible: bool,
@@ -15,6 +17,7 @@ pub struct Snapshot {
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
     pub refreshing: bool,
+    pub shown_limits: Vec<String>,
     pub alerts: Option<Vec<Alert>>,
     pub resets: Vec<Reset>,
     pub notifies_about: BTreeSet<Topic>,
@@ -27,6 +30,16 @@ pub struct Snapshot {
 impl Snapshot {
     pub fn is_unreachable(&self) -> bool {
         matches!(self.hub, HubState::Unreachable { .. })
+    }
+
+    pub fn choices_of_limits(&self) -> Vec<&'static str> {
+        LIMIT_TOOLS
+            .into_iter()
+            .filter(|tool| {
+                self.shown_limits.iter().any(|shown| shown == tool)
+                    || self.limits.iter().any(|account| account.tool == *tool)
+            })
+            .collect()
     }
 }
 
@@ -67,11 +80,13 @@ pub struct Machine {
 pub enum Event {
     Started,
     Opened,
+    OpenedLimits,
     Closed,
     Refresh,
     ChoseVisible(bool),
     ChoseIcon(IconStyle),
     ChoseNotifications(Topic, bool),
+    ChoseLimit { tool: String, shown: bool },
     Notified(Topic, Vec<String>),
     OpenedAlerts(Vec<String>),
 }
