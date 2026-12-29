@@ -1,6 +1,6 @@
 import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -13,6 +13,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, current, mainGit, repository } from "../../actions/testActionTargets.ts";
 import { fleet, live, machine, offline, testPreferences } from "../../fleet/testFleet.ts";
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import {
   orchard,
   pumpSession,
@@ -128,6 +129,49 @@ test(
         "RecentSessions",
       ]);
     }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a phone keeps Sessions and both Add actions available before a project has any links",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+      const { hub, play } = yield* open({ project: empty });
+
+      assert.equal(play.root.get(link("Sessions")).attrs?.href, tabAddress("sessions"));
+      yield* play.expect(button("Add record")).toExist();
+      yield* play.expect(button("Add problem")).toExist();
+      assert.deepEqual(hub.requests, []);
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+test(
+  "a phone links to repos and sessions without loading the extra lists until the screen widens",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+
+      const { hub, play } = yield* open({
+        records: [testRecord("Print it in PETG")],
+        problems: [testProblem("The seed script fails")],
+      });
+
+      yield* play.expect(link("Print it in PETG")).toExist();
+      yield* play.expect(link("The seed script fails")).toExist();
+      assert.equal(play.root.get(link(/^Repos\s*1$/)).attrs?.href, tabAddress("repositories"));
+      assert.equal(play.root.get(link("Sessions")).attrs?.href, tabAddress("sessions"));
+      assert.deepEqual(hub.requests, []);
+
+      yield* TestMediaQueries.set(phoneWidth, false);
+      yield* TestHost.settle;
+      yield* play.expect(panel("Recent sessions")).toExist();
+      assert.deepEqual(hub.requests.map(({ tag }) => tag).toSorted(), [
+        "ListGrants",
+        "RecentSessions",
+      ]);
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );
 

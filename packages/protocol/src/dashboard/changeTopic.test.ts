@@ -37,6 +37,7 @@ test("open pages hear about every request except the agreed ones", () => {
     "LibraryItem",
     "LibraryItems",
     "LibraryNeighbours",
+    "LibrarySpace",
     "LibraryStatus",
     "LibraryTrash",
     "Limits",

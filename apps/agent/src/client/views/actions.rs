@@ -548,9 +548,17 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
 }
 
 pub fn library_question(current: &Value) -> Option<String> {
-    let versions = current["versions"].as_array()?.len() as u64;
+    let active = current["versions"].as_array()?.len() as u64;
+    let versions = current["versionCount"].as_u64().unwrap_or(active);
+    let place = if current["trashedAt"].is_string() {
+        " in the Trash".to_owned()
+    } else if versions > active {
+        format!(", {} in the Trash", versions - active)
+    } else {
+        String::new()
+    };
     Some(format!(
-        "{}, {}",
+        "{}, {}{place}",
         one_line(current["title"].as_str()?),
         counted(versions, "version", "versions")
     ))
@@ -565,11 +573,13 @@ fn library_item(page: &mut Page, current: &Value) -> Option<()> {
         "Ask to delete it for good with",
         format!("fleetfrog actions run library-item --target {item}"),
     );
-    page.note(ASKS);
-    page.hint(
-        "Put it aside instead with",
-        format!("fleetfrog library archive {item}"),
-    );
+    page.note("This request needs your approval.");
+    if !current["trashedAt"].is_string() {
+        page.hint(
+            "Put it aside instead with",
+            format!("fleetfrog library archive {item}"),
+        );
+    }
     Some(())
 }
 
@@ -728,6 +738,13 @@ pub fn delete_session_question(current: &Value) -> Option<String> {
     ))
 }
 
+fn trashed_versions(current: &Value) -> &[Value] {
+    current["trashedVersions"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
 fn library_version(page: &mut Page, current: &Value) -> Option<()> {
     let versions = current["versions"].as_array()?;
     page.title(library_question(current)?);
@@ -763,19 +780,43 @@ fn library_version(page: &mut Page, current: &Value) -> Option<()> {
         &rows,
     );
     let item = shell_word(current["item"].as_str()?);
-    let version = versions.first()?["version"].as_u64()?;
+    let trashed = trashed_versions(current);
+    for entry in trashed {
+        page.note(format!(
+            "Version {} is in the Trash.",
+            entry["version"].as_u64()?
+        ));
+    }
+    let choices = if versions.len() < 2 {
+        trashed
+    } else {
+        versions
+    };
+    let version = choices.first()?["version"].as_u64()?;
     page.hint(
         "Ask to delete one version for good with",
         format!("fleetfrog actions run library-version --target {item} version={version}"),
     );
-    page.note(ASKS);
-    page.note("This skips the Trash, so it can't be put back.");
+    if trashed.is_empty() {
+        page.note(ASKS);
+        page.note("This skips the Trash, so it can't be put back.");
+    } else {
+        page.note("This request needs your approval. Deletion can’t be undone.");
+    }
     Some(())
 }
 
 pub fn library_version_question(current: &Value, change: &Value) -> Option<String> {
     let title = one_line(current["title"].as_str()?);
     let version = change["version"].as_u64()?;
+    if trashed_versions(current)
+        .iter()
+        .any(|entry| entry["version"] == version)
+    {
+        return Some(format!(
+            "Ask to permanently delete version {version} of {title} in the Trash? Early deletion needs your approval."
+        ));
+    }
     let details = current["versions"]
         .as_array()?
         .iter()

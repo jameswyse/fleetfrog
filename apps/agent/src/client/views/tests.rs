@@ -2373,3 +2373,119 @@ fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
         "{narrow}"
     );
 }
+
+#[test]
+fn library_trash_shows_which_version_to_restore_and_when_it_expires() {
+    let listing = json!({"items":[{"item":"item-id","title":"Notes","version":2,"size":84,"erasedAfter":"2026-06-10T01:00:00Z"}]});
+    let shown = at(60, "library-trashed", &listing, json!({}));
+    for label in ["Notes", "item-id", "version 2", "Erased after"] {
+        assert!(shown.contains(label), "{shown}");
+    }
+    let receipt = at(
+        80,
+        "library-trash",
+        &listing["items"][0],
+        json!({"item":"Notes"}),
+    );
+    assert!(
+        receipt.contains("fleetfrog library restore item-id --version 2"),
+        "{receipt}"
+    );
+    let usage = at(
+        60,
+        "library-storage",
+        &json!({"used":84,"storageAllowanceBytes":null,"missing":[{"item":"item-id","title":"Notes","version":2,"paths":["plan.txt"]}]}),
+        json!({}),
+    );
+    for label in ["Unlimited", "Notes", "item-id", "version 2", "plan.txt"] {
+        assert!(usage.contains(label), "{usage}");
+    }
+}
+
+#[test]
+fn erasing_from_the_library_trash_shows_the_count_and_suggests_an_eligible_version() {
+    let mut answer = json!({"current":{"title":"Notes","item":"i-1","versions":[],"versionCount":2,"trashedAt":"2026-06-01T00:00:00Z"}});
+    let shown = at(
+        120,
+        "actions-list",
+        &answer,
+        json!({"area":"library-item","target":"i-1"}),
+    );
+    assert!(
+        shown.contains("Notes, 2 versions") && !shown.contains("library archive"),
+        "{shown}"
+    );
+    let question = settings::review(
+        &plain(240),
+        "library-item",
+        &answer,
+        &json!({"item":"i-1"}),
+        &Value::Null,
+    );
+    assert!(
+        question.contains("2 versions") && question.contains("Trash"),
+        "{question}"
+    );
+    answer["current"] = json!({"title":"Notes","item":"i-1","versionCount":2,"versions":[{"version":2,"file":"current.md"}],"trashedVersions":[{"version":1,"trashedAt":"2026-06-01T00:00:00Z"}]});
+    let shown = at(
+        120,
+        "actions-list",
+        &answer,
+        json!({"area":"library-version","target":"i-1"}),
+    );
+    assert!(
+        shown.contains("2 versions, 1 in the Trash")
+            && shown.contains("version=1")
+            && !shown.contains("version=2"),
+        "{shown}"
+    );
+    let question = settings::review(
+        &plain(240),
+        "library-version",
+        &answer,
+        &json!({"item":"i-1","version":1}),
+        &Value::Null,
+    );
+    assert!(
+        question.contains("in the Trash") && !question.contains("skips"),
+        "{question}"
+    );
+}
+
+#[test]
+fn library_receipts_describe_the_current_state_without_restarting_retention() {
+    let receipt = at(
+        120,
+        "library-trash",
+        &json!({"item":"i-1","version":null}),
+        json!({"item":"Notes"}),
+    );
+    assert!(!receipt.contains("30 days"), "{receipt}");
+    let restored = at(
+        120,
+        "library-restore",
+        &json!({"item":"i-1","status":"OutOfTrash","link":"https://example.test/library/i-1"}),
+        json!({"item":"Notes","trash":true}),
+    );
+    assert!(restored.contains("out of the Trash"), "{restored}");
+    let totals = at(
+        120,
+        "library-storage",
+        &json!({"used":1, "free":12, "missing":[], "unavailable":null}),
+        json!({"all":true,"missing":true}),
+    );
+    assert!(
+        totals.contains("All Libraries") && totals.contains("in your Library"),
+        "{totals}"
+    );
+    let unavailable = at(
+        120,
+        "library-storage",
+        &json!({"used":1,"unavailable":"NotFound","missing":[]}),
+        json!({}),
+    );
+    assert!(
+        unavailable.contains("unavailable") && !unavailable.contains("No missing"),
+        "{unavailable}"
+    );
+}

@@ -8,12 +8,9 @@ import { GroupMember } from "./groupMembers.ts";
 export const GroupDialog = Schema.TaggedUnion({
   Display: {},
   Manage: {},
-  Edit: { group: Schema.NullOr(Group) },
+  Edit: { group: Group },
 });
 export type GroupDialog = typeof GroupDialog.Type;
-
-export const managingGroups = ({ hasGroups }: { hasGroups: boolean }): GroupDialog =>
-  hasGroups ? { _tag: "Manage" } : { _tag: "Edit", group: null };
 
 export const GroupSource = Schema.Struct({
   groups: Schema.Array(Group),
@@ -61,19 +58,17 @@ export function startGroups(source: typeof GroupSource.Type, dialog: GroupDialog
     ...(builtIn && { sandboxesBefore: builtIn.before }),
   };
 
-  const draft: GroupDraft = {
+  return {
     expected,
     revision: revision ?? 0,
     groups: builtIn ? withBuiltInGroup(groups, builtIn) : groups,
     builtIn: builtIn ?? null,
     members: expected.members,
     deleted: [],
-    selected: dialog._tag === "Edit" ? (dialog.group?.id ?? null) : (groups[0]?.id ?? null),
+    selected: dialog._tag === "Edit" ? dialog.group.id : (groups[0]?.id ?? null),
     editing: dialog._tag === "Edit",
     search: "",
   };
-
-  return dialog._tag === "Edit" && dialog.group === null ? addGroup(draft) : draft;
 }
 
 export function pendingGroups(draft: GroupDraft) {

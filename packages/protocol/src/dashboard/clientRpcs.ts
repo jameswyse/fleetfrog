@@ -68,6 +68,8 @@ import {
   LibrarySave,
   LibrarySaveProgress,
   LibraryStatus,
+  LibraryStorageUsage,
+  LibraryUsage,
   LibraryTarget,
   LibraryTrash,
   LibraryUnavailable,
@@ -527,6 +529,13 @@ export const LibraryRpcs = RpcGroup.make(
     error: Schema.Union([LibraryItemMissing, SearchTimeout]),
   }),
   Rpc.make("LibraryStatus", { payload: {}, success: LibraryStatus }),
+  Rpc.make("LibrarySpace", {
+    payload: { all: Schema.Boolean },
+    success: Schema.Union([
+      Schema.Struct({ ...LibraryStorageUsage.fields, ...LibraryStatus.fields }),
+      LibraryUsage,
+    ]),
+  }),
   Rpc.make("StartLibrarySave", {
     payload: LibrarySave,
     success: LibrarySaveProgress,

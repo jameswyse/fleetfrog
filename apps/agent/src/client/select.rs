@@ -329,6 +329,23 @@ impl Account {
         }
         for key in ["session", "item", "replacement"] {
             if let Some(name) = input[key].as_str().filter(|s| !config::is_uuid(s)) {
+                if command == "library-restore"
+                    && (input["trash"] == true || input["version"].is_number())
+                {
+                    let trash = self.call("library-trashed", json!({})).await?;
+                    let matching: Vec<_> = rows(&trash, "items")?
+                        .iter()
+                        .filter(|item| item["version"] == input["version"])
+                        .cloned()
+                        .collect();
+                    input[key] = json!(choose(
+                        &named(&matching, name, &["title"]),
+                        "item",
+                        "title",
+                        "item"
+                    )?);
+                    continue;
+                }
                 input[key] = json!(
                     self.search_title(
                         if key == "session" { "session" } else { "item" },

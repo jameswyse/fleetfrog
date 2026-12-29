@@ -196,6 +196,59 @@ test(
 );
 
 test(
+  "the Library Trash keeps whole items and single versions separate across the CLI and MCP",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { env, cli, refusal, saved, lid } = yield* lidFolder;
+      const { item, save } = (yield* saved).receipt;
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+
+      const call = (name: string, args: Schema.JsonObject) => {
+        const tool = tools.find((candidate) => candidate.name === name);
+        assert(tool);
+
+        return mcp.callTool({ tool, arguments: args });
+      };
+
+      assert.match(tools.find((tool) => tool.name === "library-trash")?.annotations, {
+        destructiveHint: true,
+        readOnlyHint: false,
+      });
+      assert.contains(yield* refusal("library", "trash", item, "--version", "1"), "only version");
+      yield* cli("library", "save", lid, "--item", item, "--expected-version", "1");
+      assert.match((yield* call("library-trash", { item, version: 1 })).structuredContent, {
+        item,
+        version: 1,
+        status: "Trashed",
+      });
+      assert.match(JSON.parse(yield* cli("library", "trashed")), { items: [{ item, version: 1 }] });
+      const restored = yield* cli("library", "restore", "Heron lid", "--version", "1");
+      assert.contains(restored, `/library/${item}/versions/1`);
+      yield* cli("library", "trash", "Heron lid");
+      assert.match((yield* call("library-trashed", {})).structuredContent, {
+        items: [{ item, version: null, versions: 2 }],
+      });
+      assert.equal((yield* call("library-restore", { item, version: 1 })).isError, true);
+      assert.match(JSON.parse(yield* cli("library", "restore", "Heron lid", "--trash")), {
+        status: "OutOfTrash",
+      });
+      assert.match((yield* call("library-trashed", {})).structuredContent, { items: [] });
+      assert.match(JSON.parse(yield* cli("library", "storage", "--missing")), {
+        storageAllowanceBytes: null,
+        missing: [],
+      });
+      assert.match((yield* call("library-storage", {})).structuredContent, {
+        storageAllowanceBytes: null,
+      });
+      assert.contains(yield* refusal("library", "cancel"), "save");
+      yield* cli("library", "cancel", save);
+      assert.contains(yield* cli("library", "show", item, "--version", "1"), "heron lid");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "the CLI says which item and version a file on disk is, after a newer version replaced it",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -585,6 +638,17 @@ test(
 
           return mcp.callTool({ tool, arguments: args });
         };
+
+        const save = crypto.randomUUID();
+        const pending = yield* call("library-save", { ...input, save });
+        const cancelled = yield* decodeUploads(pending.structuredContent);
+        assert.match((yield* call("library-cancel", { save })).structuredContent, { save });
+
+        const closed = yield* Effect.promise((signal) =>
+          fetch(cancelled.uploads[0].address, { method: "PUT", body: png, signal }),
+        );
+
+        assert(!closed.ok);
 
         const started = yield* call("library-save", { ...input, save: crypto.randomUUID() });
         const { receipt, uploads } = yield* decodeUploads(started.structuredContent);

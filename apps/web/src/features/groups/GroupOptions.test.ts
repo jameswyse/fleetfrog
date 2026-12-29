@@ -20,7 +20,7 @@ const members = groupedMachines({ ...fleet, machines: [{ ...machine, groupId: ho
 
 const openEditor = (group: MachineGroup | null) =>
   HtmlPlay.make(MachineOptions, {
-    dialog: { _tag: "Edit", group },
+    dialog: group === null ? { _tag: "Display" } : { _tag: "Edit", group },
     groups,
     members,
     view: defaultFleetView,
@@ -49,6 +49,8 @@ test(
   testEffect(() =>
     withEditor(null, ({ play, sent }) =>
       Effect.gen(function* () {
+        yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
+        yield* play.click(button("New group"));
         yield* play.click(button("Apply"));
         yield* play.expect(Locator.text("Enter a name for the group.")).toExist();
         yield* play.type(nameField, " homelab ");

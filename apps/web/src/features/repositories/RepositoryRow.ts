@@ -79,6 +79,12 @@ export function RepositoryRow<R>(
       let x = column;
 
       switch (key) {
+        case "Home":
+          x = 0;
+          break;
+        case "End":
+          x = machines.length;
+          break;
         case "ArrowUp":
           y--;
           break;
