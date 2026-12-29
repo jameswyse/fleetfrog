@@ -12,7 +12,12 @@ const Span = Schema.Struct({
   parentSpanId: Schema.optional(Schema.String),
   name: Schema.String,
   status: Schema.Struct({ code: Schema.Finite }),
-  attributes: Schema.Tuple([]),
+  attributes: Schema.Array(
+    Schema.Struct({
+      key: Schema.Literal("db.client.connection.wait_time_ms"),
+      value: Schema.Struct({ doubleValue: Schema.Finite }),
+    }),
+  ),
   events: Schema.Tuple([]),
   links: Schema.Tuple([]),
 });

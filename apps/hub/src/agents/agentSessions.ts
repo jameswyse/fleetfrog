@@ -25,6 +25,7 @@ import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { reportsContainers } from "../machines/containers.ts";
 import { LiveUsage, liveUsageSeconds } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -228,6 +229,7 @@ export class AgentSessions extends Context.Service<
             Effect.flatMap((current) =>
               Effect.forEach(current.keys(), reconfigure, { discard: true }),
             ),
+            Effect.withSpan("AgentSessions.reconfigure", diagnostic("job")),
           ),
         ),
         (work) => repeatInBackground(work, "Sending settings to agents"),
@@ -254,7 +256,11 @@ export class AgentSessions extends Context.Service<
           Stream.changes,
         ),
       ).pipe(
-        Stream.runForEach(() => followWatchedMachines),
+        Stream.runForEach(() =>
+          followWatchedMachines.pipe(
+            Effect.withSpan("AgentSessions.followWatchedMachines", diagnostic("job")),
+          ),
+        ),
         Effect.forkScoped,
       );
 

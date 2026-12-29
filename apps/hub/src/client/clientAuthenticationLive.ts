@@ -10,7 +10,6 @@ import {
   CurrentCaller,
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
@@ -98,7 +97,10 @@ const authenticateBrowser = Effect.fn(
   "Projects.authorize",
   diagnostic("step"),
 )(function* (headers: Headers.Headers) {
-  const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+  const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>().pipe(
+    Effect.map(Context.pick(SqlClient.SqlClient, DashboardSessions, HubConfig)),
+  );
+
   const { owner, role, sessionHash } = yield* signedIn(headers);
 
   const check = (intent?: "write") =>
@@ -274,18 +276,14 @@ const clientAuthentication = (
     Effect.gen(function* () {
       const context = yield* Effect.context<
         SqlClient.SqlClient | DashboardSessions | HubConfig | ChangeNotices
-      >();
+      >().pipe(
+        Effect.map(Context.pick(SqlClient.SqlClient, DashboardSessions, HubConfig, ChangeNotices)),
+      );
 
       const notices = yield* ChangeNotices;
 
-      return (effect, { headers, rpc, remoteParentSpan }) => {
-        const history = Context.get(rpc.annotations, RequestTrace) === "history";
-
-        return Effect.gen(function* () {
-          if (history) {
-            yield* Effect.annotateCurrentSpan("history.read", rpc._tag);
-          }
-
+      return (effect, { headers, rpc }) =>
+        Effect.gen(function* () {
           const caller = yield* identify(headers).pipe(Effect.provideContext(context), rpcStorage);
 
           return yield* Effect.provideService(effect, CurrentCaller, caller).pipe(
@@ -298,14 +296,8 @@ const clientAuthentication = (
               error instanceof Denied || error instanceof Conflict ? error._tag : "Unavailable",
             ),
           ),
-          Effect.withSpan(history ? "History.request" : "Projects.operation", {
-            ...diagnostic(history ? "historyRequest" : "step"),
-            parent: remoteParentSpan,
-            kind: "server",
-          }),
           Effect.annotateLogs({ rpc: rpc._tag }),
         );
-      };
     }),
   );
 
