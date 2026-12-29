@@ -160,8 +160,7 @@ import { containerCleanup } from "./0161_containerCleanup.ts";
 import { serviceUpdates } from "./0162_serviceUpdates.ts";
 import { pullRequestColumns } from "./0163_pullRequestColumns.ts";
 import { cacheHitRate } from "./0164_cacheHitRate.ts";
-import { agentPermissions } from "./0165_agentPermissions.ts";
-import { agentPermissions } from "./9000_agentPermissions.ts";
+import { agentPermissions } from "./0167_agentPermissions.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -326,6 +325,5 @@ export const migrations = {
   "0162_serviceUpdates": serviceUpdates,
   "0163_pullRequestColumns": pullRequestColumns,
   "0164_cacheHitRate": cacheHitRate,
-  "0165_agentPermissions": agentPermissions,
-  "9000_agentPermissions": agentPermissions,
+  "0167_agentPermissions": agentPermissions,
 };
