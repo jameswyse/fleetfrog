@@ -213,6 +213,10 @@ function accessRows({ client, clientHint, change, projectNames }: Review) {
     compare("Control Docker containers", on(true), on(all));
   }
 
+  if (client?.containerCleanup) {
+    compare("Request Docker clean-up", on(true), on(all));
+  }
+
   if (client?.containersRead) {
     compare("Read Docker inventory", on(true), on(all));
   }

@@ -8,6 +8,7 @@ import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLab
 import { plural } from "#/ui/plural.ts";
 import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 
+import { cleanupDetails, cleanupSize } from "../containers/cleanupDetails.ts";
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
 import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
@@ -270,6 +271,8 @@ function details<M>(
       ];
     case "Trash":
       return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
+    case "CleanContainers":
+      return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
       return copyLoss(h, findings, revision);
     case "RemoveWorktree":
@@ -322,6 +325,12 @@ export function whereItIs<M>(
   { machines, projects }: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = reviewLink(h, phase);
+
+  if (findings._tag === "CleanContainers") {
+    const size = cleanupSize(findings.items);
+
+    return size ? [["Space", size]] : [];
+  }
 
   if (findings._tag === "ChangeSettings") {
     return [];

@@ -41,6 +41,12 @@
       "container": "web"
     },
     {
+      "_tag": "ContainerCleanupRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "targets": ["volumes/files"]
+    },
+    {
       "_tag": "ContainerControlRequested",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
       "machineName": "Studio",
@@ -518,14 +524,17 @@
     { "_tag": "ActionDeclined", "action": "ClearRebuildable" },
     { "_tag": "ActionRequested", "action": "RemoveWorktree" },
     { "_tag": "ActionRequested", "action": "EmptyTrash" },
+    { "_tag": "ActionRequested", "action": "CleanContainers" },
     { "_tag": "ActionApproved", "action": "DeleteCopy" },
     { "_tag": "ActionApproved", "action": "Trash" },
     { "_tag": "ActionApproved", "action": "RemoveWorktree" },
     { "_tag": "ActionApproved", "action": "EmptyTrash" },
+    { "_tag": "ActionApproved", "action": "CleanContainers" },
     { "_tag": "ActionDeclined", "action": "DeleteCopy" },
     { "_tag": "ActionDeclined", "action": "Trash" },
     { "_tag": "ActionDeclined", "action": "RemoveWorktree" },
     { "_tag": "ActionDeclined", "action": "EmptyTrash" },
+    { "_tag": "ActionDeclined", "action": "CleanContainers" },
     { "_tag": "ActionRequested", "action": "EmptyTrashAutomatically" },
     { "_tag": "ActionRequested", "action": "ChangeSettings" },
     { "_tag": "ActionRequested", "action": "RemoveMachine" },
@@ -549,6 +558,7 @@
     { "_tag": "ActionDeclined", "action": "DeleteLibraryVersion" }
   ],
   "details": [
+    { "containerCleanupAccess": true },
     { "containerControlAccess": true },
     { "containersAccess": true },
     { "fleetAccess": true },

@@ -9,6 +9,7 @@ import {
   FailedCallsRead,
 } from "../domain/activityReport.ts";
 import { ActiveAlert, PastAlerts, PastAlertsQuery } from "../domain/alert.ts";
+import { CleanupQuery } from "../domain/containerCleanup.ts";
 import { ContainerControl, ContainerOutcome } from "../domain/containerControl.ts";
 import { LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerPage, ContainerQuery } from "../domain/containers.ts";
@@ -185,6 +186,7 @@ export class CurrentCaller extends Context.Service<
         readonly fleetActions: Check<void>;
         readonly containers: Check<void>;
         readonly containerControl: Check<void>;
+        readonly containerCleanup: Check<void>;
       }
   )
 >()("fleetfrog/CurrentCaller") {}
@@ -311,6 +313,11 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
   Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
+  Rpc.make("RequestDockerCleanup", {
+    payload: CleanupQuery.fields,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }),
   Rpc.make("ControlDocker", { payload: ContainerControl.fields, success: ContainerOutcome }),
   Rpc.make("TransferFiles", { payload: { request: FileRequest }, success: FileResult }),
   Rpc.make("ReadContainers", { payload: ContainerQuery.fields, success: ContainerPage }),

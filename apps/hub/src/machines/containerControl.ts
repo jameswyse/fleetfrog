@@ -18,6 +18,7 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { makeAgentQueries } from "../agents/makeAgentQueries.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { makeContainerCleanup } from "./containerCleanup.ts";
 import { readContainers, reportsContainers } from "./containers.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -42,6 +43,7 @@ type Request = ContainerControl & { readonly expected?: readonly ContainerMember
 export class ContainerControls extends Context.Service<
   ContainerControls,
   {
+    readonly cleanup: Effect.Success<ReturnType<typeof makeContainerCleanup>>;
     readonly readings: PubSub.PubSub<void>;
     readonly run: (
       input: Request,
@@ -165,7 +167,12 @@ export class ContainerControls extends Context.Service<
         );
       });
 
-      return { run, answer: queries.answer, readings: yield* PubSub.sliding<void>(1) };
+      return {
+        cleanup: yield* makeContainerCleanup(queries, databaseHost),
+        run,
+        answer: queries.answer,
+        readings: yield* PubSub.sliding<void>(1),
+      };
     }),
   );
 }

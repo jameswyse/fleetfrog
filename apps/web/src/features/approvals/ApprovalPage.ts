@@ -15,6 +15,7 @@ import { ApprovalFields } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { User } from "@fleetfrog/protocol/domain/user";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
+import { confirmVolume } from "../containers/cleanupDetails.ts";
 import { addMachineCommand } from "../fleet/addMachineCommand.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { BackupKeyDialog } from "../settings/backups/BackupKeyDialog.ts";
@@ -58,6 +59,7 @@ export const ApprovalMessage = UiSchema.TaggedEnum({
   Received: { approval: Approval },
   ShowedChange: {},
   Approved: ApprovalFields,
+  ConfirmedVolume: {},
   OpenedKey: {},
   ClosedKey: {},
   Declined: {},
@@ -187,6 +189,7 @@ const stages = {
 const Model = Schema.Struct({
   latest: Schema.NullOr(Approval),
   reviewed: Schema.NullOr(Approval.cases.Waiting),
+  volumeConfirmed: Schema.Boolean,
   showedChange: Schema.Boolean,
   showsKey: Schema.Boolean,
   token: Schema.NullOr(Schema.Redacted(Schema.String)),
@@ -309,6 +312,7 @@ function lineAbove(
 }
 
 const approveLabels = {
+  CleanContainers: "Approve and delete",
   Discard: "Approve and discard",
   DeleteLibraryItem: "Delete Library item",
   DeleteProject: "Delete project",
@@ -369,7 +373,15 @@ function decision(
 
   const approveLabel = destructive ?? (signIn ? "Approve and sign in" : actionLabel);
 
+  const volume =
+    shown.findings?._tag === "CleanContainers" && shown.findings.items[0].kind === "volumes";
+
   const controls = [
+    volume &&
+      confirmVolume(h, {
+        checked: model.volumeConfirmed,
+        toggle: ApprovalMessage.ConfirmedVolume(),
+      }),
     statusRow(
       h,
       text,
@@ -392,7 +404,11 @@ function decision(
         Button(h, {
           tone: destructive ? "danger" : "primary",
           className: "min-h-11 flex-auto",
-          disabled: answering || current.problem !== null || current.revision !== shown.revision,
+          disabled:
+            answering ||
+            (volume && !model.volumeConfirmed) ||
+            current.problem !== null ||
+            current.revision !== shown.revision,
           focusableWhenDisabled: true,
           ...(fields.length
             ? { type: "submit" as const }
@@ -460,6 +476,7 @@ function decision(
 }
 
 const activeWords = {
+  CleanContainers: "Deleting",
   Discard: "Discarding",
   DeleteLibraryItem: "Deleting",
   DeleteProject: "Deleting",
@@ -744,6 +761,7 @@ export const ApprovalPage = Html.component({
       $.set({
         latest: null,
         reviewed: null,
+        volumeConfirmed: false,
         showedChange: false,
         showsKey: false,
         token: null,
@@ -803,6 +821,7 @@ export const ApprovalPage = Html.component({
         $.model.latest?._tag === "Waiting"
           ? $.evolve({
               reviewed: $.model.latest,
+              volumeConfirmed: false,
               showsKey: false,
               showedChange: true,
               failure: null,
@@ -810,12 +829,16 @@ export const ApprovalPage = Html.component({
           : $.model,
       OpenedKey: ($) => $.evolve({ showsKey: true }),
       ClosedKey: ($) => $.evolve({ showsKey: false }),
+      ConfirmedVolume: ($) => $.evolve({ volumeConfirmed: !$.model.volumeConfirmed }),
       Approved: ($, { _tag: _, ...fields }) => {
         const { latest, reviewed, sending } = $.model;
 
         return latest?._tag === "Waiting" &&
           latest.problem === null &&
           latest.revision === reviewed?.revision &&
+          (reviewed.findings?._tag !== "CleanContainers" ||
+            reviewed.findings.items[0].kind !== "volumes" ||
+            $.model.volumeConfirmed) &&
           sending === null
           ? $.evolve({ sending: "Approve", failure: null, showsKey: false }).run(
               Decide.make({

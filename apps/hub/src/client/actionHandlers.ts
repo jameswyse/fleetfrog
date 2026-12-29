@@ -1052,7 +1052,12 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           const editing = yield* Effect.isSuccess(libraryEditor);
 
-          if (!canChangeSettings && !fleet && !editing) {
+          if (
+            !canChangeSettings &&
+            !fleet &&
+            !editing &&
+            !(requested === requestsArea && (yield* allowed(caller.containerCleanup)))
+          ) {
             return yield* new Denied();
           }
 

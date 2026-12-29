@@ -30,11 +30,13 @@ import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { cleanupCandidates, cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
 
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
+import { ContainerCleanup } from "./ContainerCleanup.ts";
 import { ContainerControls, Control, Request, controlResult } from "./ContainerControls.ts";
 import { ContainerLogs } from "./ContainerLogs.ts";
 import {
@@ -292,7 +294,7 @@ function detail(
   );
 }
 
-function summary(h: H, hosts: Host[], kind: ResourceKind) {
+function summary(h: H, hosts: Host[], kind: ResourceKind, admin: boolean) {
   const ready = hosts.filter((host) => host.status === "Ready");
 
   const issues = ready.flatMap(
@@ -313,25 +315,43 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
         ),
       h.div.class("max-h-[45dvh] overflow-y-auto py-1").children(
         hosts.map((host) =>
-          h.a
+          h.div
             .key(host.id)
-            .class(row)
-            .attr("href", href({ search: { machine: host.id, kind } }))
+            .class("flex items-center pe-3")
             .children(
-              h.span.class(
-                "size-2 shrink-0 rounded-full",
-                host.online ? "bg-clean" : "bg-ink-muted",
-              ),
-              h.span
-                .class("min-w-0 font-medium")
-                .children(machineCell(h, host, "summary-" + host.id)),
-              h.span
-                .class("ms-auto shrink-0 text-xs text-ink-muted")
+              h.a
+                .class(row + " min-w-0 flex-1")
+                .attr("href", href({ search: { machine: host.id, kind } }))
                 .children(
-                  host.status === "Ready"
-                    ? `${host.inventory?.containers.length ?? 0} containers`
-                    : statuses[host.status],
+                  h.span.class(
+                    "size-2 shrink-0 rounded-full",
+                    host.online ? "bg-clean" : "bg-ink-muted",
+                  ),
+                  h.span
+                    .class("min-w-0 font-medium")
+                    .children(machineCell(h, host, "summary-" + host.id)),
+                  h.span
+                    .class("ms-auto shrink-0 text-xs text-ink-muted")
+                    .children(
+                      host.status === "Ready"
+                        ? `${host.inventory?.containers.length ?? 0} containers`
+                        : statuses[host.status],
+                    ),
                 ),
+              admin &&
+                host.cleans &&
+                h.a
+                  .class(link + " min-h-11 shrink-0")
+                  .attrs({
+                    href: href({ search: { cleanup: host.id } }),
+                    "aria-label":
+                      "Clean up " +
+                      cleanupMachineName(
+                        host.machine,
+                        hosts.map((m) => m.machine),
+                      ),
+                  })
+                  .children("Clean up"),
             ),
         ),
       ),
@@ -449,6 +469,21 @@ export const ContainersPage = Html.component({
       const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
       const { hosts, shown, empty } = inventoryView(all, machine);
 
+      const cleanup = h.props.route.search.cleanup;
+      const target = cleanup && h.props.admin && all.find((host) => host.id === cleanup);
+
+      if (target) {
+        return ContainerCleanup(h, {
+          key: target.id,
+          props: {
+            machine: target.id,
+            name: cleanupMachineName(target.machine, fleet.machines),
+            available: target.cleans,
+            items: target.cleans && target.inventory ? cleanupCandidates(target.inventory) : [],
+          },
+        });
+      }
+
       const notice =
         h.props.admin &&
         outcome &&
@@ -519,7 +554,7 @@ export const ContainersPage = Html.component({
           ? current && selected
             ? detail(h, selected, kind, current, h.props.admin, logsHref("panel"))
             : h.p.class("p-4").children("No longer listed.")
-          : summary(h, hosts, kind);
+          : summary(h, hosts, kind, h.props.admin);
 
       let remaining = limit;
 
@@ -571,7 +606,7 @@ export const ContainersPage = Html.component({
                     "aria-label": "Summary",
                     title: "Summary",
                   })
-                  .children(Icon(h, ClipboardList)),
+                  .children(Icon(h, ClipboardList), "Summary"),
               ),
               machine &&
                 h.a
@@ -580,6 +615,16 @@ export const ContainersPage = Html.component({
                     "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
                   )
                   .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
+              h.props.admin &&
+                machine &&
+                focus?.cleans &&
+                h.a
+                  .class(link + " ms-3 min-h-11")
+                  .attrs({
+                    href: href({ search: { cleanup: machine } }),
+                    "aria-label": "Clean up " + cleanupMachineName(focus.machine, fleet.machines),
+                  })
+                  .children("Clean up"),
               note,
               h.div.class("contents").children(!panel && notice),
               total > 0 &&

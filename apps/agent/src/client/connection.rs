@@ -277,6 +277,7 @@ impl Account {
                 tool,
                 "actions-run"
                     | "containers-control"
+                    | "containers-cleanup"
                     | "library-save"
                     | "library-archive"
                     | "library-restore"

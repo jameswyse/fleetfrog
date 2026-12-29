@@ -1,5 +1,6 @@
 import { Effect, Redacted, Schema } from "effect";
 
+import { CleanupQuery } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ContainerControl } from "@fleetfrog/protocol/domain/containerControl";
 import { LogQuery, logProblems } from "@fleetfrog/protocol/domain/containerLogs";
 import { ContainerPage, ContainerQuery } from "@fleetfrog/protocol/domain/containers";
@@ -35,6 +36,15 @@ export const containersControl = operation(
           }),
       ),
     ),
+);
+
+export const containersCleanup = operation(
+  "containers-cleanup",
+  "destructive",
+  [],
+  "Ask your person to delete stopped containers or unused images, networks or volumes. Requires separate container clean-up access. Supply machine, kind and full IDs from containers-list. Request one volume at a time. Deleting a volume permanently deletes its data. Share the approval link with your person. Nothing is deleted without their approval.",
+  CleanupQuery,
+  (client, input) => client("RequestDockerCleanup", input).pipe(requestResult),
 );
 
 export const containersLogs = operation(

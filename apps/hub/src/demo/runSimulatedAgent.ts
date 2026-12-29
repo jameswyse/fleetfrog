@@ -102,12 +102,14 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     ...capabilities,
     reportsContainers: true,
     controlsContainers: true,
+    cleansContainers: true,
     readsContainerLogs: true,
     ...(machine.spec.key !== "dns-backup" && {
       allowedTiers: [
         ...capabilities.allowedTiers,
         "containers",
         "container-control",
+        "container-cleanup",
         ...(["macbook", "studio"].includes(machine.spec.key) ? (["send", "receive"] as const) : []),
       ],
     }),
@@ -294,6 +296,39 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
                 problem: target ? null : "Missing",
               },
             }),
+          );
+        }),
+      CleanContainers: ({ requestId, items }) =>
+        Effect.gen(function* () {
+          const changed: string[] = [];
+
+          if (reading._tag === "Ready") {
+            const inventory = reading.inventory;
+
+            const retain = (kind: string, id: string) => {
+              const item = items.find((i) => i.kind === kind && i.id === id);
+
+              if (item) {
+                changed.push(item.name);
+              }
+
+              return !item;
+            };
+
+            reading = {
+              _tag: "Ready",
+              inventory: {
+                containers: inventory.containers.filter((c) => retain("containers", c.id)),
+                images: inventory.images.filter((c) => retain("images", c.id)),
+                networks: inventory.networks.filter((c) => retain("networks", c.id)),
+                volumes: inventory.volumes.filter((c) => retain("volumes", c.name)),
+              },
+            };
+            yield* send(client.ReportContainers({ reading }));
+          }
+
+          yield* send(
+            client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
           );
         }),
       ControlContainers: ({ requestId, change }) =>

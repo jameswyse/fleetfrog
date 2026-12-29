@@ -95,6 +95,13 @@ fleetfrog containers control start --machine <machine-id> --container <container
 fleetfrog containers control restart --machine <machine-id> --compose-project photos
 ```
 
+To request deletion, enable clean-up separately on the machine and for the client. Use full IDs from `fleetfrog containers list --json`. Share the approval link with the person who gave the client access. Each volume needs a separate request because deleting it permanently erases its data.
+
+```sh
+fleetfrog containers cleanup --machine <machine-id> --kind images --ids <image-id>,<image-id>
+fleetfrog containers cleanup --machine <machine-id> --kind volumes --ids <volume-name>
+```
+
 ## Send files
 
 After you [set up file transfers](fleet.md#send-files-between-machines), send from this machine's first allowed folder to another machine's first receiving folder.

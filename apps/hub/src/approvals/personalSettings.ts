@@ -9,6 +9,7 @@ import {
   ResultClaim,
   ProjectSetting,
 } from "@fleetfrog/protocol/dashboard/settingApproval";
+import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -20,7 +21,7 @@ import { settingsPage } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { libraryStorageByUser } from "../library/libraryBytes.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { distinguishingPrefix, shownClient, showUnseen } from "./untrustedText.ts";
+import { shownClient, showUnseen } from "./untrustedText.ts";
 
 import type { PersonalSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import type { UserId } from "@fleetfrog/protocol/domain/user";

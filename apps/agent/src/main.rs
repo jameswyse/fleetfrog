@@ -133,10 +133,10 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers, container-control, send or receive.",
+            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, send or receive.")
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.")
         }),
     }
 }

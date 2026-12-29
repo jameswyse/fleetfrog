@@ -24,18 +24,21 @@ pub enum Tier {
     Containers,
     #[serde(rename = "container-control")]
     ContainerControl,
+    #[serde(rename = "container-cleanup")]
+    ContainerCleanup,
     Send,
     Receive,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 8] = [
+    pub const ALL: [Tier; 9] = [
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
         Tier::Sessions,
         Tier::Containers,
         Tier::ContainerControl,
+        Tier::ContainerCleanup,
         Tier::Send,
         Tier::Receive,
     ];
@@ -48,6 +51,7 @@ impl Tier {
             Tier::Sessions => "sessions",
             Tier::Containers => "containers",
             Tier::ContainerControl => "container-control",
+            Tier::ContainerCleanup => "container-cleanup",
             Tier::Send => "send",
             Tier::Receive => "receive",
         }
@@ -63,6 +67,8 @@ impl Tier {
             (Tier::Update, false) => "Agent updates were",
             (Tier::Sessions, true) => "Session collection is",
             (Tier::Sessions, false) => "Session collection was",
+            (Tier::ContainerCleanup, true) => "Container clean-up is",
+            (Tier::ContainerCleanup, false) => "Container clean-up was",
             (Tier::ContainerControl, true) => "Container control is",
             (Tier::ContainerControl, false) => "Container control was",
             (Tier::Containers, true) => "Container collection is",
@@ -80,7 +86,11 @@ impl Tier {
     pub fn allowed_by_default(self) -> bool {
         match self {
             Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
-            Tier::Containers | Tier::ContainerControl | Tier::Send | Tier::Receive => false,
+            Tier::Containers
+            | Tier::ContainerControl
+            | Tier::ContainerCleanup
+            | Tier::Send
+            | Tier::Receive => false,
         }
     }
 
@@ -397,6 +407,7 @@ pub struct AgentCapabilities {
     pub reports_live_usage: bool,
     pub reports_containers: bool,
     pub controls_containers: bool,
+    pub cleans_containers: bool,
     pub reads_container_logs: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
@@ -1208,6 +1219,10 @@ pub enum HubCommand {
     },
     CancelContainerLogs {
         request_id: String,
+    },
+    CleanContainers {
+        request_id: String,
+        items: Vec<crate::containers::cleanup::Item>,
     },
     ControlContainers {
         request_id: String,

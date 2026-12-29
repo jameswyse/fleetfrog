@@ -78,6 +78,7 @@ const tierNames = {
   sessions: "session collection",
   containers: "Docker inventory",
   "container-control": "Container control",
+  "container-cleanup": "Container clean-up",
   send: "sending files",
   receive: "receiving files",
 } satisfies Record<Tier, string>;

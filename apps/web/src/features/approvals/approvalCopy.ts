@@ -3,6 +3,7 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
+import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { copiesGoing, emptyingNote } from "./automaticEmptying.ts";
 import { removalNote } from "./machineRemoval.ts";
@@ -148,6 +149,12 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
     return "Cache folders to delete permanently";
   }
 
+  if (findings._tag === "CleanContainers") {
+    return findings.items[0].kind === "volumes"
+      ? "Unused volume"
+      : cleanupLabels[findings.items[0].kind];
+  }
+
   if (findings._tag === "ClearRebuildable") {
     return "Build folders";
   }
@@ -262,6 +269,10 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
         : `FleetFrog deletes ${target} after ${plural(emptyTrashDays, "day")}.`;
 
     return `${copy} to the Trash. ${deadline} You can't restore anything in the cache folders.`;
+  }
+
+  if (findings._tag === "CleanContainers") {
+    return phase === "Waiting" ? cleanupLoss(findings.items) : null;
   }
 
   if (findings._tag === "ClearRebuildable") {
@@ -401,6 +412,7 @@ export const succeeded = ({ outcome }: Finished) =>
   outcome === null || outcome._tag === "Succeeded";
 
 const nothingTitles = {
+  CleanContainers: "Nothing was deleted",
   Discard: "Nothing was discarded",
   DeleteLibraryItem: "Nothing was deleted",
   DeleteProject: "Nothing was deleted",
@@ -418,6 +430,7 @@ const nothingTitles = {
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
+  CleanContainers: "Some items may already be gone.",
   Discard: "Some changes may already be in the Trash.",
   DeleteLibraryItem: "Some versions may already be gone.",
   DeleteProject: "Check whether it was deleted.",
@@ -467,6 +480,10 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
 }
 
 function describeSaved(action: Asked["action"]) {
+  if (action === "CleanContainers") {
+    return "The selected items were permanently deleted.";
+  }
+
   if (action === "DeleteSession") {
     return "The hub won't collect this session again.";
   }
@@ -507,6 +524,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
       title: phaseTitle(finished, "Done"),
       lead: approved,
       text: describeSaved(action),
+      trash: false,
+    };
+  }
+
+  if (action === "CleanContainers" && outcome._tag === "Failed") {
+    return {
+      title: "Confirmed deletion of " + String(done) + " of " + plural(done + kept, "item"),
+      lead: approved,
+      text: outcome.message,
       trash: false,
     };
   }
@@ -586,6 +612,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 }
 
 const untouched = {
+  CleanContainers: () => "This request deleted nothing from Docker",
   DeleteProject: () => "This request didn't delete the project",
   DeleteRecord: () => "This request didn't delete the record",
   DeleteSession: () => "This request didn't delete the session",

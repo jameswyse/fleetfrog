@@ -15,6 +15,7 @@ use crate::hub::rpc::HubClient;
 use crate::process::run_tool;
 use crate::protocol::{AgentRequest, Tier};
 
+pub mod cleanup;
 pub mod control;
 pub mod logs;
 
@@ -205,6 +206,13 @@ struct VolumeList {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Volume {
+    #[serde(
+        alias = "CreatedAt",
+        rename = "createdAt",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    created_at: Option<String>,
     #[serde(alias = "Name")]
     name: String,
     #[serde(alias = "Driver")]
@@ -353,6 +361,12 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
         get::<Vec<Network>>(socket, "/networks")
     )?;
     let mut volumes = volumes.volumes.unwrap_or_default();
+    let now = crate::time::Utc::now();
+    for volume in &mut volumes {
+        if !cleanup::stable_creation_time(volume, now) {
+            volume.created_at = None;
+        }
+    }
     images.sort_by(|a, b| a.id.cmp(&b.id));
     volumes.sort_by(|a, b| a.name.cmp(&b.name));
     networks.sort_by(|a, b| a.id.cmp(&b.id));
@@ -396,7 +410,7 @@ pub async fn report(
         if !allowed() {
             continue;
         }
-        let cached = if Instant::now() < full {
+        let cached = if refresh.is_none() && Instant::now() < full {
             previous.as_ref()
         } else {
             None

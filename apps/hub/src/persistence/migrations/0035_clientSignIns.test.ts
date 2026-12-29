@@ -39,6 +39,7 @@ test(
           settingsWrite: false,
           containersRead: false,
           containerControl: false,
+          containerCleanup: false,
           fleetActions: false,
           revision: 1,
           projects: "all",

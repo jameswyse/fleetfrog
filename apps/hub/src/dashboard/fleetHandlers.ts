@@ -251,6 +251,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
               : Effect.succeed(Stream.succeed(logProblem("Denied"))),
           ),
         ).pipe(streamStorage),
+      CleanContainers: (input) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? controls.cleanup.run(input, viewer.userId)
+            : Effect.succeed(refused("Sign in as an admin to clean up Docker.")),
+        ).pipe(rpcStorage),
       ControlContainers: (input) =>
         CurrentViewer.use((viewer) =>
           isSignedInAdmin(viewer)

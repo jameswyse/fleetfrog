@@ -105,6 +105,7 @@ const askedToDo = {
   Trash: (name) => `move ${name} to the Trash and delete its caches`,
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
+  CleanContainers: (name) => `delete ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
   ChangeSettings: (name) => name.charAt(0).toLowerCase() + name.slice(1),
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
@@ -207,6 +208,7 @@ function describeClientChange({
   settingsAccess,
   containersAccess,
   containerControlAccess,
+  containerCleanupAccess,
   fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
@@ -232,6 +234,14 @@ function describeClientChange({
       containerControlAccess
         ? `Allowed ${client} to control containers and read logs`
         : `Stopped ${client} from controlling containers`,
+    );
+  }
+
+  if (containerCleanupAccess !== undefined) {
+    changes.push((client) =>
+      containerCleanupAccess
+        ? `Allowed ${client} to request Docker clean-up`
+        : `Stopped ${client} from requesting Docker clean-up`,
     );
   }
 
@@ -284,6 +294,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
     ContainerLogsOpened: ({ machineName, container }) =>
       "Opened logs for " + container + " on " + machineName,
+    ContainerCleanupRequested: ({ machineName, targets }) =>
+      "Requested deletion of " + targets.join(", ") + " on " + machineName,
     ContainerControlRequested: ({ machineName, action, target }) =>
       `Requested to ${action} ${target} on ${machineName}`,
     MachineRemoved: ({ machineName }) => `Removed ${machineName}`,

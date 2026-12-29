@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -15,7 +16,7 @@ import { settingsPage, revisionOf } from "../client/settingActions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { libraryStorageByUser } from "../library/libraryBytes.ts";
 import { MachineStore } from "../machines/machineStore.ts";
-import { distinguishingPrefix, showUnseen } from "./untrustedText.ts";
+import { showUnseen } from "./untrustedText.ts";
 
 import type { AdminSetting, AdminReview } from "@fleetfrog/protocol/dashboard/adminSettings";
 import type { AuthSettings, UserId } from "@fleetfrog/protocol/domain/user";

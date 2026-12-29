@@ -25,6 +25,7 @@ import {
   type ActionRun,
   type TargetedRun,
 } from "@fleetfrog/protocol/domain/activity";
+import { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
 
@@ -41,6 +42,7 @@ import { revisionOf } from "../client/settingActions.ts";
 import { purgeSession } from "../history/manageHistory.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
+import { ContainerControls, refused } from "../machines/containerControl.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { manageRecord } from "../projects/projectRecords.ts";
@@ -53,6 +55,7 @@ import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
 import { buildClearance } from "./reviewBuildFiles.ts";
+import { reviewContainerCleanup } from "./reviewContainerCleanup.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
 import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
@@ -125,6 +128,7 @@ export const approvals = Effect.gen(function* () {
   const settingReview = yield* reviewSettings;
   const prepare = yield* prepareSetting;
   const remove = yield* removeMachine;
+  const { cleanup } = yield* ContainerControls;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
     Effect.repeat(Schedule.spaced(cleanupInterval)),
@@ -220,6 +224,10 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow,
     lock?: "forDecision",
   ) {
+    if (request.action === "CleanContainers") {
+      return yield* reviewContainerCleanup(request, cleanup);
+    }
+
     if (request.action === "ChangeSettings") {
       const { change } = yield* decodeRequestedSetting(request.input_json);
 
@@ -366,7 +374,7 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow | undefined,
     reviewed?: Effect.Success<ReturnType<typeof review>>,
   ) {
-    if (!request) {
+    if (!request || (request.action === "CleanContainers" && request.role !== "admin")) {
       return missing;
     }
 
@@ -423,6 +431,22 @@ export const approvals = Effect.gen(function* () {
     if (batchId === null) {
       if (request.deletion === "Running") {
         return Approval.cases.Running.make({ ...approved, batchId });
+      }
+
+      if (request.action === "CleanContainers") {
+        const { items } = yield* Schema.decodeUnknownEffect(CleanupSelection)(request.input_json);
+
+        const result =
+          request.cleanup_result ??
+          refused("FleetFrog couldn't confirm what changed. Check Docker before trying again.");
+
+        return Approval.cases.Finished.make({
+          ...approved,
+          batchId,
+          outcome: result.problem ? { _tag: "Failed", message: result.problem } : null,
+          done: result.changed.length,
+          kept: items.length - result.changed.length,
+        });
       }
 
       const failed = request.deletion === "Failed";
@@ -641,6 +665,16 @@ export const approvals = Effect.gen(function* () {
 
               yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
 
+              if (request.action === "CleanContainers") {
+                return {
+                  _tag: "ApprovedCleanup" as const,
+                  selection: yield* Schema.decodeUnknownEffect(CleanupSelection)(
+                    request.input_json,
+                  ),
+                  client: request.client,
+                };
+              }
+
               if (current.findings?._tag === "ChangeSettings") {
                 const { change } = current.findings;
 
@@ -674,7 +708,15 @@ export const approvals = Effect.gen(function* () {
         )
         .pipe(Effect.scoped);
 
-      if (answer) {
+      if (answer?._tag === "ApprovedCleanup") {
+        const approved = yield* findRequest(owner, id);
+
+        const result = approved?.permitted
+          ? yield* cleanup.run(answer.selection, owner, answer.client)
+          : refused("The client no longer has access to Docker clean-up.");
+
+        yield* sql`update approval_requests set cleanup_result=${JSON.stringify(result)} where id=${id} and owner=${owner}`;
+      } else if (answer) {
         return answer;
       }
 
@@ -723,6 +765,9 @@ export const approvals = Effect.gen(function* () {
           revision,
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
+              case "CleanContainers":
+                return null;
+
               case "ChangeSettings": {
                 if (!prepared) {
                   return yield* rejectSetting("Review the current settings and try again.");

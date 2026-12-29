@@ -5,6 +5,7 @@ import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action
 import { CleanupWorktree, GitGuard, RunId } from "../domain/activity.ts";
 import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
+import { CleanupItem } from "../domain/containerCleanup.ts";
 import { ContainerChange, ContainerOutcome } from "../domain/containerControl.ts";
 import { AgentLogPage, LogWindow } from "../domain/containerLogs.ts";
 import { ContainerReading } from "../domain/containers.ts";
@@ -84,6 +85,7 @@ export const HubCommand = Schema.TaggedUnion({
   CancelAction: { runId: RunId },
   ReadContainerLogs: { requestId: Schema.String, window: LogWindow },
   CancelContainerLogs: { requestId: Schema.String },
+  CleanContainers: { requestId: Schema.String, items: Schema.NonEmptyArray(CleanupItem) },
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },

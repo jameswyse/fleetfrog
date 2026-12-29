@@ -45,6 +45,7 @@ const usage = {
   "repos-pulls": ["List open pull requests", []],
   "repos-local": ["Find uncommitted or unpushed work", []],
   "containers-logs": ["Read recent container logs", []],
+  "containers-cleanup": ["Ask to delete stopped containers or unused Docker resources", []],
   "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
   "containers-list": ["List Docker containers, images, volumes or networks", []],
   "files-list": ["List files or receiving folders on a machine", ["machine"]],
@@ -95,6 +96,7 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   const kind = () => {
     if (
       [
+        "ids",
         "linkIds",
         "projects",
         "machines",

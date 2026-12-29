@@ -1,7 +1,9 @@
 import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
+import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { resources, type ContainerSnapshot } from "@fleetfrog/protocol/domain/containers";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { at, machine, offline } from "../fleet/testFleet.ts";
 import { groupedResources, inventoryView, machineInventory, related } from "./inventory.ts";
@@ -19,6 +21,20 @@ const online = {
     },
   },
 } as const;
+
+test("clean-up reviews distinguish machines with the same name", () => {
+  const a = {
+    ...machine,
+    customName: "Studio",
+    id: MachineId.make("aaaa1000-0000-4000-8000-000000000000"),
+  };
+
+  const b = { ...a, id: MachineId.make("aaaa2000-0000-4000-8000-000000000000") };
+
+  assert.equal(cleanupMachineName(a, [a]), "Studio");
+  assert.equal(cleanupMachineName(a, [a, b]), "Studio (aaaa1)");
+  assert.equal(cleanupMachineName(b, [a, b]), "Studio (aaaa2)");
+});
 
 const worker = {
   id: "worker",

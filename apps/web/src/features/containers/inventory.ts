@@ -96,6 +96,10 @@ export function machineInventory(
     machine,
     projects,
     protectedIds,
+    cleans:
+      status === "Ready" &&
+      capabilities?.cleansContainers === true &&
+      capabilities.allowedTiers.includes("container-cleanup"),
     controls:
       status === "Ready" &&
       capabilities?.controlsContainers === true &&

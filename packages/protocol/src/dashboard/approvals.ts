@@ -5,6 +5,7 @@ import { ActionOutcome } from "../domain/action.ts";
 import { BatchId } from "../domain/activity.ts";
 import { trashDays } from "../domain/automation.ts";
 import { Operation } from "../domain/checkout.ts";
+import { CleanupItem } from "../domain/containerCleanup.ts";
 import { Count } from "../domain/count.ts";
 import { SessionId } from "../domain/history.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
@@ -120,6 +121,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     locked: Schema.NullOr(Schema.String),
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
+  CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   EmptyTrash: {
     items: Schema.Array(TrashedItem),
     alreadyGone: Count,

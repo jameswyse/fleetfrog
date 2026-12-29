@@ -60,14 +60,34 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
     _tag: "Ready",
     inventory: {
       containers,
-      images: services.map(([service, tag], i) => ({
-        id: "image-" + service,
-        created,
-        tags: [tag],
-        size: (i + 1) * 45000000,
-      })),
-      networks: projects.map((name) => ({ id: name, name: name + "_default", driver: "bridge" })),
-      volumes: projects.map((name) => ({ name: name + "_data", driver: "local" })),
+      images: [
+        ...services.map(([service, tag], i) => ({
+          id: "image-" + service,
+          created,
+          tags: [tag],
+          size: (i + 1) * 45000000,
+        })),
+        ...projects.slice(0, 1).map((name) => ({
+          id: "sha256:60b77e957cf7",
+          tags: ["ghcr.io/" + name + "/api:2.3"],
+          created,
+          size: 368000000,
+        })),
+      ],
+      networks: [
+        ...projects.map((name) => ({ id: name, name: name + "_default", driver: "bridge" })),
+        ...projects
+          .slice(0, 1)
+          .map((name) => ({ id: "old-" + name, name: name + "_staging", driver: "bridge" })),
+      ],
+      volumes: [
+        ...projects.map((name) => ({ name: name + "_data", driver: "local" })),
+        ...projects.slice(0, 1).map((name) => ({
+          name: name + "_db_backup",
+          driver: "local",
+          createdAt: new Date(created * 1000).toISOString(),
+        })),
+      ],
     },
   };
 }

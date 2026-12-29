@@ -37,6 +37,10 @@ pub enum AuditEntry {
     FolderCreated {
         path: String,
     },
+    ContainerDeletion {
+        kind: crate::containers::cleanup::Kind,
+        id: String,
+    },
     ContainerControl {
         id: String,
         action: crate::containers::control::Action,
