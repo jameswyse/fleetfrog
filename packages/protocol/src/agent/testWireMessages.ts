@@ -15,7 +15,7 @@ const at = "2026-01-01T00:00:00.000Z";
 const version = "1.2.3";
 const url = "https://git.example.invalid/fixture/repo";
 const secondId = "00000000-0000-4000-8000-000000000003";
-const tiers = ["git", "cleanup", "update", "sessions"];
+const tiers = ["git", "cleanup", "update", "sessions", "containers"];
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
 const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
 const worktreeStates = ["Present", "Missing", "Broken"];
@@ -134,6 +134,7 @@ const capabilities = {
   updatesItself: true,
   refreshesLimits: true,
   reportsLiveUsage: true,
+  reportsContainers: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksGitState: true,
@@ -174,6 +175,7 @@ const stream = [
     readsT3Threads: true,
     savesSessionTitles: true,
     recordsCodingAgents: true,
+    watchingContainers: true,
   }),
   tag("Refresh"),
   tag("SetMenuBar", { visible: false }),
@@ -727,6 +729,57 @@ export const wireMessages = {
         sampledAt: at,
       },
     },
+  ]),
+  ReportContainers: rpc([
+    {
+      reading: {
+        _tag: "Ready",
+        inventory: {
+          containers: [
+            {
+              id: "c",
+              name: "web",
+              image: "example:1",
+              imageId: "i",
+              created: 1,
+              state: "running",
+              health: "healthy",
+              project: "app",
+              service: "web",
+              ports: ["8080 → 80/tcp"],
+              volumes: ["files"],
+              networks: ["app_default"],
+            },
+            {
+              id: "s",
+              name: "solo",
+              image: "example:1",
+              imageId: "i",
+              created: 1,
+              state: "exited",
+              exitCode: 0,
+              health: null,
+              project: null,
+              service: null,
+              ports: [],
+              volumes: [],
+              networks: [],
+            },
+          ],
+          images: [
+            { id: "i", tags: ["example:1"], created: 1, size: 30 },
+            { id: "j", tags: null, created: -62135596800, size: 20 },
+          ],
+          volumes: [{ name: "files", driver: "local" }],
+          networks: [{ id: "n", name: "app_default", driver: "bridge" }],
+        },
+      },
+    },
+    { reading: { _tag: "Missing" } },
+    { reading: { _tag: "Unavailable" } },
+    { reading: { _tag: "Denied" } },
+    { reading: { _tag: "Remote" } },
+    { reading: { _tag: "TooLarge" } },
   ]),
   ReportLiveUsage: rpc([
     {

@@ -472,7 +472,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
   });
 
   const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).toLayer(
-    ProjectRpcs.merge(HistoryRpcs).of({
+    ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).of({
+      ReadContainers: () => Effect.fail(new Denied()),
       Actions: () => Effect.fail(new Denied()),
       Act: () => Effect.fail(new Denied()),
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),

@@ -74,6 +74,7 @@ const tierNames = {
   cleanup: "cleanup",
   update: "update",
   sessions: "session collection",
+  containers: "Docker inventory",
 } satisfies Record<Tier, string>;
 
 function capitalised(text: string) {

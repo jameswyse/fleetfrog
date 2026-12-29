@@ -1,0 +1,159 @@
+import { DateTime } from "effect";
+import { assert, test } from "ubqtest";
+
+import { resources, type ContainerSnapshot } from "@fleetfrog/protocol/domain/containers";
+
+import { at, machine, offline } from "../fleet/testFleet.ts";
+import { groupedResources, inventoryView, machineInventory, related } from "./inventory.ts";
+
+const online = {
+  ...machine,
+  connection: {
+    _tag: "Online",
+    since: at,
+    capabilities: {
+      reportsContainers: true,
+      policyReadable: true,
+      updatesItself: false,
+      allowedTiers: ["containers"],
+    },
+  },
+} as const;
+
+const worker = {
+  id: "worker",
+  name: "queue",
+  image: "worker:latest",
+  imageId: "image",
+  created: 1,
+  state: "exited",
+  health: null,
+  project: "jobs",
+  service: "worker",
+  ports: [],
+  networks: [],
+  volumes: ["data"],
+};
+
+const snapshot: ContainerSnapshot = {
+  machineId: machine.id,
+  status: "Ready",
+  sampledAt: at,
+  inventory: {
+    containers: [
+      worker,
+      {
+        ...worker,
+        id: "standalone",
+        name: "proxy",
+        project: null,
+        state: "running",
+        health: "unhealthy",
+        volumes: [],
+      },
+    ],
+    images: [{ id: "image", tags: ["worker:latest"], created: 1, size: 15 }],
+    networks: [],
+    volumes: [{ name: "data", driver: "local" }],
+  },
+};
+
+test("inactive machines stay out of problem lists and disallowed readings disappear", () => {
+  const stale = machineInventory(online, snapshot, DateTime.addDuration(at, { minutes: 7 }));
+  assert.equal(stale.status, "Stale");
+  const disconnected = machineInventory(offline, snapshot, at);
+  assert.equal(disconnected.status, "Offline");
+  assert.deepEqual(
+    groupedResources([stale, disconnected], "containers", "", { problemsOnly: true }),
+    [],
+  );
+  assert.equal(machineInventory(machine, snapshot, at).status, "Update");
+
+  const disabled = machineInventory(
+    {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: { ...online.connection.capabilities, allowedTiers: [] },
+      },
+    },
+    snapshot,
+    at,
+  );
+
+  assert.equal(disabled.status, "Disabled");
+  assert.equal(disabled.inventory, null);
+});
+
+test("only machines with permission appear in Summary and only current readings appear together", () => {
+  const ready = machineInventory(online, snapshot, at);
+  const stopped = machineInventory(online, { ...snapshot, status: "Unavailable" }, at);
+  const disconnected = machineInventory(offline, snapshot, at);
+  const stale = machineInventory(online, snapshot, DateTime.addDuration(at, { minutes: 7 }));
+  const waiting = machineInventory(online, undefined, at);
+  const missing = machineInventory(online, { ...snapshot, status: "Missing" }, at);
+
+  const disabled = machineInventory(
+    {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: { ...online.connection.capabilities, allowedTiers: [] },
+      },
+    },
+    snapshot,
+    at,
+  );
+
+  const excluded = [
+    disabled,
+    machineInventory(machine, snapshot, at),
+    machineInventory(offline, undefined, at),
+    machineInventory(offline, { ...snapshot, status: "Disabled", inventory: null }, at),
+  ];
+
+  assert.equal(inventoryView(excluded).empty, true);
+  assert.equal(inventoryView([waiting]).empty, false);
+  assert.equal(inventoryView([missing]).empty, false);
+
+  const hosts = [ready, stopped, disconnected, stale, waiting];
+  const view = inventoryView([...hosts, missing, ...excluded]);
+  assert.deepEqual(view.hosts, hosts);
+  assert.deepEqual(view.shown, [ready]);
+});
+
+test("choosing a stopped or offline machine shows its last reading with the sample time", () => {
+  for (const host of [
+    machineInventory(online, { ...snapshot, status: "Unavailable" }, at),
+    machineInventory(offline, snapshot, at),
+  ]) {
+    const { shown } = inventoryView([host], host.id);
+    assert.equal(shown[0]?.at, at);
+    assert.deepEqual(shown[0]?.inventory, snapshot.inventory);
+    assert.equal(groupedResources(shown, "containers", "", { problemsOnly: false }).length, 2);
+  }
+});
+
+test("standalone problems come first and a stopped service still uses its volume", () => {
+  const host = machineInventory(online, snapshot, at);
+  assert.deepEqual(
+    groupedResources([host], "containers", "", { problemsOnly: false }).map(
+      (group) => group.project,
+    ),
+    [null, "jobs"],
+  );
+  const jobs = groupedResources([host], "containers", "JOBS", { problemsOnly: false });
+  const workerRow = jobs[0]?.items[0];
+  assert(workerRow && host.inventory);
+  assert.deepEqual(
+    related(host, "containers", workerRow).map(({ row }) => row.id),
+    ["image", "data"],
+  );
+  const volume = resources(host.inventory, "volumes")[0];
+  assert(volume);
+  assert.equal(volume.status, "used");
+  assert.deepEqual(
+    related(host, "volumes", volume).map(({ row }) => row.id),
+    ["worker"],
+  );
+});

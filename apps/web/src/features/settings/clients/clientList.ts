@@ -69,7 +69,7 @@ export function clientList<M>(
                   h.p
                     .class("mt-0.5 text-sm text-ink-muted")
                     .children(
-                      `${access === "edit" ? "Can edit" : "Can read"} ${describeProjects(projects, data)} · ${historyRead ? "Can read sessions" : "Can’t read sessions"}${grant.settingsWrite ? " · Can change settings" : ""}${grant.fleetActions ? " · Can act on repos and machines" : ""}`,
+                      `${access === "edit" ? "Can edit" : "Can read"} ${describeProjects(projects, data)} · ${historyRead ? "Can read sessions" : "Can’t read sessions"}${grant.settingsWrite ? " · Can change settings" : ""}${grant.containersRead ? " · Can read containers" : ""}${grant.fleetActions ? " · Can act on repos and machines" : ""}`,
                     ),
                   h.p
                     .class("mt-0.5 text-sm text-ink-muted")
