@@ -203,20 +203,14 @@ for (const input of ["pointer", "keyboard"] as const) {
 
       const title = "Check the apple trees";
 
-      const listed = browser.waitForResponse(
-        async (response) =>
-          response.request.postData?.includes('"Sessions"') === true &&
-          (await response.text().catch(() => "")).includes(title),
-        { timeout: 90_000 },
-      );
-
       recordCodexSession(fleet.directory, {
         startedAt: "2026-12-21T01:00",
         prompt: title + ".",
       });
-      await listed;
-      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible();
-      const added = screen.getByRole("link", { name: title });
+      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible({
+        timeout: 90_000,
+      });
+      const added = browser.locator(`a[href="/sessions/${recorded.id}"]`);
       await browser.clock.runFor(6_000);
       await expect(added).toHaveCount(0);
       await browser.keyboard.press("Escape");
@@ -244,6 +238,7 @@ for (const input of ["pointer", "keyboard"] as const) {
       await expect(added).toHaveCount(0);
       await browser.clock.runFor(2_100);
       await expect(added).toBeVisible();
+      await expect(added).toHaveAccessibleName(title);
       await expect(input === "pointer" ? search : row).toBeFocused();
 
       if (input === "keyboard") {
