@@ -37,7 +37,16 @@ const failedRequests = Effect.gen(function* () {
       { "content-type": "application/x-ndjson", origin: "https://synthetic-private.invalid" },
     ]) {
       const refused = yield* Effect.promise((signal) =>
-        fetch(url + "/client", { method: "POST", headers, body: text, signal }),
+        fetch(url + "/client", {
+          method: "POST",
+          headers: {
+            ...headers,
+            traceparent: `00-${invalidTrace.traceId}-${invalidTrace.spanId}-00`,
+            baggage: "secret=synthetic-private-baggage",
+          },
+          body: text,
+          signal,
+        }),
       );
 
       assert.equal(refused.status, 403);
@@ -100,7 +109,7 @@ test(
       const { bodies } = yield* failedRequests;
 
       const body = bodies.join("");
-      assert.contains(body, "Projects.operation");
+      assert.contains(body, "Projects.authorize");
 
       assert(!/synthetic-private|private-path|exception|stacktrace|Bearer|token_hash/.test(body));
     }),
@@ -138,10 +147,12 @@ test(
           .map((span) => span.status.code),
         [2, 2],
       );
-      assert.equal(
-        spans.find((span) => span.traceId === invalidTrace.traceId)?.name,
-        "History.positions.Denied",
-      );
+      assert(!spans.some((span) => span.traceId === invalidTrace.traceId));
+      assert.contains(names, "HTTP POST");
+      assert.contains(names, "History.positions.Denied");
+      assert.contains(names, "SQL advisory lock");
+      assert(spans.some((span) => span.name === "sql.transaction" && span.attributes.length === 1));
+      assert(spans.some((span) => span.name.startsWith("SQL ") && span.status.code === 2));
 
       assert.equal(
         spans.find((span) => span.name === "History.Search.Unavailable")?.status.code,

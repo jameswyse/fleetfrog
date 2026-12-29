@@ -19,7 +19,7 @@ import { Event, SessionId } from "@fleetfrog/protocol/domain/history";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { saveActivity } from "./activity/saveActivity.ts";
 import { joinConversation } from "./conversationProject.ts";
@@ -532,7 +532,7 @@ export class HistoryIngest extends Context.Service<
           sql.withTransaction,
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),
-          Effect.withTracerEnabled(false),
+          traceDatabase,
           Effect.withSpan("History.transaction", diagnostic("history")),
           permits.withPermits(1),
         );
