@@ -58,7 +58,20 @@ test(
       const located = call("projects-find", { remote: "example.test/orchard" });
       const change = () => ({ projectId, commandId: crypto.randomUUID() });
       const mcpChange = () => ({ project: projectId, commandId: crypto.randomUUID() });
-      const again = () => call("problems-report", { ...mcpChange(), problem: seed.recordId });
+      const description = "The first connection is refused before Postgres is ready.";
+
+      const again = () =>
+        call("problems-report", { ...mcpChange(), problem: seed.recordId, description });
+
+      const reportTool = tools.find((tool) => tool.name === "problems-report");
+      assert.match(reportTool?.inputSchema.properties, {
+        title: { description: /80 characters/u },
+        description: { description: /when it happens/u },
+        workaround: { description: /step that worked/u },
+      });
+      const tooLong = yield* call("problems-report", { ...mcpChange(), title: "x".repeat(81) });
+      assert(tooLong.isError);
+      assert.contains(JSON.stringify(tooLong.content), "Move the details to the description.");
 
       yield* again();
       yield* dashboard("CloseProblem", { ...change(), problem: seed.recordId, as: "dismissed" });
@@ -79,6 +92,7 @@ test(
               {
                 problemId: seed.recordId,
                 ...reworded,
+                description,
                 reports: 2,
                 status: "dismissed",
               },
@@ -109,7 +123,7 @@ test(
 
       assert.match((yield* call("problems-list", { project: projectId })).structuredContent, {
         problems: [
-          { status: "dismissed" },
+          { status: "dismissed", description },
           { status: "fixed", closing: { note: "Rewrote the guide" } },
         ],
         more: 0,
@@ -279,6 +293,62 @@ test(
       );
 
       assert.contains(again, "That problem is already marked as fixed.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "projects-find previews descriptions at a word boundary while problems-list keeps merged details in full",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant } = yield* installation;
+      const { env, client } = yield* grant(yield* signIn("owner"), "edit");
+      const projectId = crypto.randomUUID();
+      const change = () => ({ projectId, commandId: crypto.randomUUID() });
+
+      yield* client("Create", { ...change(), name: "Orchard" });
+      yield* client("Link", {
+        ...change(),
+        linkId: crypto.randomUUID(),
+        key: "remote:example.test/orchard",
+        purpose: "",
+      });
+
+      const start = "Slow response. ".repeat(13).trimEnd();
+      const description = start + " Connection timed out.";
+
+      const { recordId: into } = yield* client("ReportProblem", {
+        ...change(),
+        title: "Requests time out",
+        description,
+      });
+
+      const { recordId: problem } = yield* client("ReportProblem", {
+        ...change(),
+        title: "Timeout",
+        description,
+      });
+
+      yield* client("MergeProblems", { projectId, problem, into });
+      const mcp = yield* connectToHub(env);
+      const tools = yield* mcp.listTools();
+
+      const call = Effect.fnUntraced(function* (name: string, input: Schema.JsonObject) {
+        const tool = tools.find((listed) => listed.name === name);
+        assert(tool);
+
+        return (yield* mcp.callTool({ tool, arguments: input })).structuredContent;
+      });
+
+      const details = (text: string) => ({
+        problems: [{ description: text, merged: [{ description: text }] }],
+      });
+
+      assert.match(yield* call("projects-find", { remote: "example.test/orchard" }), {
+        matches: [details(start + "…")],
+      });
+      assert.match(yield* call("problems-list", { project: projectId }), details(description));
+      assert.match(yield* call("projects-show", { project: projectId }), details(description));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

@@ -46,7 +46,13 @@ test(
         recordId: problem,
         status: "Unchanged",
       });
-      const latest = { ...again(project, problem), workaround: "Run the start script first." };
+
+      const latest = {
+        ...again(project, problem),
+        description: "Fails at startup.",
+        workaround: "Run the start script first.",
+      };
+
       const { recordId } = yield* editor.client("ReportProblem", latest);
       yield* editor.client("ReportProblem", again(project, recordId));
 
@@ -54,6 +60,7 @@ test(
         {
           problemId: problem,
           title: first.title,
+          description: latest.description,
           workaround: latest.workaround,
           cost: first.cost,
           status: "open",
@@ -68,6 +75,7 @@ test(
       for (const changed of [
         { ...first, title: "Another title" },
         { ...latest, workaround: "Something else" },
+        { ...latest, description: "Different detail" },
         again(project, randomUUID()),
       ]) {
         assert.equal(
@@ -453,12 +461,13 @@ test(
     Effect.gen(function* () {
       const { editor, reader, project: projectId, owner, url } = yield* setup;
       const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
-      const duplicate = newProblem(projectId);
+      const duplicate = { ...newProblem(projectId), description: "Database unavailable" };
       const { recordId: problem } = yield* editor.client("ReportProblem", duplicate);
       const repeat = yield* editor.client("ReportProblem", again(projectId, problem));
 
       const kept = {
         ...newProblem(projectId, "The seed fails offline"),
+        description: "No network",
         workaround: "Run locally.",
       };
 
@@ -474,12 +483,14 @@ test(
           problemId: into,
           title: kept.title,
           reports: 3,
+          description: kept.description,
           workaround: kept.workaround,
           merged: [
             {
               problemId: problem,
               title: duplicate.title,
               reports: 2,
+              description: duplicate.description,
               workaround: duplicate.workaround,
             },
           ],
@@ -591,6 +602,7 @@ test(
 
       const { recordId: duplicate } = yield* client("ReportProblem", {
         ...newProblem(project, "CSV fails"),
+        description: "The sample size overflows the buffer",
         workaround: "Use 50% samples",
       });
 
@@ -623,6 +635,11 @@ test(
         problems: [{ problemId: second }],
         more: 0,
       });
+      assert.match(yield* client("RankedProblems", { limit: 1, search: "OVERFLOWS" }), {
+        problems: [
+          { problemId: first, merged: [{ description: "The sample size overflows the buffer" }] },
+        ],
+      });
       assert.match(yield* client("RankedProblems", { limit: 1, search: "50%" }), {
         problems: [{ problemId: first, reports: 3 }],
         more: 0,
@@ -652,6 +669,50 @@ test(
         yield* client("RankedProblems", { limit: 1, projectId: project, status: "open" }),
         { problems: [{ problemId: first }], more: 0 },
       );
+    }),
+  ),
+);
+
+test(
+  "the hub checks new and changed titles but accepts an unchanged legacy title when editing the description",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project, owner, url, database } = yield* setup;
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const long = "X".repeat(81);
+      assert.equal(
+        (yield* Effect.flip(editor.client("ReportProblem", newProblem(project, long))))._tag,
+        "Conflict",
+      );
+
+      const { recordId: problem } = yield* editor.client(
+        "ReportProblem",
+        newProblem(project, "x".repeat(80)),
+      );
+
+      const title = "Original ".padEnd(240, "x");
+      yield* sql`update project_records set title=${title} where record_id=${problem}`;
+
+      const edit = (name: string, description: string | null) =>
+        dashboard("ReportProblem", { ...again(project, problem), title: name, description });
+
+      const read = dashboard("ReadProblems", { projectId: project });
+      yield* edit(title, "Fails during setup.");
+      assert.match(yield* read, [{ title, description: "Fails during setup.", reports: 1 }]);
+      assert.equal((yield* Effect.flip(edit(long, null)))._tag, "Conflict");
+      yield* editor.client("ReportProblem", {
+        ...again(project, problem),
+        description: "The first database connection fails.",
+      });
+      yield* editor.client("CloseProblem", { ...again(project, problem), as: "fixed" });
+      assert.match(yield* read, [
+        { title, description: "The first database connection fails.", status: "fixed", reports: 2 },
+      ]);
+      yield* edit("Database unavailable", null);
+      assert.match(yield* read, [
+        { title: "Database unavailable", description: null, status: "fixed", reports: 2 },
+      ]);
     }),
   ),
 );

@@ -143,6 +143,8 @@ export const SettingReview = {
       projectId: Id,
       project: Schema.String,
       title: Schema.String,
+      description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      workaround: Schema.optionalKey(Schema.NullOr(Schema.String)),
       reports: Schema.Int,
       closing: Schema.NullOr(Id),
       note: Schema.NullOr(Schema.String),

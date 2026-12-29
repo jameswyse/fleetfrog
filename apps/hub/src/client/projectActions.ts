@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
-import { ProjectProblem } from "@fleetfrog/protocol/projects";
+import { ProjectProblem, problemLimits, shorterProblemTitle } from "@fleetfrog/protocol/projects";
 
 import { findSession } from "../approvals/reviewSessionDeletion.ts";
 import { showUnseen } from "../approvals/untrustedText.ts";
@@ -33,6 +33,7 @@ const problemRow = Schema.Struct({
   project: Schema.String,
   title: Schema.String,
   reports: Schema.Int,
+  description: Schema.NullOr(Schema.String),
   workaround: Schema.NullOr(Schema.String),
   closing: Schema.NullOr(id),
   note: Schema.NullOr(Schema.String),
@@ -62,7 +63,7 @@ const problemState = Effect.fnUntraced(function* (
   }
 
   const [found] = yield* sql`with ${problemsIn(sql, { owner, projectId: project.id })}
-    select p.project_id as "projectId", ${project.name}::text as project, p.title,p.workaround,
+    select p.project_id as "projectId", ${project.name}::text as project, p.title,p.description,p.workaround,
       p.combined as reports,p.closing,c.explanation as note,p.status,p.latest::text as latest,
       array(select d.problem from individual d where d.merged_into=p.series order by d.problem) as duplicates
     from problems p left join entries c on c.record_id=p.closing where p.problem=${problem}`.pipe(
@@ -271,6 +272,8 @@ export const inspectProjectChange = Effect.fnUntraced(function* (
             projectId: current.projectId,
             project: showUnseen(current.project),
             title: showUnseen(current.title),
+            description: current.description?.split(/\r?\n/).map(showUnseen).join("\n") ?? null,
+            workaround: current.workaround?.split(/\r?\n/).map(showUnseen).join("\n") ?? null,
             reports: current.reports,
             closing: current.closing,
             note: current.note?.split(/\r?\n/).map(showUnseen).join("\n") ?? null,
@@ -325,12 +328,18 @@ export const applyProjectAction = Effect.fnUntraced(
       const { projectId } = current;
 
       if (action._tag === "EditProblem") {
-        const { title, workaround } = action.input;
+        const { title, description, workaround } = action.input;
+
+        if (title !== current.title && title.length > problemLimits.title) {
+          return yield* new InvalidAction({ reason: shorterProblemTitle + "." });
+        }
+
         yield* editProblem({
           projectId,
           problem,
           commandId: randomUUID(),
           title,
+          ...(description !== undefined && { description }),
           ...(workaround && { workaround }),
         });
       } else {

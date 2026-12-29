@@ -147,6 +147,7 @@ import { projectActions } from "./0147_projectActions.ts";
 import { t3SenderNotices } from "./0148_t3SenderNotices.ts";
 import { gpuReadings } from "./0149_gpuReadings.ts";
 import { containers } from "./0150_containers.ts";
+import { problemDescriptions } from "./0151_problemDescriptions.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -298,4 +299,5 @@ export const migrations = {
   "0148_t3SenderNotices": t3SenderNotices,
   "0149_gpuReadings": gpuReadings,
   "0150_containers": containers,
+  "0151_problemDescriptions": problemDescriptions,
 };
