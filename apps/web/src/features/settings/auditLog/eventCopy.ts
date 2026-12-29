@@ -94,6 +94,10 @@ const projectChanges = {
   ProblemDeleted: (project) => `Deleted a problem from the project ${project}`,
 } satisfies Record<ProjectChange, (project: string) => string>;
 
+function lowercaseFirst(text: string) {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 const askedToDo = {
   DeleteProject: (name) => `permanently delete the project “${name}”`,
   DeleteRecord: (name) => `permanently delete the record “${name}”`,
@@ -107,7 +111,7 @@ const askedToDo = {
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   CleanContainers: (name) => `delete ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
-  ChangeSettings: (name) => name.charAt(0).toLowerCase() + name.slice(1),
+  ChangeSettings: lowercaseFirst,
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
   RemoveMachine: (name) => `remove ${name} from FleetFrog`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
@@ -277,7 +281,7 @@ function describeClientChange({
 
   return list.format([
     first(name ?? "a client"),
-    ...rest.map((change) => change("it").toLowerCase()),
+    ...rest.map((change) => lowercaseFirst(change("it"))),
   ]);
 }
 

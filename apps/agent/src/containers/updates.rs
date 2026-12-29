@@ -263,14 +263,12 @@ pub(super) struct Checks {
     results: Vec<(Image, Status, Utc)>,
     limited: BTreeMap<String, Utc>,
     last_lookup: Option<Utc>,
+    #[serde(skip)]
+    stored: bool,
 }
 
-fn due(status: Status, at: Utc, now: Utc, requested: bool) -> bool {
-    let interval = match status {
-        _ if requested => 10 * MINUTE,
-        Status::RateLimited | Status::Unavailable => HOUR,
-        _ => DAY,
-    };
+fn due(at: Utc, now: Utc, requested: bool) -> bool {
+    let interval = if requested { 10 * MINUTE } else { DAY };
     now.millis() - at.millis() >= interval
 }
 
@@ -278,7 +276,11 @@ impl Checks {
     fn load(file: &str) -> Self {
         std::fs::read(file)
             .ok()
-            .and_then(|data| serde_json::from_slice(&data).ok())
+            .and_then(|data| serde_json::from_slice::<Self>(&data).ok())
+            .map(|checks| Self {
+                stored: true,
+                ..checks
+            })
             .unwrap_or_default()
     }
 
@@ -291,17 +293,34 @@ impl Checks {
         }
     }
 
-    fn store(&self, file: &str) {
-        if let Ok(data) = serde_json::to_vec(self) {
-            let _ = replace_private(file, &data);
-        }
+    fn cleared(&self, file: &str) -> bool {
+        self.stored && !std::path::Path::new(file).exists()
     }
 
-    fn save(&self) {
-        let Ok(_lock) = lock_policy() else { return };
-        if allowed() {
-            self.store(&state_path());
+    fn store(&mut self, file: &str) -> bool {
+        if self.cleared(file) {
+            return false;
         }
+        let Ok(data) = serde_json::to_vec(self) else {
+            return false;
+        };
+        if replace_private(file, &data).is_err() {
+            return false;
+        }
+        self.stored = true;
+        true
+    }
+
+    fn save(&mut self) -> bool {
+        let Ok(_lock) = lock_policy() else {
+            return false;
+        };
+        allowed() && self.store(&state_path())
+    }
+
+    fn record(&mut self, image: Image, status: Status) {
+        self.results.retain(|(key, _, _)| key != &image);
+        self.results.push((image, status, Utc::now()));
     }
 
     fn pending(&mut self, inventory: &mut Inventory, requested: bool, now: Utc) -> Vec<Image> {
@@ -311,7 +330,7 @@ impl Checks {
         let mut results = BTreeMap::new();
         for (image, status, at) in &self.results {
             results.insert(image, (*status, *at));
-            if !due(*status, *at, now, requested) {
+            if !due(*at, now, requested) {
                 images.remove(image);
             }
         }
@@ -331,7 +350,9 @@ impl Checks {
         {
             return Vec::new();
         }
-        images.into_iter().collect()
+        let mut pending: Vec<_> = images.into_iter().collect();
+        pending.sort_by_key(|image| results.get(image).map(|(_, at)| *at));
+        pending
     }
 
     pub(super) fn prepare(
@@ -346,6 +367,10 @@ impl Checks {
             *self = Self::default();
             clear();
             return;
+        }
+        if self.cleared(&state_path()) {
+            *jobs = JoinSet::new();
+            *self = Self::default();
         }
         let previous = (self.results.len(), self.limited.len());
         let pending = self.pending(inventory, requested, Utc::now());
@@ -370,7 +395,7 @@ impl Checks {
         images: Vec<Image>,
         requested: bool,
         permitted: fn() -> bool,
-        save: impl Fn(&Self),
+        save: impl Fn(&mut Self) -> bool,
     ) {
         let mut batch = Batch::default();
         for image in images {
@@ -379,7 +404,7 @@ impl Checks {
             }
             let result = tokio::time::timeout(
                 Duration::from_secs(15),
-                self.check(path, &image, &mut batch, permitted),
+                self.check(path, &image, &mut batch, &save),
             )
             .await;
             let status = match result {
@@ -388,14 +413,9 @@ impl Checks {
                 Ok(Err(status)) => status,
                 Err(_) => Status::Unavailable,
             };
-            self.results.retain(|(key, _, _)| key != &image);
-            self.results.push((image, status, Utc::now()));
-            if batch.looked_up {
-                save(self);
-                if !requested {
-                    return;
-                }
-                batch.looked_up = false;
+            self.record(image, status);
+            if batch.looked_up && !requested {
+                break;
             }
         }
         save(self);
@@ -406,7 +426,7 @@ impl Checks {
         path: &str,
         image: &Image,
         batch: &mut Batch,
-        permitted: fn() -> bool,
+        reserve: impl FnOnce(&mut Self) -> bool,
     ) -> Result<bool, Status> {
         let (repo, reference) = image.reference(path).await?;
         let id = &image.id;
@@ -439,11 +459,12 @@ impl Checks {
         {
             return Err(Status::RateLimited);
         }
-        if !permitted() {
-            return Err(Status::Unavailable);
-        }
         batch.looked_up = true;
         self.last_lookup = Some(Utc::now());
+        self.record(image.clone(), Status::Unavailable);
+        if !reserve(self) {
+            return Err(Status::Unavailable);
+        }
         let digest = remote_digest(path, &reference).await;
         if digest == Err(Status::RateLimited) {
             self.limited.insert(
@@ -489,22 +510,11 @@ mod tests {
     }
 
     #[test]
-    fn checks_new_images_immediately_and_retries_transient_failures_before_the_next_day() {
-        for (status, interval) in [
-            (Status::Current, DAY),
-            (Status::RateLimited, HOUR),
-            (Status::Unavailable, HOUR),
-        ] {
-            assert!(!due(
-                status,
-                Utc::EPOCH,
-                Utc::from_millis(interval - 1),
-                false
-            ));
-            assert!(due(status, Utc::EPOCH, Utc::from_millis(interval), false));
-            assert!(!due(status, Utc::EPOCH, Utc::from_millis(599_999), true));
-            assert!(due(status, Utc::EPOCH, Utc::from_millis(600_000), true));
-        }
+    fn automatic_checks_wait_a_day_and_manual_checks_wait_ten_minutes() {
+        assert!(!due(Utc::EPOCH, Utc::from_millis(DAY - 1), false));
+        assert!(due(Utc::EPOCH, Utc::from_millis(DAY), false));
+        assert!(!due(Utc::EPOCH, Utc::from_millis(599_999), true));
+        assert!(due(Utc::EPOCH, Utc::from_millis(600_000), true));
     }
 
     #[test]
@@ -583,6 +593,10 @@ mod tests {
 
     async fn respond(socket: &tokio::net::UnixListener, url: &str, body: serde_json::Value) {
         let (stream, _) = socket.accept().await.unwrap();
+        answer(stream, url, body).await;
+    }
+
+    async fn answer(stream: tokio::net::UnixStream, url: &str, body: serde_json::Value) {
         let mut conn = BufReader::new(stream);
         let mut line = String::new();
         conn.read_line(&mut line).await.unwrap();
@@ -606,7 +620,12 @@ mod tests {
         let file = dir.path("checks.json");
         let socket = format!("/tmp/ff-{}", crate::actions::trash::random_uuid());
         let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-        let images = [("a", "built"), ("b", "one"), ("c", "two"), ("d", "three")];
+        let images = [
+            ("a", "built"),
+            ("b", "first"),
+            ("c", "second"),
+            ("d", "third"),
+        ];
         let mut inventory = Inventory {
             checking_updates: false,
             containers: images.iter().map(|(id, name)| {
@@ -635,7 +654,21 @@ mod tests {
                     ));
                 }
                 for (url, body) in requests {
-                    respond(&listener, &url, body).await;
+                    if url.starts_with("/distribution/") {
+                        let (stream, _) = listener.accept().await.unwrap();
+                        let reservation = Checks::load(&file);
+                        assert!(reservation.last_lookup.is_some());
+                        assert!(
+                            reservation
+                                .results
+                                .iter()
+                                .any(|(image, status, _)| image.name == name
+                                    && *status == Status::Unavailable)
+                        );
+                        answer(stream, &url, body).await;
+                    } else {
+                        respond(&listener, &url, body).await;
+                    }
                 }
             }
         };
@@ -692,7 +725,12 @@ mod tests {
         let until = Utc::from_millis(Utc::now().millis() + HOUR);
         checks.limited.insert("docker.io".to_owned(), until);
         checks.store(&path);
-        assert_eq!(Checks::load(&path).limited["docker.io"], until);
+        let mut running = Checks::load(&path);
+        assert_eq!(running.limited["docker.io"], until);
+        std::fs::remove_file(&path).unwrap();
+        assert!(running.cleared(&path));
+        assert!(!running.store(&path));
+        assert!(!std::path::Path::new(&path).exists());
     }
 
     #[tokio::test]
@@ -775,30 +813,30 @@ mod tests {
             let mut checks = Checks::default();
             let mut batch = Batch::default();
             assert_eq!(
-                checks.check(&path, &image, &mut batch, || true).await,
+                checks.check(&path, &image, &mut batch, |_| true).await,
                 Err(Status::Local)
             );
             for status in [Status::Unverified, Status::Unavailable, Status::Unverified] {
                 assert_eq!(
-                    checks.check(&path, &image, &mut batch, || true).await,
+                    checks.check(&path, &image, &mut batch, |_| true).await,
                     Err(status)
                 );
             }
             let mut batch = Batch::default();
             assert_eq!(
-                checks.check(&path, &image, &mut batch, || false).await,
+                checks.check(&path, &image, &mut batch, |_| false).await,
                 Err(Status::Unavailable)
             );
             assert_eq!(
-                checks.check(&path, &image, &mut batch, || true).await,
+                checks.check(&path, &image, &mut batch, |_| true).await,
                 Err(Status::Unverified)
             );
             assert_eq!(
-                checks.check(&path, &image, &mut batch, || false).await,
+                checks.check(&path, &image, &mut batch, |_| false).await,
                 Err(Status::Unavailable)
             );
             assert_eq!(
-                checks.check(&path, &image, &mut batch, || true).await,
+                checks.check(&path, &image, &mut batch, |_| true).await,
                 Ok(true)
             );
             let moved = Image {
@@ -807,7 +845,7 @@ mod tests {
                 container: Some(container),
             };
             assert_eq!(
-                checks.check(&path, &moved, &mut batch, || true).await,
+                checks.check(&path, &moved, &mut batch, |_| true).await,
                 Ok(false)
             );
         };

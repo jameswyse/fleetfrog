@@ -2081,6 +2081,26 @@ fn choosing_a_library_version_lists_versions_and_asks_about_that_version() {
 }
 
 #[test]
+fn cleanup_requests_distinguish_confirmed_and_unconfirmed_deletions() {
+    let answer = json!({"current":[
+        {"requestId":"r-1","action":"CleanContainers","name":"2 containers","state":"Partial",
+        "cleanup":{"deleted":["web"],"notDeleted":["worker"],"unknown":[],"problem":"Docker refused."}},
+        {"requestId":"r-2","action":"CleanContainers","name":"backup","state":"Unknown",
+        "cleanup":{"deleted":[],"notDeleted":[],"unknown":["backup"],"problem":"Check Docker."}}
+    ]});
+    let shown = at(80, "actions-list", &answer, json!({"area":"requests"}));
+    for part in [
+        "Deleted web",
+        "Not deleted: worker",
+        "Docker refused.",
+        "Unconfirmed: backup",
+        "Check Docker.",
+    ] {
+        assert!(shown.contains(part), "{part} missing from {shown}");
+    }
+}
+
+#[test]
 fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
     let answer = json!({"current": [
         {"requestId": "r-1", "action": "DeleteProject", "name": "Orchard\nand more",

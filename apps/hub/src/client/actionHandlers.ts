@@ -1052,12 +1052,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           const editing = yield* Effect.isSuccess(libraryEditor);
 
-          if (
-            !canChangeSettings &&
-            !fleet &&
-            !editing &&
-            !(requested === requestsArea && (yield* allowed(caller.containerCleanup)))
-          ) {
+          const canReadCleanup =
+            requested === requestsArea && (yield* allowed(caller.containerCleanup));
+
+          if (!canChangeSettings && !fleet && !editing && !canReadCleanup) {
             return yield* new Denied();
           }
 
@@ -1078,7 +1076,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
           ];
 
           if (requested === requestsArea) {
-            return { areas: available, ...(yield* listRequests(caller, target)) };
+            return { areas: available, ...(yield* listRequests(caller, canReadCleanup, target)) };
           }
 
           const deletion = deletionAreas.find((area) => area === requested);

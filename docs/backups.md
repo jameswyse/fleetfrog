@@ -93,6 +93,8 @@ These steps restore a backup into a new installation.
 
 **Empty the repos trash** is off, so nothing is deleted before you've looked. Everyone has to sign in again. Your machines reconnect by themselves if the address they use hasn't changed.
 
+The 30 days for items and versions in the Library's Trash start over. Restoring the hub leaves changes on your machines' disks in place.
+
 ### Restore from a mounted folder
 
 Use a verified `.tar` file as `fleetfrog.tar` in the [restore steps](#restore). For `.tar.age`, use the [encrypted restore steps](#restore-an-encrypted-backup). The restored hub starts a new set of backups. It leaves earlier files alone. Reattach the original folder with both Compose files to resume backups there.
@@ -190,6 +192,8 @@ docker compose stop hub
 docker compose run --rm hub fleetfrog-hub undo-upgrade
 docker compose up -d --wait
 ```
+
+After `undo-upgrade`, everyone has to sign in again. As with a [restore](#restore), the 30 days for items and versions in the Library's Trash start over and changes on your machines' disks stay in place.
 
 The hub keeps one copy, from the last update that changed the database. If the disk fills while the hub finishes saving that copy in the background, free some space and run `undo-upgrade` again. You only need to [restore a backup](#restore) if the hub's log says the update continued without a copy.
 

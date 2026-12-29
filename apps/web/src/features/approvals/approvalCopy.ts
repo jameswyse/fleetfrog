@@ -534,8 +534,12 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 
   if (action === "CleanContainers" && outcome._tag === "Failed") {
     return {
-      title: "Confirmed deletion of " + String(done) + " of " + plural(done + kept, "item"),
-      lead: approved,
+      title: finished.cleanup?.unknown.length
+        ? "Deletion unconfirmed"
+        : done === 0
+          ? "Nothing was deleted"
+          : `Deleted ${done} of ${plural(done + kept, "item")}`,
+      lead: finished.cleanup ? `${startingSentence(finished.cleanup.kind)} on ${where}` : approved,
       text: outcome.message,
       trash: false,
     };

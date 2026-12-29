@@ -182,3 +182,71 @@ test(
     }),
   ),
 );
+
+test(
+  "a partial deletion names the confirmed and remaining containers in the approval and requests",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { access, page, grant, hub, machineId, next, list, items } = yield* setup();
+      yield* access(2, true);
+      const stopped = items.filter((i) => i.kind === "containers");
+      const [first, second] = stopped;
+      assert(first && second);
+
+      const { requestId: id } = yield* receiptOf(
+        yield* grant.client("RequestDockerCleanup", {
+          machine: machineId,
+          kind: "containers",
+          ids: [first.id, second.id],
+        }),
+      );
+
+      const shown = waiting(yield* page.show(id));
+      const running = yield* page.approve(id, shown.revision).pipe(Effect.forkScoped);
+      const command = yield* next("CleanContainers").pipe(Effect.timeout("5 seconds"));
+      const problem = "Docker refused the second container.";
+      yield* hub.agent.ReportContainerControl(
+        { requestId: command.requestId, result: { changed: [first.name], problem } },
+        hub.asMachine,
+      );
+      const finished = yield* Fiber.join(running);
+      const cleanup = { deleted: [first.name], notDeleted: [second.name], unknown: [], problem };
+      assert.match(finished, { _tag: "Finished", done: 1, kept: 1, cleanup });
+      assert.deepEqual(yield* page.show(id), finished);
+      assert.match((yield* list("requests", id)).current, [{ state: "Partial", cleanup }]);
+      yield* access(3, false);
+      assert.equal((yield* Effect.flip(list("requests", id)))._tag, "InvalidAction");
+    }),
+  ),
+);
+
+test(
+  "an approved clean-up with no saved reply leaves the selection unconfirmed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { access, ask, page, hub, list, volume, next } = yield* setup();
+      yield* access(2, true);
+      const { requestId: id } = yield* receiptOf(yield* ask());
+      const shown = waiting(yield* page.show(id));
+      const running = yield* page.approve(id, shown.revision).pipe(Effect.forkScoped);
+      const command = yield* next("CleanContainers").pipe(Effect.timeout("5 seconds"));
+      yield* hub.agent.ReportContainerControl(
+        {
+          requestId: command.requestId,
+          result: {
+            changed: [],
+            unconfirmed: 1,
+            problem: "No confirmation.",
+          },
+        },
+        hub.asMachine,
+      );
+      const cleanup = { deleted: [], notDeleted: [], unknown: [volume.name] };
+      assert.match(yield* Fiber.join(running), { _tag: "Finished", kept: 0, cleanup });
+      assert.match((yield* list("requests", id)).current, [{ state: "Unknown", cleanup }]);
+      yield* hub.sql`update approval_requests set cleanup_result=null,decided_at=now()-interval '3 minutes' where id=${id}`;
+      assert.match((yield* list("requests", id)).current, [{ state: "Unknown", cleanup }]);
+      assert.match(yield* page.show(id), { _tag: "Finished", cleanup });
+    }),
+  ),
+);

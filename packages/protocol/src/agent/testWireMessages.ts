@@ -878,6 +878,7 @@ export const wireMessages = {
     })),
   ]),
   ReportContainerControl: rpc([
+    { requestId, result: { changed: ["web"], problem: "No reply", unconfirmed: 1 } },
     { requestId, result: { changed: ["web"], problem: null } },
     { requestId, result: { changed: [], problem: "Changed" } },
   ]),

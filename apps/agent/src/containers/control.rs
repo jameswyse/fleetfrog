@@ -57,8 +57,10 @@ pub struct Change {
 
 #[derive(Deserialize, Serialize, Default)]
 pub struct Outcome {
-    changed: Vec<String>,
+    pub(super) changed: Vec<String>,
     problem: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) unconfirmed: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -325,22 +327,29 @@ pub enum Operation {
 
 pub async fn run(operation: Operation) -> Outcome {
     static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let mut outcome = Outcome::default();
     let Ok(_guard) = BUSY.try_lock() else {
-        outcome.problem =
-            Some("Another container action is running. Try again when it finishes.".into());
-        return outcome;
+        return Outcome {
+            problem: Some(
+                "Another container action is running. Try again when it finishes.".into(),
+            ),
+            ..Outcome::default()
+        };
     };
+    timed(async |outcome| match operation {
+        Operation::Control(change) => apply(change, &mut outcome.changed).await,
+        Operation::Cleanup(items) => super::cleanup::apply(items, outcome).await,
+    })
+    .await
+}
+
+pub(super) async fn timed(
+    action: impl AsyncFnOnce(&mut Outcome) -> Result<(), &'static str>,
+) -> Outcome {
+    let mut outcome = Outcome::default();
+    let limit = Duration::from_secs(90);
     outcome.problem = tokio::time::timeout(
-        Duration::from_secs(90),
-        crate::http::RESPONSE_TIMEOUT.scope(Duration::from_secs(90), async {
-            match operation {
-                Operation::Control(change) => apply(change, &mut outcome.changed).await,
-                Operation::Cleanup(items) => {
-                    super::cleanup::apply(items, &mut outcome.changed).await
-                }
-            }
-        }),
+        limit,
+        crate::http::RESPONSE_TIMEOUT.scope(limit, action(&mut outcome)),
     )
     .await
     .unwrap_or(Err(

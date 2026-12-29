@@ -864,6 +864,15 @@ pub fn library_version_question(current: &Value, change: &Value) -> Option<Strin
 fn requests(page: &mut Page, current: &Value) -> Option<()> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
+    struct Cleanup {
+        deleted: Vec<String>,
+        not_deleted: Vec<String>,
+        unknown: Vec<String>,
+        problem: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Request {
         request_id: String,
         action: String,
@@ -874,6 +883,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
         requested_at: Option<Utc>,
         expires_at: Option<Utc>,
         batch_id: Option<String>,
+        cleanup: Option<Cleanup>,
     }
     let requests: Vec<Request> = read(current)?;
     if requests.is_empty() {
@@ -882,6 +892,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
     }
     for request in &requests {
         let action = match request.action.as_str() {
+            "CleanContainers" => "Delete",
             "Discard" => "Discard changes in",
             "DeleteLibraryItem" | "DeleteLibraryVersion" => "Permanently delete",
             "DeleteProject" => "Permanently delete the project",
@@ -908,6 +919,8 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
                 Tone::Warning,
             ),
             "Failed" => ("Approved, but it failed".into(), Tone::Bad),
+            "Partial" => ("Some items were deleted".into(), Tone::Warning),
+            "Unknown" => ("Deletion unconfirmed".into(), Tone::Warning),
             "Running" => ("Approved, running".into(), Tone::Warning),
             "Done" => ("Approved and done".into(), Tone::Plain),
             "BackupRequested" => ("Backup requested. Check fleetfrog settings list backups for a new successful upload.".into(),Tone::Warning),
@@ -917,6 +930,25 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             format!("{action} {}{on}", request.name).trim_start(),
         ));
         page.prose(2, tone, &state, None);
+        if let Some(cleanup) = &request.cleanup {
+            if let Some(problem) = &cleanup.problem {
+                page.prose(2, Tone::Warning, &one_line(problem), None);
+            }
+            for (label, names) in [
+                ("Deleted", &cleanup.deleted),
+                ("Unconfirmed:", &cleanup.unknown),
+                ("Not deleted:", &cleanup.not_deleted),
+            ] {
+                if !names.is_empty() {
+                    page.prose(
+                        2,
+                        Tone::Plain,
+                        &format!("{label} {}", one_line(&names.join(", "))),
+                        None,
+                    );
+                }
+            }
+        }
         let waiting = request.state == "Waiting";
         let expires = request
             .expires_at
