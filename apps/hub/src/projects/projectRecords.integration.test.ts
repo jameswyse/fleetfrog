@@ -527,11 +527,21 @@ test(
       }
 
       const writer = yield* hub.grant(hub.owner, "edit");
+      assert.equal((yield* Effect.flip(writer.client("Record", decide(1))))._tag, "Denied");
       yield* hub.setSessionAccess(hub.owner, writer.id, true);
-      const refused = yield* Effect.flip(writer.client("Record", decide(1)));
-      assert.equal(refused._tag, "Denied");
+      assert.equal(
+        (yield* Effect.flip(writer.client("Record", { ...decide(1), kind: "result" })))._tag,
+        "Denied",
+      );
+      assert.equal((yield* Effect.flip(writer.client("Record", decide(3))))._tag, "Denied");
 
       const first = decide(1);
+      assert.equal(
+        (yield* Effect.flip(
+          writer.client("Record", { ...first, message: { ...first.message, numbering: 1 } }),
+        ))._tag,
+        "Conflict",
+      );
       const { recordId } = yield* dashboard("Record", first);
       const renumbered = { ...first, message: { ...first.message, numbering: 1 } };
       assert.equal((yield* dashboard("Record", first)).status, "Unchanged");
@@ -560,7 +570,7 @@ test(
       yield* settle;
       const limited = yield* hub.grant(hub.owner, "read", [project]);
       yield* hub.setSessionAccess(hub.owner, limited.id, true);
-      const secluded = yield* dashboard("Record", decide(0, elsewhere));
+      const secluded = yield* writer.client("Record", decide(0, elsewhere));
 
       const linked = { recordId: secluded.recordId, source: { session: elsewhere, from: 0 } };
       assert.match(yield* read(dashboard), [linked, {}]);

@@ -271,6 +271,21 @@ fn an_answer_a_view_does_not_know_is_still_shown() {
 }
 
 #[test]
+fn earlier_decisions_are_distinct_from_their_replacements() {
+    let answer = json!({
+        "name": "Orchard", "links": [],
+        "records": [
+            {"kind": "decision", "title": "Use brass"},
+            {"kind": "decision", "title": "Use copper", "replacedBy": "next"}
+        ]
+    });
+    let shown = at(80, "projects-show", &answer, json!({"earlier":true}));
+    assert!(shown.contains("Earlier: Use copper"), "{shown}");
+    assert!(shown.contains("Use brass"), "{shown}");
+    assert!(!shown.contains("Earlier: Use brass"), "{shown}");
+}
+
+#[test]
 fn projects_that_share_a_name_keep_their_own_problems() {
     let mut answer = problems();
     answer["problems"][1]["projectName"] = json!("Orchard");

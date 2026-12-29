@@ -37,6 +37,7 @@ const destination = ({ endpoint, bucket, folder }: BackupPlan) =>
   `${new URL(endpoint).origin}/${bucket}${folder ? "/" + folder : ""}`;
 
 const dangerLabels: Partial<Record<RequestedSetting["_tag"], string>> = {
+  DeleteProjectGroup: "Delete group",
   DeleteUser: "Delete user",
   RevokeClient: "Revoke access",
   DisconnectGithub: "Disconnect GitHub",
@@ -219,8 +220,34 @@ function userRows({ user }: Review): Row[] {
     : [];
 }
 
+function moveAccess(move: NonNullable<Review["moveReview"]>) {
+  const { source, destination: project } = move;
+
+  if (move.copies > 0) {
+    return `Clients with session access to ${project} can read each copy if they also have access to its previous projects.`;
+  }
+
+  if (move.earlier || (move.from && !source)) {
+    return `Only clients with session access to ${project} and all previous projects will be able to read this conversation.`;
+  }
+
+  return source
+    ? `Only clients with session access to both ${source} and ${project} will be able to read this conversation.`
+    : `Clients with session access to ${project} will be able to read this conversation.`;
+}
+
 export function settingDetails(review: Review) {
-  const { change, connected, login, ignored, backups, mounted, encrypted, result } = review;
+  const {
+    change,
+    connected,
+    login,
+    ignored,
+    backups,
+    mounted,
+    encrypted,
+    result,
+    problemReview: problem,
+  } = review;
 
   const folder: Row[] = mounted
     ? [
@@ -438,6 +465,54 @@ export function settingDetails(review: Review) {
       return details(accessRows(review));
     case "RevokeClient":
       return details(accessRows(review), "This client will lose all access.");
+
+    case "MoveSession": {
+      const move = review.moveReview;
+
+      if (!move) {
+        return details([]);
+      }
+
+      const { title, source, destination: project, copies, subagents } = move;
+
+      return details(
+        [
+          ["Session", title],
+          ["From", source ?? "No project"],
+          ["To", project],
+          ...(copies ? [["Other copies", String(copies)] as const] : []),
+          ...(subagents ? [["Subagents", String(subagents)] as const] : []),
+        ],
+        moveAccess(move),
+      );
+    }
+
+    case "DismissProblem":
+    case "ReopenProblem":
+      return details(
+        problem
+          ? [
+              ["Project", problem.project],
+              ["Problem", problem.title],
+              ["Reports", String(problem.reports)],
+              ...(problem.note ? [["Closing note", problem.note] as const] : []),
+            ]
+          : [],
+        change._tag === "DismissProblem"
+          ? "New reports won't reopen this problem."
+          : "This removes the closing record and its note.",
+      );
+
+    case "DeleteProjectGroup":
+      return details(
+        review.groupReview
+          ? [
+              ["Group", review.groupReview.name],
+              ["Projects", String(review.groupReview.members)],
+            ]
+          : [],
+        "The projects stay in FleetFrog without a group.",
+      );
     case "ConfirmResult":
       return details(
         result

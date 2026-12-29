@@ -401,6 +401,16 @@ testOwner(
         }),
       );
 
+      const history = Schema.decodeUnknownSync(
+        Schema.Struct({
+          records: Schema.Array(Schema.Struct({ recordId: Schema.String })),
+        }),
+      )(await client.call("projects-show", { project, earlier: true }));
+
+      expect(history.records.map((record) => record.recordId).toSorted()).toEqual(
+        [earlier.recordId, recordId].toSorted(),
+      );
+
       const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
         await client.call("actions-list", { area: "delete-record", target: recordId }),
       );
@@ -700,6 +710,61 @@ testBuildFiles(
       expect(existsSync(modules)).toBe(false);
       expect(existsSync(path.join(clean, ".env"))).toBe(true);
       expect(existsSync(path.join(clean, "README.md"))).toBe(true);
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an owner can dismiss and reopen a problem at an editor's request",
+  async ({ fleet, browser, screen }) => {
+    const client = await startSignInClient(fleet.url + "/mcp", "Orchard notebook");
+
+    try {
+      await browser.goto(await client.requestSignIn());
+      await screen
+        .getByRole("checkbox", { name: "Allow editing projects and saving to the Library" })
+        .check();
+      await button(screen, "Allow access").click();
+      await expect(screen.getByText("The client got its answer.")).toBeVisible();
+      await client.finishSignIn();
+
+      const project = randomUUID();
+      await client.call("projects-create", {
+        project,
+        commandId: randomUUID(),
+        name: "Greenhouse",
+      });
+
+      const { recordId: problem } = Schema.decodeUnknownSync(
+        Schema.Struct({ recordId: Schema.String }),
+      )(
+        await client.call("problems-report", {
+          project,
+          commandId: randomUUID(),
+          title: "The pump leaks",
+        }),
+      );
+
+      for (const [action, input, outcome] of [
+        ["DismissProblem", { problem, dismiss: true }, "Marked as not worth fixing"],
+        ["ReopenProblem", { problem, reopen: true }, "Problem reopened"],
+      ] as const) {
+        const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+          await client.call("actions-list", { area: "problem", target: problem }),
+        );
+
+        const { result } = Schema.decodeUnknownSync(Receipt)(
+          await client.call("actions-run", { action, input, revision }),
+        );
+
+        await browser.goto(result.link);
+        await expect(screen.getByText("The pump leaks")).toBeVisible();
+        await expect(screen.getByText("Greenhouse")).toBeVisible();
+        await button(screen, "Approve").click();
+        await expect(screen.getByText(outcome, { exact: true })).toBeVisible();
+      }
     } finally {
       await client.close();
     }

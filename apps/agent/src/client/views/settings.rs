@@ -20,6 +20,9 @@ fn about(area: &str) -> &'static str {
         "clients" => "Clients and their permissions",
         "alerts" => "Dismiss alerts, or turn them off and on",
         "preferences" => "Display and Library scripts",
+        "project-groups" => "Project groups, membership and icons",
+        "problem" => "Edit, separate, dismiss or reopen a problem",
+        "move-session" => "Ask to move a session to another project",
         "confirm-result" => "Ask to confirm a project result",
         "scanning" => "How often machines and GitHub are checked",
         "prices" => "What models and GitHub Actions runners cost",
@@ -265,6 +268,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 page.gap();
             }
             values(page, current.as_object()?, &["clients"]);
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+        }
+        ("project-groups" | "problem" | "move-session", _) => {
+            values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
         }
         ("account" | "preferences" | "confirm-result", _) => {
@@ -930,7 +937,9 @@ pub fn review(
     let needs_approval = match area {
         "github" | "tailscale" => change.get("ignored").is_none(),
         "sandboxes" => change.get("before").is_none(),
-        "backups" | "clients" | "account" | "users" | "pairing" => true,
+        "backups" | "clients" | "account" | "users" | "pairing" | "move-session" => true,
+        "problem" => change.get("dismiss").is_some() || change.get("reopen").is_some(),
+        "project-groups" => change.get("deleteGroup").is_some(),
         "sign-in" => {
             change.get("disableGravatar").is_none() && change.get("providerIcon").is_none()
         }

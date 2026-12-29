@@ -32,7 +32,7 @@ interface Scope {
 }
 
 export const isReport = (sql: SqlClient.SqlClient, row: string) =>
-  sql`(${sql(row)}.kind='problem' and (${sql(row)}.replaces is null or ${sql(row)}.recorded_by is not null))`;
+  sql`(${sql(row)}.kind='problem' and not ${sql(row)}.problem_edit and (${sql(row)}.replaces is null or ${sql(row)}.recorded_by is not null))`;
 
 export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sql`
   entries as (
@@ -202,7 +202,7 @@ const changes = {
   dismissed: "ProblemDismissed",
 } as const;
 
-const addEntry = Effect.fnUntraced(function* (entry: Entry) {
+const addEntry = Effect.fnUntraced(function* (entry: Entry, edit = false) {
   const { projectId, commandId, kind } = entry;
   const { problem = null, title = null, workaround = null, cost = null, note = null } = entry;
   const caller = yield* projectAccess(projectId, "write");
@@ -212,7 +212,7 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry) {
 
   const editing = kind === "problem" && problem !== null;
 
-  if ((kind === "dismissed" || (editing && title !== null)) && caller._tag !== "Owner") {
+  if ((kind === "dismissed" || (editing && title !== null && !edit)) && caller._tag !== "Owner") {
     return yield* new Denied();
   }
 
@@ -220,7 +220,7 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry) {
     title is not null and kind=${kind} and replaces is not distinct from ${problem}
     and (${title}::text is null or title=${title}) and explanation is not distinct from ${note}
     and workaround is not distinct from ${workaround} and cost is not distinct from ${cost}
-    and recorded_by is not distinct from ${grant} as matches
+    and recorded_by is not distinct from ${grant} and problem_edit=${edit} as matches
     from project_records where owner=${owner} and project_id=${projectId} and command_id=${commandId}`;
 
   if (existing && !existing.matches) {
@@ -232,15 +232,15 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry) {
   const series = problem
     ? sql`coalesce(${title}::text,p.title),p.series from entries r join problems p on p.series=coalesce(r.merged_into,r.series)
         where r.record_id=${problem} and r.kind='problem' ${mustBeOpen}
-        ${caller._tag === "Owner" ? sql`and r.merged_into is null` : sql``}`
+        ${caller._tag === "Owner" || edit ? sql`and r.merged_into is null` : sql``}`
     : sql`${title},gen_random_uuid()`;
 
   const [saved] = existing
     ? [existing]
     : yield* sql`with ${problemsIn(sql, { owner, projectId })}
       insert into project_records
-      (owner,project_id,command_id,recorded_by,kind,replaces,explanation,workaround,cost,title,series)
-      select ${owner},${projectId},${commandId},${grant}::uuid,${kind},${problem}::uuid,${note},${workaround},${cost},${series}
+      (owner,project_id,command_id,recorded_by,kind,replaces,explanation,workaround,cost,problem_edit,title,series)
+      select ${owner},${projectId},${commandId},${grant}::uuid,${kind},${problem}::uuid,${note},${workaround},${cost},${edit},${series}
       returning record_id as "recordId"`;
 
   if (!saved) {
@@ -248,7 +248,7 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry) {
   }
 
   if (!existing) {
-    const change = editing && caller._tag === "Owner" ? "edit" : kind;
+    const change = edit || (editing && caller._tag === "Owner") ? "edit" : kind;
 
     yield* recordChange(caller, projectId, changes[change]);
   }
@@ -266,6 +266,12 @@ export const reportProblem = Effect.fn("Problems.report")(
   write,
 );
 
+export const editProblem = Effect.fn("Problems.edit")(
+  (input: ProblemReport & { readonly title: string; readonly problem: string }) =>
+    addEntry({ ...input, kind: "problem" }, true),
+  write,
+);
+
 export const closeProblem = Effect.fn("Problems.close")(
   ({ as, ...closing }: ProblemClosing) => addEntry({ ...closing, kind: as }),
   write,
@@ -280,15 +286,11 @@ export const changeProblemMerge = Effect.fn("Problems.changeMerge")(function* (
   const { owner } = caller;
   const sql = yield* SqlClient.SqlClient;
 
-  if (action === "separate" && caller._tag !== "Owner") {
-    return yield* new Denied();
-  }
-
   const [pair] = yield* sql`with ${problemsIn(sql, { owner, projectId })}
     select d.series as duplicate,p.series as destination,d.merged_into as parent
     from individual d cross join problems p
     where d.problem=${problem} and p.problem=${into} and d.series<>p.series
-    ${caller._tag === "Grant" ? sql`and d.status='open' and p.status='open'` : sql``}`.pipe(
+    ${caller._tag === "Grant" ? sql`and p.status='open' and (${action === "separate"} or d.status='open')` : sql``}`.pipe(
     Effect.flatMap(
       Schema.decodeUnknownEffect(
         Schema.Array(

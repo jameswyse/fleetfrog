@@ -477,6 +477,22 @@ function doneWords({ action, findings }: WaitingApproval) {
       return { text: "Pairing code created", trash: false };
     }
 
+    if (change._tag === "MoveSession") {
+      return { text: "Session moved", trash: false };
+    }
+
+    if (change._tag === "DeleteProjectGroup") {
+      return { text: "Group deleted", trash: false };
+    }
+
+    if (change._tag === "DismissProblem") {
+      return { text: "Marked as not worth fixing", trash: false };
+    }
+
+    if (change._tag === "ReopenProblem") {
+      return { text: "Problem reopened", trash: false };
+    }
+
     if (change._tag === "ConfirmResult") {
       return { text: "Result confirmed", trash: false };
     }
