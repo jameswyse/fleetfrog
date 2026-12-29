@@ -96,6 +96,8 @@ A session can start another in several ways. `parent` is the link a tool records
 
 A session in a Claude Code scratchpad can also have a starter. Its path must name a Claude Code session on the same machine and match that session's encoded folder. The session must have responded before the new one began. An explicit folder link or repository takes precedence over the starter's project. The two sessions keep separate usage and deletion controls. Deleting the starter leaves the scratch session in its last inherited project.
 
+For T3 Code, the sender is the thread ID in the app's opening notice. Extra sentences inside the notice, such as the name of the machine receiving a message, are left out of the request.
+
 A prompt can name any thread, so the hub saves that claim as the session's `sender` and checks it. A session proves which thread it ran in when an app's tool result names the caller's thread or a handoff names it. Codex scripts can print as much or as little of a result as they like. The hub reads a result only when the script names the tool once and the result names one thread.
 
 A session can also prove its thread by sending a message. The hub compares the literal text passed to the app with the opening request after removing the app's notes. It skips messages under 64 characters, calls without a time or result, known failures and calls made at or after the new session's start. Two different senders or conflicting thread names leave the message unmatched. A copied call with the same ID, machine, tool and session start counts once.
