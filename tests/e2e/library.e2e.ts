@@ -9,6 +9,7 @@ import { Predicate } from "effect";
 import { chromium } from "playwright";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
+import { owner } from "../../tools/e2e/environment.ts";
 import { openPage } from "./testFleet.ts";
 import { button, createProject, link, testOwner } from "./testOwner.ts";
 
@@ -771,6 +772,79 @@ testOwner(
     await button(screen, "Close editor").click();
     await button(screen, "Keep editing").click();
     await expect(editor).toHaveValue("Not kept by this browser.");
+  },
+);
+
+testOwner(
+  "[deterministic] signing out keeps unsaved drafts or discards them, even one open in another tab",
+  async ({ fleet, browser, screen }) => {
+    const file = "chores.md";
+    const saved = "# Chores\n\nPrime the pump.\n";
+    const draft = "# Chores\n\nPrime the pump on Friday.\n";
+    await addItem({ fleet, browser, screen }, "Pump chores", { [file]: saved });
+    const address = await browser.url();
+    const other = await chromium.launch();
+
+    try {
+      const context = await other.newContext({
+        viewport: await browser.evaluate<{ width: number; height: number }>(
+          "({ width: innerWidth, height: innerHeight })",
+        ),
+      });
+
+      await context.addCookies(await browser.cookies(fleet.url));
+      const editing = await context.newPage();
+      const page = await context.newPage();
+      const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
+      const question = page.getByText("Keep your unsaved Library draft in this browser?");
+      const editor = editing.getByRole("textbox", { name: `Text of ${file}` });
+      const email = page.getByRole("textbox", { name: "Email" });
+      const sessionChanged = editing.getByText("Your session changed");
+
+      const drafts = () =>
+        page.evaluate(() =>
+          Object.keys(localStorage).filter((key) => key.startsWith("fleetfrog.draft.")),
+        );
+
+      const askToSignOut = async () => {
+        await press("Account menu for E2E owner");
+        await press("Sign out");
+        await question.waitFor();
+      };
+
+      await editing.goto(address);
+      await editing.getByRole("button", { name: "Edit", exact: true }).click();
+      await editor.fill(draft);
+      await page.goto(address);
+
+      await askToSignOut();
+      assert.equal(await page.locator(":focus").textContent(), await question.textContent());
+      await page.keyboard.press("Escape");
+      await question.waitFor({ state: "hidden" });
+      assert.equal((await drafts()).length, 1);
+
+      await askToSignOut();
+      await press("Keep and sign out");
+      await email.fill(owner.email);
+      await sessionChanged.waitFor();
+      assert.equal((await drafts()).length, 1);
+      await page.getByLabel("Password", { exact: true }).fill(owner.password);
+      await press("Sign in");
+      await page.getByRole("button", { name: "Account menu for E2E owner" }).waitFor();
+
+      await editing.goto(address);
+      await editing.getByRole("button", { name: "Continue editing" }).click();
+      await editor.waitFor();
+      assert.equal(await editor.inputValue(), draft);
+
+      await askToSignOut();
+      await press("Discard and sign out");
+      await email.waitFor();
+      await sessionChanged.waitFor();
+      assert.deepEqual(await drafts(), []);
+    } finally {
+      await other.close();
+    }
   },
 );
 

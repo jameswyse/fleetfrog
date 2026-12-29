@@ -6,7 +6,6 @@ import { Command, Component, Query, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub, LiveFleet, watchResult, type HubState } from "#/rpc/Hub.ts";
-import { SessionService } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
@@ -17,6 +16,14 @@ import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
 import { addMachineCommand } from "../fleet/addMachineCommand.ts";
 import { BackupKeyDialog } from "../settings/backups/BackupKeyDialog.ts";
+import {
+  DraftAnswer,
+  DraftQuestion,
+  draftQuestion,
+  draftQuestionText,
+  SignOut,
+  SignOutOutcome,
+} from "../shell/SignOut.ts";
 import {
   approvalCard,
   cardHeading,
@@ -55,8 +62,9 @@ export const ApprovalMessage = UiSchema.TaggedEnum({
   CopiedToken: { success: Schema.Boolean },
   Failed: { reason: Schema.String },
   SwitchedAccount: {},
-  SignedOut: {},
-  FailedSignOut: {},
+  AnsweredDrafts: { answer: DraftAnswer },
+  StayedSignedIn: {},
+  FinishedSignOut: { outcome: SignOutOutcome },
 });
 
 export const copyToken = Command.make(
@@ -151,24 +159,11 @@ export class Decide extends Command.Service<Decide>()("web/DecideApproval", {
   );
 }
 
-export class SignOutToSwitch extends Command.Service<SignOutToSwitch>()("web/SignOutToSwitch", {
-  args: {},
-  success: ApprovalMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      SessionService,
-      (session) => () =>
-        session.signOut.pipe(
-          Effect.match({
-            onFailure: () => ApprovalMessage.FailedSignOut(),
-            onSuccess: () => ApprovalMessage.SignedOut(),
-          }),
-        ),
-    ),
-  );
-}
+const signOut = (args: Parameters<typeof SignOut.make>[0]) =>
+  Command.map(SignOut.make(args), (outcome) => ApprovalMessage.FinishedSignOut({ outcome }));
 
+const switchButton = Html.ref("Switch account", "button");
+const focusSwitch = HtmlCommand.focus(switchButton, () => Component.noop);
 const activate = Html.ref("Activate", "form");
 const outcome = Html.ref("Outcome", "div");
 export const focusPage = HtmlCommand.focus(pageHeading, () => Component.noop);
@@ -195,6 +190,7 @@ const Model = Schema.Struct({
   sending: Schema.NullOr(Schema.Literals(["Approve", "Decline"])),
   failure: Schema.NullOr(Schema.String),
   switching: Schema.Literals(["No", "Pending", "Failed"]),
+  question: Schema.NullOr(DraftQuestion),
 });
 type Model = typeof Model.Type;
 
@@ -717,6 +713,7 @@ export const ApprovalPage = Html.component({
         sending: null,
         failure: null,
         switching: "No",
+        question: null,
       }).run(focusPage),
     update: {
       Received: ($, { approval }) => {
@@ -802,11 +799,35 @@ export const ApprovalPage = Html.component({
             )
           : $.model,
       SwitchedAccount: ($) =>
-        $.model.switching === "Pending"
+        $.props.user === null || $.model.switching === "Pending"
           ? $.model
-          : $.evolve({ switching: "Pending" }).run(SignOutToSwitch.make({})),
-      SignedOut: ($) => $.model,
-      FailedSignOut: ($) => $.evolve({ switching: "Failed" }),
+          : $.evolve({ switching: "Pending" }).run(
+              signOut({ owner: $.props.user.id, drafts: "Ask" }),
+            ),
+      AnsweredDrafts: ($, { answer }) => {
+        const { user } = $.props;
+        const { question, switching } = $.model;
+
+        return user === null || question === null || switching === "Pending"
+          ? $.model
+          : $.evolve({
+              switching: "Pending",
+              question: { ...question, answer, failed: false },
+            }).run(signOut({ owner: user.id, drafts: answer }));
+      },
+      StayedSignedIn: ($) => $.evolve({ question: null }).run(focusSwitch),
+      FinishedSignOut: ($, { outcome: finished }) =>
+        SignOutOutcome.match(finished, {
+          SignedOut: () => $.model,
+          FoundDrafts: ({ count }) =>
+            $.evolve({
+              switching: "No",
+              question: { count, answer: null, failed: false },
+            }).run(HtmlCommand.focus(draftQuestionText, () => Component.noop)),
+          KeptDrafts: ({ count }) =>
+            $.evolve({ switching: "No", question: { count, answer: null, failed: true } }),
+          Unconfirmed: () => $.evolve({ switching: "Failed", question: null }).run(focusSwitch),
+        }),
     },
     view: (h, model) => {
       const { user } = h.props;
@@ -856,20 +877,27 @@ export const ApprovalPage = Html.component({
           [
             cardHeading(h, `No request for ${user.email}`),
             h.p.children("It may belong to another account, or have been removed."),
-            h.div.class("flex flex-col items-start gap-2").children(
-              Button(h, {
-                className: "min-h-11",
-                disabled: model.switching === "Pending",
-                focusableWhenDisabled: true,
-                onPress: ApprovalMessage.SwitchedAccount(),
-              }).children("Sign in with another account"),
-              h.p
-                .attr("role", "alert")
-                .class("text-danger empty:hidden")
-                .children(
-                  model.switching === "Failed" ? "Couldn't confirm sign-out. Try again." : "",
+            model.question
+              ? draftQuestion(h, model.question, {
+                  onAnswer: (answer) => ApprovalMessage.AnsweredDrafts({ answer }),
+                  onStay: ApprovalMessage.StayedSignedIn(),
+                })
+              : h.div.class("flex flex-col items-start gap-2").children(
+                  Button(h, {
+                    className: "min-h-11",
+                    disabled: model.switching === "Pending",
+                    focusableWhenDisabled: true,
+                    onPress: ApprovalMessage.SwitchedAccount(),
+                  })
+                    .ref(switchButton)
+                    .children("Sign in with another account"),
+                  h.p
+                    .attr("role", "alert")
+                    .class("text-danger empty:hidden")
+                    .children(
+                      model.switching === "Failed" ? "Couldn't confirm sign-out. Try again." : "",
+                    ),
                 ),
-            ),
           ],
           null,
           null,
@@ -906,4 +934,4 @@ export const ApprovalPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide([Now.layer, LiveApproval.layer, Decide.layer, SignOutToSwitch.layer]));
+  .pipe(Component.provide([Now.layer, LiveApproval.layer, Decide.layer, SignOut.layer]));

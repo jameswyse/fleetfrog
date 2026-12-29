@@ -1,12 +1,11 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { WriteProblem } from "#/rpc/lateFailures.ts";
-import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { releaseNotes } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -20,12 +19,21 @@ import { User } from "@fleetfrog/protocol/domain/user";
 import { PreferencesService } from "../preferences/PreferencesService.ts";
 import { ThemePicker } from "../preferences/ThemePicker.ts";
 import { UpdateCheck } from "../updateCheck/UpdateCheck.ts";
+import {
+  DraftAnswer,
+  DraftQuestion,
+  draftQuestion,
+  draftQuestionText,
+  SignOut,
+  SignOutOutcome,
+} from "./SignOut.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
   SelectedTheme: { colorScheme: ColorScheme },
   RequestedSignOut: {},
-  FailedSignOut: {},
+  AnsweredDrafts: { answer: DraftAnswer },
+  FinishedSignOut: { outcome: SignOutOutcome },
   SavedTheme: {},
   FailedTheme: { error: Schema.String, problem: WriteProblem },
 });
@@ -34,6 +42,11 @@ const theme = notice("theme");
 const signOutNotice = notice("sign-out");
 const signOutFailure = "Couldn't confirm sign-out. Try again.";
 const notifySignOutFailure = signOutNotice.failed(signOutFailure);
+
+const signOutButton = Html.ref("Sign out", "button");
+
+const signOut = (args: Parameters<typeof SignOut.make>[0]) =>
+  Command.map(SignOut.make(args), (outcome) => Message.FinishedSignOut({ outcome }));
 
 const showSignOutAlert = Mount.make("ShowSignOutAlert", {}, (alert: HTMLElement) =>
   Effect.sync(() => {
@@ -68,20 +81,6 @@ class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
     ),
   );
 }
-class SignOut extends Command.Service<SignOut>()("web/SignOut", { args: {}, success: Message }) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      SessionService,
-      (session) => () =>
-        session.signOut.pipe(
-          Effect.match({
-            onFailure: () => Message.FailedSignOut(),
-            onSuccess: () => Message.ChangedMenu({ open: false }),
-          }),
-        ),
-    ),
-  );
-}
 
 const signOutLabels = {
   Idle: "Sign out",
@@ -103,34 +102,68 @@ export const UserMenu = Html.component({
     open: Schema.Boolean,
     error: Schema.String,
     signOut: Schema.Literals(["Idle", "Pending", "Failed", "Notified"]),
+    question: Schema.NullOr(DraftQuestion),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ open: false, error: "", signOut: "Idle" }),
+    init: () => ({ open: false, error: "", signOut: "Idle", question: null }),
     update: {
       ChangedMenu: ($, { open }) => {
         if (!open && $.model.signOut === "Failed") {
           return $.evolve({ open, signOut: "Notified" }).send(ToastProvider, notifySignOutFailure);
         }
 
-        return open && $.model.signOut === "Notified"
-          ? $.evolve({ open }).send(ToastProvider, signOutNotice.cleared)
-          : $.evolve({ open });
+        if (!open) {
+          return $.evolve({ open });
+        }
+
+        return $.model.signOut === "Notified"
+          ? $.evolve({ open, question: null }).send(ToastProvider, signOutNotice.cleared)
+          : $.evolve({ open, question: null });
       },
       SelectedTheme: ($, { colorScheme }) =>
         $.evolve({ error: "" })
           .send(ToastProvider, theme.cleared)
           .run(SaveTheme.make({ colorScheme })),
       RequestedSignOut: ($) =>
-        $.model.signOut === "Pending"
+        $.props.user === null || $.model.signOut === "Pending"
           ? $.model
-          : $.evolve({ signOut: "Pending" }).run(SignOut.make({})),
-      FailedSignOut: ($) =>
-        $.model.open
-          ? $.evolve({ signOut: "Failed" })
-          : $.evolve({ signOut: "Notified" }).send(ToastProvider, notifySignOutFailure),
+          : $.evolve({ signOut: "Pending" }).run(
+              signOut({ owner: $.props.user.id, drafts: "Ask" }),
+            ),
+      AnsweredDrafts: ($, { answer }) => {
+        const { user } = $.props;
+        const { question } = $.model;
+
+        return user === null || question === null || $.model.signOut === "Pending"
+          ? $.model
+          : $.evolve({
+              signOut: "Pending",
+              question: { ...question, answer, failed: false },
+            }).run(signOut({ owner: user.id, drafts: answer }));
+      },
+      FinishedSignOut: ($, { outcome }) =>
+        SignOutOutcome.match(outcome, {
+          SignedOut: () => $.evolve({ open: false }),
+          FoundDrafts: ({ count }) =>
+            $.evolve({
+              signOut: "Idle",
+              question: { count, answer: null, failed: false },
+            }).run(HtmlCommand.focus(draftQuestionText, () => Component.noop)),
+          KeptDrafts: ({ count }) =>
+            $.evolve({ signOut: "Idle", question: { count, answer: null, failed: true } }),
+          Unconfirmed: () => {
+            if (!$.model.open) {
+              return $.evolve({ signOut: "Notified" }).send(ToastProvider, notifySignOutFailure);
+            }
+
+            return $.evolve({ signOut: "Failed", question: null }).run(
+              HtmlCommand.focus(signOutButton, () => Component.noop),
+            );
+          },
+        }),
       FailedTheme: ($, { error, problem }) =>
         $.model.open
           ? $.evolve({ error })
@@ -162,87 +195,96 @@ export const UserMenu = Html.component({
               Icon(h, ChevronDown, "text-ink-muted max-xs:hidden md:max-lg:hidden"),
             ]
           : [Icon(h, Settings2)],
-        content: [
-          user &&
-            h.div
-              .class("flex items-center gap-3 px-3 pt-2 pb-3")
-              .children(
-                Avatar(h, { key: "profile", props: { ...user, size: 40 } }),
-                h.div
-                  .class("min-w-0")
-                  .children(
-                    h.p.class("truncate text-sm font-medium").children(user.displayName),
-                    h.p
-                      .attr("data-personal", "")
-                      .class("truncate text-xs text-ink-muted")
-                      .children(user.email),
-                  ),
-              ),
-          h.div.class(user ? "border-t border-line py-1" : "pb-1").children(
-            h.div.class("px-3 py-2").children(
-              h.p
-                .attr("id", "theme-label")
-                .class("mb-1.5 text-xs text-ink-muted")
-                .children("Theme"),
-              ThemePicker(h, {
-                labelledBy: "theme-label",
-                colorScheme,
-                onPick: (value) => Message.SelectedTheme({ colorScheme: value }),
+        content: model.question
+          ? [
+              draftQuestion(h, model.question, {
+                className: "p-3",
+                onAnswer: (answer) => Message.AnsweredDrafts({ answer }),
+                onStay: close,
               }),
-              h.p
-                .attr("role", "alert")
-                .class("text-sm text-danger empty:hidden")
-                .children(model.error),
-            ),
-          ),
-          h.div.class("border-t border-line pt-1").children(
-            h.a
-              .attr("href", AppRoute.Account.href())
-              .on("click", close)
-              .class(menuItemClass)
-              .children(
-                Icon(h, user ? UserRound : Settings2, "text-ink-muted"),
-                user ? "Profile" : "Appearance",
-              ),
-            h.a
-              .attr("href", AppRoute.Trash.href())
-              .on("click", close)
-              .class(menuItemClass)
-              .children(Icon(h, Trash2, "text-ink-muted"), "Trash"),
-            user &&
-              h.button
-                .attrs({
-                  type: "button",
-                  "aria-disabled": model.signOut === "Pending" ? "true" : undefined,
-                })
-                .class(menuItemClass)
-                .on("click", Message.RequestedSignOut())
-                .children(Icon(h, LogOut, "text-ink-muted"), signOutLabels[model.signOut]),
-            (model.signOut === "Failed" ? alert.onMount(showSignOutAlert()) : alert).children(
-              model.signOut === "Failed" || model.signOut === "Notified" ? signOutFailure : "",
-            ),
-          ),
-          version &&
-            h.div.class("mt-1 border-t border-line pt-1").children(
-              h.a
-                .attrs({
-                  href: releaseNotes(version),
-                  target: "_blank",
-                  rel: "noreferrer",
-                })
-                .on("click", close)
-                .class(
-                  "flex items-center justify-between gap-2.5 rounded px-3 py-1.5 text-xs text-ink-muted hover:bg-surface-raised hover:text-ink",
-                )
-                .children(
-                  "FleetFrog " + buildName(version, commit),
-                  Icon(h, ArrowUpRight, "size-3.5"),
-                  h.span.class("sr-only").children(" (opens in a new tab)"),
+            ]
+          : [
+              user &&
+                h.div
+                  .class("flex items-center gap-3 px-3 pt-2 pb-3")
+                  .children(
+                    Avatar(h, { key: "profile", props: { ...user, size: 40 } }),
+                    h.div
+                      .class("min-w-0")
+                      .children(
+                        h.p.class("truncate text-sm font-medium").children(user.displayName),
+                        h.p
+                          .attr("data-personal", "")
+                          .class("truncate text-xs text-ink-muted")
+                          .children(user.email),
+                      ),
+                  ),
+              h.div.class(user ? "border-t border-line py-1" : "pb-1").children(
+                h.div.class("px-3 py-2").children(
+                  h.p
+                    .attr("id", "theme-label")
+                    .class("mb-1.5 text-xs text-ink-muted")
+                    .children("Theme"),
+                  ThemePicker(h, {
+                    labelledBy: "theme-label",
+                    colorScheme,
+                    onPick: (value) => Message.SelectedTheme({ colorScheme: value }),
+                  }),
+                  h.p
+                    .attr("role", "alert")
+                    .class("text-sm text-danger empty:hidden")
+                    .children(model.error),
                 ),
-              user?.role !== "user" &&
-                UpdateCheck(h, { key: "updates", props: { newerVersion, place: "Menu" } }),
-            ),
-        ],
+              ),
+              h.div.class("border-t border-line pt-1").children(
+                h.a
+                  .attr("href", AppRoute.Account.href())
+                  .on("click", close)
+                  .class(menuItemClass)
+                  .children(
+                    Icon(h, user ? UserRound : Settings2, "text-ink-muted"),
+                    user ? "Profile" : "Appearance",
+                  ),
+                h.a
+                  .attr("href", AppRoute.Trash.href())
+                  .on("click", close)
+                  .class(menuItemClass)
+                  .children(Icon(h, Trash2, "text-ink-muted"), "Trash"),
+                user &&
+                  h.button
+                    .ref(signOutButton)
+                    .attrs({
+                      type: "button",
+                      "aria-disabled": model.signOut === "Pending" ? "true" : undefined,
+                    })
+                    .class(menuItemClass)
+                    .on("click", Message.RequestedSignOut())
+                    .children(Icon(h, LogOut, "text-ink-muted"), signOutLabels[model.signOut]),
+                (model.signOut === "Failed" ? alert.onMount(showSignOutAlert()) : alert).children(
+                  model.signOut === "Failed" || model.signOut === "Notified" ? signOutFailure : "",
+                ),
+              ),
+              version &&
+                h.div.class("mt-1 border-t border-line pt-1").children(
+                  h.a
+                    .attrs({
+                      href: releaseNotes(version),
+                      target: "_blank",
+                      rel: "noreferrer",
+                    })
+                    .on("click", close)
+                    .class(
+                      "flex items-center justify-between gap-2.5 rounded px-3 py-1.5 text-xs text-ink-muted hover:bg-surface-raised hover:text-ink",
+                    )
+                    .children(
+                      "FleetFrog " + buildName(version, commit),
+                      Icon(h, ArrowUpRight, "size-3.5"),
+                      h.span.class("sr-only").children(" (opens in a new tab)"),
+                    ),
+                  user?.role !== "user" &&
+                    UpdateCheck(h, { key: "updates", props: { newerVersion, place: "Menu" } }),
+                ),
+            ],
       });
     },
   })

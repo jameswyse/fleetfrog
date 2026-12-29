@@ -2,7 +2,7 @@ import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
 import { ReadingPosition } from "../preview/readingPosition.ts";
-import { dropDraft, keepDraft } from "./drafts.ts";
+import { discardedDraft, dropDraft, keepDraft } from "./drafts.ts";
 import { Base } from "./editText.ts";
 import { resumeReading } from "./selectText.ts";
 
@@ -26,6 +26,7 @@ export const keepTyped = Mount.makeStream(
           const { signal } = listeners;
           let waiting: ReturnType<typeof setTimeout> | undefined;
           let typed = false;
+          let discardedElsewhere = false;
 
           const store = ({ value }: HTMLTextAreaElement) => {
             if (value === saved) {
@@ -73,9 +74,26 @@ export const keepTyped = Mount.makeStream(
           window.addEventListener(
             "storage",
             ({ key, newValue }) => {
-              if (key === draftKey && newValue === null && element instanceof HTMLTextAreaElement) {
+              if (key !== draftKey) {
+                return;
+              }
+
+              if (newValue === discardedDraft) {
+                typed = false;
+                discardedElsewhere = true;
+
+                return;
+              }
+
+              if (
+                newValue === null &&
+                !discardedElsewhere &&
+                element instanceof HTMLTextAreaElement
+              ) {
                 store(element);
               }
+
+              discardedElsewhere = false;
             },
             { signal },
           );
