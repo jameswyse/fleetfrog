@@ -13,6 +13,37 @@ const PLENTY_FREE: f64 = 100e9;
 #[derive(Deserialize)]
 struct Machines {
     machines: Vec<Machine>,
+    #[serde(rename = "fleetStats")]
+    fleet_stats: Option<FleetStats>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FleetStats {
+    machines: u64,
+    cpu_cores: Figure,
+    memory_bytes: Figure,
+    disk_bytes: Figure,
+}
+
+#[derive(Deserialize)]
+struct Figure {
+    machines: u64,
+    total: Option<f64>,
+}
+
+impl Figure {
+    fn describe(&self, machines: u64, format: impl FnOnce(f64) -> String) -> String {
+        let Some(total) = self.total else {
+            return "–".into();
+        };
+        let amount = format(total);
+        if self.machines == machines {
+            amount
+        } else {
+            format!("{amount} ({}/{machines})", self.machines)
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -22,6 +53,7 @@ struct Machine {
     purpose: Option<String>,
     hostname: Option<String>,
     ssh_name: Option<String>,
+    include_in_fleet_stats: Option<bool>,
     agent_version: Option<String>,
     connection: Connection,
     system: Option<System>,
@@ -165,12 +197,25 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if input["machine"].is_string() {
         return show(page, answer, input);
     }
-    let Machines { machines } = read(answer)?;
+    let Machines {
+        machines,
+        fleet_stats,
+    } = read(answer)?;
     let Some(first) = machines.first() else {
         page.title("No machines yet.");
         page.note("Add one in the dashboard, under Fleet › Add machine.");
         return Some(());
     };
+    if let Some(stats) = fleet_stats {
+        let n = stats.machines;
+        page.note(format!(
+            "{} · {} CPU cores · {} memory · {} disk",
+            counted(n, "machine", "machines"),
+            stats.cpu_cores.describe(n, |value| value.to_string()),
+            stats.memory_bytes.describe(n, memory),
+            stats.disk_bytes.describe(n, bytes)
+        ));
+    }
     let rows: Vec<Vec<Cell>> = machines
         .iter()
         .map(|machine| {
@@ -251,7 +296,7 @@ pub fn speed(network: &NetworkSpeed) -> String {
 }
 
 pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
-    let Machines { machines } = read(answer)?;
+    let Machines { machines, .. } = read(answer)?;
     for machine in &machines {
         page.gap();
         page.title(&machine.label);
@@ -276,6 +321,12 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             "Purpose",
             cell(machine.purpose.as_deref().unwrap_or_default()),
         ));
+        if let Some(included) = machine.include_in_fleet_stats {
+            pairs.push((
+                "Fleet stats",
+                cell(if included { "Included" } else { "Excluded" }),
+            ));
+        }
         if let Some(system) = &machine.system {
             pairs.push(("System", cell(system.os.as_deref().unwrap_or_default())));
             let model = system

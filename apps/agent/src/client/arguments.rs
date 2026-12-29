@@ -76,7 +76,18 @@ impl Field {
                 .parse::<bool>()
                 .map(Value::Bool)
                 .map_err(|_| format!("Choose true or false for --{}.", self.flag)),
-            "ids" => Ok(json!(text.split(',').map(str::trim).collect::<Vec<_>>())),
+            "ids" => Ok(Value::Array(
+                text.split(',')
+                    .map(str::trim)
+                    .map(|id| {
+                        if self.key == "projects" && id == "null" {
+                            Value::Null
+                        } else {
+                            json!(id)
+                        }
+                    })
+                    .collect(),
+            )),
             "json" => serde_json::from_str::<Value>(text)
                 .ok()
                 .filter(Value::is_object)
@@ -220,7 +231,7 @@ impl Command {
         }
         for field in &self.fields {
             if let Some(value) = input.get(&field.key) {
-                if (field.generate || field.key == "startedBy")
+                if (field.generate || (field.key == "startedBy" && !value.is_null()))
                     && !value.as_str().is_some_and(crate::config::is_uuid)
                 {
                     return Err(format!("{}: Expected a UUID.", field.flag));
@@ -275,7 +286,9 @@ impl Command {
             self.name.as_str(),
             "usage-show" | "insights-show" | "insights-failures"
         ) || input.get("from").is_some()
-            || input.get("to").is_some();
+            || input.get("to").is_some()
+            || input.get("activeFrom").is_some()
+            || input.get("activeTo").is_some();
         if uses_days
             && self.fields.iter().any(|f| f.key == "timeZone")
             && input.get("timeZone").is_none()

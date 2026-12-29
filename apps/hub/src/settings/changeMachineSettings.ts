@@ -74,6 +74,20 @@ export const changeMachineSettings = Effect.gen(function* () {
         });
       }
     }),
+    SetMachineFleetStats: Effect.fnUntraced(function* (
+      update: typeof machineInputs.SetMachineFleetStats.Type,
+    ) {
+      const machine = yield* machines.findForChange(update.machineId);
+
+      if (machine.includeInFleetStats !== update.includeInFleetStats) {
+        yield* machines.setFleetStats(update);
+        yield* recordChange({
+          _tag: "MachineFleetStatsChanged",
+          machineName: machineLabel(machine),
+          ...update,
+        });
+      }
+    }),
     SetMachineLinks: Effect.fnUntraced(function* (
       update: typeof machineInputs.SetMachineLinks.Type,
     ) {

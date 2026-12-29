@@ -86,7 +86,7 @@ export const repoPulls = operation(
   "repos-pulls",
   "read",
   [],
-  "List open pull requests, including direct review requests without a local branch. The machine filter can still include requests with no local copy. Pages start at 0 and hold 50 rows.",
+  "List open pull requests with merge and review status, checks, changed line counts, timestamps and local copies. Each checkout can include the last session you can read in that folder. The machine filter can still include requests with no local copy. Pages start at 0 and hold 50 rows.",
   Schema.Struct({ machine: machineFilter, page: Schema.optionalKey(Count) }),
   (client, { machine, page }) =>
     client("ReadPullRequests", { machine: machine ?? null, page: page ?? 0 }).pipe(

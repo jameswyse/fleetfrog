@@ -51,6 +51,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     lastStatusAt: now,
     pairedAt: now,
     usage: null,
+    includeInFleetStats: true,
     diskFigure: { _tag: "AllDisks" },
     archiveFolder: null,
     archiveFolderStatus: null,

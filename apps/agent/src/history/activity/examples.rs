@@ -565,3 +565,20 @@ fn kimi_keeps_swarm_siblings_and_resumes_without_task_ids_separate() {
         .collect::<std::collections::HashSet<_>>();
     assert_eq!(completed.len(), 3);
 }
+
+#[test]
+fn antigravity_uses_the_exit_code_of_a_completed_command() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::Antigravity;
+    let log = r#"{"step_index":0,"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"false"}},{"name":"run_command","args":{"CommandLine":"true"}}]}
+{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","exit_code":1}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","exit_code":0}
+"#;
+    let file = log_file(tool, &home, log);
+    let (facts, _) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
+    let results: Vec<_> = facts.iter().filter(|row| row["kind"] == "tool").collect();
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["outcome"], "failed");
+    assert_eq!(results[0]["exitCode"], 1);
+}

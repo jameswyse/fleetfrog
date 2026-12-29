@@ -37,6 +37,8 @@ To select text in a repo name or group heading, hold **Alt** while you drag acro
 
 **Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
 
+**Ready to merge** means GitHub last reported a clean merge with no outstanding required review. The session beside a machine is the latest one you can read in that folder. It can predate a branch switch.
+
 If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, enter your GitHub username on **Pull requests** or in **Settings › Profile**. FleetFrog looks up your account so it can still match your pull requests if you rename it. If GitHub needs a token to find you, FleetFrog can use a connection you added yourself. If GitHub can't find your managed account, save your connection again in **Settings › GitHub**.
 
 Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. When the hub has no GitHub connection, the list also includes open pull requests those machines find that have no local branch. When a machine scans several worktrees of the same repo together, they share one GitHub check. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. For checks, direct review requests and updates while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
@@ -55,7 +57,7 @@ You can't create a token for an organisation that you aren't a member of, or one
 
 Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
-Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pages start at 0.
+Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, including review and merge status, changed lines and local copies. Session details require history access. Pages start at 0.
 
 ## Fetch, pull and clone
 

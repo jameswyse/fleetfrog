@@ -161,7 +161,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
             );
 
             return Stream.zipLatest(paths, changes).pipe(
-              Stream.mapEffect(([copies]) => folderSessions(sql, viewer.userId, copies)),
+              Stream.mapEffect(([copies]) =>
+                folderSessions(sql, { owner: viewer.userId, projects: "all" }, copies),
+              ),
               Stream.changes,
             );
           }),
@@ -223,6 +225,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings.SetMachinePurpose(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineSshName: (input) =>
         machineSettings.SetMachineSshName(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachineFleetStats: (input) =>
+        machineSettings.SetMachineFleetStats(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineLinks: (input) =>
         machineSettings.SetMachineLinks(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>
