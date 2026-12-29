@@ -197,7 +197,7 @@ export const UsageView = Schema.Struct({
 export type UsageView = typeof UsageView.Type;
 export const defaultUsageView: UsageView = {};
 
-export const chartedMetrics = ["cpu", "memory", "network", "temperature"] as const;
+export const chartedMetrics = ["cpu", "memory", "gpu", "network", "temperature"] as const;
 export const ChartedMetric = Schema.Literals(chartedMetrics);
 export type ChartedMetric = typeof ChartedMetric.Type;
 

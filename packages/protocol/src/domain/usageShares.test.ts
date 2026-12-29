@@ -29,13 +29,14 @@ const usage: SystemUsage = {
 
 describe("usageShares", () => {
   test("gives memory as a share of what the machine has", () => {
-    assert.deepEqual(usageShares(usage, system), { cpu: 0.375, memory: 0.25 });
+    assert.deepEqual(usageShares(usage, system), { cpu: 0.375, gpu: null, memory: 0.25 });
   });
 
   test("leaves out a share whose total is missing or zero", () => {
-    assert.deepEqual(usageShares(usage, null), { cpu: 0.375, memory: null });
+    assert.deepEqual(usageShares(usage, null), { cpu: 0.375, gpu: null, memory: null });
     assert.deepEqual(usageShares(usage, { ...system, memoryBytes: 0 }), {
       cpu: 0.375,
+      gpu: null,
       memory: null,
     });
   });

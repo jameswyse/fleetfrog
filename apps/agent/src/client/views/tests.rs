@@ -304,6 +304,34 @@ fn a_search_that_paused_does_not_say_nothing_matches() {
 }
 
 #[test]
+fn machine_history_skips_missing_gpu_readings_and_counts_zero() {
+    let input = json!({"area": "hour", "target": "m"});
+    let readings = |rows: Value| {
+        at(
+            80,
+            "actions-list",
+            &json!({"current": {"readings": rows}}),
+            input.clone(),
+        )
+    };
+    let older = json!({"at": "2026-06-10T01:00:00Z", "cpu": 0.25});
+    let missing = json!({"at": "2026-06-10T01:01:00Z", "gpu": null});
+    let shown = readings(json!([older, missing]));
+    assert!(shown.contains("CPU"), "{shown}");
+    assert!(!shown.contains("GPU"), "{shown}");
+    let shown = readings(json!([
+        older, missing,
+        {"at": "2026-06-10T01:02:00Z", "gpu": 0},
+        {"at": "2026-06-10T01:03:00Z", "gpu": 0.5}
+    ]));
+    let row = shown.lines().find(|line| line.contains("GPU")).unwrap();
+    assert_eq!(
+        row.split_whitespace().collect::<Vec<_>>(),
+        ["GPU", "50%", "0%", "25%", "50%"]
+    );
+}
+
+#[test]
 fn prompt_readings_distinguish_a_single_sample_from_a_peak() {
     let shown = at(
         80,
@@ -320,6 +348,23 @@ fn prompt_readings_distinguish_a_single_sample_from_a_peak() {
     );
     assert!(shown.contains("Machine memory 25%"), "{shown}");
     assert!(!shown.contains("25% peak"), "{shown}");
+    assert!(!shown.contains("GPU"), "{shown}");
+}
+
+#[test]
+fn a_prompt_can_have_only_gpu_readings() {
+    let shown = at(
+        80,
+        "sessions-timeline",
+        &json!({"prompt":{"runs":[],"steps":[],"machineUsage":{
+          "gpu":{"average":0.25,"peak":0.5,"readings":2}
+        }}}),
+        json!({"session": "s", "prompt": 1}),
+    );
+    assert!(
+        shown.contains("Machine GPU 25% average, 50% peak"),
+        "{shown}"
+    );
 }
 
 #[test]

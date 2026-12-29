@@ -18,7 +18,7 @@ export const LiveReadingCell = Html.component({
   name: "LiveReadingCell",
   props: Schema.Struct({
     machine: Machine,
-    reading: ChartedMetric,
+    reading: ChartedMetric.pick(["cpu", "memory", "network", "temperature"]),
     compact: Schema.Boolean,
     fahrenheit: Schema.Boolean,
     live: Schema.Boolean,

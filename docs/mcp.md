@@ -64,6 +64,8 @@ A client you connect through the sign-in page can read all your projects, everyt
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
+For machine history, call `actions-list` with a machine ID as `target` and `hour`, `day` or `week` as `area`. Each reading gives `cpu`, `memory` and `gpu` as shares from 0 to 1. A missing reading is `null`.
+
 For the hub's version and the other details in **Settings › About**, call `actions-list` with `{"area":"about"}`. To check for a new version, an admin's client can use `{"area":"updates"}`. Both need **Allow changing settings**.
 
 To list [cloud sandboxes](fleet.md#see-cloud-sandboxes), call `actions-list` with `{"area":"sandboxes"}`. The client needs an admin's **All projects** and **Allow changing settings** permissions. The hub refreshes readings on demand, even with Fleet closed. Calls share the dashboard's polling and retry limits.
@@ -166,7 +168,7 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
-With both **Allow reading sessions** and **Allow repo and machine actions**, pass a prompt's ordinal as `prompt` to `sessions-timeline` to see CPU and memory use across the machine while it ran. While a prompt is still running, the readings stop at its last recorded step. The answer omits `machineUsage` if there are none.
+With both **Allow reading sessions** and **Allow repo and machine actions**, pass a prompt's ordinal as `prompt` to `sessions-timeline` to see CPU, memory and GPU use across the machine while it ran. While a prompt is still running, the readings stop at its last recorded step. The answer omits `machineUsage` if there are none.
 
 Check the sample time when comparing disk and memory use on offline machines. Disk usage treats purgeable space as free.
 
