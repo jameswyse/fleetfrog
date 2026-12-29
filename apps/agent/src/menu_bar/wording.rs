@@ -234,6 +234,10 @@ fn main_window(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
     })
 }
 
+fn is_shared_week(window: &MenuBarWindow) -> bool {
+    window.model.is_none() && window.minutes.is_none_or(|minutes| minutes == WEEK)
+}
+
 fn limit_name(window: &MenuBarWindow) -> String {
     let length = window
         .minutes
@@ -278,9 +282,11 @@ fn account_rows(
             [
                 Some(provider.clone()),
                 plan.clone(),
-                own_name
-                    .clone()
-                    .or_else(|| window.and_then(|window| window.model.clone())),
+                own_name.clone().or_else(|| {
+                    window
+                        .filter(|window| !is_shared_week(window))
+                        .map(limit_name)
+                }),
             ],
         );
         let note = join(
@@ -292,8 +298,9 @@ fn account_rows(
             ],
         );
         let note = Some(note).filter(|note| !note.is_empty());
-        let resets =
-            |describe: &dyn Fn(Utc) -> String| resets_at.filter(|_| !has_reset).map(describe);
+        let resets = resets_at
+            .filter(|_| !has_reset)
+            .map(|at| format!("Resets {}", describe_locally(at)));
 
         LimitRow {
             tool: account.tool.clone(),
@@ -301,25 +308,8 @@ fn account_rows(
             name: own_name.unwrap_or_else(|| provider.clone()),
             tone: shortfall.as_ref().map_or(Tone::Plain, |(_, tone)| *tone),
             muted: muted || has_reset,
-            tooltip: join(
-                "\n",
-                [
-                    Some(title.clone()),
-                    note.clone(),
-                    resets(&|at| format!("Resets {}", describe_locally(at))),
-                ],
-            ),
-            spoken: join(
-                ", ",
-                [
-                    Some(title),
-                    left,
-                    note,
-                    resets(&|at| {
-                        format!("Resets in {}", describe_span(at.millis() - now.millis()))
-                    }),
-                ],
-            ),
+            tooltip: join("\n", [Some(title.clone()), note.clone(), resets.clone()]),
+            spoken: join(", ", [Some(title), left, note, resets]),
             reading,
         }
     };
@@ -801,8 +791,16 @@ mod tests {
                 ..account("codex", 0, Vec::new())
             },
             account("antigravity", 0, vec![for_model("Gemini", WEEK)]),
+            account(
+                "opencode",
+                0,
+                vec![MenuBarWindow {
+                    minutes: Some(300),
+                    ..window(20.0, 89)
+                }],
+            ),
         ]);
-        let spoken: Vec<String> = rows(&snapshot, now(), |_| String::new())
+        let spoken: Vec<String> = rows(&snapshot, now(), |_| "Tue 6 Jan at 10:20 am".into())
             .iter()
             .map(Row::spoken)
             .collect();
@@ -813,9 +811,10 @@ mod tests {
                 "FleetFrog. Connected",
                 "studio. CPU 12%. Disk 72%",
                 "Plan limits",
-                "Codex, 30% left, Runs out 1 day early, Resets in 4 days",
-                "Codex, Fable, 70% left, Resets in 4 days",
-                "Antigravity, Gemini, 70% left, Resets in 4 days",
+                "Codex, 30% left, Runs out 1 day early, Resets Tue 6 Jan at 10:20 am",
+                "Codex, Fable, 70% left, Resets Tue 6 Jan at 10:20 am",
+                "Antigravity, Gemini, 70% left, Resets Tue 6 Jan at 10:20 am",
+                "OpenCode, 5 hours, 80% left, Resets Tue 6 Jan at 10:20 am",
             ]
         );
     }
