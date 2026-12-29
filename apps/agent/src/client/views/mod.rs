@@ -132,6 +132,7 @@ fn view(command: &str) -> Option<View> {
         "sessions-timeline" => sessions::timeline,
         "usage-show" => usage::show,
         "limits-show" => limits::show,
+        "limits-refresh" => limits::refresh,
         "insights-show" => insights::show,
         "insights-failures" => insights::failures_list,
         "library-list" | "library-search" => library::list,

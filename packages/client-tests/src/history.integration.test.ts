@@ -128,6 +128,45 @@ test(
       const { query, key, machineId, project, question, text } = yield* mcpHistory;
       const described = { title: question, startedBy: null };
 
+      const filters = {
+        projects: [project, null],
+        machines: [machineId],
+        agents: ["codex"],
+        order: "active",
+        activeFrom: "2026-06-03",
+        activeTo: "2026-06-03",
+        timeZone: "UTC",
+        startedBy: null,
+        counts: true,
+      };
+
+      assert.match((yield* query("sessions-list", filters)).structuredContent, {
+        sessions: [{ session: key.session }],
+        counts: [{ project, machine: machineId, tool: "codex", sessions: 1 }],
+      });
+      assert.match(
+        (yield* query("sessions-list", { ...filters, agents: ["pi"] })).structuredContent,
+        {
+          sessions: [],
+        },
+      );
+      assert((yield* query("sessions-list", { ...filters, project })).isError);
+      const session = key.session;
+
+      assert.match((yield* query("sessions-outline", { session })).structuredContent, {
+        session: described,
+        prompts: [{ ordinal: 1, text: question }],
+        earlierCopies: [],
+        saves: [],
+      });
+      assert.match(
+        (yield* query("sessions-outline", { session, view: "totals" })).structuredContent,
+        {
+          prompts: [{ ordinal: 1 }],
+          started: [],
+        },
+      );
+
       assert.match((yield* query("sessions-list", { project })).structuredContent, {
         sessions: [
           { session: key.session, machine: machineId, project, folder, ...described, started: 0 },
@@ -153,6 +192,66 @@ test(
         (yield* query("sessions-list", { startedBy: key.session })).structuredContent,
         { sessions: [], before: null },
       );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a project search includes the successful shell command for a matching prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, project, callPreparer } = yield* setup;
+      const at = "2026-06-03T09:00:00Z";
+      const command = "pnpm test filter";
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 4,
+        pieces: [
+          header,
+          line({ ...common, at, kind: "user", body: "Check the pond filter" }),
+          line({
+            ...common,
+            at,
+            kind: "call",
+            call: "one",
+            name: "Bash",
+            body: JSON.stringify({ command }),
+          }),
+          line({ ...common, at, kind: "result", call: "one", body: "Done" }),
+        ],
+      });
+
+      assert(saved._tag === "Position");
+      yield* history.activity(machineId, {
+        ...key,
+        transcript: saved.position,
+        rows: [{ kind: "tool", key: "one", event: 2, outcome: "ok" }],
+      });
+      yield* callPreparer.prepareStale;
+      const query = yield* readOnlyTools(reader.env);
+      const text = "pond filter";
+      const search = { project, text };
+      const initial = (yield* query("sessions-list", search)).structuredContent;
+      assert.match(initial, { sessions: [{ session: key.session }] });
+      assert(!Predicate.hasProperty(initial, "lastCommand"));
+      const before = `2026-06-04T00:00:00.000Z/${key.session}/pending`;
+      assert.match(
+        (yield* query("sessions-list", { ...search, before, lastCommand: true })).structuredContent,
+        {
+          lastCommand: {
+            session: key.session,
+            prompt: 1,
+            ordinal: 2,
+            summary: command,
+            link: `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}?at=2&offset=0`,
+          },
+        },
+      );
+      const global = (yield* query("sessions-list", { text, lastCommand: true })).structuredContent;
+      assert.match(global, { sessions: [{ session: key.session }] });
+      assert(!Predicate.hasProperty(global, "lastCommand"));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -210,6 +309,13 @@ test(
 
       assert.equal(saved._tag, "Position");
 
+      assert.match(
+        (yield* query("sessions-outline", { session: key.session, view: "files" }))
+          .structuredContent,
+        {
+          files: [{ path, added: 4, removed: 1, last: { session: key.session, ordinal: 2 } }],
+        },
+      );
       assert.match((yield* query("sessions-list", { edited: "src/lid.ts" })).structuredContent, {
         sessions: [
           {
@@ -381,6 +487,28 @@ test(
       for (const report of ["insights-show", "insights-failures"]) {
         assert.match((yield* query(report, range)).structuredContent, range);
       }
+
+      const reportFor = (section: string) =>
+        query("insights-show", { ...range, project: hub.project, section });
+
+      assert.match((yield* reportFor("overview")).structuredContent, {
+        ...range,
+        current: { sessions: 1 },
+        previous: { sessions: 1 },
+        previousPeriod: { from: "2026-05-02", to: "2026-05-31" },
+      });
+      assert.match((yield* reportFor("skills")).structuredContent, { skills: [] });
+
+      for (const part of ["turns", "tools"]) {
+        assert.match((yield* reportFor(part)).structuredContent, {
+          ...range,
+          current: {},
+          previous: {},
+        });
+      }
+
+      assert((yield* query("insights-show", { section: "skills", by: "agent" })).isError);
+      assert((yield* query("insights-show", { repository: orchard })).isError);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -397,7 +525,16 @@ test(
       const read = query("sessions-show", { session: key.session, from: 2, offset: 8192 });
       const totals = query("usage-show", {});
       const failures = query("insights-failures", { project });
-      const requests = [sessions, search, read, totals, failures];
+
+      const requests = [
+        sessions,
+        search,
+        read,
+        totals,
+        failures,
+        query("sessions-outline", { session: key.session }),
+        query("insights-show", { section: "overview", project }),
+      ];
 
       for (const request of requests) {
         assert(!(yield* request).isError);
@@ -428,6 +565,62 @@ const cliHistory = Effect.gen(function* () {
 
   return { ...hub, cli };
 });
+
+test(
+  "the CLI accepts session filters, reports, outlines and plan refreshes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, key, project, machineId, question, reader } = yield* cliHistory;
+
+      const found = yield* cli(
+        "sessions",
+        "list",
+        "--projects",
+        `${project},null`,
+        "--machines",
+        machineId,
+        "--agents",
+        "pi,codex",
+        "--active-from",
+        "2026-06-02",
+        "--started-by",
+        "null",
+        "--counts",
+      );
+
+      assert.match(JSON.parse(found), {
+        sessions: [{ session: key.session }],
+        counts: [{ sessions: 1 }],
+      });
+      assert.match(JSON.parse(yield* cli("sessions", "outline", key.session)), {
+        prompts: [{ text: question }],
+      });
+      assert.match(
+        JSON.parse(
+          yield* cli(
+            "insights",
+            "--section",
+            "overview",
+            "--from",
+            "2026-06-01",
+            "--to",
+            "2026-06-30",
+          ),
+        ),
+        { current: { sessions: 1 } },
+      );
+      assert.match(JSON.parse(yield* cli("limits", "refresh")), { requested: true });
+
+      const mcp = yield* connect(reader.env);
+      const tool = (yield* mcp.listTools()).find(({ name }) => name === "limits-refresh");
+      assert(tool);
+      assert.equal(tool.annotations?.readOnlyHint, false);
+      assert.match((yield* mcp.callTool({ tool, arguments: {} })).structuredContent, {
+        requested: true,
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
 test(
   "the CLI names the projects, machines and top sessions in a usage report, and links to the sessions",

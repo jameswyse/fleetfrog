@@ -59,6 +59,42 @@ fn unfinished(page: &mut Page, before: Option<&str>) {
 
 pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Sessions { sessions, before } = read(answer)?;
+    if let Some(counts) = answer.get("counts") {
+        if let Some(groups) = counts.as_array() {
+            page.title("Sessions by project, machine and agent");
+            for group in groups {
+                page.facts(
+                    2,
+                    &[
+                        &counted(group["sessions"].as_u64()?, "session", "sessions"),
+                        group["projectName"]
+                            .as_str()
+                            .or_else(|| group["project"].as_str())
+                            .unwrap_or("Unassigned"),
+                        group["machineName"]
+                            .as_str()
+                            .or_else(|| group["machine"].as_str())?,
+                        agent_name(group["tool"].as_str()?),
+                    ],
+                    None,
+                );
+            }
+            page.gap();
+        } else {
+            page.note("Counts aren't available for this search.");
+        }
+    }
+    if let Some(command) = answer.get("lastCommand") {
+        page.title("Last successful command");
+        page.prose(
+            2,
+            Tone::Plain,
+            &one_line(command["summary"].as_str()?),
+            None,
+        );
+        page.prose(2, Tone::Plain, command["link"].as_str()?, None);
+        page.gap();
+    }
     let Some(first) = sessions.first() else {
         if before.is_some() {
             unfinished(page, before.as_deref());

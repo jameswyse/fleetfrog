@@ -223,6 +223,33 @@ fn an_empty_answer_says_what_is_empty_and_what_to_do_next() {
 }
 
 #[test]
+fn search_shows_group_names_and_the_last_successful_command() {
+    let mut answer = sessions("Check the pond filter");
+    answer["counts"] = json!([{
+        "projectName": "Orchard", "machineName": "Studio", "sessions": 2, "tool": "codex"
+    }]);
+    answer["lastCommand"] =
+        json!({"summary": "pnpm test filter", "link": "https://hub.test/sessions/one?at=2"});
+    let shown = at(80, "sessions-list", &answer, json!({"text": "pond filter"}));
+    for text in [
+        "2 sessions",
+        "Orchard",
+        "Studio",
+        "pnpm test filter",
+        "https://hub.test/sessions/one?at=2",
+    ] {
+        assert!(shown.contains(text), "{shown}");
+    }
+}
+
+#[test]
+fn a_refresh_request_points_to_the_latest_readings() {
+    let shown = at(80, "limits-refresh", &json!({"requested": true}), json!({}));
+    assert!(shown.contains("refresh requested"), "{shown}");
+    assert!(shown.contains("fleetfrog limits"), "{shown}");
+}
+
+#[test]
 fn a_view_fits_the_terminal() {
     for (command, answer) in [
         ("problems-list", problems()),
