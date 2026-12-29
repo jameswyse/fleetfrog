@@ -75,7 +75,7 @@ pub fn list(page: &mut Page, current: &Value) -> Option<()> {
             shell_word(&machine.name)
         ),
     );
-    page.note("Use change=Remove or change=MakeDefault for one that's listed. Removing one deletes no files.");
+    page.note("Use change=Create to retry a listed folder or the Archive folder. MakeDefault sets the clone destination. Remove deletes no files.");
     Some(())
 }
 
@@ -86,6 +86,7 @@ pub fn question(current: &Value, change: &Value) -> Option<String> {
     let name = one_line(&machine.name);
     Some(match change["change"].as_str()? {
         "Add" => format!("Look for repos in {shown} on {name}?"),
+        "Create" => format!("Create {shown} on {name}?"),
         "MakeDefault" => format!("Suggest {shown} for new clones on {name}?"),
         _ => {
             let copies = machine
@@ -145,7 +146,7 @@ pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return Some(());
     }
     if let Some(message) = result["folder"]["message"].as_str() {
-        page.title("Added the folder to the list, but it couldn't be created.");
+        page.title("The folder is listed, but it couldn't be created.");
         page.prose(0, Tone::Bad, &one_line(message), None);
     } else {
         page.title("Saved.");

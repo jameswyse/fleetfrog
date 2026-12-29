@@ -245,10 +245,23 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
         },
         format!("fleetfrog actions run disk-use --target {name} change=Start"),
     );
+    page.note("Use change=Copies to measure just the repos.");
     Some(())
 }
 
 pub fn copies(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    if current["state"] == "Measuring" {
+        page.title("Still measuring repo copies. Check again later.");
+        return Some(());
+    }
+    if current["state"] == "Failed" {
+        page.title("The measurement failed.");
+        page.note(one_line(current["message"].as_str()?));
+        return Some(());
+    }
+    if current["incomplete"] == true {
+        page.note("The scan was incomplete. Sizes may be higher.");
+    }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Copies {
@@ -285,7 +298,9 @@ pub fn copies(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
 
 pub fn question(current: &Value, change: &Value) -> Option<String> {
     let name = one_line(current["name"].as_str()?);
-    Some(if change["change"] == "Stop" {
+    Some(if change["change"] == "Copies" {
+        format!("Measure the repo copies on {name}?")
+    } else if change["change"] == "Stop" {
         format!("Stop measuring {name}? The last result stays.")
     } else {
         format!("Measure what fills {name}'s main disk? It can take several minutes.")
@@ -293,6 +308,17 @@ pub fn question(current: &Value, change: &Value) -> Option<String> {
 }
 
 pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["result"]["state"] == "MeasuringCopies" {
+        page.title("Started measuring repo copies.");
+        page.hint(
+            "See the result with",
+            format!(
+                "fleetfrog actions disk-use-copies --target {}",
+                shell_word(typed(input, "target"))
+            ),
+        );
+        return Some(());
+    }
     if answer["result"].is_null() {
         page.title("Stopped measuring. The last result stays.");
         return Some(());

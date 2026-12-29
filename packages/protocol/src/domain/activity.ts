@@ -276,6 +276,12 @@ export type ActivityEntry = typeof ActivityEntry.Type;
 
 const activityFilterLimit = 500;
 
+export const activityLimit = 1000;
+
+export const ActivityLimit = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: activityLimit }),
+);
+
 export const ActivityFilter = Schema.Struct({
   machineIds: Schema.Array(MachineId).check(Schema.isMaxLength(activityFilterLimit)),
   repositoryKeys: Schema.Array(RepositoryKey).check(Schema.isMaxLength(activityFilterLimit)),
