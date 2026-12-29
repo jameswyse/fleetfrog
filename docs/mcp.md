@@ -99,6 +99,7 @@ Call `files-send` with `machine`, `to` and an array of relative names in `files`
 When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If that changes after you open the page, you review it again.
 
 - **Discarding changes** in a repo puts them in the Trash. A new folder is one entry in the list, and everything in it goes. Editing a listed file again doesn't need another review.
+- **Moving a copy to the Trash** needs approval if the client sets `removeCaches` to delete its caches for good. Update the machine's agent first. If you keep the caches, they move with the copy.
 - **Clearing build files** permanently deletes everything in the listed build folders, including files you saved there. The code stays.
 - **Deleting a copy for good** skips the Trash. FleetFrog checks the folder when you open the page and names what you'd lose, such as unpushed branches, stashes, and changed and ignored files.
 - **Removing a worktree** needs your approval when it holds changes, ignored files or a lock. Its changes go to a new stash or the Trash, and its branch stays. Its ignored files are deleted for good.

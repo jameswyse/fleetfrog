@@ -45,7 +45,7 @@ function itemNote({ commits, sizeBytes }: FoundItems["items"][number]) {
   return sizeBytes === undefined ? "" : formatBytes(sizeBytes);
 }
 
-function groups<M>(h: Html.H<M>, found: ReadonlyArray<FoundItems>) {
+export function groups<M>(h: Html.H<M>, found: ReadonlyArray<FoundItems>) {
   return found.map(({ kind, items, total }) =>
     h.section.class("py-1").children(
       h.h3.class("text-xs font-medium text-ink-muted").children(foundHeadings[kind]),

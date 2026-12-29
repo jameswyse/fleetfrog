@@ -1784,6 +1784,48 @@ async fn an_incomplete_walk_still_allows_a_reversible_trash_move() {
 }
 
 #[tokio::test]
+async fn trash_preserves_a_cache_that_grew_after_approval() {
+    use crate::actions::trash;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/.git/info/exclude"), "build/\n").unwrap();
+    fs::create_dir(home.path("main/build")).unwrap();
+    fs::write(home.path("main/build/cache"), "cache").unwrap();
+    let context = context();
+    let inspect = || inspect_checkout(&main, Fetch::NotAllowed, context.cancel);
+    let inspection = inspect().await.unwrap();
+    let cache = home.path("main/build/extra");
+    fs::write(&cache, vec![1; 1024 * 1024]).unwrap();
+    let run = |fingerprint: String| {
+        let location = &main;
+        let context = &context;
+        let trash = home.path("trash");
+        async move {
+            trash::trash_checkout(location, &fingerprint, true, &trash, context)
+                .await
+                .unwrap()
+        }
+    };
+    let result = run(inspection.cache_deletion_fingerprint).await;
+    assert!(
+        matches!(
+            result,
+            crate::protocol::ActionOutcome::Skipped {
+                reason: crate::protocol::SkipReason::ChangedSinceInspection
+            }
+        ),
+        "{result:?}"
+    );
+    assert_eq!(fs::metadata(cache).unwrap().len(), 1024 * 1024);
+    let fresh = inspect().await.unwrap();
+    let approved = run(fresh.cache_deletion_fingerprint).await;
+    assert!(
+        matches!(approved,crate::protocol::ActionOutcome::Succeeded { result:crate::protocol::ActionResult::Trashed{freed_bytes,..},.. } if freed_bytes>0),
+        "{approved:?}"
+    );
+}
+
+#[tokio::test]
 async fn trash_does_not_delete_a_cache_excluded_from_the_confirmation() {
     use crate::actions::trash;
     let home = Sandbox::new();
