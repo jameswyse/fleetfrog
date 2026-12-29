@@ -784,6 +784,13 @@ fn main() -> ExitCode {
         "menu-bar" if !json && rest.len() == 1 && menu_bar::is_application() => {
             menu_bar::run(&rest[0])
         }
+        #[cfg(target_os = "macos")]
+        "write-unsigned-app" if !json && rest.len() == 1 => {
+            match menu_bar::write_unsigned(std::path::Path::new(&rest[0])) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => report_failure(&message),
+            }
+        }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
             if !json
