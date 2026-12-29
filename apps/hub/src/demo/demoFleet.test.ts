@@ -15,10 +15,19 @@ import {
   Stream,
 } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
+import { SqlClient } from "effect/sql";
 import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
-import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
+import {
+  MobileFleetV1,
+  MobileUsageV1,
+  MobileSessionsV1,
+  MobileConversationV1,
+  MobileProjectsV1,
+  MobileProblemsV1,
+  MobilePullRequestsV1,
+} from "@fleetfrog/protocol/dashboard/mobileV1";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -32,6 +41,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { StoredServices } from "../hubServices.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
+import { mobileSessionHash } from "../mobile/mobileSessions.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -261,6 +271,15 @@ describe("DemoFleet", () => {
       Effect.gen(function* () {
         const { url } = yield* openDashboard;
         const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const other = randomUUID();
+        const secret = randomBytes(32).toString("base64url");
+        const now = yield* DateTime.now;
+
+        yield* sql`insert into users(id,email,display_name,role,created_at)
+          values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
+          values (${mobileSessionHash(url, secret)},${other},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { hours: 1 }))})`;
         yield* Effect.promise(async (signal) => {
           const request = (path: string, options: RequestInit = {}) =>
             fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
@@ -269,15 +288,16 @@ describe("DemoFleet", () => {
           const challenge = createHash("sha256").update(verifier).digest("base64url");
           const state = randomBytes(32).toString("base64url");
 
-          const consent = (origin: string, user: string) =>
+          const consent = (origin: string, user: string, scope = "mobile-read") =>
             request("authorize", {
               method: "POST",
               headers: { origin },
-              body: new URLSearchParams({ owner: user, challenge, state }),
+              body: new URLSearchParams({ owner: user, challenge, state, scope }),
             });
 
           assert.equal((await consent("https://other.example", owner)).status, 400);
           assert.equal((await consent(url, randomUUID())).status, 400);
+          assert.equal((await consent(url, owner, "fleet")).status, 400);
           const answer = await consent(url, owner);
           assert.equal(answer.status, 303);
           const callback = new URL(answer.headers.get("location") ?? "");
@@ -322,6 +342,40 @@ describe("DemoFleet", () => {
             snapshot.requests[0]?.title,
             "Failed deliveries can be resent from the dashboard",
           );
+
+          const read = async <A>(path: string, schema: Schema.Decoder<A>) => {
+            assert.equal((await request(path)).status, 401);
+            const response = await request(path, { headers });
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get("cache-control"), "no-store");
+
+            return Schema.decodeUnknownSync(schema)(await response.json());
+          };
+
+          const usage = await read("usage", MobileUsageV1);
+          assert.greaterThan(usage.tokens, 0);
+          const recent = await read("sessions", MobileSessionsV1);
+          const [first] = recent.sessions;
+          assert(first !== undefined);
+
+          const conversation = await read("sessions/" + first.id + "/0", MobileConversationV1);
+
+          assert.greaterThan(conversation.messages.length, 0);
+          assert.equal((await request("sessions/not-a-session/0", { headers })).status, 404);
+          assert.equal((await request("sessions/" + randomUUID() + "/0", { headers })).status, 404);
+          const work = await read("projects", MobileProjectsV1);
+          const [project] = work.projects;
+          assert(project !== undefined);
+          const details = await read("projects/" + project.id, MobileProblemsV1);
+          assert.equal(details.problems.length, project.problems);
+          assert.equal((await request("projects/" + randomUUID(), { headers })).status, 404);
+          const otherAccount = { headers: { authorization: "Bearer " + secret } };
+          assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);
+          assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
+          const pulls = await read("pull-requests", MobilePullRequestsV1);
+          assert.greaterThan(pulls.rows.length, 0);
+          assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
+          assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);
           assert.equal((await request("fleet", { headers })).status, 401);
         });

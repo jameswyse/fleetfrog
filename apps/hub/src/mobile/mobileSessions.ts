@@ -11,15 +11,22 @@ import { requestOrigin } from "../http/requestOrigin.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 
 const nonce = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
-const consent = Schema.Struct({ owner: UserId, challenge: nonce, state: nonce });
+
+const consent = Schema.Struct({
+  owner: UserId,
+  challenge: nonce,
+  state: nonce,
+  scope: Schema.Literal("mobile-read"),
+});
+
 const exchange = Schema.Struct({ code: nonce, verifier: nonce });
 const token = () => randomBytes(32).toString("base64url");
 
 const codeKey = (origin: string, code: string, challenge: string) =>
-  "mobile-code:" + hashSessionToken(JSON.stringify([origin, code, challenge]));
+  "mobile-read-code:" + hashSessionToken(JSON.stringify([origin, code, challenge]));
 
-const sessionKey = (origin: string, secret: string) =>
-  "mobile:" + hashSessionToken(JSON.stringify([origin, secret]));
+export const mobileSessionHash = (origin: string, secret: string) =>
+  "mobile-read:" + hashSessionToken(JSON.stringify([origin, secret]));
 
 const headers = { "cache-control": "no-store" };
 
@@ -90,7 +97,7 @@ export const exchangeMobileCode = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql`update dashboard_sessions
-    set token_hash = ${sessionKey(origin, secret)}, expires_at = ${DateTime.formatIso(DateTime.add(now, { days: 30 }))}
+    set token_hash = ${mobileSessionHash(origin, secret)}, expires_at = ${DateTime.formatIso(DateTime.add(now, { days: 30 }))}
     where token_hash = ${codeKey(origin, code, challenge)} and expires_at > ${DateTime.formatIso(now)}
     returning user_id`;
 
@@ -113,7 +120,7 @@ export const mobileAccount = Effect.gen(function* () {
   }
 
   const sql = yield* SqlClient.SqlClient;
-  const hash = sessionKey(origin, secret);
+  const hash = mobileSessionHash(origin, secret);
 
   const [account] = yield* sql`select user_id as owner,role from dashboard_sessions
     join users on users.id = dashboard_sessions.user_id
