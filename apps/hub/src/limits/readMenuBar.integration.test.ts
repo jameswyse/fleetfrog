@@ -8,6 +8,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { testAnswer } from "../alerts/testAlerts.ts";
 import { installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
@@ -101,6 +102,33 @@ test(
       yield* agent.ReportLimits({ homes: [reading("their own", 7)] }, stranger.options);
       assert.match((yield* read(stranger.options)).limits, [{ windows: [{ usedPercent: 7 }] }]);
       assert.equal((yield* read(laptop.options)).limits.length, 1);
+    }),
+  ),
+);
+
+test(
+  "a Mac's menu lists the fleet's alerts only while its owner is an admin and shares sessions there",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, read, machines, alerts, sql } = yield* twoMacs;
+      yield* alerts.settle([testAnswer("fly")]);
+
+      const listed = read(laptop.options).pipe(Effect.map((answer) => answer.alerts));
+
+      const sessions = (enabled: boolean) =>
+        machines.setFeature({ machineId: laptop.id, feature: "sessions", enabled });
+
+      const [alert] = yield* listed;
+      assert(alert);
+      assert.equal(alert.title, "fly isn't working");
+      assert.deepEqual(Object.keys(alert).toSorted(), ["detail", "id", "path", "title"]);
+
+      yield* sessions(false);
+      assert.deepEqual(yield* listed, []);
+      yield* sessions(true);
+
+      yield* sql`update users set role='user' where email='owner@example.test'`;
+      assert.deepEqual(yield* listed, []);
     }),
   ),
 );

@@ -1,5 +1,6 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
+import { ActiveAlert } from "../domain/alert.ts";
 import { LimitTool, LimitWindow } from "../domain/limits.ts";
 
 export const MenuBarWindow = Schema.Struct({
@@ -15,8 +16,11 @@ export const MenuBarWindow = Schema.Struct({
   ),
 });
 
+export const MenuBarAlert = ActiveAlert.mapFields(Struct.pick(["id", "title", "detail", "path"]));
+
 export const MenuBarReading = Schema.Struct({
   dashboard: Schema.NullOr(Schema.String),
+  alerts: Schema.Array(MenuBarAlert),
   limits: Schema.Array(
     Schema.Struct({
       tool: LimitTool,

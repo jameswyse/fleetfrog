@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { AgentRpcs, CurrentMachine, HubCommand, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
+import { Alerts } from "../alerts/alerts.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -39,6 +40,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const updates = yield* AgentUpdates;
     const notices = yield* ChangeNotices;
     const liveUsage = yield* LiveUsage;
+    const alerts = yield* Alerts;
 
     return {
       Connect: ({ info, capabilities }) =>
@@ -151,6 +153,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
         }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(DashboardAddresses, addresses),
+          Effect.provideService(Alerts, alerts),
           Effect.provideService(AuthSettingsStore, auth),
           rpcStorage,
         ),

@@ -1,10 +1,11 @@
-import { Array, Clock, Effect, Schema } from "effect";
+import { Array, Clock, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { isOldReading, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
-import { isSignInOn, UserId } from "@fleetfrog/protocol/domain/user";
+import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
+import { Alerts } from "../alerts/alerts.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAddresses } from "../dashboard/dashboardAddresses.ts";
 import { askForLimits, readLimits } from "./machineLimits.ts";
@@ -15,7 +16,7 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { OnlineMachines } from "./machineLimits.ts";
 
 const decodeOwners = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ owner: UserId, sharesSessions: Schema.Boolean })),
+  Schema.Array(Schema.Struct({ owner: UserId, role: Role, sharesSessions: Schema.Boolean })),
 );
 
 const findOwner = Effect.fnUntraced(function* (machine: MachineId) {
@@ -27,8 +28,10 @@ const findOwner = Effect.fnUntraced(function* (machine: MachineId) {
 
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql`select owner,has_sessions as "sharesSessions" from machines
-    where id=${machine} and owner is not null`.pipe(Effect.flatMap(decodeOwners));
+  const [row] = yield* sql`select owner,role,has_sessions as "sharesSessions" from machines
+    join users on users.id=machines.owner where machines.id=${machine}`.pipe(
+    Effect.flatMap(decodeOwners),
+  );
 
   return row ?? null;
 });
@@ -48,10 +51,12 @@ export const readMenuBar = Effect.fnUntraced(
     const dashboard = yield* addresses.lastUsedBy(found?.owner ?? null);
 
     if (!found?.sharesSessions) {
-      return { asked: [], reading: { dashboard, limits: [] } };
+      return { asked: [], reading: { dashboard, alerts: [], limits: [] } };
     }
 
-    const { owner } = found;
+    const { owner, role } = found;
+    const active = yield* (yield* Alerts).current({ role, signedIn: true });
+    const alerts = active.map(Struct.pick(["id", "title", "detail", "path"]));
     const now = yield* Clock.currentTimeMillis;
     const asked = refresh ? yield* askForLimits(owner, online) : [];
     const accounts = yield* readLimits(owner, online);
@@ -79,7 +84,7 @@ export const readMenuBar = Effect.fnUntraced(
           : [],
     );
 
-    return { asked, reading: { dashboard, limits } };
+    return { asked, reading: { dashboard, alerts, limits } };
   },
   (reading) => SqlClient.SqlClient.use((sql) => sql.withTransaction(reading)),
 );

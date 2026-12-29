@@ -1744,9 +1744,21 @@ pub struct MenuBarAccount {
 
 #[cfg(any(target_os = "macos", test))]
 #[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct MenuBarAlert {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub path: String,
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Debug)]
 pub struct MenuBarReading {
     pub dashboard: Option<String>,
+    #[serde(default)]
+    pub alerts: Vec<MenuBarAlert>,
     pub limits: Vec<MenuBarAccount>,
 }
 

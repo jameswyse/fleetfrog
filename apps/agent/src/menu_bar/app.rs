@@ -8,22 +8,41 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSMenu, NSMenuDelegate, NSMenuItem,
-    NSWindowDelegate, NSWorkspace, NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+    NSApplication, NSApplicationActivationPolicy, NSColor, NSFont, NSMenu, NSMenuDelegate,
+    NSMenuItem, NSWindowDelegate, NSWorkspace,
+    NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
 use objc2_foundation::{
     NSDictionary, NSNotification, NSObject, NSString, NSTimer, NSURL, ns_string,
 };
 
+use super::drawing::{Mood, Text, alert_mark};
 use super::local_time::MacClock;
-use super::messages::{Event, HubState, Snapshot};
+use super::messages::{Alert, Event, HubState, Snapshot};
 use super::rows::{self, RowView};
 use super::settings_window::{Actions, SettingsWindow};
 use super::status_item::{Icon, StatusItem};
 use super::wording::{self, Row};
 use crate::time::Utc;
 
+const MOST_ALERTS_LISTED: usize = 3;
+const ALERT_TEXT_WIDTH: f64 = 256.0;
+const IMAGE_ALWAYS_VISIBLE: isize = 1;
 const MEASURE_MEMORY_SECONDS: f64 = 5.0;
+
+fn fit(text: &str, font: &NSFont) -> String {
+    wording::shorten(text, ALERT_TEXT_WIDTH, |text| {
+        Text::new(text, font, &NSColor::labelColor()).width()
+    })
+}
+
+fn mark_as_alert(item: &NSMenuItem) {
+    item.setImage(Some(&alert_mark()));
+
+    if item.respondsToSelector(sel!(setPreferredImageVisibility:)) {
+        let _: () = unsafe { msg_send![item, setPreferredImageVisibility: IMAGE_ALWAYS_VISIBLE] };
+    }
+}
 
 struct OpenSettings {
     window: SettingsWindow,
@@ -40,6 +59,7 @@ struct State {
     menu: Retained<NSMenu>,
     rows: RefCell<Vec<Retained<RowView>>>,
     opens_dashboard: Cell<bool>,
+    alerts: RefCell<Vec<Alert>>,
     menu_open: Cell<bool>,
     snapshot: RefCell<Option<Snapshot>>,
     item: RefCell<Option<StatusItem>>,
@@ -92,17 +112,25 @@ define_class!(
     impl Controller {
         #[unsafe(method(openDashboard:))]
         fn open_dashboard(&self, _: Option<&AnyObject>) {
-            let address = self
-                .ivars()
-                .snapshot
-                .borrow()
-                .as_ref()
-                .and_then(|snapshot| snapshot.dashboard.clone());
-
-            if let Some(url) =
-                address.and_then(|address| NSURL::URLWithString(&NSString::from_str(&address)))
+            if let Some(Snapshot {
+                dashboard: Some(address),
+                ..
+            }) = &*self.ivars().snapshot.borrow()
             {
-                NSWorkspace::sharedWorkspace().openURL(&url);
+                open_page(address);
+            }
+        }
+
+        #[unsafe(method(openAlert:))]
+        fn open_alert(&self, item: &NSMenuItem) {
+            let chosen = usize::try_from(item.tag()).ok();
+            let alerts = self.ivars().alerts.borrow();
+
+            if let Some(address) = chosen
+                .and_then(|chosen| alerts.get(chosen))
+                .and_then(|alert| alert.address.as_deref())
+            {
+                open_page(address);
             }
         }
 
@@ -166,6 +194,7 @@ impl Controller {
             menu: menu.clone(),
             rows: RefCell::default(),
             opens_dashboard: Cell::new(false),
+            alerts: RefCell::default(),
             menu_open: Cell::new(false),
             snapshot: RefCell::default(),
             item: RefCell::default(),
@@ -237,11 +266,15 @@ impl Controller {
         if let (Some(item), Some(snapshot)) = (&*state.item.borrow(), &*state.snapshot.borrow()) {
             let icon = Icon {
                 style: snapshot.icon,
-                unreachable: matches!(snapshot.hub, HubState::Unreachable { for_long: true, .. }),
+                mood: match snapshot.hub {
+                    HubState::Unreachable { for_long: true, .. } => Mood::Unreachable,
+                    _ if snapshot.unseen_alert => Mood::Alert,
+                    _ => Mood::Well,
+                },
                 busy: snapshot.activity.is_some(),
             };
 
-            item.show(self.mtm(), &icon, &wording::status(snapshot, Utc::now()));
+            item.show(self.mtm(), &icon, &wording::icon(snapshot, Utc::now()));
         }
     }
 
@@ -254,6 +287,7 @@ impl Controller {
         let rows = wording::rows(snapshot, Utc::now(), &MacClock::new());
         let opens_dashboard = snapshot.dashboard.is_some();
         let same_shape = state.opens_dashboard.get() == opens_dashboard
+            && *state.alerts.borrow() == snapshot.alerts
             && state.rows.borrow().len() == rows.len()
             && state
                 .rows
@@ -267,11 +301,11 @@ impl Controller {
                 view.show(row);
             }
         } else {
-            self.fill_menu(rows, opens_dashboard);
+            self.fill_menu(rows, &snapshot.alerts, opens_dashboard);
         }
     }
 
-    fn fill_menu(&self, rows: Vec<Row>, opens_dashboard: bool) {
+    fn fill_menu(&self, rows: Vec<Row>, alerts: &[Alert], opens_dashboard: bool) {
         let state = self.ivars();
         let mtm = self.mtm();
         let menu = &state.menu;
@@ -293,6 +327,11 @@ impl Controller {
             views.push(view);
         }
 
+        if !alerts.is_empty() {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            self.add_alerts(alerts);
+        }
+
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         if opens_dashboard {
@@ -301,7 +340,48 @@ impl Controller {
 
         menu.addItem(&self.command("Settings…", sel!(openSettings:), ","));
         state.rows.replace(views);
+        state.alerts.replace(alerts.to_vec());
         state.opens_dashboard.set(opens_dashboard);
+    }
+
+    fn add_alerts(&self, alerts: &[Alert]) {
+        let items = alerts
+            .iter()
+            .enumerate()
+            .map(|(index, alert)| self.alert(index as isize, alert));
+
+        if alerts.len() <= MOST_ALERTS_LISTED {
+            items.for_each(|item| self.ivars().menu.addItem(&item));
+            return;
+        }
+
+        let list = NSMenu::new(self.mtm());
+        let holder = NSMenuItem::new(self.mtm());
+
+        list.setAutoenablesItems(false);
+        items.for_each(|item| list.addItem(&item));
+        holder.setTitle(&NSString::from_str(&format!("{} alerts", alerts.len())));
+        mark_as_alert(&holder);
+        holder.setSubmenu(Some(&list));
+        self.ivars().menu.addItem(&holder);
+    }
+
+    fn alert(&self, index: isize, alert: &Alert) -> Retained<NSMenuItem> {
+        let title = fit(&alert.title, &NSFont::menuFontOfSize(0.0));
+        let detail = fit(&alert.detail, &NSFont::menuFontOfSize(11.0));
+        let item = self.command(&title, sel!(openAlert:), "");
+
+        if item.respondsToSelector(sel!(setSubtitle:)) {
+            item.setSubtitle(Some(&NSString::from_str(&detail)));
+        }
+
+        let full = format!("{}\n{}", alert.title, alert.detail);
+
+        item.setToolTip(Some(&NSString::from_str(&full)));
+        item.setTag(index);
+        mark_as_alert(&item);
+        item.setEnabled(alert.address.is_some());
+        item
     }
 
     fn command(&self, title: &str, action: objc2::runtime::Sel, key: &str) -> Retained<NSMenuItem> {
@@ -347,6 +427,12 @@ impl Controller {
             .window()
             .setDelegate(Some(ProtocolObject::from_ref(self)));
         OpenSettings { window, timer }
+    }
+}
+
+fn open_page(address: &str) {
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
     }
 }
 

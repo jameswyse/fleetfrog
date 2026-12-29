@@ -7,6 +7,7 @@ const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 const NEAR_LIMIT: f64 = 90.0;
+const MOST_LETTERS: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
@@ -124,6 +125,35 @@ fn describe_ago(at: Utc, now: Utc) -> String {
         format!("{} ago", counted(passed / MINUTE, "minute"))
     } else {
         "just now".into()
+    }
+}
+
+pub fn shorten(text: &str, widest: f64, measure: impl Fn(&str) -> f64) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    if line.chars().count() <= MOST_LETTERS && measure(&line) <= widest {
+        return line;
+    }
+
+    let letters: Vec<char> = line.chars().take(MOST_LETTERS).collect();
+
+    (0..letters.len())
+        .rev()
+        .map(|count| {
+            let start: String = letters[..count].iter().collect();
+
+            format!("{}…", start.trim_end())
+        })
+        .find(|short| measure(short) <= widest)
+        .unwrap_or_else(|| "…".into())
+}
+
+pub fn icon(snapshot: &Snapshot, now: Utc) -> String {
+    let status = status(snapshot, now);
+
+    match snapshot.alerts.len() {
+        0 => status,
+        count => format!("{status}, {}", counted(count as i64, "alert")),
     }
 }
 
@@ -290,6 +320,7 @@ fn describe_run_out(at: Utc, now: Utc, local: &impl LocalTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu_bar::messages::Alert;
     use crate::menu_bar::settings::IconStyle;
 
     struct Named;
@@ -347,6 +378,8 @@ mod tests {
                 disk: Some(0.72),
             },
             limits: Vec::new(),
+            alerts: Vec::new(),
+            unseen_alert: false,
             dashboard: None,
             hub_name: "hub.example.test".into(),
         }
@@ -381,6 +414,37 @@ mod tests {
         ] {
             assert_eq!(status(&snapshot(hub, activity), now()), expected);
         }
+    }
+
+    #[test]
+    fn the_icon_says_how_many_alerts_there_are() {
+        let alert = Alert {
+            title: "pond is offline".into(),
+            detail: "No contact with its agent".into(),
+            address: None,
+        };
+        let spoken = |count| {
+            let snapshot = Snapshot {
+                alerts: vec![alert.clone(); count],
+                ..snapshot(HubState::Connected, None)
+            };
+
+            icon(&snapshot, now())
+        };
+
+        assert_eq!(spoken(0), "Connected");
+        assert_eq!(spoken(1), "Connected, 1 alert");
+        assert_eq!(spoken(2), "Connected, 2 alerts");
+    }
+
+    #[test]
+    fn shortens_text_that_would_widen_the_menu() {
+        let shorten = |text: &str| shorten(text, 10.0, |text| text.chars().count() as f64);
+
+        assert_eq!(shorten("ten wide.."), "ten wide..");
+        assert_eq!(shorten("on\ntwo  li"), "on two li");
+        assert_eq!(shorten("just over ten"), "just over…");
+        assert_eq!(shorten(&"é".repeat(5000)), format!("{}…", "é".repeat(9)));
     }
 
     #[test]

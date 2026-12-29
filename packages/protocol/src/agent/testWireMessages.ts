@@ -951,9 +951,10 @@ export const wireMessages = {
   ReadMenuBar: rpc(
     [{ refresh: true }, { refresh: false }],
     [
-      { dashboard: null, limits: [] },
+      { dashboard: null, alerts: [], limits: [] },
       {
         dashboard: "https://fleetfrog.example.com",
+        alerts: [],
         limits: ["codex", "claude-code", "grok-build", "antigravity"].map((tool) => ({
           tool,
           plan: null,
@@ -963,6 +964,14 @@ export const wireMessages = {
       },
       {
         dashboard: "https://fleetfrog.example.com",
+        alerts: [
+          {
+            id: "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+            title: "Orchard's disk is nearly full",
+            detail: "96% full, with 310 GB free.",
+            path: "/fleet/orchard",
+          },
+        ],
         limits: [
           {
             tool: "codex",
