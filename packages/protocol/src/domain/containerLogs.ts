@@ -29,6 +29,38 @@ export const LogEntry = Schema.Struct({
 });
 export type LogEntry = typeof LogEntry.Type;
 
+export const LogOverlap = Schema.Struct({
+  tail: LogEntry.fields.at,
+  rows: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 499 })),
+});
+
+export type LogCursor = { readonly since?: string; readonly overlap?: typeof LogOverlap.Type };
+
+const timestamp = (at: string) => at.slice(0, 19) + at.slice(20, -1).padEnd(9, "0");
+
+export function advanceLogCursor(cursor: LogCursor, entries: readonly LogEntry[]): LogCursor {
+  const last = entries.at(-1);
+
+  if (!last) {
+    return cursor;
+  }
+
+  let rows = cursor.overlap?.rows ?? 0;
+  const peakInWindow = rows + entries.length < 500;
+  let latest = peakInWindow && cursor.since ? cursor.since : last.at;
+
+  for (const { at } of entries) {
+    if (timestamp(at) >= timestamp(latest)) {
+      latest = at;
+      rows = 0;
+    } else {
+      rows++;
+    }
+  }
+
+  return rows ? { since: latest, overlap: { tail: last.at, rows } } : { since: latest };
+}
+
 export const AgentLogPage = Schema.Struct({
   entries: Schema.RedactedFromValue(Schema.Array(LogEntry).check(Schema.isMaxLength(500))),
   limited: Schema.Boolean,
@@ -40,7 +72,7 @@ export const AgentLogPage = Schema.Struct({
 
 export const LogPage = Schema.Struct({
   ...AgentLogPage.fields,
-  problem: Schema.Union([AgentLogPage.fields.problem, Schema.Literal("Update")]),
+  problem: Schema.Union([AgentLogPage.fields.problem, Schema.Literals(["Update", "Interrupted"])]),
 });
 export type LogPage = typeof LogPage.Type;
 
@@ -57,6 +89,7 @@ export const logProblems = {
   Unavailable:
     "Docker couldn't read these logs. Check the container's logging driver on the machine.",
   Busy: "Too many log requests. Try again shortly.",
+  Interrupted: "The connection to the machine was interrupted.",
   Timeout: "The machine didn't respond. Check its connection.",
   Update: "Update the agent to read container logs.",
   Invalid: "Choose 1 to 500 lines and a valid date and time.",

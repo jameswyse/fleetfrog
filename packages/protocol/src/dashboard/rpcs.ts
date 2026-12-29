@@ -23,7 +23,7 @@ import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { ContainerControl, ContainerOutcome, ContainerMember } from "../domain/containerControl.ts";
-import { LogPage, LogQuery } from "../domain/containerLogs.ts";
+import { LogOverlap, LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerSnapshot } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -418,7 +418,11 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("ArrangeMachineGroups", { payload: machineInputs.ArrangeMachineGroups }),
   Rpc.make("DeleteMachineGroup", { payload: machineInputs.DeleteMachineGroup }),
   Rpc.make("WatchContainerLogs", {
-    payload: { ...LogQuery.fields, until: Schema.optionalKey(Schema.NonEmptyString) },
+    payload: {
+      ...LogQuery.fields,
+      overlap: Schema.optionalKey(LogOverlap),
+      until: Schema.optionalKey(Schema.NonEmptyString),
+    },
     success: LogPage,
     stream: true,
   }),
