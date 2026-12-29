@@ -33,7 +33,7 @@ const usage = {
     ["project", "linkIds"],
   ],
   "projects-remove-reference": ["Remove a reference", ["project", "linkId"]],
-  "problems-list": ["List open problems in every project, or all of one project's", ["project"]],
+  "problems-list": ["List problems by project, status, search text or report count", ["project"]],
   "problems-report": ["Report a problem and how you worked around it", ["title"]],
   "problems-merge": ["Merge an open problem into another by ID", ["problem", "into"]],
   "problems-fix": ["Mark a problem as fixed", ["problem"]],

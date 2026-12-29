@@ -132,6 +132,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Problems { problems, more } = read(answer)?;
     let project = typed(input, "project");
     if problems.is_empty() {
+        if input["status"].is_string() || input["search"].is_string() {
+            page.title("No matching problems.");
+            return Some(());
+        }
         page.title(if project.is_empty() {
             "No open problems."
         } else {
@@ -145,7 +149,15 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     let shown = problems.len() as u64;
     if project.is_empty() {
-        page.title(counted(shown + more, "open problem", "open problems"));
+        let (one, many) = match typed(input, "status") {
+            "fixed" => ("fixed problem", "fixed problems"),
+            "dismissed" => (
+                "problem marked as not worth fixing",
+                "problems marked as not worth fixing",
+            ),
+            _ => ("open problem", "open problems"),
+        };
+        page.title(counted(shown + more, one, many));
         let mut projects: Vec<(&str, &str)> = Vec::new();
         for problem in &problems {
             let project = (

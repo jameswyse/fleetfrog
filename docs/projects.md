@@ -53,7 +53,9 @@ When something changes, a new record replaces the old one. The earlier versions 
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
 
-`problems-list` ranks open problems across the projects you can read. In a terminal, `fleetfrog problems` groups them by project.
+Open **Projects › Problems** to see problems across your projects. Search matches project names, titles and workarounds, including those of merged problems. Choose **Fixed** or **Not worth fixing** to find closed problems.
+
+Agents can use `problems-list` with the same filters. In a terminal, [`fleetfrog problems`](cli.md#find-your-work) groups matches by project.
 
 Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
 

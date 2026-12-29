@@ -85,6 +85,7 @@ import {
   ProblemReport,
   ProjectProblem,
   RankedProblems,
+  ProblemQuery,
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
@@ -240,7 +241,10 @@ export const ProjectRpcs = RpcGroup.make(
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("MergeProblems", {
-    payload: ProblemMerge,
+    payload: Schema.Struct({
+      ...ProblemMerge.fields,
+      expectedOpenGroupSize: Schema.optionalKey(Schema.Int),
+    }),
     success: ProblemMerge,
     error: changeError,
   }).annotate(Changes, ["saves"]),
@@ -255,7 +259,7 @@ export const ProjectRpcs = RpcGroup.make(
     error: ProjectsUnavailable,
   }),
   Rpc.make("RankedProblems", {
-    payload: { limit: Count.check(Schema.isGreaterThanOrEqualTo(1)) },
+    payload: ProblemQuery,
     success: RankedProblems,
     error: ProjectsUnavailable,
   }),

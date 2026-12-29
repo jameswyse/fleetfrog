@@ -45,6 +45,7 @@ import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ClosedAs,
+  ProblemSort,
   ProjectProblem,
   ProjectRecord,
   RecordTarget,
@@ -236,6 +237,10 @@ export const AppRoute = Route.union({
   Archive: Route.make("/repos/archive"),
   Projects: Route.make("/projects", {
     search: {
+      tab: Schema.optionalKey(Schema.Literal("problems")),
+      project: Schema.optionalKey(ProjectId),
+      status: Schema.optionalKey(ProjectProblem.fields.status),
+      sort: Schema.optionalKey(ProblemSort),
       group: Schema.optionalKey(ChosenGroup),
       q: Schema.optionalKey(searchText),
       filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ProjectFilter))),

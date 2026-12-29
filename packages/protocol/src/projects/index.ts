@@ -24,6 +24,8 @@ export {
   ProblemMerge,
   problemLimits,
   ProblemReport,
+  ProblemQuery,
+  ProblemSort,
   ProjectProblem,
   RankedProblems,
 } from "./projectProblem.ts";
