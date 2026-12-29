@@ -9,7 +9,6 @@ import {
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { lockCollectionOwner } from "../lockCollectionOwner.ts";
-import { lockHistory } from "../lockHistory.ts";
 import { hubSessionId } from "../recordingId.ts";
 
 import type { HistoryActivity } from "@fleetfrog/protocol/agent/history";
@@ -87,21 +86,22 @@ export const saveActivity = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const { tool, transcript, from, to, rows } = activity;
   const continues = from.reader === to.reader && to.rows - from.rows === rows.length;
-  const owner = yield* lockCollectionOwner(machine, tool);
+  const session = hubSessionId(tool, activity);
+
+  const owner = yield* lockCollectionOwner(machine, tool, {
+    scope: "history",
+    rows: sql`h.session=${session} and h.machine=${machine}`,
+  });
 
   if (owner === null) {
     return Denied.make({});
   }
-
-  const session = hubSessionId(tool, activity);
 
   const calls = rows.flatMap((row) => (row.kind === "tool" ? [row.key] : []));
 
   const summaries = rows.flatMap((row) =>
     row.kind === "compaction" && row.event !== undefined ? [row.event] : [],
   );
-
-  yield* lockHistory(owner);
 
   const [stored] = yield* sql`select
       json_build_object('pieces',pieces,'chain',chain) as transcript,events,

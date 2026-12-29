@@ -25,7 +25,6 @@ import { saveActivity } from "./activity/saveActivity.ts";
 import { joinConversation } from "./conversationProject.ts";
 import { separateCodexCopies } from "./copies/conversationCopies.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
-import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
 import { receiptKeys } from "./receiptSources.ts";
 import { hubSessionId } from "./recordingId.ts";
@@ -103,23 +102,6 @@ const maxEventBytes = 64 * 1024 * 1024;
 const maxBatchBytes = 1024 * 1024;
 const maxPieceBytes = 4096;
 
-const claimAbandoned = Effect.fnUntraced(function* (
-  machine: MachineId,
-  owner: UserId,
-  ids: readonly (typeof SessionId.Type)[],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* lockHistory(owner);
-
-  const claimed = yield* sql`update history_sessions h set machine=${machine}
-    where h.owner=${owner} and ${sql.in("h.session", ids)} and not h.purged
-      and not exists(select 1 from machines m where m.id=h.machine) returning h.session`;
-
-  if (claimed.length > 0) {
-    yield* matchSessions(owner);
-  }
-});
-
 const reportBlocked = (machine: MachineId, tool: HistoryKeys["tool"], blocked: number) =>
   Effect.logInfo(
     "Some sessions only sync from the first machine to collect them. Changes on this machine won't sync while the first is still paired.",
@@ -129,16 +111,24 @@ const readPositions = Effect.fnUntraced(function* (
   machine: MachineId,
   { tool, sessions }: HistoryKeys,
 ) {
-  const owner = yield* lockCollectionOwner(machine, tool);
+  const sql = yield* SqlClient.SqlClient;
+  const ids = sessions.map((recording) => hubSessionId(tool, recording));
+
+  const abandoned = sql`${sql.in("h.session", ids)}
+    and not exists(select 1 from machines m where m.id=h.machine)`;
+
+  const owner = yield* lockCollectionOwner(machine, tool, { scope: "history", rows: abandoned });
 
   if (owner === null) {
     return HistoryPositions.cases.Denied.make({});
   }
 
-  const sql = yield* SqlClient.SqlClient;
-  const ids = sessions.map((recording) => hubSessionId(tool, recording));
+  const claimed = yield* sql`update history_sessions h set machine=${machine}
+    where h.owner=${owner} and not h.purged and ${abandoned} returning h.session`;
 
-  yield* claimAbandoned(machine, owner, ids);
+  if (claimed.length > 0) {
+    yield* matchSessions(owner);
+  }
 
   const stored = yield* sql`select h.session,h.pieces,h.chain,h.purged,
       h.machine is distinct from ${machine} as elsewhere,
@@ -198,8 +188,6 @@ const restart = Effect.fnUntraced(function* (
 
   const sourceTool = tool === "codex" ? null : tool;
   const sourceSession = sourceTool === null ? null : native;
-
-  yield* lockHistory(owner);
 
   const [erased] = yield* sql`select h.session from history_sessions h
     where h.owner=${owner} and h.purged
@@ -294,13 +282,16 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
   const sql = yield* SqlClient.SqlClient;
   const { tool } = batch;
   const { format } = usageFormats[tool];
-  const owner = yield* lockCollectionOwner(machine, tool);
+  const session = hubSessionId(tool, batch);
+
+  const owner = yield* lockCollectionOwner(machine, tool, {
+    scope: batch._tag === "Start" ? "history" : "session",
+    rows: sql`h.session=${session} and h.machine=${machine}`,
+  });
 
   if (owner === null) {
     return denied;
   }
-
-  const session = hubSessionId(tool, batch);
 
   if (batch._tag === "Start") {
     yield* restart(machine, owner, session, batch);
