@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::io::{AsyncWriteExt, BufReader, Lines};
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::time::Instant;
 
 use super::MenuBar;
+use super::launch::{Connection, launch_outside_agent_limits};
 use super::messages::Event;
 use crate::cpu_usage::read_ticks;
 use crate::log;
@@ -19,7 +19,6 @@ const MEASURE_WHILE_CLOSED: Duration = Duration::from_secs(60);
 const FIRST_RESTART_DELAY: Duration = Duration::from_secs(1);
 const LONGEST_RESTART_DELAY: Duration = Duration::from_secs(10 * 60);
 const HEALTHY: Duration = Duration::from_secs(60);
-const LONGEST_EXIT: Duration = Duration::from_secs(1);
 
 pub async fn supervise(menu_bar: MenuBar, installed: Option<PathBuf>, stopping: Cancel) {
     let read_name = async {
@@ -56,10 +55,7 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
         }
 
         let started = Instant::now();
-        let shown = match program(installed) {
-            Ok(program) => show(menu_bar, program, stopping).await,
-            Err(error) => Err(error),
-        };
+        let shown = launch_and_show(menu_bar, installed, stopping).await;
 
         menu_bar.open_menu(false);
 
@@ -83,56 +79,46 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
     }
 }
 
-async fn show(menu_bar: &MenuBar, mut program: Command, stopping: &Cancel) -> Result<(), String> {
-    let mut process = program
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    let (Some(input), Some(output)) = (process.stdin.take(), process.stdout.take()) else {
-        return Err("Its input and output are missing".into());
-    };
-
-    let ended = tokio::select! {
-        ended = process.wait() => ended,
-        () = keep_current(menu_bar, input) => process.wait().await,
-        () = follow_events(menu_bar, output) => process.wait().await,
-        () = measure(menu_bar) => process.wait().await,
-        () = stopping.cancelled() => return leave(process).await,
-    };
-
-    match ended {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(status.to_string()),
-        Err(error) => Err(error.to_string()),
+async fn launch_and_show(
+    menu_bar: &MenuBar,
+    installed: Option<&Path>,
+    stopping: &Cancel,
+) -> Result<(), String> {
+    match launch_outside_agent_limits(&program(installed)?, stopping).await? {
+        Some(connection) => show(menu_bar, connection, stopping).await,
+        None => Ok(()),
     }
 }
 
-async fn leave(mut process: Child) -> Result<(), String> {
-    if tokio::time::timeout(LONGEST_EXIT, process.wait())
-        .await
-        .is_err()
-    {
-        let _ = process.kill().await;
+async fn show(menu_bar: &MenuBar, connection: Connection, stopping: &Cancel) -> Result<(), String> {
+    tokio::select! {
+        () = keep_current(menu_bar, connection.input) => {}
+        () = follow_events(menu_bar, connection.events) => {}
+        () = measure(menu_bar) => {}
+        () = stopping.cancelled() => return Ok(()),
+    }
+
+    if menu_bar.visible() == Some(true) {
+        return Err("It closed while it should show".into());
     }
 
     Ok(())
 }
 
-fn program(installed: Option<&Path>) -> Result<Command, String> {
+fn program(installed: Option<&Path>) -> Result<Vec<String>, String> {
     let current = std::env::current_exe().ok().filter(|path| path.exists());
     let executable = current
         .as_deref()
         .or(installed)
         .ok_or("The agent's own program is missing")?;
-    let mut command = Command::new(executable);
 
-    command.arg("menu-bar");
-    Ok(command)
+    Ok(vec![
+        executable.to_string_lossy().into_owned(),
+        "menu-bar".into(),
+    ])
 }
 
-async fn keep_current(menu_bar: &MenuBar, mut input: ChildStdin) {
+async fn keep_current(menu_bar: &MenuBar, mut input: OwnedWriteHalf) {
     let mut state = menu_bar.subscribe();
     let mut sent = None;
 
@@ -175,11 +161,10 @@ async fn keep_current(menu_bar: &MenuBar, mut input: ChildStdin) {
     }
 }
 
-async fn follow_events(menu_bar: &MenuBar, output: ChildStdout) {
-    let mut lines = BufReader::new(output).lines();
-
-    while let Ok(Some(line)) = lines.next_line().await {
+async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedReadHalf>>) {
+    while let Ok(Some(line)) = events.next_line().await {
         match serde_json::from_str(&line) {
+            Ok(Event::Started) => {}
             Ok(Event::Opened) => menu_bar.open_menu(true),
             Ok(Event::Closed) => menu_bar.open_menu(false),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
@@ -227,30 +212,42 @@ async fn measure(menu_bar: &MenuBar) {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt};
+    use tokio::net::UnixStream;
+
     use super::*;
 
-    fn script(source: &str) -> Command {
-        let mut command = Command::new("/bin/sh");
+    fn connected() -> (Connection, UnixStream) {
+        let (agent, menu) = UnixStream::pair().unwrap();
 
-        command.args(["-c", source]);
-        command
+        (agent.into(), menu)
     }
 
     #[tokio::test]
     async fn the_menu_gets_the_state_and_leaves_with_the_agent() {
         let menu_bar = MenuBar::default();
         let stopping = Cancel::new();
-        let opens_once_connected = script(
-            r#"while read -r line; do case "$line" in *'"hub":"Connected"'*) echo '"Opened"';; esac; done"#,
-        );
+        let (connection, menu) = connected();
         let mut state = menu_bar.subscribe();
         let opened = async {
+            let (input, mut output) = menu.into_split();
+            let mut snapshots = BufReader::new(input).lines();
+
             menu_bar.heard_from_hub();
+
+            while let Some(line) = snapshots.next_line().await.unwrap() {
+                if line.contains(r#""hub":"Connected""#) {
+                    break;
+                }
+            }
+
+            output.write_all(b"\"Opened\"\n").await.unwrap();
             state.wait_for(|state| state.menu_open).await.unwrap();
             stopping.cancel();
+            while snapshots.next_line().await.unwrap().is_some() {}
         };
         let (shown, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(show(&menu_bar, opens_once_connected, &stopping), opened)
+            tokio::join!(show(&menu_bar, connection, &stopping), opened)
         })
         .await
         .unwrap();
@@ -260,13 +257,23 @@ mod tests {
 
     #[tokio::test]
     async fn a_crash_is_told_apart_from_a_menu_that_was_hidden() {
-        let menu_bar = MenuBar::default();
-        let stopping = Cancel::new();
+        for (visible, shown) in [
+            (false, Ok(())),
+            (true, Err("It closed while it should show".to_string())),
+        ] {
+            let menu_bar = MenuBar::default();
+            let (connection, mut menu) = connected();
+            let stopping = Cancel::new();
 
-        assert_eq!(show(&menu_bar, script("exit 0"), &stopping).await, Ok(()));
-        assert_eq!(
-            show(&menu_bar, script("exit 3"), &stopping).await,
-            Err("exit status: 3".into())
-        );
+            menu_bar.update(|state| state.settings.visible = visible);
+
+            let closes = async {
+                menu.read_u8().await.unwrap();
+                drop(menu);
+            };
+            let (ended, ()) = tokio::join!(show(&menu_bar, connection, &stopping), closes);
+
+            assert_eq!(ended, shown);
+        }
     }
 }

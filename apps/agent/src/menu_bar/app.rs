@@ -488,12 +488,15 @@ pub fn run() -> ExitCode {
     let Some(mtm) = MainThreadMarker::new() else {
         return ExitCode::FAILURE;
     };
+
+    std::thread::spawn(follow_agent);
+
     let app = NSApplication::sharedApplication(mtm);
 
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     app.setMainMenu(Some(&window_shortcuts(mtm)));
     CONTROLLER.with(|controller| controller.get_or_init(|| Controller::new(mtm)).clone());
-    std::thread::spawn(follow_agent);
+    send(Event::Started);
     app.run();
     ExitCode::SUCCESS
 }

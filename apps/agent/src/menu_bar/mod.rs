@@ -1,6 +1,7 @@
 mod app;
 mod drawing;
 mod hub_readings;
+mod launch;
 mod local_time;
 mod messages;
 mod rows;
