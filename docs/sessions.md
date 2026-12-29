@@ -40,7 +40,9 @@ A full copy of a Codex conversation can share one row with its original. Once th
 
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
-If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.
+When FleetFrog can identify the session that sent a [T3 Code](https://t3.codes) request, it lists the new session beneath it, even across machines.
+
+Sessions from a T3 Code thread take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
 
