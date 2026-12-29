@@ -12,6 +12,8 @@ Group by **Type** to see what input, cache reads, cache writes and output cost. 
 
 You can also group by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. Each session includes its subagents and earlier copies. In **View options**, choose which extra columns to show and drag them into order. Hiding a column keeps the same sort order. To open the totals in a spreadsheet, choose **Export CSV**.
 
+On a phone, turn on **View options › More details** for the provider breakdown, cache savings and extra columns. Your browser remembers this choice for Usage.
+
 After you open a breakdown from the totals table, use your browser's Back button to return to the previous grouping and dates. When you open a session from Usage, returning to Usage or deleting the session restores the same report and filters.
 
 FleetFrog remembers the period, grouping and order you choose, and whether you look at cost or tokens. It doesn't keep filters or a custom range, so nothing recent is hidden when you come back. To keep or share those, copy the page's address.

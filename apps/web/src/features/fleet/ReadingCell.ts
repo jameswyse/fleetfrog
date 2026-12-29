@@ -71,16 +71,23 @@ export function ReadingCell<M>(
     .children(
       h.span
         .class(
-          "flex items-baseline justify-between gap-2 " +
+          "flex items-baseline justify-between gap-2 max-md:gap-1 max-md:flex-wrap " +
             (compact ? "@max-machines:mb-1" : "@max-[64rem]:mb-1.5"),
         )
         .children(
           h.span
-            .class("self-center text-ink-muted @md:hidden")
+            .class("self-center text-ink-muted @md:hidden max-md:hidden")
             .children(Icon(h, readingIcons[reading], "size-3.75")),
           h.span
-            .class("text-ink-muted @max-md:sr-only @machines:sr-only")
-            .children(readingLabels[reading] + " "),
+            .class("text-ink-muted md:@max-md:sr-only @machines:sr-only max-md:text-xs")
+            .children(
+              reading === "memory"
+                ? [
+                    h.span.class("md:hidden").children("RAM "),
+                    h.span.class("max-md:hidden").children("Memory "),
+                  ]
+                : readingLabels[reading] + " ",
+            ),
           share === null
             ? missingReading(h, unread)
             : h.span

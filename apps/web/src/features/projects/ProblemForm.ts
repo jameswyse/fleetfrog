@@ -8,6 +8,7 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   problemLimits,
+  shorterProblemTitle,
   ProblemReport,
   ProjectProblem,
   RecordTarget,
@@ -16,7 +17,7 @@ import {
 import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./recordFields.ts";
 import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
 
-const Field = Schema.Literals(["title", "workaround"]);
+const Field = Schema.Literals(["title", "description", "workaround"]);
 
 const Message = UiSchema.TaggedEnum({
   Typed: { field: Field, value: Schema.String },
@@ -31,15 +32,21 @@ const Events = UiSchema.TaggedEnum({
   Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
 });
 
-type Wording = Pick<ProjectProblem, "title" | "workaround">;
+type Wording = Pick<ProjectProblem, "title" | "description" | "workaround">;
 
-const wording = (title: string, workaround: string): Wording => ({
+const wording = (title: string, description: string, workaround: string) => ({
   title: title.trim(),
+  description: description.trim() || null,
   workaround: workaround.trim() || null,
 });
 
 const saysTheSame = (one: Wording | null, other: Wording | null) =>
-  one?.title === other?.title && one?.workaround === other?.workaround;
+  one?.title === other?.title &&
+  (one?.description ?? null) === (other?.description ?? null) &&
+  one?.workaround === other?.workaround;
+
+const tooLong = (title: string, latest: ProjectProblem | null) =>
+  title !== latest?.title && title.length > problemLimits.title;
 
 class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem", {
   args: {
@@ -87,6 +94,7 @@ class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem",
 }
 
 const titleField = Html.ref("Problem title", "textarea");
+const descriptionField = Html.ref("Problem description", "textarea");
 const workaroundField = Html.ref("Problem workaround", "textarea");
 
 export const ProblemForm = Html.component({
@@ -98,6 +106,7 @@ export const ProblemForm = Html.component({
   }),
   model: Schema.Struct({
     title: Schema.String,
+    description: Schema.String,
     workaround: Schema.String,
     untitled: Schema.Boolean,
     attempt: Schema.NullOr(ProblemReport),
@@ -110,6 +119,7 @@ export const ProblemForm = Html.component({
   .make({
     init: ({ props: { editing } }) => ({
       title: editing?.title ?? "",
+      description: editing?.description ?? "",
       workaround: editing?.workaround ?? "",
       untitled: false,
       attempt: null,
@@ -126,19 +136,24 @@ export const ProblemForm = Html.component({
       Submitted: ($) => {
         const { owner, projectId, latest } = $.props;
         const { attempt, saving } = $.model;
-        const { title, workaround } = wording($.model.title, $.model.workaround);
+
+        const { title, description, workaround } = wording(
+          $.model.title,
+          $.model.description,
+          $.model.workaround,
+        );
 
         if (saving) {
           return $.model;
         }
 
-        if (title === "") {
-          return $.evolve({ untitled: true }).run(
+        if (title === "" || tooLong(title, latest)) {
+          return $.evolve({ untitled: title === "" }).run(
             HtmlCommand.focus(titleField, () => Component.noop),
           );
         }
 
-        if (saysTheSame({ title, workaround }, latest)) {
+        if (saysTheSame({ title, description, workaround }, latest)) {
           return $.emit(Events.Closed());
         }
 
@@ -146,6 +161,7 @@ export const ProblemForm = Html.component({
           projectId,
           commandId: SecureRandom.uuidV4Unsafe(),
           title,
+          description,
           ...(workaround !== null && { workaround }),
           ...(latest !== null && { problem: latest.problemId }),
         };
@@ -171,7 +187,7 @@ export const ProblemForm = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { title, workaround, untitled, saving, failure }) => {
+    view: (h, { title, description, workaround, untitled, saving, failure }) => {
       const { editing, latest } = h.props;
 
       const outcome =
@@ -183,7 +199,11 @@ export const ProblemForm = Html.component({
             }
           : {
               happened: "This problem changed while you were editing. It now says:",
-              says: [latest.title, latest.workaround ?? "No workaround."],
+              says: [
+                latest.title,
+                ...(latest.description ? [latest.description] : []),
+                latest.workaround ?? "No workaround.",
+              ],
               saving: "Saving replaces it with yours.",
             };
 
@@ -191,7 +211,7 @@ export const ProblemForm = Html.component({
         editing !== null &&
         !saving &&
         !saysTheSame(latest, editing) &&
-        !saysTheSame(latest, wording(title, workaround))
+        !saysTheSame(latest, wording(title, description, workaround))
           ? outcome
           : null;
 
@@ -211,17 +231,36 @@ export const ProblemForm = Html.component({
             fields: [
               textField(h, {
                 name: "title",
-                label: "Describe the problem",
+                label: "Title",
                 placeholder: "The print script fails on an empty spool",
                 value: title,
                 limit: problemLimits.title,
+                showCount: true,
                 autofocus: true,
                 saving,
-                error: untitled ? "Say what goes wrong." : null,
+                error: untitled
+                  ? "Say what goes wrong."
+                  : tooLong(title.trim(), latest)
+                    ? shorterProblemTitle + "."
+                    : null,
                 ref: titleField,
                 onInput: (value) => Message.Typed({ field: "title", value }),
                 submitted: Message.Submitted(),
                 enterSubmits: true,
+              }),
+              textField(h, {
+                name: "description",
+                label: "Description (optional)",
+                placeholder: "When does it happen? What did you see?",
+                value: description,
+                limit: problemLimits.description,
+                autofocus: false,
+                saving,
+                error: null,
+                ref: descriptionField,
+                onInput: (value) => Message.Typed({ field: "description", value }),
+                submitted: Message.Submitted(),
+                enterSubmits: false,
               }),
               textField(h, {
                 name: "workaround",

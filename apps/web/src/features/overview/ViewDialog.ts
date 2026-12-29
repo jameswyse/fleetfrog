@@ -7,83 +7,104 @@ import { Button } from "#/ui/Button.ts";
 import { DialogFrame } from "#/ui/DialogFrame.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
+import { Switch } from "#/ui/TextField.ts";
 
 import type { View } from "effect/ui";
 
-const inspectPage = Mount.make("InspectView", {}, (bar: HTMLElement) =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const listening = new AbortController();
-      const { signal } = listening;
-      const page = bar.ownerDocument;
-      signal.addEventListener("abort", HtmlSubscription.holdModal(bar));
+const inspectPage = Mount.make(
+  "InspectView",
+  { args: { phone: Schema.Boolean } },
+  (bar: HTMLElement, { phone }) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const listening = new AbortController();
+        const { signal } = listening;
+        const page = bar.ownerDocument;
+        signal.addEventListener("abort", HtmlSubscription.holdModal(bar));
 
-      const preventAction = (event: Event) => {
-        if (!event.composedPath().includes(bar)) {
-          event.preventDefault();
-          event.stopPropagation();
+        const viewport = page.defaultView;
+
+        if (phone && viewport) {
+          const { scrollY } = viewport;
+          signal.addEventListener("abort", () =>
+            viewport.scrollTo({ top: scrollY, behavior: "instant" }),
+          );
         }
-      };
 
-      for (const event of ["pointerdown", "click", "auxclick", "contextmenu"]) {
-        page.addEventListener(event, preventAction, { capture: true, signal });
-      }
-
-      bar.addEventListener(
-        "keydown",
-        (event) => {
-          if (event.key === "Tab") {
+        const preventAction = (event: Event) => {
+          if (!event.composedPath().includes(bar)) {
             event.preventDefault();
+            event.stopPropagation();
           }
+        };
 
-          const grid = page.querySelector("[data-preview-grid]");
+        for (const event of ["pointerdown", "click", "auxclick", "contextmenu"]) {
+          page.addEventListener(event, preventAction, { capture: true, signal });
+        }
 
-          const sideways = event.key === "ArrowLeft" || event.key === "ArrowRight";
+        bar.addEventListener(
+          "keydown",
+          (event) => {
+            if (event.key === "Tab") {
+              event.preventDefault();
+            }
 
-          if (!grid || (!sideways && grid.scrollHeight <= grid.clientHeight)) {
-            return;
-          }
+            const grid = page.querySelector("[data-preview-grid]");
 
-          const move = new Map<string, ScrollToOptions>([
-            ["ArrowLeft", { left: -160 }],
-            ["ArrowRight", { left: 160 }],
-            ["ArrowUp", { top: -48 }],
-            ["ArrowDown", { top: 48 }],
-            ["PageUp", { top: -grid.clientHeight }],
-            ["PageDown", { top: grid.clientHeight }],
-            ["Home", { top: -grid.scrollHeight }],
-            ["End", { top: grid.scrollHeight }],
-          ]).get(event.key);
+            const sideways = event.key === "ArrowLeft" || event.key === "ArrowRight";
 
-          if (move) {
-            grid.scrollIntoView({ block: "nearest" });
-            event.preventDefault();
-            grid.scrollBy(move);
-          }
-        },
-        { signal },
-      );
+            if (!grid || (!sideways && grid.scrollHeight <= grid.clientHeight)) {
+              return;
+            }
 
-      return listening;
-    }),
-    () => Effect.never,
-    (listening) => Effect.sync(() => listening.abort()),
-  ).pipe(Effect.as(Component.noop)),
+            const move = new Map<string, ScrollToOptions>([
+              ["ArrowLeft", { left: -160 }],
+              ["ArrowRight", { left: 160 }],
+              ["ArrowUp", { top: -48 }],
+              ["ArrowDown", { top: 48 }],
+              ["PageUp", { top: -grid.clientHeight }],
+              ["PageDown", { top: grid.clientHeight }],
+              ["Home", { top: -grid.scrollHeight }],
+              ["End", { top: grid.scrollHeight }],
+            ]).get(event.key);
+
+            if (move) {
+              grid.scrollIntoView({ block: "nearest" });
+              event.preventDefault();
+              grid.scrollBy(move);
+            }
+          },
+          { signal },
+        );
+
+        return listening;
+      }),
+      () => Effect.never,
+      (listening) => Effect.sync(() => listening.abort()),
+    ).pipe(Effect.as(Component.noop)),
 );
 
 export const viewTrigger = Html.ref("View options", "button");
 
 export const viewDraft = <S extends Schema.Top>(view: S) =>
-  Schema.NullOr(Schema.Struct({ initial: view, view, preview: Schema.Boolean }));
+  Schema.NullOr(
+    Schema.Struct({
+      initial: view,
+      view,
+      preview: Schema.Boolean,
+      details: Schema.optionalKey(Schema.Boolean),
+    }),
+  );
 
 export type ViewDraft<V> = {
   readonly initial: V;
   readonly view: V;
   readonly preview: boolean;
+  readonly details?: boolean;
 } | null;
 
 export function editView<V>(draft: ViewDraft<V>, view: V) {
-  return { initial: draft?.initial ?? view, view, preview: false };
+  return { ...draft, initial: draft?.initial ?? view, view, preview: false };
 }
 
 export function appliedView<V extends object | string>(saved: V, draft: ViewDraft<V>) {
@@ -142,6 +163,7 @@ export interface ViewOptions<M, V> {
   readonly draft: ViewDraft<V>;
   readonly onDraft: (draft: ViewDraft<V>) => M;
   readonly onApply: (view: V) => M;
+  readonly phoneDetails?: boolean;
 }
 
 export function ViewDialog<M, V extends object | string, R = never>(
@@ -152,7 +174,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
     readonly columnPanel?: View.Children<M, R>;
     readonly stackColumns?: boolean;
     readonly reset?: M;
-    readonly resetLabel?: string;
+    readonly resetLabel?: string | null;
   },
 ) {
   const { view, draft, onDraft, onApply, display, columnPanel: columns, reset } = options;
@@ -160,14 +182,22 @@ export function ViewDialog<M, V extends object | string, R = never>(
   const cancel = onDraft(null);
   const applied = appliedView(view, draft);
 
+  const details = draft?.details ?? options.phoneDetails;
+
   const toggle = onDraft(
-    peeking ? editView(draft, draft.view) : { initial: view, view: applied, preview: true },
+    peeking
+      ? editView(draft, draft.view)
+      : { ...draft, initial: view, view: applied, preview: true },
   );
 
   const split = columns !== undefined && !options.stackColumns;
 
   const width =
-    columns === undefined ? "max-w-[26rem]" : split ? "max-w-[50rem]" : "md:max-w-[26rem]";
+    columns === undefined || options.phoneDetails !== undefined
+      ? "max-w-[26rem]"
+      : split
+        ? "max-w-[50rem]"
+        : "md:max-w-[26rem]";
 
   const { groups } = options;
   const busy = groups?.busy ?? false;
@@ -180,7 +210,19 @@ export function ViewDialog<M, V extends object | string, R = never>(
       split && "md:grid md:grid-cols-2 md:gap-6",
     )
     .children(
-      h.div.class("min-w-0 space-y-2").children(display),
+      h.div.class("min-w-0 space-y-2").children(
+        options.phoneDetails !== undefined &&
+          draft &&
+          h.div.class("flex min-h-11 flex-wrap items-center justify-between gap-2").children(
+            h.span.attr("aria-hidden", "true").children("More details"),
+            Switch(h, {
+              label: "More details",
+              checked: details ?? false,
+              onToggle: (checked) => onDraft({ ...draft, details: checked }),
+            }),
+          ),
+        display,
+      ),
       columns &&
         h.div
           .class("min-w-0 border-line max-md:border-t max-md:pt-3", split && "md:border-s md:ps-6")
@@ -205,10 +247,10 @@ export function ViewDialog<M, V extends object | string, R = never>(
     ...(peeking && { modal: false, backdropClass: "pointer-events-none bg-transparent" }),
     className: peeking
       ? "pointer-events-auto mx-auto mt-auto mb-4 max-w-[calc(100vw-1rem)] rounded-xl border p-1"
-      : "@container/view m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm short:block short:overflow-y-auto short:overscroll-contain max-xs:w-[calc(100vw-1rem)] " +
+      : "@container/view m-auto flex max-md:[&_button:not([role=switch])]:min-h-11 max-md:[&_button:not([role=switch])]:min-w-11 max-md:[&_select]:text-base max-md:[&_select]:min-h-11 max-md:[&_a]:min-h-11 max-md:[&_label:has(input)]:min-h-11 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm short:block short:overflow-y-auto short:overscroll-contain max-xs:w-[calc(100vw-1rem)] " +
         (groups ? "max-w-[50rem] h-[44rem]" : width),
     content: (p) => [
-      (peeking ? h.div.onMount(inspectPage()) : h.div)
+      (peeking ? h.div.onMount(inspectPage({ phone: options.phoneDetails !== undefined })) : h.div)
         .class(
           peeking
             ? "flex"
@@ -226,7 +268,8 @@ export function ViewDialog<M, V extends object | string, R = never>(
             tone: peeking ? "primary" : "quiet",
             onPress: toggle,
             disabled: busy,
-            className: "pointer-coarse:min-h-11 @max-[16rem]/view:me-auto @max-[16rem]/view:px-1",
+            className:
+              "pointer-coarse:min-h-11 max-md:min-h-11 @max-[16rem]/view:me-auto @max-[16rem]/view:px-1",
           }).children(Icon(h, peeking ? ArrowLeft : Eye), peeking ? "Back to options" : "Preview"),
           !peeking &&
             p
@@ -267,6 +310,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
           )
           .children(
             groups?.current !== "groups" &&
+              options.resetLabel !== null &&
               Button(h, {
                 tone: "quiet",
                 className: "me-auto max-sm:px-1",
@@ -278,7 +322,10 @@ export function ViewDialog<M, V extends object | string, R = never>(
             Button(h, {
               tone: "primary",
               disabled: busy,
-              onPress: !groups && Equal.equals(applied, view) ? cancel : onApply(applied),
+              onPress:
+                !groups && Equal.equals(applied, view) && details === options.phoneDetails
+                  ? cancel
+                  : onApply(applied),
             }).children(busy ? "Saving…" : "Apply"),
           ),
     ],

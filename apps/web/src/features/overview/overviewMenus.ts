@@ -61,7 +61,7 @@ export function menuChoice<M, Value extends string>(
             h.label
               .key(value)
               .class(
-                "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-surface has-checked:text-accent-text has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                "max-md:inline-flex max-md:items-center cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-surface has-checked:text-accent-text has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-accent",
               )
               .children(
                 h.input
@@ -152,6 +152,11 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
 
   const { compact, hiddenColumns, columnOrder } = view;
 
+  const details =
+    options.phoneDetails === undefined || (options.draft?.details ?? options.phoneDetails);
+
+  const defaults = details ? defaultView : { ...defaultView, compact, hiddenColumns, columnOrder };
+
   const comparable = (compared: V) => ({
     ...compared,
     hiddenColumns: compared.hiddenColumns.toSorted(),
@@ -162,43 +167,46 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
     display: [
       ...order,
       options.layout ??
-        menuChoice(h, {
-          legend: "Row height",
-          className: "md:hidden",
-          choices: rowHeights,
-          value: compact ? "compact" : "regular",
-          onChange: (height) => onChange({ ...view, compact: height === "compact" }),
-        }),
+        (details &&
+          menuChoice(h, {
+            legend: "Row height",
+            className: "md:hidden",
+            choices: rowHeights,
+            value: compact ? "compact" : "regular",
+            onChange: (height) => onChange({ ...view, compact: height === "compact" }),
+          })),
       ...grouping,
     ],
     stackColumns: !order.some(Boolean),
-    columnPanel: [
-      ColumnList(h, {
-        title: options.columnTitle ?? "Columns",
-        columns: rows,
-        offers,
-        order: columnOrder,
-        shows: (column) => !hiddenColumns.includes(column),
-        onToggle: (column, shown) =>
-          onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
-        onOrder: (next) => onChange({ ...view, columnOrder: next }),
-        onAll: (shown) =>
-          onChange({
+    ...(details && {
+      columnPanel: [
+        ColumnList(h, {
+          title: options.columnTitle ?? "Columns",
+          columns: rows,
+          offers,
+          order: columnOrder,
+          shows: (column) => !hiddenColumns.includes(column),
+          onToggle: (column, shown) =>
+            onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
+          onOrder: (next) => onChange({ ...view, columnOrder: next }),
+          onAll: (shown) =>
+            onChange({
+              ...view,
+              hiddenColumns: [
+                ...hiddenColumns.filter((c) => !offers(c)),
+                ...rows.flatMap(({ column }) => (!shown && offers(column) ? [column] : [])),
+              ],
+            }),
+          onReset: onChange({
             ...view,
-            hiddenColumns: [
-              ...hiddenColumns.filter((c) => !offers(c)),
-              ...rows.flatMap(({ column }) => (!shown && offers(column) ? [column] : [])),
-            ],
+            hiddenColumns: defaultView.hiddenColumns,
+            columnOrder: defaultView.columnOrder,
           }),
-        onReset: onChange({
-          ...view,
-          hiddenColumns: defaultView.hiddenColumns,
-          columnOrder: defaultView.columnOrder,
         }),
-      }),
-    ],
-    ...(!Equal.equals(comparable(view), comparable(defaultView)) && {
-      reset: onChange(defaultView),
+      ],
+    }),
+    ...(!Equal.equals(comparable(view), comparable(defaults)) && {
+      reset: onChange(defaults),
     }),
   });
 }

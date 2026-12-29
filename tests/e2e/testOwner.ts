@@ -59,6 +59,12 @@ export async function chooseLayout(screen: Screen, name: string) {
     await expect(choice).toHaveAttribute("aria-pressed", "true");
   } else {
     await options.click();
+    const details = screen.getByRole("switch", { name: "More details" });
+
+    if ((await details.isVisible()) && (await details.getAttribute("aria-checked")) === "false") {
+      await details.click();
+    }
+
     await screen.getByRole("dialog").getByText(name, { exact: true }).click();
     await button(screen, "Apply").click();
   }

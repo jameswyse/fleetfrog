@@ -56,7 +56,25 @@ test(
         change("problem", action, { problem, ...fields }, problem);
 
       const read = editor.client("ReadProblems", { projectId });
-      yield* update("EditProblem", { title: "The pump is dry", workaround: "Prime it" });
+      const description = "Pressure drops to zero on startup.";
+      yield* update("EditProblem", {
+        title: "The pump is dry",
+        description,
+        workaround: "Prime it",
+      });
+
+      for (const length of [81, 241]) {
+        assert.match(
+          yield* Effect.flip(
+            update("EditProblem", { title: "z".repeat(length), workaround: null }),
+          ),
+          {
+            _tag: "InvalidAction",
+            reason: "Keep the title to 80 characters. Move the details to the description.",
+          },
+        );
+      }
+
       assert.match(yield* read, [{ title: "The pump is dry", workaround: "Prime it", reports: 2 }]);
       const merged = yield* review(yield* update("DismissProblem", { dismiss: true }));
       assert.equal((yield* merged.approve)._tag, "Finished");
@@ -68,7 +86,9 @@ test(
       assert.equal((yield* open.approve)._tag, "Finished");
       yield* update("SeparateProblem", { duplicate });
       const first = yield* review(yield* update("DismissProblem", { dismiss: true }));
-      assert.match(first.shown.findings, { problemReview: { reports: 1 } });
+      assert.match(first.shown.findings, {
+        problemReview: { reports: 1, description, workaround: "Prime it" },
+      });
       yield* update("EditProblem", { title: "Prime pump", workaround: null });
       assert.equal((yield* first.approve)._tag, "Waiting");
       const dismissal = yield* review(yield* update("DismissProblem", { dismiss: true }));
@@ -76,6 +96,7 @@ test(
       const current = Effect.map(read, (rows) => rows.find((row) => row.problemId === problem));
       assert.match(yield* current, {
         title: "Prime pump",
+        description,
         status: "dismissed",
         workaround: null,
         reports: 1,
@@ -83,7 +104,9 @@ test(
       const reopening = yield* review(yield* update("ReopenProblem", { reopen: true }));
       assert.equal((yield* current)?.status, "dismissed");
       assert.equal((yield* reopening.approve)._tag, "Finished");
-      assert.match(yield* current, { status: "open", reports: 1 });
+      assert.match(yield* current, { status: "open", reports: 1, description });
+      yield* update("EditProblem", { title: "Prime pump", description: null, workaround: null });
+      assert.match(yield* current, { description: null, reports: 1 });
       assert.equal(
         (yield* Effect.flip(reader.client("Actions", { area: "problem", target: problem })))._tag,
         "Denied",

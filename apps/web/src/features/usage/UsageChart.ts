@@ -126,6 +126,7 @@ function timeAxis<M>(
 export function UsageChart<M>(
   h: Html.H<M>,
   options: {
+    readonly simple: boolean;
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
@@ -150,22 +151,23 @@ export function UsageChart<M>(
   const describedValues =
     costs && described ? roundedCosts(described.values, described.total) : described?.values;
 
-  const amounts = slot
-    ? (describedValues ?? [])
-    : series.map(
-        ({ ids }, index) =>
-          costs?.get(ids[0] ?? null) ??
-          slots.reduce(
-            (sum, { values: { [index]: amount } }) => (amount ? addAmounts(sum, amount) : sum),
-            { value: 0, unpriced: 0 },
-          ),
-      );
+  const amounts =
+    options.simple || slot
+      ? (describedValues ?? [])
+      : series.map(
+          ({ ids }, index) =>
+            costs?.get(ids[0] ?? null) ??
+            slots.reduce(
+              (sum, { values: { [index]: amount } }) => (amount ? addAmounts(sum, amount) : sum),
+              { value: 0, unpriced: 0 },
+            ),
+        );
 
   const label = `${stepLabels[step]} ${measureLabels[measure].toLowerCase()}`;
 
   return h.figure
     .attr("aria-label", label)
-    .class("flex min-h-84 min-w-0 flex-col gap-3")
+    .class("flex min-w-0 flex-col gap-3", !options.simple && "min-h-84")
     .children(
       h.figcaption
         .class("flex min-h-6 flex-wrap items-baseline gap-x-2.5 text-[0.9375rem]")
@@ -253,6 +255,7 @@ export function UsageChart<M>(
           timeAxis(h, { slots, labelsThatFit, onFit }),
         ),
       by !== "day" &&
+        !options.simple &&
         h.ul
           .attr(
             "aria-label",

@@ -8,7 +8,7 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
-Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, change the row height in **View options**.
+Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Sessions and Usage.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 

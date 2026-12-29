@@ -276,7 +276,7 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
         ? sql`confirmed_at=coalesce(confirmed_at,clock_timestamp())`
         : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null,
           source_session=null,source_ordinal=null,source_numbering=null,
-          workaround=null,cost=null`
+          description=null,workaround=null,cost=null`
     }
     where owner=${owner} and project_id=${projectId}
     ${

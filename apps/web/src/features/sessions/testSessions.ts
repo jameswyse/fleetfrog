@@ -131,6 +131,7 @@ const sessions = [
   listed({
     session: lidSession,
     title: "Print a lid",
+    incomplete: true,
     project: null,
     startedBy: { kind: "app", session: null, title: null },
   }),
@@ -531,7 +532,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ReportProblem: answer(
         "ReportProblem",
         Effect.fnUntraced(function* (report: ProblemReport) {
-          const { projectId, commandId, problem, title = "", workaround = null } = report;
+          const {
+            projectId,
+            commandId,
+            problem,
+            title = "",
+            description = null,
+            workaround = null,
+          } = report;
+
           const recordId = crypto.randomUUID();
           const index = problems.findIndex(({ problemId }) => problemId === problem);
           const found = problems[index];
@@ -544,6 +553,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
             problems.push({
               problemId: recordId,
               title,
+              description,
               workaround,
               cost: null,
               status: "open",
@@ -555,7 +565,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
               closing: null,
             });
           } else {
-            problems[index] = { ...found, title, workaround };
+            problems[index] = { ...found, title, description, workaround };
           }
 
           return { projectId, commandId, recordId, status: "Recorded" as const };

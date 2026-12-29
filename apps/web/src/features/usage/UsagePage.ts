@@ -26,6 +26,7 @@ import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain
 
 import { inColumnOrder } from "../overview/columnOrder.ts";
 import { FieldId } from "../overview/filters/filterFields.ts";
+import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
 import { preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
@@ -75,6 +76,7 @@ const downloadCsv = Command.make("Usage/downloadCsv", { args: csvFile }, ({ name
 
 const Message = UiSchema.TaggedEnum({
   RequestedExport: csvFile,
+  Resized: PhoneView.fields,
   ChoseRange: { range: UsageRange },
   ChoseDays: { from: UsageDay, to: UsageDay },
   Grouped: { by: UsageGrouping },
@@ -88,7 +90,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedMore: {},
   ToggledView: { draft: viewDraft(ColumnArrangement) },
   OpenedFilter: { field: Schema.NullOr(FieldId) },
-  ArrangedColumns: { arrangement: ColumnArrangement },
+  ArrangedColumns: { arrangement: Schema.optionalKey(ColumnArrangement) },
   FinishedSave: { state: SaveState },
   Retried: {},
 });
@@ -186,6 +188,7 @@ export const UsageView = Html.component({
   name: "UsagePage",
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
   model: Schema.Struct({
+    ...PhoneView.fields,
     viewing: viewDraft(ColumnArrangement),
     field: Schema.NullOr(FieldId),
     colored: Schema.NullOr(UsageGrouping),
@@ -246,6 +249,8 @@ export const UsageView = Html.component({
   },
 }).make({
   init: () => ({
+    phone: false,
+    details: false,
     viewing: null,
     field: null,
     colored: null,
@@ -257,6 +262,12 @@ export const UsageView = Html.component({
     Equal.equals(route, previous.route) ? undefined : Message.Refined(),
   update: {
     RequestedExport: ($, { name, text }) => $.run(downloadCsv.make({ name, text })),
+    Resized: ($, { phone, details }) =>
+      $.evolve({
+        phone,
+        details,
+        ...(!phone && groupingOf($.props.route) === "type" && { viewing: null }),
+      }),
     ChoseRange: ($, { range }) =>
       $.run(
         patch($.props.route, { range, from: undefined, to: undefined }),
@@ -326,16 +337,26 @@ export const UsageView = Html.component({
     ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
     ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
     OpenedFilter: ($, { field }) => $.evolve({ field }),
-    ArrangedColumns: ($, { arrangement }) =>
-      $.evolve({ viewing: null }).run(
-        Command.map(saveView($.queries.preferences, "usage", arrangement), (state) =>
-          Message.FinishedSave({ state }),
-        ),
-      ),
+    ArrangedColumns: ($, { arrangement }) => {
+      const details = $.model.viewing?.details ?? $.model.details;
+
+      const next = $.evolve({ viewing: null, details }).run(
+        ...rememberDetails("usage", { current: $.model.details, details }),
+      );
+
+      return arrangement === undefined
+        ? next
+        : next.run(
+            Command.map(saveView($.queries.preferences, "usage", arrangement), (state) =>
+              Message.FinishedSave({ state }),
+            ),
+          );
+    },
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { viewing, colored, colors: held, refined, rows }) => {
+  subscriptions: () => [watchPhoneView("usage", Message.Resized)],
+  view: (h, { phone, details, viewing, colored, colors: held, refined, rows }) => {
     const { route } = h.props;
     const { range = defaultRange } = route.search;
     const by = groupingOf(route);
@@ -397,9 +418,13 @@ export const UsageView = Html.component({
           columnOrder,
           usageHref:
             project === null ? null : AppRoute.Usage.href({ search: { ...reportSearch, project } }),
+          ...(phone && { phoneDetails: details }),
           draft: viewing,
           onDraft: (draft) => Message.ToggledView({ draft }),
-          onApply: (arrangement) => Message.ArrangedColumns({ arrangement }),
+          onApply: (arrangement) =>
+            Message.ArrangedColumns(
+              Equal.equals(arrangement, { columns, columnOrder }) ? {} : { arrangement },
+            ),
         },
         onExport:
           isCurrent && period.groups.length > 0
@@ -428,6 +453,7 @@ export const UsageView = Html.component({
         h.div.class("flex flex-col items-center gap-3 py-16 text-ink-muted").children(
           h.p.attr("role", "alert").children("Unable to load usage."),
           Button(h, {
+            className: "max-md:min-h-11",
             disabled: usage.waiting,
             focusableWhenDisabled: true,
             onPress: Message.Retried(),
@@ -444,6 +470,7 @@ export const UsageView = Html.component({
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h, "Hub"));
     }
 
+    const simple = phone && !(viewing?.preview ? (viewing.details ?? details) : details);
     const { total, uncounted } = period;
     const measure = shownMeasure(period, route.search.measure);
     const colors = chartedColors(period.by === colored ? held : {}, period, measure);
@@ -477,9 +504,10 @@ export const UsageView = Html.component({
                   .class("text-ink-muted")
                   .children("Try another period or check that your sessions report usage."),
               filtering &&
-                Button(h, { onPress: Message.ClearedFilters({ refocus: true }) }).children(
-                  "Clear filters",
-                ),
+                Button(h, {
+                  className: "max-md:min-h-11",
+                  onPress: Message.ClearedFilters({ refocus: true }),
+                }).children("Clear filters"),
               h.p
                 .attr("role", "status")
                 .class("text-[0.8125rem] text-ink-muted empty:hidden")
@@ -492,21 +520,17 @@ export const UsageView = Html.component({
     return page.children(
       report.children(
         UsagePanel(h, {
-          props: {
-            period,
-            measure,
-            names,
-            colors,
-          },
+          props: { simple, period, measure, names, colors },
           onEmit: (event) => event,
         }),
         UsageTable(h, {
+          simple,
           period,
           measure,
           names,
           colors,
           columns:
-            period.by === "type"
+            simple || period.by === "type"
               ? []
               : inColumnOrder(extraColumns, columnOrder)
                   .map(({ column }) => column)

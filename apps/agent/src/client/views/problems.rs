@@ -16,6 +16,7 @@ struct Problems {
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     title: String,
+    description: Option<String>,
     workaround: Option<String>,
     reports: u64,
     status: String,
@@ -33,6 +34,7 @@ pub struct Problem {
 #[derive(Deserialize)]
 struct Duplicate {
     title: String,
+    description: Option<String>,
     workaround: Option<String>,
     cost: Option<String>,
     status: String,
@@ -65,13 +67,21 @@ pub fn brief(page: &mut Page, problem: &Problem) {
     } else {
         ""
     };
+    page.facts(4, &[&reports, &seen, back], None);
+    if let Some(description) = &problem.description {
+        page.prose(
+            4,
+            Tone::Quiet,
+            &format!("description: {}", one_line(description)),
+            Some(2),
+        );
+    }
     let workaround = problem
         .workaround
         .as_deref()
         .map_or("no workaround yet".into(), |text| {
             format!("workaround: {}", one_line(text))
         });
-    page.facts(4, &[&reports, &seen, back], None);
     page.prose(4, Tone::Quiet, &workaround, Some(2));
     duplicates(page, problem);
 }
@@ -90,13 +100,16 @@ fn full(page: &mut Page, problem: &Problem) {
         .map(|cost| format!("cost: {cost}"))
         .unwrap_or_default();
     page.facts(4, &[&reports(problem), &seen, back, &cost], None);
+    if let Some(description) = &problem.description {
+        page.prose(4, Tone::Plain, &format!("Description: {description}"), None);
+    }
     let workaround = problem.workaround.as_deref();
-    page.prose(
-        4,
-        Tone::Plain,
-        workaround.unwrap_or("No workaround yet."),
-        None,
-    );
+    let workaround = match (workaround, &problem.description) {
+        (Some(text), Some(_)) => format!("Workaround: {text}"),
+        (Some(text), None) => text.to_owned(),
+        (None, _) => "No workaround yet.".to_owned(),
+    };
+    page.prose(4, Tone::Plain, &workaround, None);
     duplicates(page, problem);
 }
 
@@ -122,8 +135,16 @@ fn duplicates(page: &mut Page, problem: &Problem) {
         {
             page.prose(6, Tone::Quiet, note, None);
         }
+        if let Some(description) = &duplicate.description {
+            page.prose(6, Tone::Plain, &format!("Description: {description}"), None);
+        }
         if let Some(text) = &duplicate.workaround {
-            page.prose(6, Tone::Plain, text, None);
+            let workaround = if duplicate.description.is_some() {
+                format!("Workaround: {text}")
+            } else {
+                text.to_owned()
+            };
+            page.prose(6, Tone::Plain, &workaround, None);
         }
     }
 }

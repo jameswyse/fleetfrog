@@ -34,9 +34,9 @@ fleetfrog sessions search 'calibration error'
 fleetfrog library search 'bed drawing'
 ```
 
-`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full workarounds for open ones. Use `--limit` to see more.
+`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full descriptions and workarounds for open ones. Use `--limit` to see more.
 
-Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
+Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles, descriptions and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
 
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 

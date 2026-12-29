@@ -1,5 +1,5 @@
-import { Effect, Ref } from "effect";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { Effect, Layer, Ref } from "effect";
+import { HtmlLocator, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -9,6 +9,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { openPage } from "./openSessionsPage.ts";
 import {
   emptyGroup,
@@ -46,6 +47,47 @@ const filtersAsked = (
 
 const reader = (at?: number) =>
   AppRoute.Session({ params: { session: pumpSession }, search: at === undefined ? {} : { at } });
+
+test(
+  "the short phone list warns about an incomplete session without showing its folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+      const { play } = yield* openPage(list);
+      const lid = link(/Print a lid/);
+
+      yield* play.expect(Locator.text("Incomplete").pipe(Locator.inside(lid))).toExist();
+      assert(!Locator.textOf(play.root.get(lid)).includes("/srv/orchard"));
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+for (const route of [
+  list,
+  AppRoute.Project({
+    params: { projectId: ProjectId.make(orchard) },
+    search: { tab: "sessions" },
+  }),
+]) {
+  test(
+    `the short phone list in ${route._tag} keeps the active time when sorting by a hidden start time`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* TestMediaQueries.set(phoneWidth, true);
+        const { play } = yield* openPage(route);
+        const row = () => Locator.textOf(play.root.get(link(/Print a lid/)));
+
+        assert.match(row(), /Active /);
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+        yield* play.click(button("Apply"));
+        yield* TestHost.settle;
+
+        assert.match(row(), /Active /);
+      }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+    ),
+  );
+}
 
 test(
   "a search finds a session, opens it at the match and stays out of the address",
