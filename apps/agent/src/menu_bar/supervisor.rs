@@ -55,8 +55,14 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
             return;
         }
 
+        let Some(application) = stopping.unless_cancelled(application(installed)).await else {
+            return;
+        };
         let started = Instant::now();
-        let shown = launch_and_show(menu_bar, installed, stopping).await;
+        let shown = match application {
+            Ok(application) => launch_and_show(menu_bar, &application, stopping).await,
+            Err(error) => Err(error),
+        };
 
         menu_bar.open_menu(false);
 
@@ -82,10 +88,10 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
 
 async fn launch_and_show(
     menu_bar: &MenuBar,
-    installed: Option<&Path>,
+    application: &Path,
     stopping: &Cancel,
 ) -> Result<(), String> {
-    match open(&application(installed).await?, stopping).await? {
+    match open(application, stopping).await? {
         Some(connection) => show(menu_bar, connection, stopping).await,
         None => Ok(()),
     }
@@ -170,8 +176,8 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
             Ok(Event::Refresh) => menu_bar.refresh_limits(),
             Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
             Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
-            Ok(Event::ChoseNotifications(on)) => menu_bar.set_notifications(on),
-            Ok(Event::Notified(alerts)) => menu_bar.record_notified(alerts),
+            Ok(Event::ChoseNotifications(topic, on)) => menu_bar.set_notifications(topic, on),
+            Ok(Event::Notified(topic, ids)) => menu_bar.record_notified(topic, ids),
             Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
         }

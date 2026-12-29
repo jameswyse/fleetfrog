@@ -1,4 +1,4 @@
-import { Array, Clock, Effect, Schema, Struct } from "effect";
+import { Array, DateTime, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { isOldReading, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
@@ -7,6 +7,7 @@ import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 import { Alerts } from "../alerts/alerts.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAddresses } from "../dashboard/dashboardAddresses.ts";
+import { readLatestResets } from "./limitResets.ts";
 import { askForLimits, readLimits } from "./machineLimits.ts";
 
 import type { MenuBarReading } from "@fleetfrog/protocol/agent/menuBar";
@@ -50,13 +51,15 @@ export const readMenuBar = Effect.fnUntraced(
     const dashboard = yield* addresses.lastUsedBy(found?.owner ?? null);
 
     if (!found?.sharesSessions) {
-      return { asked: [], reading: { dashboard, alerts: [], limits: [] } };
+      return { asked: [], reading: { dashboard, alerts: [], resets: [], limits: [] } };
     }
 
     const { owner, role } = found;
     const active = yield* (yield* Alerts).current({ role, signedIn: true });
     const alerts = active.map(Struct.pick(["id", "title", "detail", "path"]));
-    const now = yield* Clock.currentTimeMillis;
+    const at = yield* DateTime.now;
+    const now = DateTime.toEpochMillis(at);
+    const resets = yield* readLatestResets(owner, at);
     const asked = refresh ? yield* askForLimits(owner, online) : [];
     const accounts = yield* readLimits(owner, online);
 
@@ -85,7 +88,7 @@ export const readMenuBar = Effect.fnUntraced(
           : [],
     );
 
-    return { asked, reading: { dashboard, alerts, limits } };
+    return { asked, reading: { dashboard, alerts, resets, limits } };
   },
   (reading) => SqlClient.SqlClient.use((sql) => sql.withTransaction(reading)),
 );

@@ -9,7 +9,6 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { TimeZoneName } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { hubCommit, hubVersion } from "../../hubBuild.ts";
 import { describeDefect, outliveFailures } from "../../persistence/repeatInBackground.ts";
 import {
   logStorageFailure,
@@ -23,7 +22,15 @@ import type { InsightSection, InsightsRead } from "@fleetfrog/protocol/domain/in
 type Request = InsightsRead & { readonly preset?: UsageRange };
 const Part = Schema.Literals(["overview", "turns", "tools", "skills", "filters"]);
 type Part = typeof Part.Type;
-const version = hubCommit ?? hubVersion;
+
+const reportVersions: Record<Part, string> = {
+  overview: "overview:1",
+  turns: "turns:1",
+  tools: "tools:1",
+  skills: "skills:1",
+  filters: "filters:1",
+};
+
 const denied = new Denied();
 
 const eligible = Effect.fnUntraced(function* ({ preset, from, to, timeZone, ...filters }: Request) {
@@ -61,7 +68,9 @@ const Revision = Schema.Struct({ revision: Schema.String });
 const decodeRevision = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Revision));
 const decodePrepared = Schema.decodeUnknownEffect(Schema.Array(Revision));
 
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(StoredInsights));
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(StoredInsights), {
+  onExcessProperty: "error",
+});
 
 const lockReports = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
@@ -104,7 +113,7 @@ export const readStoredInsights = Effect.fnUntraced(function* (
   const reports: StoredInsights = {};
 
   for (const row of rows) {
-    const result = row.version === version ? decode(row.report) : Option.none();
+    const result = row.version === reportVersions[row.part] ? decode(row.report) : Option.none();
 
     if (Option.isSome(result) && result.value[row.part] !== undefined) {
       Object.assign(reports, { [row.part]: result.value[row.part] });
@@ -177,6 +186,7 @@ export const makeInsightRefresh = Effect.fnUntraced(function* <A>(
     }
 
     const { owner, preset, to, timeZone } = key;
+    const version = reportVersions[part];
 
     const register = sql.withTransaction(
       Effect.andThen(
@@ -223,7 +233,8 @@ const decodeRecent = Schema.decodeUnknownEffect(
       owner: UserId,
       timeZone: TimeZoneName,
       day: Schema.String,
-      due: Schema.Boolean,
+      version: Schema.NullOr(Schema.String),
+      missing: Schema.Boolean,
       preset: UsageRange,
       part: Part,
       revision: Schema.String,
@@ -247,15 +258,19 @@ export const prepareInsights = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const recent = yield* sql`select owner, zone as "timeZone", preset, part, revision, day::text,
-      (version is not null and version<>${version}) or (${mode !== "rollover"} and report is null) as due
+      version, report is null as missing
     from insight_reports
     where last_opened > now() - interval '7 days'
     order by last_opened desc`.pipe(Effect.flatMap(decodeRecent));
 
   const idle = Effect.forEach(new Set(Object.values(reports)), (report) => report.idle);
 
-  for (const { day, due, ...row } of recent) {
+  for (const { day, version: storedVersion, missing, ...row } of recent) {
     const to = calendarDay(yield* DateTime.now, DateTime.zoneMakeNamedUnsafe(row.timeZone));
+    const version = reportVersions[row.part];
+
+    const due =
+      (storedVersion !== null && storedVersion !== version) || (mode !== "rollover" && missing);
 
     if (mode !== "startup" && !due && day === to) {
       continue;

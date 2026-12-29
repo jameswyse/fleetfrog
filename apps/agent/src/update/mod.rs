@@ -184,6 +184,35 @@ async fn download(version: &str, name: &str) -> Result<Vec<u8>, String> {
     })
 }
 
+pub async fn released_file(version: &str, name: &str) -> Result<Vec<u8>, String> {
+    let sums = download(version, "SHA256SUMS").await?;
+    let sums_signature = download(version, SIGNATURE).await?;
+
+    signature::verify(
+        signature::RELEASE_KEY,
+        &sums,
+        &String::from_utf8_lossy(&sums_signature),
+    )
+    .map_err(|reason| {
+        format!(
+            "The release's signature didn't check out ({reason}), so FleetFrog {version} wasn't installed."
+        )
+    })?;
+
+    let checksum = listed_checksum(&String::from_utf8_lossy(&sums), name)
+        .map(str::to_ascii_lowercase)
+        .ok_or_else(|| format!("FleetFrog {version} lists no checksum for {name}."))?;
+    let file = download(version, name).await?;
+
+    if crate::sha256_hex(&file) != checksum {
+        return Err(format!(
+            "The download of {name} doesn't match the checksum FleetFrog {version} lists, so it wasn't installed."
+        ));
+    }
+
+    Ok(file)
+}
+
 struct Download {
     path: PathBuf,
     suffix: String,
@@ -289,31 +318,7 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
     let directory = executable
         .parent()
         .ok_or_else(|| format!("{} has no folder.", executable.display()))?;
-    let sums = download(version, "SHA256SUMS").await?;
-    let sums_signature = download(version, SIGNATURE).await?;
-
-    signature::verify(
-        signature::RELEASE_KEY,
-        &sums,
-        &String::from_utf8_lossy(&sums_signature),
-    )
-    .map_err(|reason| {
-        format!(
-            "The release's signature didn't check out ({reason}), so FleetFrog {version} wasn't installed."
-        )
-    })?;
-
-    let checksum = listed_checksum(&String::from_utf8_lossy(&sums), asset)
-        .map(str::to_ascii_lowercase)
-        .ok_or_else(|| format!("FleetFrog {version} lists no checksum for {asset}."))?;
-    let binary = download(version, asset).await?;
-
-    if crate::sha256_hex(&binary) != checksum {
-        return Err(format!(
-            "The download of {asset} doesn't match the checksum FleetFrog {version} lists, so it wasn't installed."
-        ));
-    }
-
+    let binary = released_file(version, asset).await?;
     let downloaded = Download::write(directory, &binary)?;
     let reported = run_tool(&downloaded.path.to_string_lossy(), ".", &["check-update"])
         .await
@@ -327,7 +332,7 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
     }
 
     if !matches!(source, Source::Client) {
-        recovery::stage(downloaded, &executable, version, checksum)?;
+        recovery::stage(downloaded, &executable, version, crate::sha256_hex(&binary))?;
         return Ok(executable);
     }
 

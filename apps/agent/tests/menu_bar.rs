@@ -168,6 +168,23 @@ async fn until_no_menu_runs(world: &World) {
     until_menus(world, "the menu has left", <[_]>::is_empty).await;
 }
 
+async fn until_macos_opens(application: &str) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+
+    while !Command::new("open")
+        .args(["-g", application])
+        .status()
+        .unwrap()
+        .success()
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "macOS never opened the app"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 async fn until_the_hub_is_read(world: &World) {
     world
         .until("the menu bar has read from the hub", |state| {
@@ -290,7 +307,7 @@ async fn choosing_a_notification_never_leaves_a_second_menu() {
 
     world.stop_as_a_service_does().await;
     until_no_menu_runs(&world).await;
-    output("open", &["-g", &application]);
+    until_macos_opens(&application).await;
     until_menus(&world, "macOS starts the app by itself", |menus| {
         matches!(
             menus,
