@@ -10,6 +10,10 @@ Open [the iOS project](../../apps/mobile/ios/FleetFrog.xcodeproj) in Xcode. Choo
 pnpm exec xcodebuild -project apps/mobile/ios/FleetFrog.xcodeproj -scheme FleetFrog -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
+Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test hub selection across windows and the compact and split layouts. These tests exercise the selection logic without opening the simulator.
+
+The iOS app and its widget use the same App Group for weekly balances. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
+
 ## Android
 
 Open [the Android project](../../apps/mobile/android) in Android Studio. Use Gradle 9.3.1, JDK 17 or 21 and Android SDK 36. To build with Gradle on your path, run
@@ -22,4 +26,4 @@ Use an emulator with a browser that supports Custom Tabs.
 
 ## Try the demo
 
-Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins.
+Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.

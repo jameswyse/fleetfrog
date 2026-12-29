@@ -45,7 +45,8 @@ struct Hub: Codable, Identifiable, Hashable {
         }
         let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw HubError.connection }
-        if http.statusCode == 404 && path.isEmpty { throw HubError.version }
+        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") { throw HubError.version }
+        if http.statusCode == 404 { throw HubError.missing }
         if http.statusCode == 401 { throw HubError.expired }
         guard (200...299).contains(http.statusCode) else { throw HubError.connection }
         return data
@@ -67,6 +68,7 @@ private final class DirectRequests: NSObject, URLSessionTaskDelegate {
 
 enum HubError: String, LocalizedError {
     case address = "Enter your hub's HTTPS address without a path."
+    case missing = "This item is no longer available."
     case connection = "Can't reach the hub. Check the address and your network, then try again."
     case version = "This hub doesn't offer mobile access. Check the address or update the hub."
     case expired = "Your sign-in has ended. Sign in again."

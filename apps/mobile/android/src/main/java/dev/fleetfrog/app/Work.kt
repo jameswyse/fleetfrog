@@ -1,0 +1,157 @@
+package dev.fleetfrog.app
+
+import android.net.Uri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+enum class Screen(val label: String, val path: String) {
+    Fleet("Fleet", "/fleet"),
+    Usage("Usage", "/usage"),
+    Sessions("Sessions", "/sessions"),
+    Projects("Projects", "/projects"),
+    Pulls("PRs", "/pull-requests");
+
+    val title get() = if (this == Pulls) "Pull requests" else label
+}
+
+fun agentName(tool: String) = when (tool) {
+    "codex" -> "Codex"
+    "claude-code" -> "Claude Code"
+    "grok-build" -> "Grok Build"
+    "opencode" -> "OpenCode"
+    "deepseek" -> "DeepSeek"
+    "kimi-code" -> "Kimi Code"
+    else -> tool.replaceFirstChar { it.uppercase() }
+}
+
+fun instant(value: String?) = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
+class Limit(json: JSONObject) {
+    val minutes = json.number("minutes")?.toInt()
+    val name = json.text("name")
+    val reset = instant(json.text("resetsAt"))
+    val remaining = json.number("remaining")?.coerceIn(0.0, 100.0)
+    val whenReset get() = reset?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("EEEE h:mm a"))
+    val label get() = if (name == null) duration else if (minutes == null) name else name + " · " + duration
+    private val duration get() = when (minutes) {
+        10080 -> "Weekly"
+        1440 -> "Daily"
+        null -> "Limit"
+        else -> if (minutes % 60 == 0) (minutes / 60).toString() + " hours" else minutes.toString() + " minutes"
+    }
+}
+
+sealed interface Entry {
+    val id: String
+    val title: String
+}
+
+class Plan(json: JSONObject, duplicates: Set<String>) : Entry {
+    private val tool = json.getString("tool")
+    private val account = json.getInt("account")
+    override val id = tool + "/" + account
+    override val title = agentName(tool) + if (tool in duplicates) " " + account else ""
+    val plan = json.text("plan")
+    val windows = json.items("windows", ::Limit)
+    val week = windows.firstOrNull { it.minutes == 10080 && it.name == null }
+        ?: windows.filter { it.minutes == 10080 }.minByOrNull { it.remaining ?: Double.MAX_VALUE }
+    val summary get() = week?.name?.let { title + " · " + it } ?: title
+    val at = instant(json.text("readAt"))
+}
+
+class Totals(json: JSONObject) : Entry {
+    override val id = "totals"
+    override val title = "Tokens by agent"
+    val tokens = json.getDouble("tokens").toLong()
+    val sessions = json.getInt("sessions")
+    val pending = json.getInt("uncounted")
+    val agents = json.items("agents") {
+        agentName(it.text("tool") ?: "Other") to it.getDouble("tokens").toLong()
+    }
+}
+
+class Session(json: JSONObject) : Entry {
+    override val id = UUID.fromString(json.getString("id")).toString()
+    val agent = agentName(json.getString("tool"))
+    val machine = json.getString("machine")
+    override val title = json.text("title")?.takeIf { it.isNotBlank() } ?: agent + " session"
+    val at = instant(json.text("activeAt"))
+}
+
+class Project(json: JSONObject) : Entry {
+    override val id = UUID.fromString(json.getString("id")).toString()
+    override val title = json.getString("name")
+    val problems = json.getInt("problems")
+    val repositories = json.getInt("repositories")
+}
+
+class Problem(json: JSONObject) {
+    val title = json.getString("title")
+    val description = json.text("description")
+    val workaround = json.text("workaround")
+    val reports = json.getInt("reports")
+}
+
+class Pull(json: JSONObject) : Entry {
+    override val id = json.getString("label") + " #" + json.getInt("number")
+    override val title = json.getString("title")
+    val author = json.text("author")
+    val branch = json.getString("branch")
+    val checks = json.text("checks")?.lowercase()?.replaceFirstChar { it.uppercase() }
+    val stale = json.getBoolean("stale")
+    val state = when {
+        json.getBoolean("draft") -> "Draft"
+        json.text("section") == "review" -> "Review requested"
+        else -> "Open"
+    }
+    val url = json.text("url")?.takeIf { it.startsWith("https://github.com/") }?.let(Uri::parse)
+}
+
+class WorkPage(json: JSONObject, screen: Screen) {
+    val partial = json.optBoolean("partial")
+    val total = json.optInt("total")
+    val rows: List<Entry> = when (screen) {
+        Screen.Usage -> {
+            val duplicates = json.items("plans") { it.getString("tool") }
+                .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+            json.items("plans") { Plan(it, duplicates) } + Totals(json)
+        }
+        Screen.Sessions -> json.items("sessions", ::Session)
+        Screen.Projects -> json.items("projects", ::Project)
+        Screen.Pulls -> json.items("rows", ::Pull)
+        Screen.Fleet -> error("Use the fleet reader")
+    }
+}
+
+class Message(json: JSONObject) {
+    val speaker = json.getString("speaker")
+    val text = json.getString("text")
+    val truncated = json.getBoolean("truncated")
+}
+
+class Reading(val session: Session) {
+    val messages = androidx.compose.runtime.mutableStateListOf<Message>()
+    var next = androidx.compose.runtime.mutableStateOf<Int?>(0)
+}
+
+class Conversation(json: JSONObject) {
+    val messages = json.items("messages", ::Message)
+    val next = json.number("next")?.toInt()
+}
+
+suspend fun Hub.messages(session: Session, start: Int): Conversation {
+    var from = start
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val page = Conversation(request("/sessions/" + session.id + "/" + from))
+        val next = page.next ?: return page
+        check(next > from)
+        if (page.messages.isNotEmpty()) return page
+        from = next
+    }
+}

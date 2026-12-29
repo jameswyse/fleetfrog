@@ -1,0 +1,169 @@
+import Foundation
+
+enum Work: String, CaseIterable {
+    case usage = "Usage"
+    case sessions = "Sessions"
+    case projects = "Projects"
+    case pulls = "PRs"
+
+    var title: String { self == .pulls ? "Pull requests" : rawValue }
+    var icon: String {
+        switch self {
+        case .usage: "chart.bar"
+        case .sessions: "bubble.left.and.bubble.right"
+        case .projects: "folder"
+        case .pulls: "arrow.triangle.branch"
+        }
+    }
+    var path: String { self == .pulls ? "/pull-requests" : "/" + rawValue.lowercased() }
+}
+
+func agentName(_ tool: String) -> String {
+    switch tool {
+    case "codex": "Codex"
+    case "claude-code": "Claude Code"
+    case "grok-build": "Grok Build"
+    case "opencode": "OpenCode"
+    case "deepseek": "DeepSeek"
+    case "kimi-code": "Kimi Code"
+    default: tool.capitalized
+    }
+}
+
+func instant(_ iso: String?) -> Date? {
+    guard let iso else { return nil }
+    return try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+}
+
+struct Usage: Decodable {
+    let plans: [Plan]
+    let tokens: Double
+    let sessions, uncounted: Int
+    let agents: [Agent]
+
+    struct Agent: Decodable {
+        let tool: String?
+        let tokens: Double
+        let sessions: Int
+    }
+
+    struct Plan: Decodable, Identifiable {
+        let tool, readAt: String
+        let account: Int
+        let plan: String?
+        let windows: [Window]
+        var id: String { "\(tool)/\(account)" }
+        var week: Window? {
+            windows.first { $0.minutes == 10080 && $0.name == nil }
+                ?? windows.filter { $0.minutes == 10080 }.min {
+                    ($0.remaining ?? .infinity) < ($1.remaining ?? .infinity)
+                }
+        }
+    }
+
+    struct Window: Decodable {
+        let name, resetsAt: String?
+        let minutes: Int?
+        let remaining: Double?
+        var title: String {
+            if let name, !name.isEmpty { return minutes == nil ? name : name + " · " + duration }
+            return duration
+        }
+        private var duration: String {
+            guard let minutes else { return "Limit" }
+            if minutes == 10080 { return "Weekly" }
+            if minutes == 1440 { return "Daily" }
+            return minutes.isMultiple(of: 60) ? "\(minutes / 60) hours" : "\(minutes) minutes"
+        }
+    }
+}
+
+struct Recent: Decodable {
+    let sessions: [Session]
+    struct Session: Decodable, Identifiable {
+        let id, tool, machine: String
+        let activeAt, title: String?
+        var name: String {
+            if let title, !title.isEmpty { return title }
+            return agentName(tool) + " session"
+        }
+    }
+}
+
+struct Conversation: Decodable {
+    let messages: [Message]
+    let next: Int?
+    struct Message: Decodable, Identifiable {
+        let ordinal: Int
+        let speaker, text: String
+        let truncated: Bool
+        var id: Int { ordinal }
+    }
+}
+
+struct Projects: Decodable {
+    let projects: [Project]
+    struct Project: Decodable, Identifiable {
+        let id, name: String
+        let problems, repositories: Int
+    }
+}
+
+struct Issues: Decodable {
+    let problems: [Problem]
+    let more: Int
+    struct Problem: Decodable, Identifiable {
+        let id, title: String
+        let description, workaround: String?
+        let reports: Int
+    }
+}
+
+struct Pulls: Decodable {
+    let rows: [Pull]
+    let total: Int
+    let partial: Bool
+    struct Pull: Decodable, Identifiable {
+        let label, title, branch, section: String
+        let number: Int
+        let checks, author, url: String?
+        let draft, stale: Bool
+        var id: String { "\(label) #\(number)" }
+        var state: String {
+            if draft { return "Draft" }
+            if section == "review" { return "Review requested" }
+            return "Open"
+        }
+        var link: URL? {
+            guard let url, let link = URL(string: url), link.scheme == "https", link.host == "github.com",
+                link.user == nil, link.password == nil, link.port == nil
+            else { return nil }
+            return link
+        }
+    }
+}
+
+enum WorkPage {
+    case usage(Usage)
+    case sessions(Recent)
+    case projects(Projects)
+    case pulls(Pulls)
+
+    func contains(_ id: String) -> Bool {
+        switch self {
+        case .usage(let page): id == "totals" || page.plans.contains { $0.id == id }
+        case .sessions(let page): page.sessions.contains { $0.id == id }
+        case .projects(let page): page.projects.contains { $0.id == id }
+        case .pulls(let page): page.rows.contains { $0.id == id }
+        }
+    }
+
+    static func read(_ work: Work, hub: Hub, page: Int) async throws -> WorkPage {
+        switch work {
+        case .usage: .usage(try await hub.read(work.path, as: Usage.self))
+        case .sessions: .sessions(try await hub.read(work.path, as: Recent.self))
+        case .projects: .projects(try await hub.read(work.path, as: Projects.self))
+        case .pulls: .pulls(try await hub.read(work.path + "?page=\(page)", as: Pulls.self))
+        }
+    }
+}

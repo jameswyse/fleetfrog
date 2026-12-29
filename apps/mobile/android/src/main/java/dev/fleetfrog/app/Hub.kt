@@ -44,7 +44,8 @@ class Hub(val origin: String, private val token: String) {
                 200 -> connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
                 204 -> JSONObject()
                 401 -> throw HubProblem("Your sign-in has ended.", expired = true)
-                404 -> throw HubProblem("Check the hub address or update the hub for mobile access.")
+                404 -> throw HubProblem(if (path.startsWith("/sessions/") || path.startsWith("/projects/"))
+                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.")
                 else -> throw HubProblem("Check the hub address and try again.")
             }
         } finally {

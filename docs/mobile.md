@@ -6,4 +6,6 @@ Start sign-in in the FleetFrog app. The browser opens your hub so you can sign i
 
 The app can read machines, alerts, requests, usage, plan limits, session conversations, projects and pull requests. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
 
+The Weekly limits widget shows up to three plans. Open Usage to update it. The time beside the title is the oldest reading shown. Anyone who can see your Home Screen can see these balances. The widget stores no sign-in details.
+
 Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.

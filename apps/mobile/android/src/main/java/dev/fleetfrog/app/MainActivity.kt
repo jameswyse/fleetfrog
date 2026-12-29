@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) intent.data?.let(model::callback)
+        if (savedInstanceState == null) handle(intent)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.browserClosed()
@@ -52,7 +52,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.data?.let(model::callback)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.action == WeeklyLimits.OPEN) model.openUsage()
+        else intent.data?.let(model::callback)
     }
 }
 
@@ -60,6 +65,18 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private val storage = HubStorage(application)
     private var pending: SignIn? = null
     private var generation = 0
+    var conversation: Reading? = null
+    var usageRequest by mutableStateOf(0)
+        private set
+
+    fun openUsage() { usageRequest++ }
+    fun consumedUsage() { usageRequest = 0 }
+
+    fun saveLimits(hub: Hub, page: WorkPage) {
+        if (hub === hubs.firstOrNull() && !expired) {
+            WeeklyLimits.save(getApplication(), page.rows.filterIsInstance<Plan>())
+        }
+    }
     var hubs by mutableStateOf(emptyList<Hub>())
         private set
     var fleet by mutableStateOf<Fleet?>(null)
@@ -99,6 +116,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetStorage() = perform {
+        WeeklyLimits.save(getApplication(), emptyList())
         withContext(Dispatchers.IO) { storage.reset() }
         ready = true
     }
@@ -154,10 +172,12 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun select(updated: List<Hub>) {
+        if (updated.firstOrNull() !== hubs.firstOrNull()) WeeklyLimits.save(getApplication(), emptyList())
         withContext(Dispatchers.IO) { storage.save(updated) }
         generation++
         fleet = null
         expired = false
+        conversation = null
         hubs = updated
         adding = false
         refresh()
@@ -204,7 +224,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
             throw error
         } catch (error: Exception) {
             if (generation == current) {
-                expired = (error as? HubProblem)?.expired == true
+                if ((error as? HubProblem)?.expired == true) {
+                    conversation = null
+                    expired = true
+                    WeeklyLimits.save(getApplication(), emptyList())
+                }
                 fleet = null
                 problem = message(error)
             }

@@ -63,7 +63,7 @@ fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
         } else if (hub == null || model.adding) {
             Connect(model, open)
         } else {
-            key(hub) { FleetBrowser(model, open) }
+            key(hub) { Workspace(model, hub, open) }
         }
     }
 }
@@ -98,7 +98,7 @@ private fun Connect(model: FleetModel, open: (Uri) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
+fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     val fleet = model.fleet
@@ -232,7 +232,7 @@ private fun FleetList(fleet: Fleet, modifier: Modifier, selected: String?, navig
 }
 
 @Composable
-private fun SectionTitle(title: String) {
+fun SectionTitle(title: String) {
     Text(title, Modifier.padding(start = 14.dp, top = 22.dp, bottom = 8.dp).semantics { heading() },
         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
 }

@@ -44,14 +44,18 @@ struct FleetScreen<HubMenu: View>: View {
                                     .badge(1)
                                 } else {
                                     NavigationLink(value: Destination.requests) {
-                                        Label("Waiting for you", systemImage: "checklist")
-                                    }.badge(fleet.requests.count)
+                                        LabeledContent {
+                                            Text(fleet.requests.count.formatted())
+                                        } label: { Label("Waiting for you", systemImage: "checklist") }
+                                    }
                                 }
                             }
                             if !fleet.alerts.isEmpty {
                                 NavigationLink(value: Destination.alerts) {
-                                    Label("Alerts", systemImage: "exclamationmark.triangle")
-                                }.badge(fleet.alerts.count)
+                                    LabeledContent {
+                                        Text(fleet.alerts.count.formatted())
+                                    } label: { Label("Alerts", systemImage: "exclamationmark.triangle") }
+                                }
                             }
                         }
                     }
@@ -108,7 +112,7 @@ struct FleetScreen<HubMenu: View>: View {
                         }
                     }.navigationTitle("Alerts")
                 case nil:
-                    if let first = fleet.machines.first, width == .regular {
+                    if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
                         MachineScreen(machine: first)
                     } else {
                         ContentUnavailableView("Select a machine", systemImage: "desktopcomputer")
@@ -138,6 +142,7 @@ struct FleetScreen<HubMenu: View>: View {
         } catch {
             guard !Task.isCancelled, current == generation else { return }
             if (error as? HubError) == .expired {
+                if (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
                 fleet = nil
                 selection = nil
             }

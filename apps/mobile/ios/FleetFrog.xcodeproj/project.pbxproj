@@ -14,7 +14,7 @@
       preferredProjectObjectVersion = 77;
       projectDirPath = "";
       projectRoot = "";
-      targets = (A00000000000000000000005);
+      targets = (A00000000000000000000005,B00000000000000000000001);
     };
     A00000000000000000000002 = {
       isa = XCConfigurationList;
@@ -24,22 +24,22 @@
     };
     A00000000000000000000003 = {
       isa = PBXGroup;
-      children = (A00000000000000000000008,A00000000000000000000004);
+      children = (A00000000000000000000008,B00000000000000000000002,B00000000000000000000003,A00000000000000000000004);
       sourceTree = "<group>";
     };
     A00000000000000000000004 = {
       isa = PBXGroup;
-      children = (A00000000000000000000009);
+      children = (A00000000000000000000009,B00000000000000000000004);
       name = Products;
       sourceTree = "<group>";
     };
     A00000000000000000000005 = {
       isa = PBXNativeTarget;
       buildConfigurationList = A00000000000000000000010;
-      buildPhases = (A00000000000000000000011,A00000000000000000000012,A00000000000000000000013);
+      buildPhases = (A00000000000000000000011,A00000000000000000000012,A00000000000000000000013,B00000000000000000000005);
       buildRules = ();
-      dependencies = ();
-      fileSystemSynchronizedGroups = (A00000000000000000000008);
+      dependencies = (B00000000000000000000006);
+      fileSystemSynchronizedGroups = (A00000000000000000000008,B00000000000000000000002);
       name = FleetFrog;
       productName = FleetFrog;
       productReference = A00000000000000000000009;
@@ -88,6 +88,67 @@
       name = Release;
     };
     A00000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = FleetFrog.xcconfig; sourceTree = SOURCE_ROOT; };
+    B00000000000000000000001 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = B00000000000000000000007;
+      buildPhases = (B00000000000000000000008,B00000000000000000000009,B00000000000000000000010);
+      buildRules = ();
+      dependencies = ();
+      fileSystemSynchronizedGroups = (B00000000000000000000002,B00000000000000000000003);
+      name = WeeklyLimits;
+      productName = WeeklyLimits;
+      productReference = B00000000000000000000004;
+      productType = "com.apple.product-type.app-extension";
+    };
+    B00000000000000000000002 = { isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+    B00000000000000000000003 = { isa = PBXFileSystemSynchronizedRootGroup; path = WeeklyLimits; sourceTree = "<group>"; };
+    B00000000000000000000004 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = WeeklyLimits.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+    B00000000000000000000005 = {
+      isa = PBXCopyFilesBuildPhase;
+      dstPath = "";
+      dstSubfolderSpec = 13;
+      files = (B00000000000000000000011);
+      name = "Embed extensions";
+    };
+    B00000000000000000000006 = { isa = PBXTargetDependency; target = B00000000000000000000001; };
+    B00000000000000000000007 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (B00000000000000000000012,B00000000000000000000013);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    B00000000000000000000008 = { isa = PBXSourcesBuildPhase; files = (); };
+    B00000000000000000000009 = { isa = PBXFrameworksBuildPhase; files = (); };
+    B00000000000000000000010 = { isa = PBXResourcesBuildPhase; files = (); };
+    B00000000000000000000011 = { isa = PBXBuildFile; fileRef = B00000000000000000000004; settings = { ATTRIBUTES = (RemoveHeadersOnCopy); }; };
+    B00000000000000000000012 = {
+      isa = XCBuildConfiguration;
+      baseConfigurationReference = A00000000000000000000016;
+      buildSettings = {
+        APPLICATION_EXTENSION_API_ONLY = YES;
+        INFOPLIST_FILE = WidgetInfo.plist;
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
+        INFOPLIST_KEY_UILaunchScreen_Generation = NO;
+        PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.WeeklyLimits;
+        PRODUCT_NAME = WeeklyLimits;
+        SKIP_INSTALL = YES;
+      };
+      name = Debug;
+    };
+    B00000000000000000000013 = {
+      isa = XCBuildConfiguration;
+      baseConfigurationReference = A00000000000000000000016;
+      buildSettings = {
+        APPLICATION_EXTENSION_API_ONLY = YES;
+        INFOPLIST_FILE = WidgetInfo.plist;
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
+        INFOPLIST_KEY_UILaunchScreen_Generation = NO;
+        PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.WeeklyLimits;
+        PRODUCT_NAME = WeeklyLimits;
+        SKIP_INSTALL = YES;
+      };
+      name = Release;
+    };
   };
   rootObject = A00000000000000000000001;
 }

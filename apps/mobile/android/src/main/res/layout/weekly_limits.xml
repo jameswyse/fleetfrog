@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="16dp"
+    android:background="@drawable/widget_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:text="Weekly limits" android:textColor="@color/widget_ink" android:textStyle="bold" android:textSize="16sp" />
+        <TextView android:id="@+id/as_of" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="@color/widget_detail" android:textSize="12sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Open Usage to update" android:textColor="@color/widget_detail" android:paddingTop="6dp" />
+    <LinearLayout android:id="@+id/plans" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

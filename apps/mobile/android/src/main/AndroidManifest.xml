@@ -1,7 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="FleetFrog" android:theme="@style/Theme.FleetFrog"
+    <application android:label="FleetFrog" android:icon="@drawable/fleetfrog" android:theme="@style/Theme.FleetFrog"
         android:allowBackup="false" android:networkSecurityConfig="@xml/network">
+        <receiver android:name=".WeeklyLimits" android:label="Weekly limits" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/weekly_limits" />
+        </receiver>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
