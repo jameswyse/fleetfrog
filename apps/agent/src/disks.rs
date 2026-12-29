@@ -23,6 +23,10 @@ struct Space {
     free_bytes: u64,
 }
 
+pub(crate) fn free_bytes_at(folder: &Path) -> Option<u64> {
+    space_at(folder.to_str()?).map(|space| space.free_bytes)
+}
+
 fn space_at(folder: &str) -> Option<Space> {
     let path = std::ffi::CString::new(folder).ok()?;
 

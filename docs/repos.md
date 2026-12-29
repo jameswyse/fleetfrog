@@ -102,11 +102,27 @@ Finish or abort a paused Git operation before removing a worktree. If only that 
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
-To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** in the toolbar or under **View options**.
+To keep a copy on the same disk but hide it, move it to the machine's **Archive folder**. You can move it back from **Archived** in the toolbar or under **View options**.
 
 If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
 
 To protect a branch from **Tidy branches**, add its name in **Settings › Cleanup**.
+
+## Share an archive across machines
+
+Use a private shared folder outside your repo folders. Anyone with access can read the Git history, local files and secrets saved there. Only give write access to machines you trust. Keep a separate backup of the share and back up the hub, which holds the catalogue and checksums.
+
+1. On the share, create a plain text file named `.fleetfrog-archive` containing one UUID. You can generate it with `uuidgen`. Keep that file with the archive and save the UUID separately. A replacement share needs the same UUID.
+2. On each machine, mount the same folder at `~/FleetFrog Archive` for the user running the agent. You can also make that path a symbolic link to the mount. Use a stable mount path that reconnects after a restart. Each agent needs access to files created by the others. Use the same private SMB account or map the users to one identity on NFS. Enable synchronous writes on the server and disable client caching where the mount allows it.
+3. Restart the agent and allow **Clean up** on each machine. The hub needs no mount.
+
+Choose **Archive** on a main copy and review what will be saved. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
+
+The share needs room for the files and a separate Git bundle. For every 1 GB you keep, allow about 3 GB of free space on the original disk to save the archive and 2 GB on the destination disk to restore it. FleetFrog reads both files back and checks them, then moves the entire original to Trash on its own disk. You only recover that space when you empty Trash. Even automatic cleanup checks the archive again before deleting the original. If the share is offline or damaged, the copy stays in Trash.
+
+To restore, open **Archived**, choose a machine with the share mounted and pick a new folder directly inside one of its repo folders. Try a restore on another machine before emptying Trash. Existing folders are never replaced. If the destination can't hold two names that differ only by case, restore on a case-sensitive disk.
+
+If you lose the share after emptying Trash, recover it from backup. The hub has no copy of the files. Each completed folder on the share has an `archive.json` record, a `files.tar` containing the working files and Git directory, and a `history.bundle` for Git recovery. A folder without the record is incomplete. If an agent stopped during a save, check these folders and hidden `.fleetfrog-<uuid>` staging folders next to the original before removing them.
 
 ## See what happened
 

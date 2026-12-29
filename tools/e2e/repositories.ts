@@ -16,6 +16,7 @@ const projectNames = [
   "dirty-switch-project",
   "discard-switch-project",
   "archive-project",
+  "shared-copy",
   "agent-switch-project",
   "agent-archive-project",
   "stash-project",
@@ -129,6 +130,7 @@ export function createRepositories(directory: string, access: "open" | "owner") 
     return checkouts.length;
   }
 
+  writeFileSync(path.join(fixtures.projects, "shared-copy", "ignored.txt"), "Local notes");
   writeFileSync(path.join(fixtures.dirtySwitch, "README.md"), "Uncommitted fixture changes\n");
   writeFileSync(path.join(fixtures.discardSwitch, "README.md"), "Changes to discard\n");
   writeFileSync(path.join(fixtures.stash, "README.md"), "Tracked stash changes\n");

@@ -154,6 +154,15 @@ Use the batch ID from the fetch to check progress or run `fleetfrog actions run 
 
 For `pull`, use a repo name or key, a machine name or ID, or `all`. It only fast-forwards and skips copies with changes to tracked files or commits to push.
 
+For a [shared archive](repos.md#share-an-archive-across-machines), inspect the main copy first. Use its inspection ID to review the files and the destination machine's ID to list saved copies. You can add `path=/full/path/to/new-folder` when restoring.
+
+```sh
+fleetfrog actions list share-archive --target "$inspection"
+fleetfrog actions run share-archive --target "$inspection"
+fleetfrog actions list restore-archive --target "$machine"
+fleetfrog actions run restore-archive --target "$machine" id="$archive"
+```
+
 For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches. Add `stash-changes=true` to stash tracked changes before switching. Git also stashes and replaces the untracked files marked for replacement. Other untracked files stay in place. If switching fails after Git saves the stash, look under **Stashes** in the repo panel or run `git stash list` in that copy. Look for `Stashed from FleetFrog before switching`. The separate `stash` action includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.

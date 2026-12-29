@@ -152,6 +152,7 @@ import { machineFleetStats } from "./0152_machineFleetStats.ts";
 import { problemUpdates } from "./0153_problemUpdates.ts";
 import { actionsUsage } from "./0154_actionsUsage.ts";
 import { containerControl } from "./0155_containerControl.ts";
+import { sharedArchives } from "./0156_sharedArchives.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -308,4 +309,5 @@ export const migrations = {
   "0153_problemUpdates": problemUpdates,
   "0154_actionsUsage": actionsUsage,
   "0155_containerControl": containerControl,
+  "0156_sharedArchives": sharedArchives,
 };

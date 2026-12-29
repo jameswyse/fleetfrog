@@ -59,6 +59,10 @@ test("Archive distinguishes a missing snapshot from an empty list", () => {
   assert(archive.query(Locator.attr("data-loading", "page")));
   archive.loaded("hub", live(fleet)).loaded("runs", noRuns);
   assert(archive.query(Locator.text("Nothing is archived")));
+  assert(!archive.query(Locator.text("Shared archive offline")));
+  archive.loaded("hub", live({ ...fleet, sharedArchiveCount: 2 }));
+  assert(archive.query(Locator.text("Shared archive offline")));
+  assert(!archive.query(Locator.text("Nothing is archived")));
 });
 
 test(

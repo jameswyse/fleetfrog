@@ -176,7 +176,7 @@ fn git_program() -> PathBuf {
 
 /// Git status reads must not take the index lock and race the developer's own Git commands. The
 /// same environment suits the other tools: no prompts and untranslated output.
-fn tool_command(tool: &str, cwd: &str) -> Command {
+pub(crate) fn tool_command(tool: &str, cwd: &str) -> Command {
     let program = match tool {
         "git" => git_program(),
         _ => tool.into(),

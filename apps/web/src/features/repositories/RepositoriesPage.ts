@@ -455,7 +455,9 @@ export const RepositoriesPage = Html.component({
                     columns,
                     ...(owner && { sessions: Boolean(search.sessions) }),
                     admin: isAdmin(session),
-                    archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
+                    archived: isAdmin(session)
+                      ? archivedCheckouts(fleet).length + (fleet.sharedArchiveCount ?? 0)
+                      : 0,
                     ...(!narrow && !selection && { summaryOpen: summaryOpen !== false }),
                     covered: narrow && (selection !== null || summary),
                   },

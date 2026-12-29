@@ -518,7 +518,7 @@ async fn check_bind_mounts(path: String) -> Result<(), GitError> {
     }
 }
 
-async fn check_idle(location: &CheckoutLocation) -> Result<(), GitError> {
+pub(super) async fn check_idle(location: &CheckoutLocation) -> Result<(), GitError> {
     let path = &location.path;
     if super::worktree::operation_in_progress(path, &location.git_directory)
         .await
