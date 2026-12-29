@@ -17,6 +17,7 @@ import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sand
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
+import { Alerts } from "../alerts/alerts.ts";
 import { machineSettings } from "../approvals/adminSettings.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
 import { askForDeletion, PersonalDeletion, readDeletion } from "../approvals/personalDeletions.ts";
@@ -69,6 +70,7 @@ import {
   type Area,
 } from "./settingActions.ts";
 
+import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 import type { OwnerEvent, SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
 import type { Grant } from "../approvals/approvalRequests.ts";
@@ -146,6 +148,10 @@ const encodeSandboxReading = Schema.encodeOption(Schema.toCodecJson(SandboxReadi
 
 const ownAreas: readonly Area[] = ["about", "repos", "clients", "preferences", "account"];
 
+const alertReader = { role: "admin", signedIn: true } as const;
+
+const dismissable = ({ id, title, dismissed }: ActiveAlert) => ({ id, title, dismissed });
+
 const member = (machine: MachineRecord) => ({
   machineId: machine.id,
   name: machineLabel(machine),
@@ -175,6 +181,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const tailscale = yield* TailscaleStore;
     const tailscaleReadings = yield* TailscaleReadings;
     const releases = yield* ReleaseCheck;
+    const alerts = yield* Alerts;
     const settings = yield* changeSettings;
     const machineChanges = yield* changeMachineSettings;
     const setMenuBar = yield* changeMenuBar;
@@ -492,6 +499,12 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return settingsPage(area, { hubVersion, newerVersion });
         }
 
+        case "alerts": {
+          const active = yield* alerts.withDismissed(alertReader);
+
+          return settingsPage(area, { alerts: active.map(dismissable) });
+        }
+
         case "scanning":
         case "cleanup":
         case "automation":
@@ -722,6 +735,23 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return yield* saveLibrarySettings(library, action.input, record, check).pipe(
             Effect.andThen(notices.publish("everyone", ["librarySettings"])),
           );
+
+        case "DismissAlert":
+          return yield* alerts.dismiss(
+            alertReader,
+            action.input,
+            record,
+            Effect.fnUntraced(function* (active) {
+              yield* check({ alerts: active.map(dismissable) });
+
+              if (!active.some(({ id }) => id === action.input.id)) {
+                return yield* invalid("Choose an alert ID from the alerts area.");
+              }
+
+              return undefined;
+            }),
+          );
+
         case "ChangeIgnoredGithubOwners":
           return yield* saveIgnoredOwners(
             github,

@@ -4,7 +4,7 @@ import type { ActiveAlert, AlertId } from "@fleetfrog/protocol/domain/alert";
 
 import type { AlertAnswer, AlertWording, HoldingAnswer } from "./alertAnswer.ts";
 
-export interface OpenAlert extends ActiveAlert {
+export interface OpenAlert extends Omit<ActiveAlert, "path"> {
   readonly subject: string;
 }
 
@@ -29,7 +29,7 @@ const seriousness = { clear: 0, unknown: 1, easing: 2, holds: 3 } as const satis
 const sameWording = (left: AlertWording, right: AlertWording) =>
   left.title === right.title &&
   left.detail === right.detail &&
-  left.path === right.path &&
+  left.fixPath === right.fixPath &&
   left.machineId === right.machineId;
 
 export function alertChanges(
@@ -73,8 +73,8 @@ export function alertChanges(
 
     if (current !== undefined) {
       if (!sameWording(current, answer)) {
-        const { title, detail, path, machineId } = answer;
-        reworded.push({ id: current.id, title, detail, path, machineId });
+        const { title, detail, fixPath, machineId } = answer;
+        reworded.push({ id: current.id, title, detail, fixPath, machineId });
       }
 
       continue;

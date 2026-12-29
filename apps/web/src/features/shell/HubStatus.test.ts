@@ -39,9 +39,12 @@ const outdated = { info: machine.info };
 const seenAtStart = { connection: { _tag: "Offline", lastSeenAt: start } } as const;
 
 const status = (shown: Partial<Fleet>) =>
-  HtmlPlay.make(HubStatus, { status: "Live", stale: null, fleet: { ...fleet, ...shown } }).pipe(
-    Effect.tap(TestHost.settle),
-  );
+  HtmlPlay.make(HubStatus, {
+    status: "Live",
+    stale: null,
+    fleet: { ...fleet, ...shown },
+    admin: true,
+  }).pipe(Effect.tap(TestHost.settle));
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
@@ -57,7 +60,7 @@ const failedUpdate = {
 } as const;
 
 test(
-  "the header counts the alerts, which head the menu and each lead to the place to fix them",
+  "the header counts the alerts that aren't dismissed, and the menu leads to each on the Alerts page",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* status({
@@ -69,19 +72,20 @@ test(
       yield* play
         .expect(HtmlLocator.role("list"))
         .toHaveText(/Disk nearly full on nas.*Atlas is offline.*FleetFrog 1\.2\.0.*Behind/u);
-      assert.equal(play.root.get(link(/^Disk nearly full/)).attrs?.href, "/fleet/nas");
-      assert.equal(play.root.get(link(/^Atlas is offline/)).attrs?.href, "/fleet/atlas");
+      assert.equal(play.root.get(link(/^Disk nearly full/)).attrs?.href, "/alerts?alert=1");
+      assert.equal(play.root.get(link(/^Atlas is offline/)).attrs?.href, "/alerts?alert=2");
+      assert.equal(play.root.get(link(/^All alerts/)).attrs?.href, "/alerts");
     }).pipe(
       Effect.provide(
         reporting(
           Stream.make([
-            testAlert(1, { title: "Disk nearly full on nas", path: "/fleet/nas" }),
+            testAlert(1, { title: "Disk nearly full on nas" }),
             testAlert(2, {
               condition: "server-offline",
               level: "warning",
               title: "Atlas is offline",
-              path: "/fleet/atlas",
             }),
+            testAlert(3, { title: "Backup failed", dismissed: true }),
           ]),
         ),
       ),

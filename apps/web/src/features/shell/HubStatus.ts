@@ -1,10 +1,11 @@
 import { Effect, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Subscription, UiSchema } from "effect/ui";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { CloudOff, RefreshCw, TriangleAlert } from "lucide";
+import { ChevronRight, CloudOff, RefreshCw } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { HubState } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { externalLink, guideLink, releaseNotes } from "#/ui/guideLink.ts";
@@ -12,10 +13,12 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { AlertId } from "@fleetfrog/protocol/domain/alert";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
-import { alertTones } from "../alerts/alertTones.ts";
+import { alertIcons, alertTones } from "../alerts/alertLevels.ts";
 import { alertsQuery, currentAlerts } from "../alerts/liveAlerts.ts";
+import { RevealListedAlert } from "../alerts/revealAlert.ts";
 import { agentsUpdate, UpdateAgents, updateEveryAgent } from "../fleet/AgentUpdate.ts";
 import { fleetOffers, type FleetOffer } from "../fleet/fleetOffers.ts";
 
@@ -25,6 +28,7 @@ import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
+  ChoseAlert: { id: AlertId },
   ChangedAnnouncement: { active: Schema.Boolean },
   RequestedUpdateAll: {},
   SucceededUpdateAgents: {},
@@ -67,12 +71,17 @@ function rowLink(
   {
     href,
     icon,
+    onPress = Message.ChangedMenu({ open: false }),
     ...text
-  }: Parameters<typeof rowText>[1] & { href: string; icon: View.Content<Message> },
+  }: Parameters<typeof rowText>[1] & {
+    href: string;
+    icon: View.Content<Message>;
+    onPress?: Message;
+  },
 ) {
   return h.a
     .attr("href", href)
-    .on("click", Message.ChangedMenu({ open: false }))
+    .on("click", onPress)
     .class(rowClass + " hover:bg-surface-raised")
     .children(icon, h.span.class("min-w-0").children(rowText(h, text)));
 }
@@ -81,7 +90,8 @@ const alertRow = (h: Html.H<Message>, { id, level, title, detail, path }: Active
   h.li.key(id).children(
     rowLink(h, {
       href: path,
-      icon: Icon(h, TriangleAlert, "mt-0.5 " + alertTones[level]),
+      icon: Icon(h, alertIcons[level], "mt-0.5 " + alertTones[level]),
+      onPress: Message.ChoseAlert({ id }),
       title,
       detail,
     }),
@@ -129,6 +139,7 @@ export const HubStatus = Html.component({
     status: HubState.fields.status,
     stale: Schema.NullOr(Schema.DateTimeUtc),
     fleet: Schema.NullOr(Fleet),
+    admin: Schema.Boolean,
   }),
   model: Schema.Struct({ open: Schema.Boolean, announcing: Schema.Boolean }),
   message: Message,
@@ -139,6 +150,8 @@ export const HubStatus = Html.component({
     init: () => ({ open: false, announcing: false }),
     update: {
       ChangedMenu: ($, { open }) => $.evolve({ open }),
+      ChoseAlert: ($, { id }) =>
+        $.evolve({ open: false }).run(RevealListedAlert.make({ id }).pipe(Command.asNoop)),
       ChangedAnnouncement: ($, { active }) => $.evolve({ announcing: active }),
       RequestedUpdateAll: ($) =>
         $.props.fleet === null
@@ -244,18 +257,25 @@ export const HubStatus = Html.component({
                     .children(`+${others}`),
               ),
           ],
-          content: needsAttention
-            ? [
-                h.ul.children(
+          content: [
+            needsAttention
+              ? h.ul.children(
                   alerts.map((alert) => alertRow(h, alert)),
                   offers.map((each) => offerRow(h, each, h.isRunning(UpdateAgents))),
-                ),
-              ]
-            : [
-                h.p
+                )
+              : h.p
                   .class("px-3 py-2 text-sm")
                   .children(...(explanation.length > 0 ? explanation : [nothingToShow])),
-              ],
+            h.props.admin &&
+              status === "Live" &&
+              h.a
+                .attr("href", AppRoute.Alerts.href())
+                .on("click", Message.ChangedMenu({ open: false }))
+                .class(
+                  "mt-1 flex items-center justify-between rounded-b border-t border-line px-3 py-2 text-sm text-accent-text pointer-coarse:min-h-11 hover:bg-surface-raised",
+                )
+                .children("All alerts", Icon(h, ChevronRight, "rtl:-scale-x-100")),
+          ],
         }),
         explanation.length > 0 &&
           h.div
@@ -274,4 +294,4 @@ export const HubStatus = Html.component({
       );
     },
   })
-  .pipe(Component.provide(UpdateAgents.layer));
+  .pipe(Component.provide([UpdateAgents.layer, RevealListedAlert.layer]));

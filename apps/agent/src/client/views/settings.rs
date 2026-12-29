@@ -18,6 +18,7 @@ fn about(area: &str) -> &'static str {
         "pairing" => "Pair a new machine",
         "account" => "Sign-in methods and linked accounts",
         "clients" => "Clients and their permissions",
+        "alerts" => "Dismiss or restore active alerts",
         "preferences" => "Display and Library scripts",
         "confirm-result" => "Ask to confirm a project result",
         "scanning" => "How often machines and GitHub are checked",
@@ -167,6 +168,42 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ("pairing" | "sign-in", _) => {
             values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+        }
+        ("alerts", _) => {
+            let alerts = current["alerts"].as_array()?;
+            let Some(first) = alerts.first() else {
+                page.note("Nothing needs attention.");
+                return Some(());
+            };
+            let rows: Vec<Vec<Cell>> = alerts
+                .iter()
+                .map(|alert| {
+                    let dismissed = alert["dismissed"] == true;
+                    vec![
+                        cell(written(&alert["title"])).strong(),
+                        cell(written(&alert["id"])),
+                        cell(if dismissed { "Dismissed" } else { "" }).quiet(),
+                    ]
+                })
+                .collect();
+            page.table(
+                0,
+                &[column("ALERT").shrinks_to(16), column("ID"), column("")],
+                &rows,
+            );
+            let dismissed = first["dismissed"] == true;
+            page.hint(
+                if dismissed {
+                    "Restore an alert with"
+                } else {
+                    "Dismiss an alert with"
+                },
+                format!(
+                    "fleetfrog settings set alerts id={} dismissed={}",
+                    shell_word(first["id"].as_str()?),
+                    !dismissed
+                ),
+            );
         }
         ("clients", _) => {
             for client in current["clients"].as_array()? {

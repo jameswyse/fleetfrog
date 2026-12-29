@@ -4,7 +4,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
-import { alertTones } from "../alerts/alertTones.ts";
+import { alertTones } from "../alerts/alertLevels.ts";
 import {
   besideStackedName,
   detailNote,

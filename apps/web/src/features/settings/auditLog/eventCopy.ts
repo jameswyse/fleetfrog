@@ -315,6 +315,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       `Set the maximum upload size to ${formatBytes(maximumFileBytes)}`,
     BackupSettingsChanged: ({ fields }) =>
       `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
+    AlertDismissalChanged: ({ title, dismissed }) =>
+      `${dismissed ? "Dismissed" : "Restored"} the alert "${title}"`,
     BackupsTurnedOff: () => "Turned off backups to a bucket",
     BackupEncryptionChanged: ({ encrypted }) =>
       encrypted ? "Turned on backup encryption" : "Turned off backup encryption",

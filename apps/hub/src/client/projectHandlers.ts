@@ -95,6 +95,20 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
 
+    const alertReader = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+
+      if (caller.role !== "admin") {
+        return yield* new Denied();
+      }
+
+      if (caller._tag === "Grant") {
+        yield* caller.settings;
+      }
+
+      return { role: caller.role, signedIn: true };
+    });
+
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
       const caller = yield* CurrentCaller;
 
@@ -165,20 +179,9 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             visibleRepositories(fleet, snapshot, selection),
           ),
         ),
-      ReadAlerts: () =>
-        Effect.gen(function* () {
-          const caller = yield* CurrentCaller;
-
-          if (caller.role !== "admin") {
-            return yield* new Denied();
-          }
-
-          if (caller._tag === "Grant") {
-            yield* caller.settings;
-          }
-
-          return yield* alerts.current({ role: caller.role, signedIn: true });
-        }),
+      ReadAlerts: () => Effect.flatMap(alertReader, alerts.withDismissed),
+      ReadPastAlerts: (query) =>
+        Effect.flatMap(alertReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(
           Effect.map(({ fleet, snapshot }) =>

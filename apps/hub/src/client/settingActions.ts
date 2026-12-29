@@ -5,6 +5,7 @@ import { Schema, Struct } from "effect";
 import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { requestedSettings, DisplayChange } from "@fleetfrog/protocol/dashboard/settingApproval";
+import { AlertDismissal } from "@fleetfrog/protocol/domain/alert";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
@@ -91,6 +92,7 @@ export const SettingAction = Schema.TaggedUnion({
   SetRepositoryLayout: { input: RepositoryLayout },
   ChangeIgnoredGithubOwners: { input: IgnoredGithubOwnerChange },
   ChangeIgnoredTailscaleDevices: { input: IgnoredTailscaleDeviceChange },
+  DismissAlert: { input: AlertDismissal },
   RenameMachine: { input: machineInputs.RenameMachine },
   SetMachineIcon: { input: machineInputs.SetMachineIcon },
   SetMachinePurpose: { input: machineInputs.SetMachinePurpose },
@@ -165,6 +167,7 @@ export const areaOf = {
   SetRepositoryLayout: "repos",
   ChangeIgnoredGithubOwners: "github",
   ChangeIgnoredTailscaleDevices: "tailscale",
+  DismissAlert: "alerts",
   RenameMachine: "machines",
   SetMachineIcon: "machines",
   SetMachinePurpose: "machines",
@@ -208,6 +211,8 @@ const help: Record<Area, string> = {
     "Set only fields to change. emptyTrashDays is how long a copy stays in the Trash before FleetFrog deletes it for good, or null to keep it until someone empties the Trash. Setting it to null or a longer time applies now. Starting it or choosing a shorter time asks your person to approve it on a page that lists the copies that would go first. Ask for that on its own, with a short reason for them to read, without secrets.",
   updates:
     "Each read asks fleetfrog.dev for the latest version. newerVersion is null when the hub is up to date. Your person updates the hub on the machine that runs it.",
+  alerts:
+    "Dismiss an active alert by ID, which hides it from people until it ends, or restore it with dismissed false. If the cause comes back later, that starts a new alert. Dismiss one only when your person asks, or has said it doesn't matter to them. alerts-list has the details and links.",
   library: "Set the maximum upload size in bytes.",
   repos:
     "Send the whole layout with your changes. Use hidden for repo keys to hide from your dashboard only. Keep group IDs and order. Use distinct names and at most one group per repo. Use a new UUID for a new group.",

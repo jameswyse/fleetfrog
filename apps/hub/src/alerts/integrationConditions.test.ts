@@ -28,7 +28,7 @@ const fly = (failure: ConnectionFailure | null, hasReading = true) =>
 
 test("a refused secret alerts at once, an outage after an hour and a rate limit never", () => {
   assert.match(fly(tokenRejected("No")), [
-    { title: "Fly refused the token", after: Duration.zero, path: "/settings/fly" },
+    { title: "Fly refused the token", after: Duration.zero, fixPath: "/settings/fly" },
   ]);
   assert.match(fly(unavailable("Down")), [
     { title: "Fly isn't working", after: Duration.hours(1) },

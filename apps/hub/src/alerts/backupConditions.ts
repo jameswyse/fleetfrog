@@ -20,7 +20,7 @@ export const backupAnswers = (
         since: failed.at,
         title: `Backup to the ${destination} failed`,
         detail: failed.reason,
-        path: "/settings/backups",
+        fixPath: "/settings/backups",
         machineId: null,
       });
     }

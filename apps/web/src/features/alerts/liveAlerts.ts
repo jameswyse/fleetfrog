@@ -34,4 +34,4 @@ export const alertsQuery = { query: LiveAlerts, args: () => ({}) };
 type LoadedAlerts = AsyncResult.AsyncResult<ReadonlyArray<ActiveAlert>, unknown>;
 
 export const currentAlerts = (result: LoadedAlerts) =>
-  AsyncResult.isSuccess(result) ? result.value : [];
+  AsyncResult.isSuccess(result) ? result.value.filter(({ dismissed }) => !dismissed) : [];

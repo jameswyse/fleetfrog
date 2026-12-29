@@ -59,7 +59,7 @@ function diskAnswer(machine: Machine, disk: Disk): AlertAnswer {
   const wording = {
     title: `Disk nearly full on ${machineLabel(machine)}`,
     detail: `${diskLabel(disk)} is ${percent}% full, ${available} free`,
-    path: disk.holdsHome ? homeDiskPath(machine) : machinePath(machine),
+    fixPath: disk.holdsHome ? homeDiskPath(machine) : machinePath(machine),
     machineId: machine.id,
   };
 
@@ -89,7 +89,7 @@ function offlineAnswer(machine: Machine, hubStartedAt: DateTime.Utc): AlertAnswe
         since: DateTime.max(connection.lastSeenAt, hubStartedAt),
         title: `${machineLabel(machine)} is offline`,
         detail: "No contact with its agent",
-        path: machinePath(machine),
+        fixPath: machinePath(machine),
         machineId: machine.id,
       });
 }
@@ -111,7 +111,7 @@ function keyAnswers(
     return [clear(expired), clear(expiring)];
   }
 
-  const shown = { path: machinePath(machine), machineId: machine.id };
+  const shown = { fixPath: machinePath(machine), machineId: machine.id };
   const name = machineLabel(machine);
 
   return DateTime.isLessThanOrEqualTo(expiresAt, now)
@@ -140,7 +140,7 @@ function updateAnswer(
 ): AlertAnswer {
   const asked = { condition: "agent-update-failed", subject: machine.id } as const;
   const { update } = machine;
-  const shown = { path: machinePath(machine, "settings"), machineId: machine.id };
+  const shown = { fixPath: machinePath(machine, "settings"), machineId: machine.id };
   const name = machineLabel(machine);
 
   if (update?._tag === "Missing") {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DateTime, Effect, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
+import { alertPath } from "@fleetfrog/protocol/domain/alert";
 import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
@@ -111,6 +112,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { laptop, read, machines, alerts, sql } = yield* twoMacs;
+      const admin = { role: "admin", signedIn: true } as const;
       yield* alerts.settle([testAnswer("fly")]);
 
       const listed = read(laptop.options).pipe(Effect.map((answer) => answer.alerts));
@@ -122,6 +124,15 @@ test(
       assert(alert);
       assert.equal(alert.title, "fly isn't working");
       assert.deepEqual(Object.keys(alert).toSorted(), ["detail", "id", "path", "title"]);
+      assert.equal(alert.path, alertPath(alert.id));
+
+      const dismiss = (dismissed: boolean) =>
+        alerts.dismiss(admin, { id: alert.id, dismissed }, () => Effect.void);
+
+      yield* dismiss(true);
+      assert.deepEqual(yield* listed, []);
+      yield* dismiss(false);
+      assert.equal((yield* listed).length, 1);
 
       yield* sessions(false);
       assert.deepEqual(yield* listed, []);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Option, Predicate, Stream } from "effect";
+import { DateTime, Effect, Option, Predicate, Result, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
@@ -8,6 +8,7 @@ import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLa
 import { RunnerType, runnerRates } from "@fleetfrog/protocol/domain/runnerPrices";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { testAnswer } from "../alerts/testAlerts.ts";
 import { hubCommit, hubVersion } from "../hubBuild.ts";
 import { installationWithMachine } from "./testInstallation.ts";
 import { connect, reply } from "./testMcpClient.ts";
@@ -688,6 +689,59 @@ test(
       );
 
       assert(configured.some(({ archiveFolder }) => archiveFolder === "/work/archive"));
+    }),
+  ),
+);
+
+test(
+  "an admin's client dismisses and restores an alert, and a person's client can't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, allow, read, change, revision } = yield* setup;
+      yield* hub.alerts.settle([testAnswer("fly")]);
+      const [alert] = yield* hub.alerts.current({ role: "admin", signedIn: true });
+      assert(alert);
+      const { id, title } = alert;
+      assert.match((yield* read("alerts")).current, { alerts: [{ id, title, dismissed: false }] });
+
+      const first = yield* revision("alerts");
+      yield* change("DismissAlert", first, { id, dismissed: true });
+      assert.match((yield* read("alerts")).current, { alerts: [{ id, dismissed: true }] });
+      assert.match((yield* hub.readActivity(owner)).entries[0], {
+        event: { _tag: "AlertDismissalChanged", title, dismissed: true },
+        detail: { viaClient: "Workshop" },
+      });
+
+      const restores = yield* revision("alerts").pipe(
+        Effect.flatMap((current) =>
+          Effect.forEach(
+            [1, 2],
+            () => Effect.result(change("DismissAlert", current, { id, dismissed: false })),
+            { concurrency: "unbounded" },
+          ),
+        ),
+      );
+
+      assert.equal(restores.filter(Result.isSuccess).length, 1);
+      yield* change("DismissAlert", yield* revision("alerts"), { id, dismissed: true });
+
+      const stale = yield* Effect.flip(change("DismissAlert", first, { id, dismissed: false }));
+      assert.equal(stale._tag, "ActionChanged");
+
+      const unknown = yield* Effect.flip(
+        change("DismissAlert", yield* revision("alerts"), { id: randomUUID(), dismissed: true }),
+      );
+
+      assert.equal(unknown._tag, "InvalidAction");
+
+      yield* change("DismissAlert", yield* revision("alerts"), { id, dismissed: false });
+      assert.match((yield* read("alerts")).current, { alerts: [{ id, dismissed: false }] });
+
+      const member = yield* hub.signIn("member", "user");
+      const personal = yield* hub.grant(member, "read");
+      yield* allow(member, personal.id);
+      const denied = yield* Effect.flip(personal.client("Actions", { area: "alerts" }));
+      assert.equal(denied._tag, "Denied");
     }),
   ),
 );

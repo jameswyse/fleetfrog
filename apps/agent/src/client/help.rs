@@ -229,6 +229,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "library") => "Saved item it's about, as {\"item\":\"<id>\",\"version\":1}",
         (_, "confirmed") => "Find items with a confirmed result",
         (_, "archived") => "Look through archived items instead",
+        (_, "past") => "Include alerts that have ended",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
         (_, "version") => "Which version (default the latest)",

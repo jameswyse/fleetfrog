@@ -30,7 +30,7 @@ function unavailableAnswer(machine: Machine, checkouts: ReadonlyArray<Checkout>)
           missing.length === 1
             ? "Can't reach 1 checkout"
             : `Can't reach ${missing.length} checkouts`,
-        path: machinePath(machine),
+        fixPath: machinePath(machine),
         machineId: machine.id,
       });
 }
@@ -71,7 +71,7 @@ export function checkoutAnswers({
               after: brieflyMissing,
               title: `Can't read ${name} on ${machineLabel(machine)}`,
               detail: checkout.path,
-              path: `/repos/grid?repo=${encodeURIComponent(key)}`,
+              fixPath: `/repos/grid?repo=${encodeURIComponent(key)}`,
               machineId,
             }),
       ];

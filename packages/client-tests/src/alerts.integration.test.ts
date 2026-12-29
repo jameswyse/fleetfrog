@@ -21,17 +21,17 @@ test(
         detail: "The bucket is full.",
       } as const;
 
-      yield* alerts.settle([
-        {
-          ...alert,
-          state: "holds",
-          subject: "bucket",
-          path: "/settings/backups",
-          machineId: null,
-          after: Duration.zero,
-          since: startedAt,
-        },
-      ]);
+      const failed = {
+        ...alert,
+        state: "holds",
+        subject: "bucket",
+        fixPath: "/settings/backups",
+        machineId: null,
+        after: Duration.zero,
+        since: startedAt,
+      } as const;
+
+      yield* alerts.settle([failed]);
 
       const settingsGrant = Effect.fnUntraced(function* (cookie: string) {
         const { id, env } = yield* grant(cookie, "read");
@@ -67,11 +67,18 @@ test(
             link: `${url}/settings/backups`,
             startedAt: DateTime.formatIso(startedAt),
             machineId: null,
+            dismissed: false,
           },
         ],
-      };
+      } as const;
 
       assert.match(JSON.parse(yield* read(env, "--json")), answer);
+
+      yield* alerts.settle([]);
+      const [{ dismissed: _, ...ended }] = answer.alerts;
+      const withPast = { alerts: [], past: [{ ...ended, endedBecause: "removed" }] };
+      assert.match(JSON.parse(yield* read(env, "--past", "--json")), withPast);
+      yield* alerts.settle([failed]);
 
       const mcp = yield* connectToHub(env);
       const tool = (yield* mcp.listTools()).find(({ name }) => name === "alerts-list");

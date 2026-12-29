@@ -88,6 +88,7 @@ const mainPages = [
     mark: icon(ChartNoAxesCombined),
     words: "agent time tools failures models performance",
   },
+  { route: AppRoute.Alerts(), mark: icon(TriangleAlert), words: "problems warnings notifications" },
   { route: AppRoute.Pair(), mark: icon(Plus), words: "pair connect install agent" },
   { route: AppRoute.Archive(), mark: icon(Archive), words: "archived repositories" },
   { route: AppRoute.Trash(), mark: icon(Trash2), words: "deleted restore" },

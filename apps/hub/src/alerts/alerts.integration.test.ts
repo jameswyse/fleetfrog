@@ -14,6 +14,8 @@ import { testAnswer } from "./testAlerts.ts";
 
 const admin = { role: "admin", signedIn: true } as const;
 
+const everything = { conditions: [], machines: [], including: null, limit: 50 } as const;
+
 const startAlerts = Layer.build(Layer.fresh(Alerts.layer)).pipe(
   Effect.map((context) => Context.get(context, Alerts)),
 );
@@ -148,5 +150,103 @@ test(
       yield* feed.invalidate;
       assert.deepEqual(yield* checkAlerts(), []);
     }),
+  ),
+);
+
+test(
+  "a dismissed alert leaves the current ones until it's restored or ends, and coming back starts a new one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const recorded: Array<unknown> = [];
+      const record = (event: unknown) => Effect.sync(() => void recorded.push(event));
+      const before = yield* startAlerts;
+      yield* before.settle([testAnswer("fly"), testAnswer("boat")]);
+      const id = (yield* before.current(admin)).find(({ title }) => title.startsWith("fly"))?.id;
+      assert(id);
+
+      yield* before.dismiss({ ...admin, role: "user" }, { id, dismissed: true }, record);
+      assert.deepEqual(recorded, []);
+
+      yield* before.dismiss(admin, { id, dismissed: true }, record);
+      yield* before.dismiss(admin, { id, dismissed: true }, record);
+      const title = "fly isn't working";
+      assert.deepEqual(recorded, [{ _tag: "AlertDismissalChanged", title, dismissed: true }]);
+
+      const after = yield* startAlerts;
+      yield* after.settle([testAnswer("fly", { detail: "Refused" }), testAnswer("boat")]);
+      assert.deepEqual(
+        (yield* after.current(admin)).map((alert) => alert.title),
+        ["boat isn't working"],
+      );
+      assert.equal((yield* after.withDismissed(admin)).length, 2);
+
+      yield* after.dismiss(admin, { id, dismissed: false }, record);
+      assert.equal((yield* after.current(admin)).length, 2);
+
+      yield* after.dismiss(admin, { id, dismissed: true }, record);
+      yield* after.settle([]);
+      yield* after.settle([testAnswer("fly")]);
+      const [again] = yield* after.current(admin);
+      assert.equal(again?.title, title);
+      assert.notEqual(again?.id, id);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a dismissal goes by what's stored, even when the list in memory is out of date",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const recorded: Array<unknown> = [];
+      const record = (event: unknown) => Effect.sync(() => void recorded.push(event));
+      const first = yield* startAlerts;
+      yield* first.settle([testAnswer("fly")]);
+      const [alert] = yield* first.current(admin);
+      assert(alert);
+
+      const behind = yield* startAlerts;
+      yield* first.dismiss(admin, { id: alert.id, dismissed: true }, record);
+      yield* behind.dismiss(admin, { id: alert.id, dismissed: true }, record);
+      assert.equal(recorded.length, 1);
+      assert.deepEqual(yield* behind.current(admin), []);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "past alerts come newest first, a page at a time, as far back as the one that was asked for",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const alerts = yield* startAlerts;
+      const names = ["fly", "boat", "exe"];
+      yield* alerts.settle(names.map((name) => testAnswer(name)));
+      yield* alerts.settle([]);
+
+      for (const [index, name] of names.entries()) {
+        yield* sql`update alerts set started_at='2026-09-01', ended_at=${`2026-09-0${index + 2}`}
+          where subject=${name}`;
+      }
+
+      const latest = yield* alerts.past(admin, { ...everything, limit: 1 });
+      assert.match(latest, {
+        alerts: [{ title: "exe isn't working", endedBecause: "removed", fixPath: "/settings" }],
+        hasMore: true,
+      });
+
+      const { alerts: all, hasMore } = yield* alerts.past(admin, everything);
+      assert.deepEqual([all.length, hasMore], [3, false]);
+
+      const oldest = all[2];
+      assert(oldest);
+      assert.equal(oldest.path, `/alerts?alert=${oldest.id}`);
+      const reaching = yield* alerts.past(admin, { ...everything, limit: 1, including: oldest.id });
+      assert.equal(reaching.alerts.at(-1)?.id, oldest.id);
+
+      const filtered = yield* alerts.past(admin, { ...everything, conditions: ["backup-failed"] });
+      assert.deepEqual(filtered.alerts, []);
+      assert.deepEqual((yield* alerts.past({ ...admin, role: "user" }, everything)).alerts, []);
+      assert.deepEqual((yield* alerts.past({ ...admin, signedIn: false }, everything)).alerts, []);
+    }).pipe(Effect.provide(TestDatabase)),
   ),
 );

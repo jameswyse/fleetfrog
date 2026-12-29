@@ -1806,6 +1806,20 @@ fn connection_and_backup_views_show_status_and_only_suggest_valid_changes() {
     };
     assert!(updates(Value::Null).contains("FleetFrog 1.4.0 is up to date."));
     assert!(updates(json!("1.5.0")).contains("FleetFrog 1.5.0 is available. This hub runs 1.4.0."));
+    let alerts = |alerts: Value| list("alerts", json!({ "alerts": alerts }));
+    let listed = alerts(json!([
+        {"id":"alert-1","title":"Disk nearly full on barn","dismissed":false},
+        {"id":"alert-2","title":"Atlas is offline","dismissed":true},
+    ]));
+    for detail in [
+        "Disk nearly full on barn",
+        "alert-2",
+        "Dismissed",
+        "fleetfrog settings set alerts id=alert-1 dismissed=true",
+    ] {
+        assert!(listed.contains(detail), "{detail:?} missing from {listed}");
+    }
+    assert!(alerts(json!([])).contains("Nothing needs attention."));
     let github = list(
         "github",
         json!({"connections":[{"owner":"orchard","login":"kit"}],"ignored":[],"owners":[]}),
@@ -1915,7 +1929,7 @@ fn sandbox_readings_show_their_age_cost_and_stops_without_hiding_failures() {
 #[test]
 fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
     let answer = json!({"alerts": [{
-        "id": "a", "condition": "disk-nearly-full", "level": "critical",
+        "id": "8f0c", "condition": "disk-nearly-full", "level": "critical",
         "title": "Disk nearly full on barn", "detail": "apples is 95% full, 90 GB free",
         "link": "https://hub.example.test/fleet/barn", "machineId": "barn",
         "startedAt": "2026-06-10T01:00:00Z",
@@ -1924,13 +1938,44 @@ fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
     for detail in [
         "Disk nearly full on barn",
         "apples is 95% full, 90 GB free",
+        "8f0c",
         "https://hub.example.test/fleet/barn",
     ] {
         assert!(shown.contains(detail), "{detail:?} missing from {shown}");
     }
 
+    assert!(
+        !shown.contains("dismissed") && !shown.contains("Past"),
+        "{shown}"
+    );
+
     let quiet = at(80, "alerts-list", &json!({"alerts": []}), json!({}));
     assert!(quiet.contains("Nothing needs attention."), "{quiet}");
+}
+
+#[test]
+fn dismissed_and_past_alerts_say_so() {
+    let mut dismissed = json!({
+        "id": "a", "condition": "server-offline", "level": "warning",
+        "title": "press is offline", "detail": "No contact with its agent",
+        "link": "https://hub.example.test/fleet/press", "machineId": "press",
+        "startedAt": "2026-06-10T01:00:00Z", "dismissed": true,
+    });
+    let active = json!({"alerts": [dismissed]});
+    let shown = at(80, "alerts-list", &active, json!({}));
+    assert!(shown.contains("dismissed"), "{shown}");
+
+    dismissed["endedAt"] = json!("2026-06-10T03:00:00Z");
+    let answer = json!({"alerts": [], "past": [dismissed]});
+    let shown = at(80, "alerts-list", &answer, json!({"past": true}));
+    for detail in [
+        "Nothing needs attention.",
+        "Past",
+        "press is offline",
+        "ended ",
+    ] {
+        assert!(shown.contains(detail), "{detail:?} missing from {shown}");
+    }
 }
 
 #[test]

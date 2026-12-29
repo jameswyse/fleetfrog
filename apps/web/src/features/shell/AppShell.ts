@@ -289,6 +289,7 @@ export const AppShell = Html.component({
                                   ? (state.snapshot?.receivedAt ?? null)
                                   : null,
                               fleet: user?.role === "user" ? null : fleet,
+                              admin: user?.role !== "user",
                             },
                           }),
                           active > 0 &&

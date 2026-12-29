@@ -40,7 +40,7 @@ function integrationAnswer({
       return holding(asked, {
         title: `${name} refused the ${secretName}`,
         detail: "What it shows may be out of date",
-        path,
+        fixPath: path,
         machineId: null,
       });
     case "Unavailable":
@@ -48,7 +48,7 @@ function integrationAnswer({
         after: longestOutage,
         title: `${name} isn't working`,
         detail: "Reads have kept failing for over an hour",
-        path,
+        fixPath: path,
         machineId: null,
       });
     case "RateLimited":
@@ -82,7 +82,7 @@ function githubAnswers(
 
   const { accounts, checkedAt, failure, misses, rejected, tokenExpiries } = readings;
   const isRejected = (token: string) => rejected.some((each) => sameSecret(each.token, token));
-  const shown = { path: githubPath, machineId: null };
+  const shown = { fixPath: githubPath, machineId: null };
 
   const service = integrationAnswer({
     key: "github",

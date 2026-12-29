@@ -55,6 +55,7 @@ test("open pages hear about every request except the agreed ones", () => {
     "ReadLibraryFile",
     "ReadMachines",
     "ReadNames",
+    "ReadPastAlerts",
     "ReadProblems",
     "ReadProjects",
     "ReadPullRequests",
