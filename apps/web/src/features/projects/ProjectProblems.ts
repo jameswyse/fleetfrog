@@ -38,6 +38,7 @@ import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
+import { ProblemDetails } from "./ProblemDetails.ts";
 import { ProblemForm } from "./ProblemForm.ts";
 import { recordActions } from "./recordActions.ts";
 import { recordChoices } from "./recordChoices.ts";
@@ -78,9 +79,9 @@ type Message = typeof Message.Type;
 
 const deletionDetails = (problem: ProjectProblem) =>
   Object.fromEntries(
-    [problem, ...(problem.merged ?? [])].map(({ problemId, title, workaround }) => [
+    [problem, ...(problem.merged ?? [])].map(({ problemId, title, description, workaround }) => [
       problemId,
-      { title, workaround },
+      { title, description, workaround },
     ]),
   );
 
@@ -196,7 +197,7 @@ function problemRow(
   state: RowState,
   area: MenuArea<Message>,
 ) {
-  const { problemId, title, workaround, cost, cameBack, reports } = problem;
+  const { problemId, title, cost, cameBack, reports } = problem;
   const origin = problem.kept ?? problem;
   const { machines, clients, project, saving, amongClosed, chosen } = state;
   const at = instant(problem.reportedAt);
@@ -232,11 +233,7 @@ function problemRow(
             .class("max-w-[95ch] font-semibold")
             .children(withInlineCode(h, title)),
           h.div.class("@lg:col-start-2 @4xl:col-end-4").children(
-            workaround !== null &&
-              h.p
-                .attr("dir", "auto")
-                .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
-                .children("Workaround: ", withInlineCode(h, workaround)),
+            ProblemDetails(h, problem),
             problem.merged?.map((duplicate) =>
               h.div
                 .key(duplicate.problemId)
@@ -258,10 +255,7 @@ function problemRow(
                       .children("Separate"),
                   ),
                   duplicate.status !== "open" && closingLine(h, duplicate, clients),
-                  duplicate.workaround &&
-                    h.p
-                      .class("whitespace-pre-line text-ink-muted")
-                      .children("Workaround: ", withInlineCode(h, duplicate.workaround)),
+                  ProblemDetails(h, duplicate),
                   h.div
                     .class(
                       "mt-1 flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
@@ -397,7 +391,7 @@ function mergeDialog(
         h.p
           .class("text-ink-muted")
           .children(
-            "The selected problem keeps its title and status. Reports and workarounds stay together until you separate the problems.",
+            "The selected problem keeps its title and status. Reports, descriptions and workarounds stay together until you separate the problems.",
           ),
         h.div.class("flex flex-wrap justify-end gap-3").children(
           Button(h, { disabled: saving, onPress: Message.Cancelled() }).children("Cancel"),

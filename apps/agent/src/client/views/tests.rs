@@ -103,6 +103,61 @@ fn filtered_problems_name_the_status_and_keep_empty_searches_distinct() {
 }
 
 #[test]
+fn problems_show_descriptions_before_workarounds() {
+    let mut answer = problems();
+    answer["problems"][0]["description"] = json!("Oil is cold.\nThe pump stalls.");
+    answer["problems"][0]["merged"] = json!([{
+        "title": "Press stalls in the cold",
+        "description": "The pump loses pressure.",
+        "workaround": "Warm the oil first.",
+        "status": "open",
+    }]);
+    answer["problems"][1]["description"] = Value::Null;
+    let brief = at(80, "problems-list", &answer, json!({}));
+    assert!(
+        brief.contains(
+            "description: Oil is cold. The pump stalls.\n    workaround: Run it empty once."
+        ),
+        "{brief}"
+    );
+    let full = at(80, "problems-list", &answer, json!({"project": "Orchard"}));
+    assert!(
+        full.contains(
+            "Description: Oil is cold.\n    The pump stalls.\n    Workaround: Run it empty once."
+        ),
+        "{full}"
+    );
+    for view in [brief, full] {
+        assert!(
+            view.contains(
+                "Description: The pump loses pressure.\n      Workaround: Warm the oil first."
+            ),
+            "{view}"
+        );
+    }
+}
+
+#[test]
+fn a_brief_problem_description_keeps_to_two_lines() {
+    let mut answer = problems();
+    answer["problems"][0]["description"] = json!(
+        "The press only starts once the oil is warm, and the valve sticks whenever the room is cold.\nTurn the valve twice before pressing, then wait for the gauge to settle."
+    );
+    let shown = at(50, "problems-list", &answer, json!({}));
+    let description: Vec<&str> = shown
+        .lines()
+        .skip_while(|line| !line.contains("description: "))
+        .take(2)
+        .collect();
+    assert_eq!(description.len(), 2, "{shown}");
+    assert!(description[1].ends_with('…'), "{shown}");
+    assert!(
+        shown.contains("\n    workaround: Run it empty once.\n"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn unfinished_work_keeps_the_branch_and_drops_the_folder_when_narrow() {
     assert_eq!(
         at(120, "repos-local", &local(), json!({})),
@@ -240,6 +295,45 @@ fn an_empty_answer_says_what_is_empty_and_what_to_do_next() {
             "{command}: {next}"
         );
     }
+}
+
+#[test]
+fn activity_order_shows_when_the_session_was_last_active() {
+    let mut answer = sessions("Check the pond filter");
+    answer["sessions"][0]["activeAt"] = json!("2026-06-10T01:45:00Z");
+    let active = at(80, "sessions-list", &answer, json!({"order": "active"}));
+    assert!(active.contains("15m ago"), "{active}");
+    let started = at(80, "sessions-list", &answer, json!({}));
+    assert!(started.contains("1h ago"), "{started}");
+}
+
+#[test]
+fn search_shows_group_names_and_the_last_successful_command() {
+    let mut answer = sessions("Check the pond filter");
+    answer["counts"] = json!([{
+        "projectName": "Orchard", "machineName": "Studio", "sessions": 2, "tool": "codex"
+    }]);
+    answer["lastCommand"] =
+        json!({"summary": "pnpm test filter", "link": "https://hub.test/sessions/one?at=2"});
+    let shown = at(80, "sessions-list", &answer, json!({"text": "pond filter"}));
+    for text in [
+        "2 sessions",
+        "Orchard",
+        "Studio",
+        "Last successful command (preview)",
+        "See the full command at",
+        "pnpm test filter",
+        "https://hub.test/sessions/one?at=2",
+    ] {
+        assert!(shown.contains(text), "{shown}");
+    }
+}
+
+#[test]
+fn a_refresh_request_points_to_the_latest_readings() {
+    let shown = at(80, "limits-refresh", &json!({"requested": true}), json!({}));
+    assert!(shown.contains("refresh requested"), "{shown}");
+    assert!(shown.contains("fleetfrog limits"), "{shown}");
 }
 
 #[test]

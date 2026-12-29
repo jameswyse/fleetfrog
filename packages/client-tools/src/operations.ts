@@ -4,7 +4,7 @@ import { containersList } from "./containerOperations.ts";
 import { dashboardOperations } from "./dashboardOperations.ts";
 import { guide } from "./guideOperation.ts";
 import { libraryOperations } from "./libraryOperations.ts";
-import { limitsShow } from "./limitOperations.ts";
+import { limitsRefresh, limitsShow } from "./limitOperations.ts";
 import { machinesList } from "./machineOperations.ts";
 import { problemOperations } from "./problemOperations.ts";
 import {
@@ -25,6 +25,7 @@ import {
 import { reposLocal } from "./repositoryOperations.ts";
 import {
   sessionsList,
+  sessionsOutline,
   sessionsSearch,
   sessionsShow,
   sessionsTimeline,
@@ -55,7 +56,9 @@ export const operations = [
   projectsEditLink,
   projectsUnlink,
   limitsShow,
+  limitsRefresh,
   sessionsList,
+  sessionsOutline,
   sessionsSearch,
   sessionsShow,
   sessionsTimeline,
@@ -96,6 +99,8 @@ export const previousToolNames = {
   "containers-list": "containers-list",
   "alerts-list": "alerts-list",
   "limits-show": "plan-limits",
+  "limits-refresh": "limits-refresh",
+  "sessions-outline": "sessions-outline",
   "sessions-list": "history-sessions",
   "sessions-show": "history-session",
   "sessions-search": "history-search",

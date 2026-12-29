@@ -574,6 +574,7 @@ test(
 
       assert.equal((yield* rpc(owner, update)).outcome, "Success");
       assert.equal((yield* Effect.flip(selected.client("PlanLimits", {})))._tag, "Denied");
+      assert.equal((yield* Effect.flip(selected.client("RefreshLimits", {})))._tag, "Denied");
     }),
   ),
 );
@@ -767,7 +768,7 @@ test(
 );
 
 test(
-  "only the owner of a computer can have its limits read again",
+  "refreshing limits requires session access across all of the owner's projects",
   liveEffect(() =>
     Effect.gen(function* () {
       const { first, report, at, agents, rpc, owner, signIn, reader, editor } =
@@ -790,10 +791,11 @@ test(
 
       const stranger = yield* signIn("other", "user");
       assert.equal((yield* rpc(stranger, refresh)).outcome, "Success");
-      assert.equal((yield* Effect.flip(reader.client("RefreshLimits", {})))._tag, "Denied");
       assert.equal((yield* Effect.flip(editor.client("RefreshLimits", {})))._tag, "Denied");
       assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [{ check: "ready" }]);
 
+      yield* reader.client("RefreshLimits", {});
+      assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [{ check: "reading" }]);
       assert.equal((yield* rpc(owner, refresh)).outcome, "Success");
       assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [{ check: "reading" }]);
 

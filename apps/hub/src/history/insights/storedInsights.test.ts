@@ -255,7 +255,7 @@ test(
       const input = yield* setup;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`insert into insight_reports(owner,zone,preset,part,day,version,report,last_opened)
-        values (${owner},'UTC','today','skills',${input.to},'skills:1','{"skills":[]}',now()-interval '1 day')`;
+        values (${owner},'UTC','today','skills',${input.to},'skills:2','{"skills":[]}',now()-interval '1 day')`;
       const started = yield* Deferred.make<void>();
       const finish = yield* Deferred.make<void>();
       let runs = 0;

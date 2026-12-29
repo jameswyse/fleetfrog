@@ -46,10 +46,12 @@ const usage = {
   "sessions-list": ["Find sessions by date, text or edited file", []],
   "sessions-search": ["Find matching messages and tool calls", ["text"]],
   "sessions-show": ["Read a session", ["session"]],
+  "sessions-outline": ["Show prompts, saves, copies, edits or totals", ["session"]],
   "sessions-timeline": ["Show prompts, steps and costs", ["session"]],
   "usage-show": ["Show tokens and cost by day, model or agent", []],
   "limits-show": ["Show the latest plan limits and usage", []],
-  "insights-show": ["Count failed calls, repeated work and compactions", []],
+  "limits-refresh": ["Ask online machines to read plan limits again", []],
+  "insights-show": ["Compare periods, inspect skills or count failed calls and repeated work", []],
   "insights-failures": ["List failed calls and their errors", []],
   "library-search": ["Find items by text, filters or a local file", ["text"]],
   "library-show": ["Read a saved item", ["item"]],
@@ -74,7 +76,7 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   const { minimum, maximum } = Schema.toJsonSchemaDocument(field).schema;
 
   const kind = () => {
-    if (key === "linkIds") {
+    if (["linkIds", "projects", "machines", "agents"].includes(key)) {
       return "ids";
     }
 

@@ -508,6 +508,8 @@ export function settingDetails(review: Review) {
                   }),
                 },
               ],
+              ...(problem.description ? [["Description", problem.description] as const] : []),
+              ...(problem.workaround ? [["Workaround", problem.workaround] as const] : []),
               ["Reports", String(problem.reports)],
               ...(problem.note ? [["Closing note", problem.note] as const] : []),
             ]

@@ -825,10 +825,7 @@ test(
 
       yield* visit(problems);
       yield* play.click(button("Add problem"));
-      yield* play.type(
-        HtmlLocator.role("textbox", { name: "Describe the problem" }),
-        "The seed fails",
-      );
+      yield* play.type(HtmlLocator.role("textbox", { name: "Title" }), "The seed fails");
       yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
       yield* TestHost.settle;
       yield* visit(filtered);

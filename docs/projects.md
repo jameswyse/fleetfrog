@@ -53,11 +53,13 @@ When something changes, a new record replaces the old one. The earlier versions 
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
 
-Open **Projects › Problems** to see problems across your projects. Search matches project names, titles and workarounds, including those of merged problems. Choose **Fixed** or **Not worth fixing** to find closed problems.
+Open **Projects › Problems** to see problems across your projects. Search matches project names, titles, descriptions and workarounds, including those of merged problems. Choose **Fixed** or **Not worth fixing** to find closed problems.
 
 Agents can use `problems-list` with the same filters. In a terminal, [`fleetfrog problems`](cli.md#find-your-work) groups matches by project.
 
-Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
+Name the symptom in a short title (up to 80 characters). Use the optional description for the circumstances, errors and any known cause. Put the steps that worked in the workaround. A repeat report keeps the title and updates only the details it supplies.
+
+Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title, description or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
 
 When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
 

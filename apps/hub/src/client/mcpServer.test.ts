@@ -361,6 +361,31 @@ test(
 );
 
 test(
+  "a filtered word search leaves out counts for exact matches on other machines",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, machineId } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        { machine: machineId, events: [{ kind: "user", body: "Check the filter by the pond" }] },
+        { events: [{ kind: "user", body: "Check the pond filter" }] },
+      ]);
+
+      const { call } = yield* connect(reader.env);
+      assert.match(
+        reply(
+          yield* call("sessions-list", { machine: machineId, text: "pond filter", counts: true }),
+        ),
+        {
+          sessions: [{ session }],
+          counts: null,
+        },
+      );
+    }),
+  ),
+);
+
+test(
   "answers match the result each tool declares, however much the token may see",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -537,6 +562,8 @@ test(
       for (const tool of ["sessions-list", "usage-show", "insights-show", "library-search"]) {
         assert.match(yield* refusal(tool, { machine }), /machine: .*lowercase/);
       }
+
+      assert.match(yield* refusal("sessions-list", { machines: [machine] }), /machines.*lowercase/);
 
       const turnsByTool = { count: "turns", by: "tool", program: "git" };
       const refusedTurns = yield* refusal("insights-show", turnsByTool);
@@ -715,6 +742,9 @@ test(
         "fleetfrog",
         "confirmed",
         "problem",
+        "title",
+        "description",
+        "workaround",
         "into",
         "prompt",
         "person",

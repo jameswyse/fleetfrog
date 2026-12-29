@@ -34,9 +34,9 @@ fleetfrog sessions search 'calibration error'
 fleetfrog library search 'bed drawing'
 ```
 
-`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full workarounds for open ones. Use `--limit` to see more.
+`fleetfrog problems` lists up to 20 open problems across projects. Name a project to include closed problems and see full descriptions and workarounds for open ones. Use `--limit` to see more.
 
-Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
+Use `--status open`, `--status fixed` or `--status dismissed` (not worth fixing). Search project names, titles, descriptions and workarounds with `--search`. Sort by report count with `--sort most` or `--sort least`, or by the latest report with `--sort latest`.
 
 To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-to-keep> --project <project>`. Use `fleetfrog problems <project> --json` to see the IDs.
 
@@ -47,6 +47,16 @@ Use `fleetfrog machines show <name>` to find the computer's hostname and its con
 Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there. When a machine name could be ambiguous, FleetFrog includes its ID.
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
+
+## Sessions and Insights
+
+`fleetfrog sessions list --order active --active-from 2026-06-01` finds sessions active since that day. Use `--from` to filter by start date instead. Pass comma-separated IDs to `--projects` or `--machines`, or agent names to `--agents`. Use `--projects null` for unassigned sessions and `--started-by null` for top-level sessions. Add `--counts` for totals before project, machine, agent, parent and speaker filters. Counts may be unavailable during a search or when a filtered search matches individual words. With `--project` and `--text`, add `--last-command` to preview the last successful shell command for a matching prompt. Leave out `--said-by` and `--started-by` for this lookup.
+
+Run `fleetfrog sessions outline <session>` to find prompts, saves, copies and the source of a fork. Add `--view files` for edits or `--view totals` for time and cost by prompt and child session.
+
+Use `fleetfrog insights --section overview` to compare the last 30 days with the previous 30. Choose `tools` or `turns` for more detail, or `skills` for skill loads and sizes.
+
+`fleetfrog limits refresh` asks online machines for new readings. Check `fleetfrog limits` afterwards. Both need session access across all projects.
 
 ## Find Docker containers
 
