@@ -553,7 +553,7 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
         h.div.class("hidden @min-[28rem]:block").children(
           h.div
             .class(
-              "overflow-x-auto scroll-ps-60 data-more:shadow-[inset_-10px_0_10px_-10px_var(--ink-muted)]",
+              "relative overflow-x-auto scroll-ps-60 data-more:shadow-[inset_-10px_0_10px_-10px_var(--ink-muted)]",
             )
             .onMount(keepPermissionVisible())
             .attrs({ role: "region", "aria-label": "Agent permissions", tabindex: "0" })
