@@ -131,6 +131,7 @@ const sessions = [
   listed({
     session: lidSession,
     title: "Print a lid",
+    incomplete: true,
     project: null,
     startedBy: { kind: "app", session: null, title: null },
   }),

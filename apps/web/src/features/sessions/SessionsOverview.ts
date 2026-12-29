@@ -37,6 +37,7 @@ import { LoadFailed } from "../overview/LoadFailed.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, DisplayOptions } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
+import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
 import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
@@ -87,6 +88,7 @@ const Events = UiSchema.TaggedEnum({
 });
 
 const Message = UiSchema.TaggedEnum({
+  Resized: PhoneView.fields,
   Searched: { text: SearchText },
   RequestedSearch: {},
   ClearedSearch: {},
@@ -104,6 +106,7 @@ const Message = UiSchema.TaggedEnum({
   Refined: {},
   Interaction: {
     apply: Schema.optionalKey(SessionsView),
+    details: Schema.optionalKey(Schema.Boolean),
     reading: Schema.optionalKey(Schema.Boolean),
     viewing: Schema.optionalKey(viewDraft(SessionsView)),
   },
@@ -164,6 +167,7 @@ export const SessionsOverview = Html.component({
     project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
+    ...PhoneView.fields,
     viewing: viewDraft(SessionsView),
     reading: Schema.Boolean,
     opened: OpenedSessions,
@@ -218,6 +222,8 @@ export const SessionsOverview = Html.component({
 })
   .make({
     init: () => ({
+      phone: false,
+      details: false,
       viewing: null,
       reading: false,
       opened: [],
@@ -239,6 +245,7 @@ export const SessionsOverview = Html.component({
         : undefined;
     },
     update: {
+      Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
@@ -275,8 +282,13 @@ export const SessionsOverview = Html.component({
         return changed;
       },
       Refined: ($) => $.evolve({ refined: true }),
-      Interaction: ($, { reading = $.model.reading, viewing = $.model.viewing, apply }) => {
-        const next = $.evolve({ reading, viewing });
+      Interaction: (
+        $,
+        { reading = $.model.reading, viewing = $.model.viewing, apply, details = $.model.details },
+      ) => {
+        const next = $.evolve({ reading, viewing, details }).run(
+          ...rememberDetails("sessions", { current: $.model.details, details }),
+        );
 
         const updated = apply
           ? next.run(
@@ -302,11 +314,15 @@ export const SessionsOverview = Html.component({
       Retried: ($) => $.run(refreshSessions.make({}), ...reopenRefused($.queries.projects)),
     },
     subscriptions: ({ props }) => [
+      watchPhoneView("sessions", Message.Resized),
       props.shown &&
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, reading, opened, refused, refined, held, actions, request }) => {
+    view: (
+      h,
+      { phone, details, viewing, reading, opened, refused, refined, held, actions, request },
+    ) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -316,7 +332,11 @@ export const SessionsOverview = Html.component({
       const view = preview(viewing) ?? savedView(preferences);
 
       const changeView = (next: SessionsView) =>
-        Message.Interaction({ viewing: null, apply: next });
+        Message.Interaction({
+          viewing: null,
+          ...(!Equal.equals(view, next) && { apply: next }),
+          ...(viewing?.details !== undefined && { details: viewing.details }),
+        });
 
       const editing = viewing?.view ?? view;
 
@@ -325,8 +345,21 @@ export const SessionsOverview = Html.component({
 
       const offers = (column: SessionColumn) => project === null || column !== "project";
 
-      const shownView =
-        project === null
+      const simple = phone && !(viewing?.preview ? (viewing.details ?? details) : details);
+
+      const shownView: SessionsView = simple
+        ? {
+            ...view,
+            compact: true,
+            hiddenColumns: sessionTableColumns
+              .filter(
+                ({ column }) =>
+                  view.hiddenColumns.includes(column) ||
+                  (column !== view.order && column !== (project === null ? "project" : "machine")),
+              )
+              .map(({ column }) => column),
+          }
+        : project === null
           ? view
           : { ...view, hiddenColumns: [...view.hiddenColumns, "project" as const] };
 
@@ -497,6 +530,7 @@ export const SessionsOverview = Html.component({
                     }),
                   ),
               ],
+              ...(phone && { phoneDetails: details }),
               draft: viewing,
               onDraft: (draft) => Message.Interaction({ viewing: draft }),
               onApply: changeView,
@@ -585,6 +619,7 @@ export const SessionsOverview = Html.component({
                         icons: loadedValue(h.queries.icons) ?? [],
                         text,
                         view: shownView,
+                        phone,
                         opened,
                         project,
                         menu: { area },
@@ -614,7 +649,10 @@ export const SessionsOverview = Html.component({
                 .children(
                   h.p.attr("dir", "auto").children(searchable ? unmatched : "No sessions match."),
                   paused === null &&
-                    Button(h, { onPress: Message.ShowedAll() }).children("Show all sessions"),
+                    Button(h, {
+                      className: "max-md:min-h-11",
+                      onPress: Message.ShowedAll(),
+                    }).children("Show all sessions"),
                 )
             : h.div
                 .key("empty")

@@ -184,27 +184,32 @@ export const MachinePage = Html.component({
 
     return h.div
       .key(machineId)
-      .class("details-page @container mx-auto max-w-7xl space-y-5", clearsAppHeader)
+      .class(
+        "machine-page details-page @container mx-auto max-w-7xl space-y-5 max-md:space-y-3",
+        clearsAppHeader,
+      )
       .children(
         MachineHeader(h, {
           key: "header",
           props: { machine, rescanning },
           onEmit: (request) => Message.Requested({ request }),
         }),
-        h.div.class("border-b border-line").children(
-          PageTabs(h, {
-            label: "Machine",
-            tabs: tabs.map(({ tab: name, label }) => ({
-              label,
-              href: AppRoute.Machine.href({
-                params: { machineId },
-                search: name === undefined ? charted : { ...charted, tab: name },
-              }),
-              current: tab === name,
-              ...(name === "repos" && { total: described.repositories.total }),
-            })),
-          }),
-        ),
+        h.div
+          .class("border-b border-line max-md:[&_nav]:flex-wrap max-xs:[&_a]:whitespace-normal")
+          .children(
+            PageTabs(h, {
+              label: "Machine",
+              tabs: tabs.map(({ tab: name, label }) => ({
+                label,
+                href: AppRoute.Machine.href({
+                  params: { machineId },
+                  search: name === undefined ? charted : { ...charted, tab: name },
+                }),
+                current: tab === name,
+                ...(name === "repos" && { total: described.repositories.total }),
+              })),
+            }),
+          ),
         h.div
           .key(tab ?? "overview")
           .class("space-y-6")

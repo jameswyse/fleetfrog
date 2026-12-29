@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -13,6 +13,7 @@ import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -31,6 +32,7 @@ const SummarizedRoute = AppRoute.subset(["Project", "Machine"]);
 type SummarizedRoute = typeof SummarizedRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   Measured: { measure: UsageMeasure },
   FinishedSave: { state: SaveState },
   Received: { period: UsagePeriod },
@@ -48,21 +50,26 @@ export const UsageSummary = Html.component({
     owner: Schema.String,
     route: SummarizedRoute,
   }),
-  model: Schema.Struct({ colors: SeriesColors }),
+  model: Schema.Struct({ phone: Schema.Boolean, colors: SeriesColors }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, route } }) => recentUsage(owner, "model", subjectOf(route)),
+      args: ({ props: { owner, route }, model: { phone } }) =>
+        recentUsage(owner, phone && route._tag === "Machine" ? "day" : "model", subjectOf(route)),
       onChange: (result) =>
         AsyncResult.isSuccess(result) ? Message.Received({ period: result.value }) : undefined,
     },
   },
 })
   .make({
-    init: () => ({ colors: {} }),
+    init: () => ({ phone: false, colors: {} }),
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+    ],
     update: {
+      Resized: ($, { phone }) => $.evolve({ phone }),
       Measured: ($, { measure }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { measure }).pipe(Command.asNoop),
@@ -80,7 +87,7 @@ export const UsageSummary = Html.component({
           ),
         }),
     },
-    view: (h, { colors }) => {
+    view: (h, { colors, phone }) => {
       const { route } = h.props;
       const { measure: chosen } = route.search;
       const { usage } = h.queries;
@@ -129,6 +136,7 @@ export const UsageSummary = Html.component({
           measure &&
           UsagePanel(h, {
             props: {
+              simple: phone && route._tag === "Machine",
               period,
               measure,
               names: { snapshot: null, fleet: null },

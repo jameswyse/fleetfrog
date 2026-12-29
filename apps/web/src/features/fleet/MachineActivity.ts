@@ -88,11 +88,11 @@ function activityPanel<M>(
               .children(
                 h.a
                   .attrs({ href: rowHref, dir: "auto" })
-                  .class(`min-w-0 flex-1 wrap-anywhere font-medium ${linkClass}`)
+                  .class(`min-w-0 flex-1 max-xs:basis-full wrap-anywhere font-medium ${linkClass}`)
                   .children(label),
                 at &&
                   h.span
-                    .class("shrink-0 text-sm text-ink-muted")
+                    .class("shrink-0 max-xs:shrink text-sm text-ink-muted")
                     .children(RelativeTime(h, { key: id, props: { at } })),
               ),
           ),

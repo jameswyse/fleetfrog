@@ -8,7 +8,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 const arrow =
-  "absolute inset-y-0 z-1 hidden w-7 cursor-pointer place-items-center bg-canvas text-ink-muted hover:text-ink pointer-coarse:hidden! max-xs:hidden! rtl:-scale-x-100 ";
+  "absolute inset-y-0 z-1 hidden w-7 cursor-pointer place-items-center bg-canvas text-ink-muted hover:text-ink pointer-coarse:hidden! max-md:hidden! rtl:-scale-x-100 ";
 
 export function shelf<M>(
   h: Html.H<M>,
@@ -40,11 +40,13 @@ export function shelf<M>(
       h.div
         .key("rail")
         .attr("data-rail", "")
-        .class("fades-at-ends min-w-0 scroll-px-8 overflow-x-auto")
+        .class(
+          "fades-at-ends min-w-0 scroll-px-8 overflow-x-auto max-md:mask-none max-md:overflow-visible",
+        )
         .children(
           h.div
             .attrs({ role: "group", "aria-label": label })
-            .class("flex w-max items-center gap-1.5 p-1")
+            .class("flex w-max items-center gap-1.5 p-1 max-md:w-auto max-md:flex-wrap")
             .children(children),
         ),
       slide("after", "Scroll forward", "end-0 group-data-after/shelf:grid"),

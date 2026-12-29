@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 import type { FilterSymbol } from "./filterFields.ts";
 
 export const lineButton =
-  "inline-flex min-h-8.5 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm whitespace-nowrap max-md:min-h-11 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft";
+  "inline-flex min-h-8.5 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm whitespace-nowrap max-md:min-h-11 max-md:max-w-full max-md:whitespace-normal max-md:wrap-anywhere not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft";
 
 export const lineLink =
   "inline-flex min-h-8.5 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-medium whitespace-nowrap text-accent-text hover:bg-surface-raised max-md:min-h-11";
