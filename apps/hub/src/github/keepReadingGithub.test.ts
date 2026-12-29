@@ -1466,7 +1466,7 @@ test(
   "a transferred repository cannot publish a pull request under the old project key",
   testEffect(() =>
     Effect.gen(function* () {
-      const { open, settled, repositories, numbers, owners, connection, answerReadsWith } =
+      const { open, settled, repositories, numbers, owners, connection, answerReadsWith, fleet } =
         yield* setUp(["orchard/tree"]);
 
       repositories.set("orchard/tree", { open: [{ number: 2, branch: "main" }] });
@@ -1490,6 +1490,19 @@ test(
       assert.deepEqual(githubStatus(saved, latest).moves, [
         { path: "orchard/tree", renamedTo: null },
       ]);
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "all", query: "", page: 0, machine: null, repositories: null },
+        null,
+        saved,
+        latest,
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.deepEqual(page.transferred, ["orchard/tree"]);
+      assert.deepEqual(page.rows, []);
       assert.equal(yield* numbers("orchard/tree"), undefined);
       answerReadsWith(null);
       yield* TestClock.adjust("2 minutes");

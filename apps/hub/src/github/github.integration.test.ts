@@ -574,7 +574,9 @@ test(
     repositories.delete("orchard/pump");
 
     return Effect.gen(function* () {
-      const { machineId, checkouts, feed, admin, dashboard } = yield* setUp;
+      const { machineId, checkouts, feed, admin, user, grant, dashboard } = yield* setUp.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+      );
 
       const pull = {
         number: 2,
@@ -614,10 +616,9 @@ test(
         [null, null],
       );
 
-      yield* dashboard.ConnectGithub(
-        { owner: GithubOwner.make("orchard"), token },
-        { headers: admin },
-      );
+      yield* dashboard
+        .ConnectGithub({ owner: GithubOwner.make("orchard"), token }, { headers: admin })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
 
       const status = yield* dashboard.WatchGithub(undefined, { headers: admin }).pipe(
         Stream.filter((reading) => Boolean(reading?.checkedAt)),
@@ -627,12 +628,18 @@ test(
 
       assert.deepEqual(status?.moves, [{ path: "orchard/pump", renamedTo: null }]);
       assert.deepEqual(status?.owners[0]?.unreadable, ["orchard/well"]);
+      const { env } = yield* grant(user.cookie, "read");
+      const { call } = yield* connectMcp(env);
+      assert.match(reply(yield* call("repos-pulls")), {
+        transferred: ["orchard/pump"],
+        transferHint: /git remote set-url origin <new-url>/,
+      });
       const after = yield* feed.current("user", true);
       assert.deepEqual(
         after.repositories.find((repo) => repo.name === "well")?.checkouts[0]?.checkout.github,
         newerOnGithub("orchard/well", checkedAt).github,
       );
-    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+    });
   }),
 );
 
