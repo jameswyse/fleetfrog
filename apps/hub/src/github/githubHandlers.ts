@@ -1,4 +1,5 @@
 import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   CurrentViewer,
@@ -15,7 +16,9 @@ import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { changeConnections } from "../connections/changeConnections.ts";
 import { adminChange } from "../dashboard/adminChange.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
+import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { lookupGithubUser } from "./githubApi.ts";
@@ -30,8 +33,10 @@ export const GithubHandlers = GithubRpcs.toLayer(
     const feed = yield* FleetFeed;
     const store = yield* GithubStore;
     const readings = yield* GithubReadings;
+    const sessionsSql = yield* SqlClient.SqlClient;
     const connectionsEdit = yield* changeConnections;
     const record = yield* adminChange;
+    const notices = yield* ChangeNotices;
     const audit = yield* AuditLog;
     const { demo } = yield* HubConfig;
 
@@ -70,8 +75,8 @@ export const GithubHandlers = GithubRpcs.toLayer(
         ).pipe(streamStorage),
       WatchPullRequests: (input) =>
         Stream.unwrap(
-          CurrentViewer.useSync((viewer) =>
-            Stream.zipLatestAll(
+          CurrentViewer.useSync((viewer) => {
+            const pages = Stream.zipLatestAll(
               feed.watch(viewerRole(viewer)),
               viewer._tag === "Anyone" ? Stream.make(null) : users.githubViewer(viewer.userId),
               SubscriptionRef.changes(store.connection),
@@ -84,8 +89,29 @@ export const GithubHandlers = GithubRpcs.toLayer(
                 ),
               ),
               Stream.changes,
-            ),
-          ),
+            );
+
+            if (viewer._tag === "Anyone") {
+              return pages;
+            }
+
+            const changes = notices.watch(viewer.userId).pipe(
+              Stream.filter((topics) => topics.includes("sessions")),
+              Stream.as(undefined),
+              Stream.prepend([undefined]),
+            );
+
+            return Stream.zipLatest(pages, changes).pipe(
+              Stream.mapEffect(([page]) =>
+                withPullRequestSessions(
+                  sessionsSql,
+                  { owner: viewer.userId, projects: "all" },
+                  page,
+                ),
+              ),
+              Stream.changes,
+            );
+          }),
         ).pipe(streamStorage),
       WatchGithub: () =>
         Stream.zipLatest(

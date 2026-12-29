@@ -180,6 +180,63 @@ fn count_git(world: &World, folder: &str, command: &str) -> usize {
 }
 
 #[tokio::test]
+async fn discovery_follows_a_symlink_to_git_outside_the_scanned_folders() {
+    let mut world = World::new().await;
+    world.repository("original", None);
+    std::fs::create_dir_all(world.path("Projects/link")).unwrap();
+    std::os::unix::fs::symlink(
+        world.path("original/.git"),
+        world.path("Projects/link/.git"),
+    )
+    .unwrap();
+    world.start();
+    world
+        .until("the first scan arrives", |state| !state.reports.is_empty())
+        .await;
+    assert!(latest_status(&world.state(), &world.text_path("original")).is_some());
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn discovery_skips_redundant_queries_and_recounts_after_a_fetch() {
+    let mut world = World::new().await;
+    let repo = "Projects/orchard";
+    let path = world.text_path(repo);
+    world.repository("source", None);
+    world.git("source", &["commit", "--allow-empty", "-m", "second"]);
+    let source = format!("file://{}", world.text_path("source"));
+    world.git("Projects", &["clone", "--depth=1", &source, "orchard"]);
+    let forget = ["update-ref", "-d", "refs/remotes/origin/main"];
+    world.git(repo, &forget);
+    log_git(&world, "orchard");
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    let local = |state: &support::State| {
+        latest_status(state, &path)
+            .and_then(|git| git["branches"]["items"][0]["tip"]["localCommits"].as_u64())
+    };
+    world
+        .until("the shallow tip is local", |state| local(state) == Some(1))
+        .await;
+    assert_eq!(count_git(&world, "orchard", " worktree list "), 0);
+    let counts = || count_git(&world, "orchard", " rev-list --count ");
+    let initial = counts();
+
+    world.git(repo, &["fetch", "--unshallow", "origin"]);
+    world
+        .until("the remote has the tip", |state| local(state) == Some(0))
+        .await;
+    assert_eq!(counts(), initial);
+
+    world.git(repo, &forget);
+    world
+        .until("both commits are local", |state| local(state) == Some(2))
+        .await;
+    world.stop().await;
+}
+
+#[tokio::test]
 async fn keeps_checking_a_repository_in_use_while_quiet_ones_cost_too_much() {
     let mut world = World::new().await;
     log_git(&world, "quiet");

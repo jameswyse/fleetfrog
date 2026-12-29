@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   LibraryFolderNeedsProject,
   type LibraryFolderRename,
@@ -20,12 +20,18 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
-import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { redirectArchives } from "./archivedItems.ts";
-import { libraryEditor, libraryOwner, projectsReady, requireProject } from "./libraryAccess.ts";
+import {
+  libraryEditor,
+  libraryOwner,
+  libraryReader,
+  openItems,
+  projectsReady,
+  requireProject,
+} from "./libraryAccess.ts";
 import { findFolder, folderOf, lockFolders, resolveFolder } from "./libraryFolders.ts";
 
 import type { OwnerEvent } from "@fleetfrog/protocol/domain/hubEvent";
@@ -96,23 +102,18 @@ export const renameFolder = Effect.fn("Library.renameFolder")(function* ({
 
       const changed = yield* sql`update library_items set folder=${name}
         where owner=${owner} and project_id=${project} and folder=${folder}
-        returning title, last_version>0 as saved, trashed_at is not null as trashed`.pipe(
+        returning title, last_version>0 as saved`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(
             Schema.Array(
               Schema.Struct({
                 title: Schema.String,
                 saved: Schema.Boolean,
-                trashed: Schema.Boolean,
               }),
             ),
           ),
         ),
       );
-
-      if (caller._tag === "Grant" && changed.some(({ trashed }) => trashed)) {
-        return yield* new Denied();
-      }
 
       const audit = yield* AuditLog;
 
@@ -199,20 +200,20 @@ export const editItem = Effect.fn("Library.edit")(function* ({
   );
 });
 
-const recordChange = (
-  owner: UserId,
+const recordChange = Effect.fnUntraced(function* (
   { title }: { readonly title: string },
   version: number | null,
   event: OwnerEvent,
-) =>
-  AuditLog.use((audit) =>
-    audit.recordForOwner({
-      owner,
-      by: { grant: null },
-      event,
-      detail: { name: title, ...(version !== null && { version }) },
-    }),
-  );
+) {
+  const caller = yield* CurrentCaller;
+  const audit = yield* AuditLog;
+  yield* audit.recordForOwner({
+    owner: caller.owner,
+    by: requesterOf(caller),
+    event,
+    detail: { name: title, ...(version !== null && { version }) },
+  });
+});
 
 const lockVersion = Effect.fnUntraced(function* (item: string, version: number) {
   const sql = yield* SqlClient.SqlClient;
@@ -231,11 +232,27 @@ const lockVersion = Effect.fnUntraced(function* (item: string, version: number) 
   return found;
 });
 
+const targetInTrash = Effect.fnUntraced(function* (
+  parent: { readonly trashed: boolean },
+  item: string,
+  version: number | null,
+) {
+  if (version === null) {
+    return parent.trashed;
+  }
+
+  if (parent.trashed) {
+    return yield* new LibraryItemMissing();
+  }
+
+  return (yield* lockVersion(item, version)).trashed;
+});
+
 export const trash = Effect.fn("Library.trash")(function* ({ item, version }: LibraryTarget) {
-  const owner = yield* libraryOwner;
+  const { owner } = yield* libraryEditor;
   const sql = yield* SqlClient.SqlClient;
   const found = yield* lockItem(owner, item);
-  const { trashed } = version === null ? found : yield* lockVersion(item, version);
+  const trashed = yield* targetInTrash(found, item, version);
 
   if (trashed) {
     return undefined;
@@ -255,14 +272,14 @@ export const trash = Effect.fn("Library.trash")(function* ({ item, version }: Li
     }
   }
 
-  return yield* recordChange(owner, found, version, { _tag: "LibraryTrashed" });
+  return yield* recordChange(found, version, { _tag: "LibraryTrashed" });
 }, transaction);
 
 export const restore = Effect.fn("Library.restore")(function* ({ item, version }: LibraryTarget) {
-  const owner = yield* libraryOwner;
+  const { owner } = yield* libraryEditor;
   const sql = yield* SqlClient.SqlClient;
   const found = yield* lockItem(owner, item);
-  const { trashed } = version === null ? found : yield* lockVersion(item, version);
+  const trashed = yield* targetInTrash(found, item, version);
 
   if (!trashed) {
     return;
@@ -272,7 +289,7 @@ export const restore = Effect.fn("Library.restore")(function* ({ item, version }
     ? sql`update library_items set trashed_at=null where id=${item}`
     : sql`update library_versions set trashed_at=null where item_id=${item} and number=${version}`;
 
-  yield* recordChange(owner, found, version, { _tag: "LibraryRestored" });
+  yield* recordChange(found, version, { _tag: "LibraryRestored" });
 }, transaction);
 
 export const erase = Effect.fn("Library.erase")(function* ({ item, version }: LibraryTarget) {
@@ -295,22 +312,23 @@ export const erase = Effect.fn("Library.erase")(function* ({ item, version }: Li
     yield* sql`delete from library_versions where item_id=${item} and number=${version}`;
   }
 
-  return yield* recordChange(owner, found, version, { _tag: "LibraryErased" });
+  return yield* recordChange(found, version, { _tag: "LibraryErased" });
 }, transaction);
 
 export const readTrash = Effect.fn("Library.readTrash")(function* () {
-  const { owner } = yield* requireOwner;
+  const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
+  const visible = openItems(sql, reader);
 
   return yield* sql`with trashed as (
       select i.id as item,null::integer as version,i.trashed_at,
         (select number from library_versions where item_id=i.id and number is not null
           order by trashed_at is null desc,number desc limit 1) as shown
-      from library_items i where i.owner=${owner} and i.last_version>0 and i.trashed_at is not null
+      from library_items i where ${visible} and i.trashed_at is not null
       union all
       select i.id,v.number,v.trashed_at,v.number
       from library_items i join library_versions v on v.item_id=i.id
-      where i.owner=${owner} and i.trashed_at is null and v.trashed_at is not null
+      where ${visible} and i.trashed_at is null and v.trashed_at is not null
     )
     select t.item,t.version,i.title,v.kind,i.project_id as project,s.size,s.versions,
       ${isoTime(sql, sql`t.trashed_at`)} as "trashedAt",
@@ -350,8 +368,7 @@ export const savePreview = Effect.fn("Library.savePreview")(function* ({
   return yield* saved ? Effect.void : Effect.fail(new LibraryPreviewRefused());
 }, transaction);
 
-export const readMissingFiles = Effect.fn("Library.readMissingFiles")(function* () {
-  const { owner } = yield* requireOwner;
+export const readMissingFiles = Effect.fn("Library.readMissingFiles")(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`select i.id as item,i.title,v.number as version,

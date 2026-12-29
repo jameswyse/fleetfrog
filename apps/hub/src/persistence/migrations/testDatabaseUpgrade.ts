@@ -10,6 +10,7 @@ import type { SqlClient } from "effect/sql";
 import type { FleetView, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
 export const upgradedFleetView: FleetView = {
+  showStats: false,
   sort: null,
   compact: false,
   grouped: true,

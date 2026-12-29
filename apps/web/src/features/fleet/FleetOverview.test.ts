@@ -175,6 +175,88 @@ const withFleet = <A, E, R>(
   }).pipe(Effect.provide(TestHost.layer()));
 
 test(
+  "the Stats button and View options save the same preference",
+  testEffect(() =>
+    withFleet(({ play, preferences: { saves } }) =>
+      Effect.gen(function* () {
+        const stats = button("Stats");
+        const panel = Locator.text("CPU cores");
+        yield* play.expect(panel).toBeAbsent();
+        yield* play.expect(stats).toHaveAttribute("aria-expanded", "false");
+        yield* play.click(stats);
+        assert.deepEqual(yield* Queue.take(saves), { fleet: { showStats: true } });
+        yield* play.expect(stats).toBeFocused();
+        yield* play.expect(stats).toHaveAttribute("aria-expanded", "true");
+        yield* play.expect(panel).toExist();
+        yield* play.click(button("View options"));
+        const toggle = HtmlLocator.role("switch", { name: "Show fleet stats" });
+        yield* play.expect(toggle).toHaveAttribute("aria-checked", "true");
+        yield* play.click(toggle);
+        yield* play.click(button("Apply"));
+        assert.deepEqual(yield* Queue.take(saves), { fleet: { showStats: false } });
+        yield* play.expect(panel).toBeAbsent();
+      }),
+    ),
+  ),
+);
+
+test(
+  "returning from a machine keeps the totals without replaying the pond entrance",
+  testEffect(() =>
+    withFleet(({ play, history, router }) =>
+      Effect.gen(function* () {
+        const entrance = Locator.className("pond-entrance");
+        yield* play.click(button("Stats"));
+        assert(play.root.query(entrance));
+        yield* router.navigate(AppRoute.Machine.href({ params: { machineId: machine.id } }));
+        yield* TestHost.settle;
+        history.go(-1);
+        yield* TestHost.settle;
+        assert(!play.root.query(entrance));
+        yield* play.expect(Locator.text("CPU cores")).toExist();
+      }),
+    ),
+  ),
+);
+
+test(
+  "reports missing from all three figures leave the included machine count intact",
+  testEffect(() =>
+    withFleet(({ play }) =>
+      Effect.gen(function* () {
+        yield* play.click(button("Stats"));
+        yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+        assert.equal(play.root.all(Locator.text("0 of 2", { exact: true })).length, 3);
+      }),
+    ),
+  ),
+);
+
+test(
+  "the first machine group can be created in View options",
+  testEffect(() =>
+    withFleet(
+      ({ play, dashboard: { sent } }) =>
+        Effect.gen(function* () {
+          yield* play.expect(button("New group")).toBeAbsent();
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
+          yield* play.click(button("New group"));
+          yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), "Garden");
+          yield* play.click(button("Apply"));
+          const { payload } = yield* takeRequest(sent, "SaveMachineGroups");
+          assert(payload && "next" in payload);
+          assert.deepEqual(
+            payload.next.groups.map(({ name }) => name),
+            ["Garden"],
+          );
+        }),
+      { shown: fleet },
+    ),
+  ),
+);
+
+test(
   "changing row height saves only that preference and leaves focus on the chosen button",
   testEffect(() =>
     withFleet(({ play, preferences: { saves } }) =>
@@ -1061,7 +1143,8 @@ test(
           yield* play.click(sandboxesChip);
           assert(play.root.query(link("Check the connection to Boat")));
 
-          yield* play.click(button("Manage groups"));
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
           yield* TestHost.settle;
           assert(play.root.query(button("Move Cloud sandboxes")));
           assert.greaterThan(play.root.all(Locator.text("sandbox")).length, 0);
@@ -1089,7 +1172,8 @@ for (const [who, options] of [
           Effect.gen(function* () {
             assert.match(isShown(play), { sandboxes: false, chip: false, nas: true, laptop: true });
 
-            yield* play.click(button("Manage groups"));
+            yield* play.click(button("View options"));
+            yield* play.click(HtmlLocator.role("tab", { name: "Groups" }));
             yield* TestHost.settle;
             assert(play.root.query(button("Edit Homelab")));
             assert.equal(play.root.query(button("Move Cloud sandboxes")), undefined);
@@ -1205,7 +1289,11 @@ test(
           yield* answerSandboxes({ connected: [], before: null, actionsCost });
           assert(play.root.query(sandboxesHeading));
           assert(
-            play.root.query(Locator.text("$0.00 for GitHub Actions in December after discounts")),
+            play.root.query(
+              Locator.text(
+                "$0.00 for GitHub Actions in December after discounts, including storage",
+              ),
+            ),
           );
           assert.equal(play.root.query(button(/inactive|CI runners/)), undefined);
           assert(play.root.query(button("Cloud sandboxes")));

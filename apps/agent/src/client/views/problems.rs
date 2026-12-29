@@ -29,6 +29,24 @@ pub struct Problem {
     closing: Option<Closing>,
     #[serde(default)]
     merged: Vec<Duplicate>,
+    #[serde(default)]
+    updates: Vec<Update>,
+    #[serde(default)]
+    update_count: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Update {
+    text: String,
+    author: Option<String>,
+    created_at: Utc,
+    source: Option<Source>,
+}
+
+#[derive(Deserialize)]
+struct Source {
+    session: String,
 }
 
 #[derive(Deserialize)]
@@ -83,7 +101,7 @@ pub fn brief(page: &mut Page, problem: &Problem) {
             format!("workaround: {}", one_line(text))
         });
     page.prose(4, Tone::Quiet, &workaround, Some(2));
-    duplicates(page, problem);
+    details(page, problem);
 }
 
 fn full(page: &mut Page, problem: &Problem) {
@@ -110,10 +128,29 @@ fn full(page: &mut Page, problem: &Problem) {
         (None, _) => "No workaround yet.".to_owned(),
     };
     page.prose(4, Tone::Plain, &workaround, None);
-    duplicates(page, problem);
+    details(page, problem);
 }
 
-fn duplicates(page: &mut Page, problem: &Problem) {
+fn details(page: &mut Page, problem: &Problem) {
+    for update in &problem.updates {
+        let author = update
+            .author
+            .as_deref()
+            .map_or_else(|| "Owner".into(), |id| format!("Client {id}"));
+        let at = when(page, Some(update.created_at));
+        let session = update
+            .source
+            .as_ref()
+            .map(|source| source.session.as_str())
+            .unwrap_or_default();
+        let label = if problem.update_count > problem.updates.len() {
+            format!("Latest of {} updates", problem.update_count)
+        } else {
+            "Update".into()
+        };
+        page.facts(4, &[&label, &author, &at, session], None);
+        page.prose(6, Tone::Plain, &one_line(&update.text), None);
+    }
     for duplicate in &problem.merged {
         page.prose(
             4,
@@ -153,7 +190,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Problems { problems, more } = read(answer)?;
     let project = typed(input, "project");
     if problems.is_empty() {
-        if input["status"].is_string() || input["search"].is_string() {
+        if input["status"].is_string()
+            || input["search"].is_string()
+            || input["problem"].is_string()
+        {
             page.title("No matching problems.");
             return Some(());
         }
@@ -170,7 +210,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     let shown = problems.len() as u64;
     if project.is_empty() {
-        let (one, many) = match typed(input, "status") {
+        let (one, many) = match problems[0].status.as_str() {
             "fixed" => ("fixed problem", "fixed problems"),
             "dismissed" => (
                 "problem marked as not worth fixing",
@@ -203,7 +243,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         let (id, name) = projects[0];
         page.hint(
-            "See one project's problems in full with",
+            "See all statuses for one project with",
             format!(
                 "fleetfrog problems list {}",
                 shell_word(if shared(name) { id } else { name })
@@ -236,11 +276,29 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 if let Some(note) = note {
                     page.prose(4, Tone::Quiet, note, Some(2));
                 }
-                duplicates(page, problem);
+                details(page, problem);
             }
         }
     }
     note_more(page, "problems-list", problems.len(), more);
+    Some(())
+}
+
+pub fn posted(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    answer["recordId"].as_str()?;
+    page.title("Posted the update.");
+    Some(())
+}
+
+pub fn edited(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    answer["updateId"].as_str()?;
+    page.title("Saved the update.");
+    Some(())
+}
+
+pub fn deleted(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    answer["updateId"].as_str()?;
+    page.title("Deleted the update.");
     Some(())
 }
 

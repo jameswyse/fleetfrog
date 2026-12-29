@@ -3,6 +3,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import {
   ActivityFilter,
+  ActivityLimit,
   ActivityPage,
   BatchDetail,
   BatchId,
@@ -50,6 +51,7 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { SharedArchivePage } from "../domain/sharedArchive.ts";
 import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
@@ -71,7 +73,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
-import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
@@ -272,7 +274,7 @@ export const CancelTarget = Schema.TaggedUnion({
 export type CancelTarget = typeof CancelTarget.Type;
 
 export const activityPageSize = 50;
-export const activityLimit = 1000;
+export { activityLimit } from "../domain/activity.ts";
 
 export const RefreshTarget = Schema.TaggedUnion({
   All: {},
@@ -302,6 +304,10 @@ export const machineInputs = {
   }),
   SetMachineLinks: Schema.Struct({ machineId: MachineId, links: MachineLinks }),
   SetMachineSshName: Schema.Struct({ machineId: MachineId, sshName: Schema.NullOr(SshName) }),
+  SetMachineFleetStats: Schema.Struct({
+    machineId: MachineId,
+    includeInFleetStats: Schema.Boolean,
+  }),
   SetMachineDiskFigure: Schema.Struct({ machineId: MachineId, figure: DiskFigure }),
   SetMachineGroup: Schema.Struct({ machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) }),
   SaveMachineGroup: Schema.Struct({ group: MachineGroup, machines: Schema.Array(MachineId) }),
@@ -389,6 +395,10 @@ export const FleetRpcs = RpcGroup.make(
     payload: machineInputs.SetMachineSshName,
     error: MachineNotFound,
   }),
+  Rpc.make("SetMachineFleetStats", {
+    payload: machineInputs.SetMachineFleetStats,
+    error: MachineNotFound,
+  }),
   Rpc.make("SetMachineLinks", {
     payload: machineInputs.SetMachineLinks,
     error: MachineNotFound,
@@ -460,6 +470,11 @@ export const FleetRpcs = RpcGroup.make(
     success: Schema.Struct({ newerVersion: Schema.NullOr(Schema.String) }),
     error: UpdateCheckFailed,
   }),
+  Rpc.make("ReviewSharedArchive", {
+    payload: { machineId: MachineId, path: Schema.String },
+    success: SharedArchivePage,
+    error: MachineNotFound,
+  }),
   Rpc.make("InspectCheckout", {
     payload: {
       localOnly: Schema.optionalKey(Schema.Boolean),
@@ -510,7 +525,7 @@ export const ActivityRpcs = RpcGroup.make(
   Rpc.make("WatchActivity", {
     payload: {
       filter: ActivityFilter,
-      limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: activityLimit })),
+      limit: ActivityLimit,
       before: Schema.optionalKey(Schema.DateTimeUtc),
     },
     success: ActivityPage,
@@ -614,10 +629,7 @@ export const AuthenticationRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
-export const LibraryStorageUsage = Schema.Struct({
-  used: Count,
-  storageAllowanceBytes: StorageAllowance,
-});
+export { LibraryStorageUsage };
 
 export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("ReadLibraryStorage", {

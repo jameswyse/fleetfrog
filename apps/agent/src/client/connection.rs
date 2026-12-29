@@ -240,6 +240,8 @@ impl Account {
                     | "library-save"
                     | "library-archive"
                     | "library-restore"
+                    | "library-trash"
+                    | "library-cancel"
                     | "library-edit"
             );
         let failure = |reason: String| {

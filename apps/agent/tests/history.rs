@@ -3253,6 +3253,21 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
         antigravity_step(14, "MODEL", "GENERIC", "Weighing is allowed"),
         antigravity_step(15, "MODEL", "VIEW_FILE", "1: broken"),
         antigravity_step(16, "MODEL", "RUN_COMMAND", "No scales").replace("DONE", "ERROR"),
+        reply(
+            17,
+            json!([
+                {"name":"write_file","args":{"Path":"/orchard/pears.txt","Content":"6"}},
+                {"name":"run_command","args":{"CommandLine":"weigh pears"}},
+                {"name":"list_permissions","args":{}}
+            ]),
+        ),
+        format!(
+            "{}\n",
+            json!({"step_index":18,"source":"MODEL","type":"GENERIC",
+            "status":"DONE","exit_code":1,"content":"Missing weights"})
+        ),
+        antigravity_step(19, "MODEL", "GENERIC", "Allowed"),
+        antigravity_step(20, "MODEL", "CODE_ACTION", "Saved"),
     ]
     .concat();
 
@@ -3285,11 +3300,9 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
         .collect();
     let (written, searched) = (call_named("write_file"), call_named("grep_search"));
     let viewed = call_named("view_file");
-    let lemons = events
-        .iter()
-        .rfind(|event| event["name"] == "grep_search")
-        .unwrap()["call"]
-        .clone();
+    let last_call =
+        |name: &str| events.iter().rfind(|event| event["name"] == name).unwrap()["call"].clone();
+    let lemons = last_call("grep_search");
     let last = |call: &Value| {
         let rows = &session.activity.rows;
 
@@ -3311,6 +3324,9 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
             (call_named("list_permissions"), "Weighing is allowed"),
             (call_named("read_file"), "1: broken"),
             (call_named("run_command"), "No scales"),
+            (last_call("run_command"), "Missing weights"),
+            (last_call("list_permissions"), "Allowed"),
+            (last_call("write_file"), "Saved"),
         ]
     );
     assert_eq!(
@@ -3320,6 +3336,8 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
     assert_eq!(last(&searched)["outcome"], "failed");
     assert_eq!(last(&lemons)["outcome"], "failed");
     assert_eq!(last(&call_named("run_command"))["outcome"], "failed");
+    assert_eq!(last(&last_call("run_command"))["exitCode"], 1);
+    assert_eq!(last(&last_call("write_file"))["files"][0]["added"], 1);
     assert!(session.activity.rows.iter().all(|row| row["key"] != viewed));
 }
 

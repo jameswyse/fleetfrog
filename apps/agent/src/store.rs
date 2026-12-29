@@ -114,9 +114,36 @@ fn item_record_path(trash: &str, id: &str) -> String {
 
 /// Creates the item's folder and saves its record, returning why that failed.
 pub fn write_trash_item(trash: &str, item: &TrashedCheckout) -> Result<(), String> {
-    use std::os::unix::fs::DirBuilderExt;
+    write_trash_entry(trash, item, None)
+}
 
-    let json = serde_json::to_string(item).expect("trash items encode as JSON");
+#[derive(Serialize, Deserialize)]
+struct TrashEntry {
+    #[serde(flatten)]
+    item: TrashedCheckout,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive: Option<crate::actions::shared::Record>,
+}
+
+pub fn archived_copy(
+    trash: &str,
+    id: &str,
+) -> std::io::Result<Option<crate::actions::shared::Record>> {
+    let entry: TrashEntry = serde_json::from_slice(&std::fs::read(item_record_path(trash, id))?)?;
+    Ok(entry.archive)
+}
+
+fn write_trash_entry(
+    trash: &str,
+    item: &TrashedCheckout,
+    archive: Option<&crate::actions::shared::Record>,
+) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    let json = serde_json::to_string(&TrashEntry {
+        item: item.clone(),
+        archive: archive.cloned(),
+    })
+    .expect("trash items encode as JSON");
 
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -232,6 +259,13 @@ pub fn list_trash(trash: &str) -> Result<Vec<TrashedCheckout>, String> {
     let mut items = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| format!("Couldn't list the trash: {error}"))?;
+        if entry.file_type().is_ok_and(|kind| kind.is_file())
+            && entry.file_name().to_string_lossy().ends_with(".disk")
+            && let Some(disk) =
+                read_record::<DiskTrash>(entry.path().to_string_lossy().into_owned())
+        {
+            items.push(disk.item);
+        }
         if entry.file_type().is_ok_and(|kind| kind.is_dir())
             && let Some(item) = read_trash_item(trash, &entry.file_name().to_string_lossy())
         {
@@ -261,6 +295,86 @@ pub async fn remove_tree(path: impl Into<std::path::PathBuf>) -> std::io::Result
     })
     .await
     .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+}
+
+#[derive(Serialize, Deserialize)]
+struct DiskTrash {
+    root: String,
+    item: TrashedCheckout,
+}
+
+fn disk_record(trash: &str, id: &str) -> String {
+    paths::join(trash, &format!("{id}.disk"))
+}
+
+pub fn trash_for(trash: &str, original: &str, id: &str) -> std::io::Result<String> {
+    use std::fs;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(trash)?;
+    if fs::metadata(trash)?.dev() == fs::metadata(original)?.dev() {
+        return Ok(trash.into());
+    }
+    let root = paths::join(&paths::dirname(original), &format!(".fleetfrog-trash-{id}"));
+    Ok(root)
+}
+
+pub fn write_indexed_trash(
+    trash: &str,
+    root: &str,
+    item: &TrashedCheckout,
+    archive: Option<&crate::actions::shared::Record>,
+) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    if trash != root {
+        std::fs::DirBuilder::new().mode(0o700).create(root)?;
+    }
+    write_trash_entry(root, item, archive).map_err(std::io::Error::other)?;
+    if trash == root {
+        return Ok(());
+    }
+    update_index(trash, root, item)
+}
+
+pub fn update_index(trash: &str, root: &str, item: &TrashedCheckout) -> std::io::Result<()> {
+    let record = DiskTrash {
+        root: root.to_owned(),
+        item: item.clone(),
+    };
+    replace_private(&disk_record(trash, &item.id), &serde_json::to_vec(&record)?)?;
+    Ok(())
+}
+
+pub fn trash_disk(trash: &str, id: &str) -> std::io::Result<String> {
+    let path = disk_record(trash, id);
+    let bytes = match std::fs::read(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(trash.into()),
+        result => result?,
+    };
+    let disk: DiskTrash = serde_json::from_slice(&bytes)?;
+    if !std::fs::symlink_metadata(&disk.root).is_ok_and(|m| m.is_dir())
+        || !std::fs::symlink_metadata(item_directory(&disk.root, id)).is_ok_and(|m| m.is_dir())
+        || !read_trash_item(&disk.root, id).is_some_and(|item| {
+            item.id == disk.item.id
+                && item.original_path == disk.item.original_path
+                && item.identity == disk.item.identity
+                && item.worktrees == disk.item.worktrees
+        })
+    {
+        return Err(std::io::Error::other(
+            "Reconnect the disk with the original copy in Trash.",
+        ));
+    }
+    Ok(disk.root)
+}
+
+pub fn forget_disk(trash: &str, id: &str) {
+    if let Some(disk) = read_record::<DiskTrash>(disk_record(trash, id)) {
+        let _ = std::fs::remove_file(disk_record(trash, id));
+        let _ = std::fs::remove_dir(disk.root);
+    }
 }
 
 #[cfg(test)]

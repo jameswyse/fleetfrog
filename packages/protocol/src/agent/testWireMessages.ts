@@ -77,10 +77,32 @@ const targets = [
 const rebuildableFolders = [{ path: "node_modules", stamp: "measured" }];
 const clear = tag("ClearRebuildable", { path, folders: rebuildableFolders });
 
+const sharedReview = {
+  beforeBytes: 100,
+  keptBytes: 80,
+  files: 5,
+  excluded: ["node_modules"],
+  kept: [".env"],
+  fingerprint: "a".repeat(64),
+};
+
+const sharedRecord = {
+  id,
+  share: secondId,
+  originalPath: path,
+  archivedAt: at,
+  review: sharedReview,
+  filesHash: "b".repeat(64),
+  bundleHash: "c".repeat(64),
+  storedBytes: 150,
+};
+
 const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
     clear,
+    tag("ShareArchive", { path, fingerprint: sharedReview.fingerprint }),
+    tag("RestoreArchive", { path, record: sharedRecord }),
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("FastForward", {
       path,
@@ -144,6 +166,7 @@ const capabilities = {
   fastForwardsBranches: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  sharedArchive: true,
   menuBarVisible: true,
 };
 
@@ -262,6 +285,7 @@ const stream = [
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
+  tag("Inspect", { requestId, path, worktree: null, sharedArchive: true }),
   tag("MeasureDiskUse", { requestId }),
   tag("MeasureDiskUse", { requestId, repositoriesOnly: true }),
   tag("StopMeasuringDiskUse"),
@@ -504,6 +528,7 @@ const results = [
     branches: 1,
     skipped: reasons.map((reason) => ({ branch, reason })),
   }),
+  tag("SharedArchived", { record: sharedRecord }),
   tag("Archived", { path, worktrees: moved }),
   tag("Unarchived", { path, worktrees: moved }),
   tag("WorktreeRemoved", { ...counts, deletedIgnored: 1, branchDeleted: true }),
@@ -707,6 +732,7 @@ export const wireMessages = {
   Connect,
   Report,
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
+  RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
   ReportFolder: rpc(
     [tag("Created"), tag("AlreadyThere"), tag("Failed", { message })].map((outcome) => ({
@@ -842,6 +868,8 @@ export const wireMessages = {
     { requestId, result: tag("Failed", { message }) },
   ]),
   ReportInspection: rpc([
+    { requestId, result: tag("SharedArchive", { share: secondId, review: sharedReview }) },
+    { requestId, result: tag("SharedArchive", { share: secondId, review: null }) },
     ...inspectionCases.map((fields) => ({
       requestId,
       result: tag("Inspected", { inspection: { ...inspection, ...fields } }),
@@ -1089,6 +1117,7 @@ export const wireMessages = {
           {
             id: "8d5a2c4e-6f13-4f0a-9d2b-7e4c1b3a5f60",
             tool: "claude-code",
+            accountNumber: 2,
             kind: "early",
             limits: ["Week", "Fable"],
             everyLimit: false,

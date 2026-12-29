@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
+import { Switch } from "#/ui/TextField.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { isSshName, sshNameDescription } from "@fleetfrog/protocol/domain/sshName";
 
@@ -18,7 +19,7 @@ import { saveSummary } from "./saveSummary.ts";
 const input = Html.ref("display-name", "input");
 const sshInput = Html.ref("ssh-name", "input");
 
-const { Group, Purpose, Disk } = MachineChange.cases;
+const { Group, Purpose, Disk, FleetStats } = MachineChange.cases;
 
 const Saves = Schema.Struct({
   Name: SaveState,
@@ -26,6 +27,7 @@ const Saves = Schema.Struct({
   Icon: SaveState,
   Group: SaveState,
   Purpose: SaveState,
+  FleetStats: SaveState,
   Links: SaveState,
   Disk: SaveState,
 });
@@ -37,7 +39,7 @@ const Message = UiSchema.TaggedEnum({
   ChangedSshName: { value: Schema.String },
   PressedSshEnter: {},
   LeftSshName: {},
-  Chose: { change: Schema.Union([Group, Purpose, Disk]) },
+  Chose: { change: Schema.Union([Group, Purpose, Disk, FleetStats]) },
   ChangedSave: { field: Schema.Literals(Struct.keys(Saves.fields)), state: SaveState },
 });
 
@@ -69,6 +71,7 @@ export const MachineConfiguration = Html.component({
         Icon: SaveState.Idle(),
         Group: SaveState.Idle(),
         Purpose: SaveState.Idle(),
+        FleetStats: SaveState.Idle(),
         Links: SaveState.Idle(),
         Disk: SaveState.Idle(),
       },
@@ -247,6 +250,21 @@ export const MachineConfiguration = Html.component({
                 onEmit: (state) => Message.ChangedSave({ field: "Links", state }),
               }),
             ],
+          }),
+          SettingsRow(h, {
+            title: "Include in fleet stats",
+            description:
+              "Turn this off for a virtual machine or container if its host already counts.",
+            htmlFor: "include-in-fleet-stats",
+            control: Switch(h, {
+              id: "include-in-fleet-stats",
+              descriptionId: "include-in-fleet-stats-description",
+              label: "Include in fleet stats",
+              checked: machine.includeInFleetStats,
+              disabled: saving("FleetStats"),
+              onToggle: (includeInFleetStats) =>
+                Message.Chose({ change: { _tag: "FleetStats", includeInFleetStats } }),
+            }),
           }),
           disks.length > 1 &&
             SettingsRow(h, {

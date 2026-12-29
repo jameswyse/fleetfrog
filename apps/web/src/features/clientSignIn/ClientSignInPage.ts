@@ -273,7 +273,7 @@ export const ClientSignInPage = Html.component({
                 .attr("id", "history-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
                 .children(
-                  "Includes prompts, tool results, usage, and your plan limits, credits and spending.",
+                  "Includes prompts, tool results, usage, and your plan limits, credits and spending. The client can also refresh your plan limits.",
                 ),
               h.label.class(`${choice} mt-2 font-medium`).children(
                 h.input
@@ -291,7 +291,7 @@ export const ClientSignInPage = Html.component({
                 .attr("id", "editing-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
                 .children(
-                  "Includes creating projects, saving new versions of items and archiving them. Permanent deletion needs your approval each time.",
+                  "The client can create projects, save versions, archive items and move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval.",
                 ),
               settingsChoice(h, model, ClientSignInMessage.CheckedSettings),
               fleetChoice(h, model, ClientSignInMessage.CheckedFleetActions),

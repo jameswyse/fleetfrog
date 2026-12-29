@@ -59,14 +59,17 @@ export function PanelHeader<M, R = never>(
     .class(
       page
         ? "mb-4 border-b border-line px-4 pt-4 sm:px-6"
-        : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+        : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 max-xs:px-3 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
     )
     .children(
       h.div
         .class("flex items-center gap-2 max-xs:flex-wrap")
         .children(
           h.div
-            .class("min-w-0 flex-1 max-xs:basis-full")
+            .class(
+              "min-w-0 flex-1",
+              actions === undefined ? "max-xs:flex-auto" : "max-xs:basis-full",
+            )
             .children(
               (focusKey === undefined
                 ? heading
@@ -81,7 +84,7 @@ export function PanelHeader<M, R = never>(
               .attrs({ type: "button", "aria-label": "Close" })
               .on("click", onClose)
               .class(
-                "-me-2 grid size-10 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-11",
+                "-me-2 grid size-10 max-md:size-11 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-11",
               )
               .children(Icon(h, X)),
         ),

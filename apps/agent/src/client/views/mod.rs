@@ -20,6 +20,7 @@ mod sessions;
 pub mod settings;
 mod tidy;
 mod usage;
+mod usage_actions;
 
 use super::arguments::commands;
 use super::fallback;
@@ -117,6 +118,9 @@ fn view(command: &str) -> Option<View> {
         "projects-edit-link" | "projects-edit-reference" => projects::changed,
         "projects-unlink" | "projects-remove-reference" => projects::removed,
         "problems-list" => problems::list,
+        "problems-update" => problems::posted,
+        "problems-edit-update" => problems::edited,
+        "problems-delete-update" => problems::deleted,
         "problems-report" => problems::reported,
         "problems-fix" => problems::fixed,
         "problems-merge" => problems::merged,
@@ -135,7 +139,9 @@ fn view(command: &str) -> Option<View> {
         "sessions-show" => sessions::show,
         "sessions-timeline" => sessions::timeline,
         "usage-show" => usage::show,
+        "usage-actions" => usage_actions::show,
         "limits-show" => limits::show,
+        "limits-refresh" => limits::refresh,
         "insights-show" => insights::show,
         "insights-failures" => insights::failures_list,
         "library-list" | "library-search" => library::list,
@@ -144,6 +150,10 @@ fn view(command: &str) -> Option<View> {
         "library-download" => library::downloaded,
         "library-edit" => library::edited,
         "library-archive" => library::archived,
+        "library-trashed" => library::trashed,
+        "library-trash" => library::trash,
+        "library-cancel" => library::cancel,
+        "library-storage" => library::storage,
         "library-restore" => library::restored,
         "actions-list" => actions::list,
         "actions-run" => actions::started,

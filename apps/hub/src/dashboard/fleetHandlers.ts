@@ -17,6 +17,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { inspectCheckout } from "../agents/inspectCheckout.ts";
+import { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -60,6 +61,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const createFolder = yield* createRepositoryFolder;
+    const shared = yield* inspectSharedArchive;
     const inspect = yield* inspectCheckout;
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
@@ -166,7 +168,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
             );
 
             return Stream.zipLatest(paths, changes).pipe(
-              Stream.mapEffect(([copies]) => folderSessions(sql, viewer.userId, copies)),
+              Stream.mapEffect(([copies]) =>
+                folderSessions(sql, { owner: viewer.userId, projects: "all" }, copies),
+              ),
               Stream.changes,
             );
           }),
@@ -228,6 +232,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings.SetMachinePurpose(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineSshName: (input) =>
         machineSettings.SetMachineSshName(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachineFleetStats: (input) =>
+        machineSettings.SetMachineFleetStats(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineLinks: (input) =>
         machineSettings.SetMachineLinks(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>
@@ -287,6 +293,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         createFolder(input, (event) => recordCompleted(event, input.machineId)).pipe(rpcStorage),
       ForgetCheckout: (selection) =>
         checkouts.forget(selection).pipe(Effect.andThen(feed.invalidate), rpcStorage),
+      ReviewSharedArchive: (selection) =>
+        machines.find(selection.machineId).pipe(Effect.andThen(shared(selection)), rpcStorage),
       InspectCheckout: (selection) =>
         machines.find(selection.machineId).pipe(Effect.andThen(inspect(selection)), rpcStorage),
       RemoveMachine: ({ machineId }) => remove(machineId, recordChange).pipe(rpcStorage),

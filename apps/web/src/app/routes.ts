@@ -335,7 +335,11 @@ export const AppRoute = Route.union({
   }),
   Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
-    search: { ...usageOptions, ...reportFilters },
+    search: {
+      ...usageOptions,
+      ...reportFilters,
+      source: Schema.optionalKey(Schema.Literal("actions")),
+    },
   }),
   Limits: Route.make("/limits"),
   Alerts: Route.make("/alerts", {

@@ -8,6 +8,9 @@ import {
   problemLimits,
   ProjectProblem,
   RankedProblems,
+  UpdateVersion,
+  type PostProblemUpdate,
+  type UpdateTarget,
   RecordReceipt,
   type ProblemClosing,
   type ProblemMerge,
@@ -88,7 +91,16 @@ const problemClosing = (
         'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
         from entries c where c.record_id=${sql(row)}.closing)`;
 
-const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment) => sql`
+const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment, recent: boolean) => {
+  const updates = sql`from project_records u where u.owner=latest.owner and u.project_id=p.project_id
+    and coalesce(u.merged_into,u.series)=p.series and u.kind='update' and u.title is not null`;
+
+  return sql`
+    (select count(*)::int ${updates}) as "updateCount",
+    array(select json_build_object('updateId',r.record_id,'version',r.update_version,'text',r.title,
+      'author',r.recorded_by,'createdAt',${isoTime(sql, sql`r.recorded_at`)},'source',${source})
+      from (select u.* ${updates} order by u.sequence desc ${recent ? sql`limit 1` : sql``}) r
+      order by r.sequence) as updates,
     p.problem as "problemId",p.title,p.description,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.combined as reports,
       ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
       ${problemSource(sql, source, "p", true)} as source,
@@ -101,11 +113,14 @@ const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment) => 
         from individual d join entries report on report.sequence=d.reported
         where d.project_id=p.project_id and d.merged_into=p.series order by d.reported desc) end as merged,
       ${problemClosing(sql, "p")} as closing`;
+};
 
 export const readProblems = Effect.fn("Problems.read")(function* ({
   projectId,
+  recent = false,
 }: {
   projectId: string;
+  recent?: boolean;
 }) {
   yield* ProjectStore.use((store) => store.requireReady);
   const caller = yield* projectAccess(projectId, "read");
@@ -115,7 +130,7 @@ export const readProblems = Effect.fn("Problems.read")(function* ({
   const source = yield* recordSource(caller);
 
   return yield* sql`with ${problemsIn(sql, { owner, projectId })}
-    select ${problemFields(sql, source)}
+    select ${problemFields(sql, source, recent)}
     from problems p join entries latest on latest.sequence=p.latest
     join entries primary_report on primary_report.sequence=p.reported
     order by p.combined desc,p.latest desc`.pipe(
@@ -132,7 +147,8 @@ const decodeRanked = Schema.decodeUnknownEffect(
 export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
   limit,
   projectId,
-  status = projectId === undefined ? "open" : undefined,
+  problem,
+  status = projectId === undefined && problem === undefined ? "open" : undefined,
   sort = "most",
   search,
 }: ProblemQuery) {
@@ -153,6 +169,14 @@ export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
   const source = yield* recordSource(caller);
   const selected = allowed === "all" ? sql`true` : sql.in("p.project_id", allowed);
   const filter = status === undefined ? sql`` : sql`and p.status=${status}`;
+
+  const targeted =
+    problem === undefined
+      ? sql``
+      : sql`and exists (
+    select 1 from entries d where d.record_id=${problem} and d.kind='problem'
+      and d.project_id=p.project_id and coalesce(d.merged_into,d.series)=p.series)`;
+
   const term = search?.trim();
 
   const matches = !term
@@ -180,16 +204,16 @@ export const readRankedProblems = Effect.fn("Problems.ranked")(function* ({
       select p.*,project.saved::jsonb->>'name' as "projectName",count(*) over()::int as total
       from problems p join projects project on project.owner=${owner} and project.project_id=p.project_id
       ${sort === "latest" ? sql`join entries latest on latest.sequence=p.latest` : sql``}
-      where project.saved is not null and ${selected} ${filter} ${matches}
+      where project.saved is not null and ${selected} ${filter} ${targeted} ${matches}
       ${order} limit ${limit}
     )
-    select ${problemFields(sql, source)},p.project_id as "projectId",p."projectName",p.total
+    select ${problemFields(sql, source, problem === undefined)},p.project_id as "projectId",p."projectName",p.total
     from ranked p join entries latest on latest.sequence=p.latest
     join entries primary_report on primary_report.sequence=p.reported
     ${order}`.pipe(Effect.flatMap(decodeRanked));
 
   return {
-    problems: rows.map(({ total: _, ...problem }) => problem),
+    problems: rows.map(({ total: _, ...row }) => row),
     more: (rows[0]?.total ?? 0) - rows.length,
   };
 }, transaction);
@@ -221,6 +245,80 @@ export const findOpenProblems = Effect.fnUntraced(function* (
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(NamedProblem))),
   );
 });
+
+export const postProblemUpdate = Effect.fn("Problems.postUpdate")(function* ({
+  projectId,
+  commandId,
+  problem,
+  text,
+}: PostProblemUpdate) {
+  const caller = yield* projectAccess(projectId, "write");
+  const { owner } = caller;
+  const grant = caller._tag === "Grant" ? caller.id : null;
+  const sql = yield* SqlClient.SqlClient;
+
+  const [existing] =
+    yield* sql`select record_id as "recordId", kind='update' and replaces=${problem}
+    and title=${text} and recorded_by is not distinct from ${grant} as matches
+    from project_records where owner=${owner} and project_id=${projectId} and command_id=${commandId}`;
+
+  if (existing && !existing.matches) {
+    return yield* new Conflict();
+  }
+
+  const [saved] = existing
+    ? [existing]
+    : yield* sql`
+    insert into project_records(owner,project_id,command_id,recorded_by,kind,replaces,title,series)
+    select owner,project_id,${commandId},${grant},'update',record_id,${text},coalesce(merged_into,series)
+    from project_records where owner=${owner} and project_id=${projectId} and record_id=${problem}
+      and kind='problem' and title is not null
+    returning record_id as "recordId"`;
+
+  if (!saved) {
+    return yield* new Conflict();
+  }
+
+  if (!existing) {
+    yield* recordChange(caller, projectId, "ProblemUpdatePosted");
+  }
+
+  return yield* Schema.decodeUnknownEffect(RecordReceipt)({
+    projectId,
+    commandId,
+    recordId: saved.recordId,
+    status: existing ? "Unchanged" : "Recorded",
+  });
+}, write);
+
+export const changeProblemUpdate = Effect.fn("Problems.changeUpdate")(function* (
+  { projectId, updateId, version }: UpdateTarget,
+  text: string | null,
+) {
+  const caller = yield* projectAccess(projectId, "write");
+  const grant = caller._tag === "Grant" ? caller.id : null;
+  const sql = yield* SqlClient.SqlClient;
+
+  const [changed] = yield* sql`update project_records
+    set title=${text},update_version=update_version+1,recorded_by=${text === null ? null : grant}
+    where owner=${caller.owner} and project_id=${projectId} and record_id=${updateId} and kind='update'
+      and recorded_by is not distinct from ${grant} and title is not null and update_version=${version}
+    returning record_id as "updateId",update_version as version`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(UpdateVersion))),
+  );
+
+  if (!changed) {
+    return yield* new Conflict();
+  }
+
+  yield* recordChange(
+    caller,
+    projectId,
+    text === null ? "ProblemUpdateDeleted" : "ProblemUpdateEdited",
+  );
+
+  return changed;
+}, write);
 
 interface Entry extends Omit<ProblemReport, "problem"> {
   readonly kind: "problem" | ProblemClosing["as"];

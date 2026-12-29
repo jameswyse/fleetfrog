@@ -1,12 +1,13 @@
-import { Effect, Ref } from "effect";
+import { Effect, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { HtmlLocator, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { savedFile, savedItem, testLibraryHub, withVersion } from "../library/testLibrary.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { orchard, pumpSession, snapshot } from "../sessions/testSessions.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
 import { testRecord } from "./testProjects.ts";
@@ -43,6 +44,68 @@ const versionChooser = HtmlLocator.role("combobox", { name: "Version" });
 const rows = HtmlLocator.role("listitem");
 const dialog = HtmlLocator.role("dialog");
 const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
+
+test(
+  "widening the phone during an edit keeps the original record even if client names are slow",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+
+      const kept = testRecord("Check the lid");
+      const { play, hub } = yield* open([kept]);
+      const names = yield* hub.hold("ListGrants");
+      yield* play.click(HtmlLocator.role("button", { name: /^Check the lid/u }));
+      yield* TestHost.settle;
+      yield* play.click(button("Edit Check the lid"));
+      yield* play.type(field("Title"), "The lid fits");
+      yield* TestMediaQueries.set(phoneWidth, false);
+      yield* TestHost.settle;
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.match(changes(hub.requests), [
+        { tag: "Record", payload: { title: "The lid fits", replaces: kept.recordId } },
+      ]);
+      yield* names.release;
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+test(
+  "a phone shows claim status up front and opens the record, its actions and earlier versions together",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+
+      const latest = testRecord("Keep the clearance", {
+        kind: "result",
+        explanation: "The lid fits.",
+      });
+
+      const old = testRecord("Check the lid", { kind: "result", replacedBy: latest.recordId });
+      const { play } = yield* open([latest, old, testRecord("Use PETG")]);
+      const toggle = HtmlLocator.role("button", { name: /^Keep the clearance.*Claimed result/u });
+
+      assert(play.root.query(toggle));
+      assert(!play.root.query(Locator.text("The lid fits.")));
+      assert(!play.root.query(button("Confirm Keep the clearance")));
+      assert.equal(play.root.all(rows).length, 2);
+      yield* play.click(toggle);
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("The lid fits.")));
+      assert(play.root.query(button("Confirm Keep the clearance")));
+      assert(play.root.query(button("Edit Keep the clearance")));
+      assert(play.root.query(button("Delete Keep the clearance")));
+      assert.equal(play.root.all(rows).length, 3);
+      yield* play.click(toggle);
+      yield* TestHost.settle;
+      assert(!play.root.query(Locator.text("The lid fits.")));
+      yield* TestMediaQueries.set(phoneWidth, false);
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("The lid fits.")));
+      assert(play.root.query(button("1 earlier version of Keep the clearance")));
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
 
 test(
   "only current results can be confirmed, and a deletion names the result it restores",

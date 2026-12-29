@@ -891,6 +891,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
         case "RenameMachine":
         case "SetMachineSshName":
+        case "SetMachineFleetStats":
         case "SetMachineLinks":
         case "SetMachinePurpose":
         case "SetMachineIcon":
@@ -949,6 +950,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 return yield* edit.RenameMachine(action.input);
               case "SetMachineSshName":
                 return yield* edit.SetMachineSshName(action.input);
+              case "SetMachineFleetStats":
+                return yield* edit.SetMachineFleetStats(action.input);
               case "SetMachineLinks":
                 return yield* edit.SetMachineLinks(action.input);
               case "SetMachinePurpose":
@@ -1026,12 +1029,16 @@ export const ActionHandlers = ActionRpcs.toLayer(
     });
 
     return {
-      Actions: ({ area: requested, target, cleanOnly }) =>
+      Actions: ({ area: requested, target, cleanOnly, ...activity }) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
 
           if (caller._tag !== "Grant") {
             return yield* new Denied();
+          }
+
+          if (requested !== "activity" && Object.keys(activity).length) {
+            return yield* invalid("Use audit log filters with the activity area.");
           }
 
           const allowed = (check: typeof caller.settings) =>
@@ -1084,7 +1091,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
           if (operation) {
             return {
               areas: available,
-              ...(yield* operations.read(caller, operation, target, cleanOnly)),
+              ...(yield* operations.read(caller, operation, {
+                activity,
+                target,
+                cleanOnly,
+              })),
             };
           }
 

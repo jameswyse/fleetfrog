@@ -90,12 +90,12 @@ fn started_conversations(content: &str) -> Vec<String> {
 impl Ended {
     fn read(row: &Value) -> Self {
         let content = row["content"].as_str().unwrap_or_default();
-        let code = failure_code(row);
+        let code = row["exit_code"].as_i64().or_else(|| failure_code(row));
         let outcome = match row["status"].as_str() {
             Some("RUNNING") => None,
             Some("CANCELED" | "INTERRUPTED") => Some(Outcome::Cancelled),
             Some("ERROR" | "INVALID") => Some(Outcome::Failed),
-            _ if code.is_some() => Some(Outcome::Failed),
+            _ if code.is_some_and(|code| code != 0) => Some(Outcome::Failed),
             _ => Some(Outcome::Ok),
         };
 
@@ -116,7 +116,7 @@ impl Ended {
 impl Reader {
     pub(super) fn visit(&mut self, row: &Value, emitted: &Emitted, facts: &mut Vec<Value>) {
         let at = recorded_at(row);
-        let (Some(step), Some(kind)) = (step_of(row), row["type"].as_str()) else {
+        let Some((step, kind)) = step_of(row) else {
             self.unread.notice(&[&row["type"]], None, at, facts);
             return;
         };

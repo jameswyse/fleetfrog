@@ -29,6 +29,12 @@ export const libraryReader = Effect.gen(function* () {
   } satisfies LibraryReader;
 });
 
+export const wholeLibrary = Effect.gen(function* () {
+  const { owner, projects } = yield* libraryReader;
+
+  return projects === "all" ? owner : yield* denied;
+});
+
 export const libraryEditor = Effect.gen(function* () {
   const caller = yield* CurrentCaller;
   const { removing } = yield* ProjectStore;

@@ -82,6 +82,9 @@ const projectChanges = {
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
   ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemUpdatePosted: (project) => `Posted a problem update in the project ${project}`,
+  ProblemUpdateEdited: (project) => `Edited a problem update in the project ${project}`,
+  ProblemUpdateDeleted: (project) => `Deleted a problem update in the project ${project}`,
   ProblemsMerged: (project) => `Merged duplicate problems in the project ${project}`,
   ProblemSeparated: (project) => `Separated a merged problem in the project ${project}`,
   ProblemEdited: (project) => `Edited a problem in the project ${project}`,
@@ -320,6 +323,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       purpose === null
         ? `Removed the purpose of ${machineName}`
         : `Set the purpose of ${machineName} to ${purposeLabels[purpose]}`,
+    MachineFleetStatsChanged: ({ machineName, includeInFleetStats }) =>
+      includeInFleetStats
+        ? `Included ${machineName} in fleet stats`
+        : `Excluded ${machineName} from fleet stats`,
     MachineSshNameChanged: ({ machineName, sshName }) =>
       sshName
         ? `Set the SSH name for ${machineName} to ${sshName}`

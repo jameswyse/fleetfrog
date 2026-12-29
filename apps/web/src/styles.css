@@ -999,7 +999,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 
 [data-preview-grid][data-compact] {
-  container: repo-grid / inline-size;
+  container-type: inline-size;
   scroll-padding-inline-start: 0;
 
   td [data-cell],
@@ -1009,11 +1009,15 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
   table {
     table-layout: fixed;
-    min-width: calc(16.5rem + var(--machines) * 4rem);
+    min-width: var(--grid-width);
   }
 
   thead th:first-child {
     width: 16.5rem;
+  }
+
+  thead:has(.compact-without-icon) .compact-machine-icon {
+    display: none;
   }
 
   th[scope="row"] > div {
@@ -1021,7 +1025,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 
   td [data-cell] {
-    min-height: 2.125rem;
+    min-height: var(--compact-row, 2.125rem);
     width: 100%;
     padding: 0.25rem 0.125rem;
     overflow-wrap: anywhere;
@@ -1033,13 +1037,38 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
-@container repo-grid (width < 39rem) {
+@container page (width >= 42.125rem) {
+  .compact-name-measure {
+    margin-inline-start: 0.5rem;
+  }
+
+  thead th:has(button:focus-visible) {
+    z-index: 5;
+  }
+
+  thead button:focus-visible .compact-machine-heading {
+    display: inline;
+  }
+
+  thead button:focus-visible .compact-machine-name {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-end: 0;
+    width: max-content;
+    max-width: 16rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--ink);
+    color: var(--surface);
+  }
+}
+
+@container page (width < 42.125rem) {
   [data-preview-grid][data-compact] table {
     td [data-cell],
     thead th:not(:first-child) button {
       scroll-margin-inline-start: 0;
     }
-    .compact-machine-icon,
     .compact-connection {
       display: none;
     }
@@ -1217,5 +1246,42 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
   .usage-table td[colspan] {
     grid-column: 1 / -1;
+  }
+}
+
+.fleet-stats {
+  background: linear-gradient(15deg, var(--surface) 24%, var(--water));
+
+  @container page (width >= 47rem) {
+    background: linear-gradient(
+      100deg,
+      var(--surface),
+      color-mix(in srgb, var(--water) 33%, var(--surface)),
+      var(--water) 93%
+    );
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pond-entrance .pond-frog {
+    animation: pond-peek 420ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  .pond-entrance .pond-ripple {
+    transform-origin: 158px 94px;
+    animation: pond-spread 520ms ease-out both;
+  }
+}
+
+@keyframes pond-peek {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}
+
+@keyframes pond-spread {
+  from {
+    opacity: 0;
+    transform: scale(0.62);
   }
 }

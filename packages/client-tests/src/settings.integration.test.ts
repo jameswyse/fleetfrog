@@ -152,6 +152,49 @@ test(
 );
 
 test(
+  "excluding a machine from the CLI changes the totals returned by MCP",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant, rpc, machineId } = yield* installationWithMachine;
+      const owner = yield* signIn("owner");
+      const { id, env } = yield* grant(owner, "read");
+      yield* rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 1,
+        projects: "all",
+        historyRead: false,
+        settingsWrite: true,
+        label: "Workshop",
+      });
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      yield* spawner.string(
+        cliProcess(
+          [
+            "settings",
+            "set",
+            "machines",
+            "--target",
+            machineId,
+            "include-in-fleet-stats=false",
+            "--yes",
+          ],
+          { env },
+        ),
+      );
+      const mcp = yield* connect(env);
+      const tool = (yield* mcp.listTools()).find(({ name }) => name === "machines-list");
+      assert(tool);
+      const result = yield* mcp.callTool({ tool, arguments: {} });
+      assert.match(result.structuredContent, {
+        fleetStats: { machines: 0 },
+        machines: [{ machineId, includeInFleetStats: false }],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "an editor can read earlier decisions, correct a problem and request its dismissal from the CLI",
   liveEffect(() =>
     Effect.gen(function* () {

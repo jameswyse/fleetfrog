@@ -170,7 +170,16 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "DeleteRecord") {
     return findings.kind === "problem"
-      ? lostForGood(["The problem", plural(findings.reports, "report")], phase)
+      ? lostForGood(
+          [
+            "The problem",
+            plural(findings.reports, "report"),
+            ...(findings.updateTexts?.length
+              ? [plural(findings.updateTexts.length, "update")]
+              : []),
+          ],
+          phase,
+        )
       : `This ${findings.confirmed ? "confirmed " : ""}${findings.kind} ${verbs[phase].one} lost for good`;
   }
 
@@ -534,7 +543,7 @@ const untouched = {
   DeleteSession: () => "This request didn't delete the session",
   DeleteLibraryVersion: () => "This request didn't delete the version",
   Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,
-  DeleteLibraryItem: ({ name }) => `${name} is still in the Library`,
+  DeleteLibraryItem: () => "This request didn't delete the item",
   ClearRebuildable: () => "No build files were cleared",
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
   RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,

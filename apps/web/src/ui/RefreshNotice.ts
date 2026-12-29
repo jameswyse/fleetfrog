@@ -32,7 +32,7 @@ export function RefreshNotice<M>(
           h.p.children(`Couldn’t refresh ${subject}. It may be out of date.`),
           Button(h, {
             size: "compact",
-            className: "pointer-events-auto",
+            className: "pointer-events-auto max-md:min-h-11",
             disabled: results.some(({ waiting }) => waiting),
             focusableWhenDisabled: true,
             onPress: onRetry,

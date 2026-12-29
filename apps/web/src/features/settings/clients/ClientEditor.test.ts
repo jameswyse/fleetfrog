@@ -168,6 +168,8 @@ test("missing projects stay selected until removed and enabling history uses the
 });
 
 test("allowing sessions mentions plan limits only when the client can read all projects", () => {
+  const refresh = Locator.text("The client can also refresh your plan limits.");
+
   const scene = HtmlScene.start(ClientEditor, {
     owner,
     origin,
@@ -176,8 +178,10 @@ test("allowing sessions mentions plan limits only when the client can read all p
   }).expectMount(editorHistory({}));
 
   assert.equal(scene.query(planLimits), undefined);
+  assert.equal(scene.query(refresh), undefined);
   scene.change(all, { checked: true });
   assert(scene.query(planLimits));
+  assert(scene.query(refresh));
 });
 
 test("projects whose names look the same are told apart by ID", () => {
@@ -337,6 +341,11 @@ test("an editor can change history but cannot appear limited to a selection", ()
 
   assert.equal(scene.query(selected), undefined);
   assert(scene.query(Locator.text("Can edit all projects, including new ones")));
+  assert(
+    scene.query(
+      Locator.text("FleetFrog deletes them after 30 days. Earlier deletion needs your approval."),
+    ),
+  );
   scene
     .change(history, { checked: false })
     .click(button("Save access"))

@@ -85,6 +85,11 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        shared_archive: std::fs::read_dir(crate::paths::home()).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.file_name() == "FleetFrog Archive")
+        }),
         menu_bar_visible: menu_bar.visible(),
     }
 }
@@ -499,6 +504,7 @@ impl Session {
                 path,
                 worktree,
                 local_only,
+                shared_archive,
             } => {
                 let session = self.clone();
 
@@ -508,7 +514,12 @@ impl Session {
                 inspections.push(tokio::spawn(async move {
                     let result = session
                         .runner
-                        .inspect(&path, worktree.as_deref(), local_only.unwrap_or(false))
+                        .inspect(
+                            &path,
+                            worktree.as_deref(),
+                            local_only.unwrap_or(false),
+                            shared_archive.unwrap_or(false),
+                        )
                         .await;
 
                     if let Err(error) = session

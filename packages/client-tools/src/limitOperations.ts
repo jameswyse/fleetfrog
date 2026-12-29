@@ -6,6 +6,20 @@ import { PlanLimitsDenied } from "./clientFailure.ts";
 import { operation, requestResult } from "./operation.ts";
 import { describePlans } from "./planPace.ts";
 
+export const limitsRefresh = operation(
+  "limits-refresh",
+  "additive",
+  [],
+  "Ask online machines for fresh plan limits. Needs session access across all projects. Read limits-show later.",
+  Schema.Struct({}),
+  (client) =>
+    client("RefreshLimits", {}).pipe(
+      requestResult,
+      Effect.catchTag("Denied", () => new PlanLimitsDenied()),
+      Effect.as({ requested: true }),
+    ),
+);
+
 export const limitsShow = operation(
   "limits-show",
   "read",

@@ -44,7 +44,7 @@ function groupPicker(h: Html.H<Message>, model: Model, snapshot: Snapshot, block
   return h.label.class("font-medium").children(
     "Group",
     Select(h, {
-      className: "mt-1",
+      className: "mt-1 max-md:[&_select]:min-h-11",
       element: h.select
         .disabled(blocked)
         .value(model.groupId ?? "")
@@ -195,7 +195,7 @@ export const ProjectEditor = Html.component({
           page._tag === "Details" &&
             h.button
               .attr("type", "button")
-              .class("mr-auto min-h-9 text-danger")
+              .class("mr-auto min-h-9 max-md:min-h-11 text-danger")
               .disabled(blocked)
               .on("click", Message.RequestedDelete())
               .children("Delete project"),

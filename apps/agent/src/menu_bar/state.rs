@@ -456,6 +456,8 @@ fn checkout(request: &ActionRequest) -> Option<&str> {
         | ActionRequest::DeleteBranches { path, .. }
         | ActionRequest::RemoveWorktree { path, .. }
         | ActionRequest::DropStashes { path, .. }
+        | ActionRequest::ShareArchive { path, .. }
+        | ActionRequest::RestoreArchive { path, .. }
         | ActionRequest::Archive { path }
         | ActionRequest::Unarchive { path }
         | ActionRequest::ClearRebuildable { path, .. }
@@ -760,6 +762,7 @@ mod tests {
     #[test]
     fn each_kind_of_notification_is_turned_on_by_itself() {
         let reset = |id: &str| MenuBarReset {
+            account_number: None,
             id: id.into(),
             tool: "codex".into(),
             kind: "early".into(),

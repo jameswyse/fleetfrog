@@ -326,7 +326,12 @@ testCodexSession(
 
     await openPage(screen, "Projects");
     await link(screen, "clean-project").click();
-    await expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+    await expect(
+      screen
+        .getByRole("main")
+        .getByRole("link", { name: /^(Recent sessions|Sessions)$/ })
+        .last(),
+    ).toBeVisible();
     await browser.goto(`${await browser.url()}?tab=sessions&period=week`);
     await session.click();
     await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();

@@ -17,6 +17,7 @@ import {
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
+  LibraryOnlyVersion,
   LibraryReplacementRefused,
   LibraryUnavailable,
   type LibraryUploadError,
@@ -89,6 +90,7 @@ const LibraryRefusal = Schema.Union([
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
+  LibraryOnlyVersion,
   LibraryReplacementRefused,
   LibraryUnavailable,
   LibraryVersionMissing,
@@ -189,6 +191,8 @@ const messages = {
     "This upload address no longer works. Repeat the same save with the same ID to get a new one.",
   LibraryUploadDamaged:
     "A file didn't match its size or checksum. If it changed on disk, start a new save with a new ID.",
+  LibraryOnlyVersion:
+    "This is the only version left. To move the whole item to the Trash, omit version.",
   LibraryVersionMissing: "That version isn't in the Library. Check the item and version.",
   LocalGitFolderRefused:
     "Some of this item's files belong in a .git folder, so it can't be downloaded as a folder. Nothing was downloaded. Its files still open in the dashboard.",

@@ -210,4 +210,21 @@ export const seedRecords = Effect.gen(function* () {
       recorded_at: at,
     })}`;
   }
+
+  for (const [minutes, author, text] of [
+    [85, demoClientId, "The health check in #41 waits for Postgres. Try it on a fresh checkout."],
+    [32, null, "The first run passes on Linux. The Mac still needs a check."],
+  ] as const) {
+    yield* sql`insert into project_records ${sql.insert({
+      owner,
+      project_id: projectId,
+      series: staleSeedId,
+      replaces: staleSeedId,
+      kind: "update",
+      title: text,
+      recorded_by: author,
+      command_id: uuidFrom("update", text),
+      recorded_at: DateTime.formatIso(DateTime.subtract(now, { minutes })),
+    })}`;
+  }
 });

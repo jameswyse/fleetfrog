@@ -147,6 +147,14 @@ pub enum ActionRequest {
         path: String,
         stashes: Vec<StashAtCommit>,
     },
+    ShareArchive {
+        path: String,
+        fingerprint: String,
+    },
+    RestoreArchive {
+        path: String,
+        record: Box<crate::actions::shared::Record>,
+    },
     Archive {
         path: String,
     },
@@ -293,6 +301,9 @@ pub enum ActionResult {
         branches: Count,
         skipped: Vec<SkippedBranch>,
     },
+    SharedArchived {
+        record: Box<crate::actions::shared::Record>,
+    },
     Archived {
         path: String,
         worktrees: Vec<MovedFolder>,
@@ -385,6 +396,8 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    #[serde(default)]
+    pub shared_archive: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar_visible: Option<bool>,
 }
@@ -805,9 +818,19 @@ pub struct WorktreeNames {
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag")]
 pub enum InspectionResult {
-    Inspected { inspection: Inspection },
-    WorktreeInspected { inspection: WorktreeInspection },
-    Failed { message: String },
+    SharedArchive {
+        share: String,
+        review: Option<crate::actions::shared::Review>,
+    },
+    Inspected {
+        inspection: Inspection,
+    },
+    WorktreeInspected {
+        inspection: WorktreeInspection,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 // Folders.
@@ -1189,6 +1212,8 @@ pub enum HubCommand {
         worktree: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         local_only: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shared_archive: Option<bool>,
     },
     MeasureDiskUse {
         request_id: String,
@@ -1682,6 +1707,10 @@ pub enum AgentRequest {
     Advertise {
         capabilities: AgentCapabilities,
     },
+    RegisterArchive {
+        run_id: String,
+        record: Box<crate::actions::shared::Record>,
+    },
     ReportAction {
         run_id: String,
         update: ActionUpdate,
@@ -1803,6 +1832,8 @@ pub struct MenuBarAlert {
 pub struct MenuBarReset {
     pub id: String,
     pub tool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_number: Option<usize>,
     pub kind: String,
     pub limits: Vec<String>,
     pub every_limit: bool,
