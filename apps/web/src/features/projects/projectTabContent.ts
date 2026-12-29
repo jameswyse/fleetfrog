@@ -9,6 +9,7 @@ import { ProjectSessions } from "./tabs/ProjectSessions.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { MachineIcons } from "#/rpc/Hub.ts";
 import type { Project } from "@fleetfrog/protocol/projects";
 
 import type { Message, Snapshot } from "./directoryModel.ts";
@@ -22,7 +23,7 @@ export function projectTabContent(
     readonly project: Project;
     readonly snapshot: Snapshot;
     readonly blocked: boolean;
-    readonly resources: View.Content<Message> | null;
+    readonly resources: View.Content<Message, MachineIcons> | null;
   },
 ) {
   const { owner, route, project, snapshot, blocked, resources } = options;

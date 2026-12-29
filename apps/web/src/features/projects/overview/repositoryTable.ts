@@ -2,6 +2,7 @@ import { ChevronRight, CircleDashed } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -53,9 +54,8 @@ export function repositoryTable<M>(
                     )
                     .children(
                       h.span
-                        .class("line-clamp-2")
                         .attr("title", machineLabel(machine))
-                        .children(machineLabel(machine)),
+                        .children(MachineLabel(h, { key: machine.id, machine, layout: "heading" })),
                     ),
                 ),
               ),
@@ -95,7 +95,7 @@ export function repositoryTable<M>(
                               .children(
                                 h.span
                                   .class("font-normal text-ink-muted @min-[30rem]:sr-only")
-                                  .children(machineLabel(machine)),
+                                  .children(MachineLabel(h, { key: key + machine.id, machine })),
                                 CellState(h, cell),
                               ),
                           );

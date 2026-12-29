@@ -7,7 +7,7 @@ import { UsageRange } from "@fleetfrog/protocol/domain/preferences";
 
 import { facetOptions } from "../overview/facetFields.ts";
 import { dateFilter, linkedFilter, singleFilter } from "../overview/filters/pageFilters.ts";
-import { groupName } from "./usageLabels.ts";
+import { groupFilterPicture, groupName } from "./usageLabels.ts";
 import { daysIn, isUsageDay } from "./usageView.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -66,6 +66,7 @@ export function usageFilters<M>(options: {
 
     return singleFilter({
       id: name === "agent" ? "provider" : name,
+      picture: (id) => groupFilterPicture(name, id, names),
       options: facetOptions(null, active === undefined ? ids : [...ids, active], label),
       active,
       label,

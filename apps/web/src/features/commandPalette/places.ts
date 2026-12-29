@@ -23,6 +23,7 @@ import {
 import { redirectFor } from "#/app/redirectFor.ts";
 import { AppRoute, titles } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { projectIcon } from "#/ui/ProjectLabel.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { kinds } from "../library/libraryTypes.ts";
@@ -53,6 +54,7 @@ export interface Place {
   readonly key: string;
   readonly name: string;
   readonly within: string;
+  readonly project?: { readonly name: string; readonly icon: string | null };
   readonly words: string;
   readonly mark: Mark;
   readonly opens: Opens;
@@ -72,7 +74,7 @@ const icon = (node: IconNode): Mark => ({ _tag: "Icon", icon: node });
 
 const pageAt = (
   route: AppRoute,
-  place: Pick<Place, "name" | "within" | "mark"> & { readonly words?: string },
+  place: Pick<Place, "name" | "within" | "mark" | "project"> & { readonly words?: string },
 ): Place => ({ words: "", ...place, key: placeKey(route), opens: { _tag: "Page", route } });
 
 const mainPages = [
@@ -186,14 +188,16 @@ export function namedPlaces({ names, projects }: Pick<Known, "names" | "projects
   const inProject = (kind: string, id: string | null) => {
     const name = projects?.projects.find(({ projectId }) => projectId === id)?.name;
 
-    return name === undefined ? kind : `${kind} · ${name}`;
+    return name === undefined
+      ? { within: kind }
+      : { within: kind, project: { name, icon: projectIcon(projects, id) } };
   };
 
   return [
     ...names.items.map(({ item, title, project, kind }) =>
       pageAt(AppRoute.LibraryItem({ params: { item } }), {
         name: title,
-        within: inProject(kinds[kind].name, project),
+        ...inProject(kinds[kind].name, project),
         words: "library",
         mark: icon(kinds[kind].icon),
       }),
@@ -201,7 +205,7 @@ export function namedPlaces({ names, projects }: Pick<Known, "names" | "projects
     ...names.sessions.map(({ session, title, project, tool }) =>
       pageAt(AppRoute.Session({ params: { session } }), {
         name: sessionTitle({ title }),
-        within: inProject("Session", project),
+        ...inProject("Session", project),
         words: agentNames[tool],
         mark: { _tag: "Agent", agent: tool },
       }),
@@ -211,7 +215,7 @@ export function namedPlaces({ names, projects }: Pick<Known, "names" | "projects
         AppRoute.Project({ params: { projectId: project }, search: { tab: "problems", problem } }),
         {
           name: title,
-          within: inProject("Problem", project),
+          ...inProject("Problem", project),
           mark: icon(TriangleAlert),
         },
       ),

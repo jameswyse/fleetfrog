@@ -3,6 +3,7 @@ import { Mount } from "effect/ui";
 import { followPointer } from "#/ui/followPointer.ts";
 import { seriesPaint } from "#/ui/seriesColors.ts";
 
+import { choiceLabel } from "../overview/filters/choiceLabel.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import { countLabelsThatFit } from "./countLabelsThatFit.ts";
 import {
@@ -10,6 +11,7 @@ import {
   axisText,
   describeDays,
   describeStart,
+  groupFilterPicture,
   groupingLabels,
   groupName,
   measureLabels,
@@ -272,7 +274,16 @@ export function UsageChart<M>(
                     .class("size-2.5 shrink-0 rounded-xs " + seriesPaint(item.color).swatch),
                   h.span
                     .class("truncate @max-[14rem]:whitespace-normal @max-[14rem]:wrap-anywhere")
-                    .children(seriesName(item, { by, names })),
+                    .children(
+                      choiceLabel(
+                        h,
+                        `legend-${index}`,
+                        seriesName(item, { by, names }),
+                        item.ids.length === 1
+                          ? groupFilterPicture(by, item.ids[0] ?? null, names)
+                          : undefined,
+                      ),
+                    ),
                   h.span
                     .class(
                       "ms-auto shrink-0 text-ink-muted tabular-nums @max-[14rem]:col-start-2 @max-[14rem]:ms-0",

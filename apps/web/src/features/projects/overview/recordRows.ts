@@ -94,7 +94,9 @@ export function recordRows<M>(
                         .class("max-w-[24ch] truncate")
                         .children(library.title),
                     ),
-                h.span.children(describeRecorder({ source, client: recordedBy }, names)),
+                h.span.children(
+                  describeRecorder(h, recordId, { source, client: recordedBy }, names),
+                ),
               ],
             }),
           ),

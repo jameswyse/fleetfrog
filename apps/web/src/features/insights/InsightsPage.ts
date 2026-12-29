@@ -25,7 +25,7 @@ import { LoadFailed } from "../overview/LoadFailed.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { usagePeriodFilter } from "../usage/usageFilters.ts";
-import { groupName } from "../usage/usageLabels.ts";
+import { groupFilterPicture, groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
 import { InsightTotals } from "./InsightTotals.ts";
@@ -265,6 +265,7 @@ export const InsightsView = Html.component({
 
       return singleFilter({
         id: name === "agent" ? "provider" : name,
+        picture: (id) => groupFilterPicture(name, id === "none" ? null : id, names),
         label,
         active: chosen === undefined ? undefined : groupKey(chosen),
         options: facetOptions(null, choices[name].map(groupKey), label),
