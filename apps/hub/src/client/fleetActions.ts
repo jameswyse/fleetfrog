@@ -332,8 +332,20 @@ function settledHelp({ batch, runs }: BatchDetail) {
 }
 
 function batchPage({ batch, runs }: BatchDetail) {
+  const checkStash = runs.some(
+    ({ run: { request, state } }) =>
+      request._tag === "Switch" &&
+      request.stashChanges &&
+      state._tag === "Finished" &&
+      (state.outcome._tag === "Failed" || state.outcome._tag === "Interrupted"),
+  );
+
   const current = {
     batch: Schema.encodeSync(Schema.toCodecJson(ActionBatch))(batch),
+    ...(checkStash && {
+      recovery:
+        'If Git stashed your tracked changes, run git stash list in the original checkout. Look for "Stashed from FleetFrog before switching".',
+    }),
     runs: runs.map(({ run }) => {
       const { id, machineId, machineName, repositoryKey, path, request, state } = run;
 

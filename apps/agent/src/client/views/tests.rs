@@ -1513,6 +1513,30 @@ fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
 }
 
 #[test]
+fn a_failed_switch_shows_where_to_find_stashed_changes() {
+    let answer = json!({"current": {
+        "batch":{"id":"b","kind":"Switch","scope":{"_tag":"Checkout","repositoryName":"Orchard","machineName":"Lab"},"counts":{"Failed":1},"machineNames":["Lab"]},
+        "runs":[{"machineName":"Lab","path":"/work/copies/orchard","state":{"_tag":"Finished","outcome":{"_tag":"Failed"}}}],
+        "recovery":"Run git stash list in the original checkout."
+    }});
+    let shown = at(
+        40,
+        "actions-list",
+        &answer,
+        json!({"area":"batch","target":"b"}),
+    );
+    assert!(shown.contains("/work/copies/orchard on Lab."), "{shown}");
+    assert!(
+        shown
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("git stash list"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn two_stashes_with_one_name_can_be_told_apart() {
     let mut other = trashed("Stash", "On main: grafts");
     other["commit"] = json!("bf8c116c597647d3");

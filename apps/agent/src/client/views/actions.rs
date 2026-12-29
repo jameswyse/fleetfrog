@@ -1368,6 +1368,14 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
         ],
         &rows,
     );
+    if let (Some(recovery), [run]) = (current["recovery"].as_str(), runs.as_slice()) {
+        page.note(format!(
+            "{} on {}. {}",
+            one_line(&run.path),
+            one_line(&run.machine_name),
+            one_line(recovery)
+        ));
+    }
     if runs.iter().any(|run| run.can_cancel) {
         page.hint(
             "Stop the rest with",
