@@ -40,11 +40,11 @@ export function PastResets<M>(
 
   return h.section
     .attr("aria-labelledby", headingId)
-    .class("mt-8")
+    .class("mt-6")
     .children(
       h.h2
         .attr("id", headingId)
-        .class("mb-3 text-lg font-semibold tracking-tight")
+        .class("mb-2 text-lg font-semibold tracking-tight")
         .children("Recent resets"),
       h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
         h.ul.class("tabular-nums md:grid md:grid-cols-[auto_1fr_auto_auto]").children(
@@ -54,7 +54,7 @@ export function PastResets<M>(
             return h.li
               .key(key)
               .class(
-                "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-3 first:border-t-0 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-8 md:px-5",
+                "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-2 first:border-t-0 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-8 md:px-5",
               )
               .children(
                 h.span
