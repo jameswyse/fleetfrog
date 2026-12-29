@@ -94,10 +94,11 @@ test("[deterministic] post, correct and delete a problem update without reportin
     await screen.getByRole("button", { name: "Delete update", exact: true }).click();
     const updates = screen.getByRole("list", { name: "Updates" });
     await expect(updates.getByText("Check the fix in #43", { exact: true })).toBeHidden();
-    await expect(screen.getByRole("button", { name: /^pnpm seed fails.*2 updates/ })).toBeVisible();
+    const row = screen.getByRole("listitem").filter({ has: problem });
+    await expect(row).toContainText("2 updates");
     await expect(screen.getByRole("link", { name: /^Problems 5$/ })).toBeVisible();
 
-    await screen.getByRole("link", { name: "Lilypad", exact: true }).first().click();
+    await row.getByRole("link", { name: /^Lilypad\b/ }).click();
     const add = screen.getByRole("button", { name: /^Add update: The webhook/ });
     await add.click();
     await expect(field).toBeFocused();
@@ -114,7 +115,15 @@ test("[deterministic] post, correct and delete a problem update without reportin
     await expect(field).toBeFocused();
     await expect(screen.getByRole("menuitem", { name: "Mark fixed" })).toBeHidden();
     await field.fill("Try the new queue in #83.");
-    await screen.getByRole("button", { name: /^Merge The webhook/ }).click();
+    const more = screen.getByRole("button", { name: /^More actions for The webhook/ });
+
+    if (await more.isVisible()) {
+      await more.click();
+      await screen.getByRole("button", { name: "Merge into…" }).click();
+    } else {
+      await screen.getByRole("button", { name: /^Merge The webhook/ }).click();
+    }
+
     await screen.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     await expect(field).toHaveValue("Try the new queue in #83.");
     await screen.getByRole("button", { name: "Post update" }).click();
