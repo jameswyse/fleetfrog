@@ -252,18 +252,12 @@ fn read_tail(path: &str, offset: u64) -> io::Result<String> {
 
 impl HistoryPosition {
     fn advance(&mut self, piece: &str) {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
         let mut hash = Context::new(&SHA256);
 
         hash.update(self.chain.as_bytes());
         hash.update(piece.as_bytes());
         self.chain.clear();
-
-        for byte in hash.finish().as_ref() {
-            self.chain.push(DIGITS[usize::from(byte >> 4)].into());
-            self.chain.push(DIGITS[usize::from(byte & 15)].into());
-        }
-
+        self.chain.extend(crate::hex(hash.finish().as_ref()));
         self.pieces += 1;
     }
 }

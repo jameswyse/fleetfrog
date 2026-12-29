@@ -183,7 +183,7 @@ fn remove(application: &Path) -> std::io::Result<()> {
 }
 
 fn properties(source: [u8; UUID_LENGTH]) -> String {
-    let source: String = source.iter().map(|byte| format!("{byte:02x}")).collect();
+    let source: String = crate::hex(&source).collect();
 
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
