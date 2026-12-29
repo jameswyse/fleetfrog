@@ -3257,3 +3257,52 @@ async fn guarded_discard_leaves_unreviewed_work_and_trashes_only_what_was_review
     let status = read_git_status(&main).await.unwrap();
     assert_eq!(status.dropped_stashes.total, 1);
 }
+
+#[tokio::test]
+async fn deepening_a_shallow_clone_can_put_an_unchanged_branch_on_the_remote() {
+    let home = Sandbox::new();
+    let source = home.path("source");
+    let repo = home.path("clone");
+    git(&home.path(""), &["init", "-q", "-b", "main", &source]).await;
+    git(&source, &["config", "user.name", "Fixture"]).await;
+    git(&source, &["config", "user.email", "fixture@example.com"]).await;
+    git(&source, &["commit", "--allow-empty", "-m", "base"]).await;
+    git(&source, &["commit", "--allow-empty", "-m", "second"]).await;
+    git(&source, &["branch", "older"]).await;
+    git(&source, &["commit", "--allow-empty", "-m", "third"]).await;
+    git(
+        &home.path(""),
+        &["clone", "--depth=1", &format!("file://{source}"), &repo],
+    )
+    .await;
+    git(
+        &repo,
+        &["fetch", "--depth=1", "origin", "older:refs/heads/older"],
+    )
+    .await;
+    let checkout = locate_checkout(&repo).await.unwrap();
+    let older = async || {
+        read_git_status(&checkout)
+            .await
+            .unwrap()
+            .branches
+            .items
+            .into_iter()
+            .find(|branch| branch.name == "older")
+            .unwrap()
+            .tip
+            .unwrap()
+    };
+    let before = older().await;
+    assert_eq!(before.local_commits, 1);
+    let refs = git(&repo, &["show-ref"]).await;
+    git(&repo, &["fetch", "--deepen=1"]).await;
+    assert_eq!(git(&repo, &["show-ref"]).await, refs);
+    assert_eq!(
+        git(&repo, &["rev-parse", "--is-shallow-repository"]).await,
+        "true"
+    );
+    let after = older().await;
+    assert_eq!(after.local_commits, 0);
+    assert!(after.pushed);
+}
