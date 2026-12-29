@@ -66,6 +66,13 @@ export const LimitsTurn = Schema.TaggedUnion({
 });
 export type LimitsTurn = typeof LimitsTurn.Type;
 
+export const LimitsReading = Schema.Struct({
+  account: Schema.NullOr(Schema.String),
+  ...reading,
+  readAt: Schema.DateTimeUtc,
+});
+export type LimitsReading = typeof LimitsReading.Type;
+
 export const HeldLimits = Schema.Struct({
   ...home,
   triedAt: Schema.DateTimeUtc,
@@ -76,13 +83,7 @@ export const HeldLimits = Schema.Struct({
       since: Schema.DateTimeUtc,
     }),
   ),
-  reading: Schema.NullOr(
-    Schema.Struct({
-      account: Schema.NullOr(Schema.String),
-      ...reading,
-      readAt: Schema.DateTimeUtc,
-    }),
-  ),
+  reading: Schema.NullOr(LimitsReading),
 });
 export type HeldLimits = typeof HeldLimits.Type;
 

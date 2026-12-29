@@ -36,7 +36,7 @@ pub struct Reading {
     plan: Option<String>,
     windows: Vec<LimitWindow>,
     credits: Option<LimitCredits>,
-    resets: Vec<LimitReset>,
+    resets: Option<Vec<LimitReset>>,
     pay_as_you_go: Option<LimitSpending>,
     checked_at: Option<Utc>,
 }

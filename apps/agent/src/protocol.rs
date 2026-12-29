@@ -1548,8 +1548,8 @@ pub enum HomeLimits {
         windows: Vec<LimitWindow>,
         #[serde(skip_serializing_if = "Option::is_none")]
         credits: Option<LimitCredits>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        resets: Vec<LimitReset>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        resets: Option<Vec<LimitReset>>,
         #[serde(rename = "payAsYouGo", skip_serializing_if = "Option::is_none")]
         pay_as_you_go: Option<LimitSpending>,
         #[serde(rename = "checkedAt", skip_serializing_if = "Option::is_none")]

@@ -142,6 +142,7 @@ import { menuBarChanges } from "./0142_menuBarChanges.ts";
 import { alerts } from "./0143_alerts.ts";
 import { dismissedAlerts } from "./0144_dismissedAlerts.ts";
 import { alertsTurnedOff } from "./0145_alertsTurnedOff.ts";
+import { limitResets } from "./0146_limitResets.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -288,4 +289,5 @@ export const migrations = {
   "0143_alerts": alerts,
   "0144_dismissedAlerts": dismissedAlerts,
   "0145_alertsTurnedOff": alertsTurnedOff,
+  "0146_limitResets": limitResets,
 };
