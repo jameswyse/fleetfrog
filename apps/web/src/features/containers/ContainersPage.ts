@@ -1,0 +1,631 @@
+import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component, Mount, UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import {
+  ArrowLeft,
+  Box,
+  Boxes,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleStop,
+  ClipboardList,
+  HardDrive,
+  Layers,
+  Monitor,
+  Plus,
+  Network,
+  TriangleAlert,
+  X,
+} from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { CopyButton } from "#/ui/CopyButton.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
+import { ViewSwitch } from "#/ui/ViewSwitch.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
+
+import { toolClass } from "../overview/overviewMenus.ts";
+import { overviewSearch } from "../overview/overviewSearch.ts";
+import { fileSize } from "../repositories/folderSize.ts";
+import {
+  Inventories,
+  groupedResources,
+  labels,
+  machineInventory,
+  inventoryView,
+  problem,
+  related,
+  statuses,
+  type Host,
+} from "./inventory.ts";
+
+const Message = UiSchema.TaggedEnum({ Searched: { q: Schema.String }, Filtered: {}, More: {} });
+type H = Html.H<typeof Message.Type>;
+const inputRef = Html.ref("Container search", "input");
+const icons = { containers: Box, images: Layers, volumes: HardDrive, networks: Network };
+const link = "inline-flex min-h-8 items-center gap-1.5 text-accent-text hover:underline";
+
+const row = "flex min-h-9 w-full items-center gap-2 px-3 py-1.5 hover:bg-fill";
+const badge = "rounded-full bg-surface px-2 text-xs tabular-nums";
+const href = AppRoute.Containers.href;
+
+const capitalise = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+function state(h: H, host: Host, item: Resource) {
+  const value =
+    item.status === "exited" && item.container?.exitCode === 0 ? "stopped" : item.status;
+
+  if (host.status !== "Ready") {
+    return h.span.class("text-[0.8125rem] text-ink-muted").children("Was ", value);
+  }
+
+  const running = value === "running";
+
+  return h.span
+    .class(
+      "inline-flex shrink-0 items-center gap-1.5 text-[0.8125rem] font-medium",
+      problem(value) ? "text-danger" : running ? "text-clean" : "text-ink-muted",
+    )
+    .children(
+      Icon(h, problem(value) ? CircleAlert : running ? CircleCheck : CircleStop, "size-3.5"),
+      capitalise(value),
+    );
+}
+
+const focusSelection = Mount.make(
+  "ContainerSelection",
+  { args: { item: Schema.NullOr(Schema.String) } },
+  (page: HTMLElement, _args, changes) =>
+    Effect.suspend(() => {
+      let origin: HTMLElement | null = null;
+
+      return changes.pipe(
+        Stream.changes,
+        Stream.runForEach(({ item }) =>
+          Effect.sync(() => {
+            const target = item ? page.querySelector<HTMLElement>("aside a") : origin;
+            origin = item ? page.querySelector<HTMLElement>("details a[aria-current]") : null;
+
+            if (target) {
+              requestAnimationFrame(() => {
+                if (target.isConnected) {
+                  target.focus({ preventScroll: true });
+                  target.scrollIntoView({ block: "nearest" });
+                }
+              });
+            }
+          }),
+        ),
+        Effect.as(Component.noop),
+      );
+    }),
+);
+
+function allowDocker(h: H, key: string, place?: string | View.Content<typeof Message.Type>) {
+  const command = "fleetfrog agent allow containers";
+
+  return h.div.class("space-y-2 py-1").children(
+    place &&
+      h.h2
+        .class("font-semibold wrap-anywhere")
+        .children("Allow FleetFrog to see Docker on ", place),
+    h.div.class("flex flex-wrap items-center gap-3").children(
+      h.code.class("select-all break-words").children(command),
+      CopyButton(h, {
+        key,
+        props: {
+          text: Redacted.make(command),
+          label: "Copy command",
+          tone: "secondary",
+          whenCopied: "Copied the command",
+          whenRefused: "Select the command and copy it.",
+        },
+      }),
+    ),
+  );
+}
+
+function machineCell(h: H, host: Host, key: string) {
+  return MachineLabel(h, { key, machine: host.machine, layout: "cell" });
+}
+
+function hostNote(h: H, host: Host, view: "list" | "detail") {
+  const label = statuses[host.status];
+  const name = MachineLabel(h, { key: "note-" + view, machine: host.machine });
+
+  return h.div.class("space-y-1 rounded-lg border border-line bg-surface px-4 py-3").children(
+    !(host.status === "Disabled" && host.policyReadable) &&
+      h.h2.class("font-semibold wrap-anywhere").children(name, " · ", label),
+    host.status === "Disabled" &&
+      (host.policyReadable
+        ? allowDocker(h, "allow-" + view, name)
+        : h.p.children("The agent can't read its policy file.")),
+    host.status === "Denied" &&
+      h.p.children("Check that the agent can read the local Docker socket."),
+    host.status === "Remote" && h.p.children("Choose a local Docker context."),
+    host.status === "Update" &&
+      h.a
+        .class(link)
+        .attr("href", AppRoute.Machine.href({ params: { machineId: host.id } }))
+        .children("Open machine", Icon(h, ChevronRight)),
+    host.at &&
+      host.inventory &&
+      h.p
+        .class("text-ink-muted")
+        .children("Last seen ", RelativeTime(h, { key: "seen-" + view, props: { at: host.at } })),
+  );
+}
+
+function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
+  const c = item.container;
+  const created = c?.created ?? item.created;
+
+  const fields = [
+    ["Machine", MachineLabel(h, { key: "detail", machine: host.machine })],
+    ["Compose project", c?.project],
+    ["Service", c?.service],
+    ["Image", c?.image],
+    ["Published ports", c?.ports.join(", ")],
+    ["Health", c?.health ? capitalise(c.health) : undefined],
+    ["Exit code", c?.exitCode === undefined ? undefined : String(c.exitCode)],
+    ["Driver", item.driver],
+    ["Size", item.size === undefined ? undefined : fileSize(item.size)],
+    [
+      "Created",
+      created !== undefined && created > 0 && created <= 8640000000000
+        ? dateAndTime.format(created * 1000)
+        : undefined,
+    ],
+    ["ID", item.id],
+  ];
+
+  const links = related(host, kind, item);
+
+  return h.div.class("space-y-4 p-4").children(
+    h.h2
+      .class("flex items-start gap-2 text-lg font-semibold wrap-anywhere")
+      .children(Icon(h, icons[kind], "mt-1 size-5"), item.name),
+    host.status !== "Ready" && hostNote(h, host, "detail"),
+    state(h, host, item),
+    h.dl
+      .class("divide-y divide-line rounded-xl border border-line px-3")
+      .children(
+        fields.map(
+          ([name, value]) =>
+            value &&
+            h.div
+              .class("flex justify-between gap-3 py-3")
+              .children(
+                h.dt.class("shrink-0 text-ink-muted").children(name),
+                h.dd.class("text-end wrap-anywhere").children(value),
+              ),
+        ),
+      ),
+    links.length > 0 &&
+      h.section.class("overflow-hidden rounded-xl border border-line").children(
+        h.h3
+          .class("section-heading flex min-h-10 items-center gap-2 px-3 font-semibold")
+          .children(Icon(h, Boxes), c ? "Connections" : "Containers"),
+        links.map(({ kind: k, row: r }) =>
+          h.a
+            .attr("href", href({ search: { machine: host.id, kind: k, on: host.id, item: r.id } }))
+            .class(row + " text-accent-text wrap-anywhere")
+            .children(Icon(h, icons[k]), r.name, Icon(h, ChevronRight, "ms-auto")),
+        ),
+      ),
+  );
+}
+
+function summary(h: H, hosts: Host[], kind: ResourceKind) {
+  const ready = hosts.filter((host) => host.status === "Ready");
+
+  const issues = ready.flatMap(
+    (host) =>
+      host.inventory?.containers
+        .filter((c) => problem(c.health ?? "") || problem(c.state))
+        .map((c) => ({ host, c })) ?? [],
+  );
+
+  return h.div.class("space-y-3 p-4").children(
+    h.section.class("overflow-hidden rounded-xl border border-line").children(
+      h.h3
+        .class("section-heading flex min-h-10 items-center gap-2 px-3 font-semibold")
+        .children(
+          Icon(h, Monitor),
+          "Machines",
+          h.span.class(badge + " ms-auto").children(`${ready.length} reporting`),
+        ),
+      h.div.class("max-h-[45dvh] overflow-y-auto py-1").children(
+        hosts.map((host) =>
+          h.a
+            .key(host.id)
+            .class(row)
+            .attr("href", href({ search: { machine: host.id, kind } }))
+            .children(
+              h.span.class(
+                "size-2 shrink-0 rounded-full",
+                host.online ? "bg-clean" : "bg-ink-muted",
+              ),
+              h.span
+                .class("min-w-0 font-medium")
+                .children(machineCell(h, host, "summary-" + host.id)),
+              h.span
+                .class("ms-auto shrink-0 text-xs text-ink-muted")
+                .children(
+                  host.status === "Ready"
+                    ? `${host.inventory?.containers.length ?? 0} containers`
+                    : statuses[host.status],
+                ),
+            ),
+        ),
+      ),
+      h.details
+        .class("group border-t border-line")
+        .children(
+          h.summary
+            .class(row + " min-h-11 cursor-pointer list-none text-accent-text")
+            .children(
+              Icon(h, Plus, "group-open:hidden"),
+              Icon(h, ChevronDown, "hidden group-open:block"),
+              "Add a machine",
+            ),
+          h.div.class("px-3 pb-3").children(allowDocker(h, "add-machine")),
+        ),
+    ),
+    issues.length > 0 &&
+      h.section.class("overflow-hidden rounded-xl border border-line").children(
+        h.h3
+          .class("flex min-h-10 items-center gap-2 bg-danger-soft px-3 font-semibold")
+          .children(
+            Icon(h, TriangleAlert, "text-danger"),
+            "Problems",
+            h.span.class(badge + " ms-auto").children(String(issues.length)),
+          ),
+        issues.slice(0, 10).map(({ host, c }) =>
+          h.a
+            .class(row)
+            .attr("href", href({ search: { on: host.id, item: c.id } }))
+            .children(
+              h.span
+                .class("min-w-0 truncate")
+                .children(
+                  c.name,
+                  h.span
+                    .class("block text-xs text-danger")
+                    .children(c.health === "unhealthy" ? "Unhealthy" : "Restarting"),
+                ),
+              h.span
+                .class("ms-auto min-w-0 text-xs text-ink-muted")
+                .children(machineCell(h, host, JSON.stringify(["problem", host.id, c.id]))),
+            ),
+        ),
+      ),
+    h.section.class("overflow-hidden rounded-xl border border-line").children(
+      h.h3
+        .class("section-heading flex min-h-10 items-center gap-2 px-3 font-semibold")
+        .children(Icon(h, Boxes), "Docker"),
+      ResourceKind.literals.map((k) =>
+        h.a
+          .attr("href", href({ search: { kind: k } }))
+          .class(row)
+          .children(
+            Icon(h, icons[k]),
+            labels[k],
+            h.span
+              .class("ms-auto tabular-nums")
+              .children(
+                String(ready.reduce((n, host) => n + (host.inventory?.[k].length ?? 0), 0)),
+              ),
+            Icon(h, ChevronRight),
+          ),
+      ),
+    ),
+  );
+}
+
+export const ContainersPage = Html.component({
+  name: "ContainersPage",
+  props: Schema.Struct({ route: AppRoute.subset(["Containers"]) }),
+  model: Schema.Struct({ q: Schema.String, problems: Schema.Boolean, limit: Schema.Int }),
+  message: Message,
+  queries: {
+    fleet: fleetQuery,
+    inventories: { query: Inventories, args: () => ({}) },
+    now: { query: Now, args: () => ({}) },
+  },
+})
+  .make({
+    init: () => ({ q: "", problems: false, limit: 100 }),
+    update: {
+      Searched: ($, { q }) => $.evolve({ q, limit: 100 }),
+      Filtered: ($) => $.evolve({ problems: !$.model.problems, limit: 100 }),
+      More: ($) => $.evolve({ limit: $.model.limit + 100 }),
+    },
+    view: (h, { q, problems, limit }) => {
+      const fleet = currentFleet(h.queries.fleet);
+
+      if (!fleet || !AsyncResult.isSuccess(h.queries.inventories)) {
+        return waitingForHub(h, h.queries.fleet, "page", "Hub");
+      }
+
+      const result = h.queries.inventories.value;
+
+      if (result._tag === "Failed") {
+        return h.p.class("px-6 py-4 text-sm").children(result.message);
+      }
+
+      const snapshots = result.value;
+      const now = DateTime.makeUnsafe(AsyncResult.getOrElse(h.queries.now, () => Date.now()));
+      const { machine, kind = "containers", on, item, summary: showSummary } = h.props.route.search;
+
+      const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
+      const { hosts, shown, empty } = inventoryView(all, machine);
+
+      if (empty) {
+        return h.div
+          .class("space-y-3 px-3 py-3 text-sm sm:px-6")
+          .children(
+            h.h1.class("sr-only").children("Containers"),
+            h.div
+              .class("rounded-lg border border-line bg-surface px-4 py-3")
+              .children(
+                allowDocker(h, "first-machine", "each machine you want to include"),
+                all.some((host) => host.status === "Update") &&
+                  h.p.class("text-ink-muted").children("Update older agents first."),
+              ),
+          );
+      }
+
+      const selected = shown.find((host) => host.id === on);
+
+      const current = selected?.inventory
+        ? resources(selected.inventory, kind).find((r) => r.id === item)
+        : undefined;
+
+      const groups = groupedResources(shown, kind, q, {
+        problemsOnly: kind === "containers" && problems,
+      });
+
+      const base = machine ? { machine } : {};
+      const total = groups.reduce((n, g) => n + g.items.length, 0);
+      const panel = Boolean(showSummary) || Boolean(item);
+
+      const filtering = problems || Boolean(q.trim());
+
+      const focus = shown[0];
+
+      const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus, "list") : null;
+
+      let remaining = limit;
+
+      return h.div
+        .class("flex min-h-0 flex-1 flex-col text-sm lg:flex-row")
+        .onMount(focusSelection({ item: item ?? null }))
+        .children(
+          h.div
+            .class("min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-6", panel && "max-lg:hidden")
+            .children(
+              h.h1.class("sr-only").children("Containers"),
+              h.div.class("flex flex-wrap items-center gap-2").children(
+                ViewSwitch(h, {
+                  label: "Docker resources",
+                  views: ResourceKind.literals.map((k) => ({
+                    label: labels[k],
+                    href: href({ search: { ...base, kind: k } }),
+                    isShown: k === kind,
+                  })),
+                }),
+                h.div.class("min-w-28 flex-1").children(
+                  overviewSearch(h, {
+                    inputRef,
+                    label: "Search " + kind,
+                    value: q,
+                    shortcut: false,
+                    onSearch: (value) => Message.Searched({ q: value }),
+                    onClear: Message.Searched({ q: "" }),
+                  }),
+                ),
+                kind === "containers" &&
+                  h.button
+                    .class(toolClass(problems))
+                    .attrs({
+                      type: "button",
+                      "aria-pressed": problems ? "true" : "false",
+                      "aria-label": "Problems only",
+                      title: "Problems only",
+                    })
+                    .on("click", Message.Filtered())
+                    .children(Icon(h, TriangleAlert), problems && "Problems only"),
+                h.a
+                  .class(toolClass(false) + " lg:hidden")
+                  .attrs({
+                    href: href({ search: { ...base, kind, summary: true } }),
+                    "aria-label": "Summary",
+                    title: "Summary",
+                  })
+                  .children(Icon(h, ClipboardList)),
+              ),
+              machine &&
+                h.a
+                  .attr("href", href({ search: { kind } }))
+                  .class(
+                    "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
+                  )
+                  .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
+              note,
+              total > 0 &&
+                h.div.class("overflow-hidden rounded-lg border border-line bg-surface").children(
+                  h.div
+                    .class(
+                      "flex min-h-11 items-center gap-4 px-4 text-[0.8125rem] font-semibold max-md:hidden",
+                    )
+                    .children(
+                      h.span.class("flex-1").children(kind === "containers" ? "Container" : "Name"),
+                      h.span
+                        .class("w-2/5")
+                        .children(
+                          kind === "containers" ? "Image" : kind === "images" ? "Size" : "Driver",
+                        ),
+                      kind === "containers" &&
+                        h.span.class("hidden w-20 xl:block").children("Host port"),
+                      h.span
+                        .class("w-32 pe-5 text-end")
+                        .children(kind === "containers" ? "Status" : "Containers"),
+                    ),
+                  groups.map((group) => {
+                    if (remaining <= 0) {
+                      return null;
+                    }
+
+                    const { host, project, items } = group;
+                    const page = items.slice(0, remaining);
+                    const groupKey = JSON.stringify([host.id, project]);
+                    remaining -= page.length;
+
+                    return h.details
+                      .key(groupKey)
+                      .attr("open", "")
+                      .class("group border-t border-line")
+                      .children(
+                        h.summary
+                          .class(
+                            "section-heading flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold",
+                          )
+                          .children(
+                            Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
+                            kind === "containers"
+                              ? [
+                                  Icon(h, Layers),
+                                  h.span.class("truncate").children(project ?? "Standalone"),
+                                ]
+                              : machineCell(h, host, groupKey),
+                            h.span.class(badge).children(String(items.length)),
+                            group.problems > 0 &&
+                              h.span
+                                .class("flex items-center gap-1 text-xs text-danger")
+                                .children(Icon(h, TriangleAlert), String(group.problems)),
+                            !machine &&
+                              kind === "containers" &&
+                              h.span
+                                .class("ms-auto min-w-0 text-xs font-medium")
+                                .children(machineCell(h, host, groupKey)),
+                          ),
+                        page.map((r) => {
+                          const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
+
+                          return h.a
+                            .key(r.id)
+                            .attrs({
+                              "aria-current": on === host.id && item === r.id ? "true" : undefined,
+                            })
+                            .attr(
+                              "href",
+                              href({ search: { ...base, kind, on: host.id, item: r.id } }),
+                            )
+                            .class(
+                              "flex min-h-13 scroll-mt-20 items-center gap-2 border-t border-line px-3 py-2 hover:bg-fill md:gap-4 md:px-4",
+                              on === host.id && item === r.id && "bg-accent-soft",
+                            )
+                            .children(
+                              h.span
+                                .class("flex min-w-0 flex-1 items-center gap-2")
+                                .children(
+                                  Icon(h, icons[kind], "text-ink-muted"),
+                                  h.span
+                                    .class("min-w-0")
+                                    .children(
+                                      h.span.class("block truncate font-medium").children(r.name),
+                                      h.span
+                                        .class("block truncate text-xs text-ink-muted md:hidden")
+                                        .children(info),
+                                    ),
+                                ),
+                              h.span
+                                .class(
+                                  "w-2/5 truncate font-mono text-[0.8125rem] text-ink-muted max-md:hidden",
+                                )
+                                .children(info),
+                              r.container &&
+                                h.span
+                                  .class(
+                                    "hidden w-20 truncate font-mono text-[0.8125rem] text-ink-muted xl:block",
+                                  )
+                                  .children(
+                                    r.container.ports
+                                      .map((port) => port.split(" ")[0])
+                                      .join(", ") || "-",
+                                  ),
+                              h.span
+                                .class("flex shrink-0 items-center justify-end gap-2 md:w-32")
+                                .children(
+                                  r.container
+                                    ? state(h, host, r)
+                                    : String(r.containers.length || "Unused"),
+                                  Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
+                                ),
+                            );
+                        }),
+                      );
+                  }),
+                ),
+              total > limit &&
+                h.button.class(toolClass(false)).on("click", Message.More()).children("Show more"),
+              total === 0 &&
+                !note &&
+                (!filtering && !machine && !shown.length
+                  ? h.div.class("py-4 text-ink-muted").children(
+                      "No " + kind + " reported yet. ",
+                      h.a
+                        .class(link + " lg:hidden")
+                        .attr("href", href({ search: { ...base, kind, summary: true } }))
+                        .children("See machine status", Icon(h, ChevronRight)),
+                    )
+                  : h.p
+                      .class("py-4 text-ink-muted")
+                      .children(
+                        filtering ? "No matching " + kind + "." : "No " + kind + " found.",
+                      )),
+            ),
+          h.aside
+            .class(
+              "min-w-0 max-lg:min-h-[calc(100dvh-var(--app-header-height))] border-line bg-surface lg:sticky lg:top-(--app-header-height) lg:h-[calc(100dvh-var(--app-header-height))] lg:w-1/3 lg:min-w-84 lg:overflow-auto lg:border-s",
+              !panel && "max-lg:hidden",
+            )
+            .children(
+              h.div
+                .class("flex min-h-12 items-center justify-between border-b border-line px-4")
+                .children(
+                  item
+                    ? h.a
+                        .class(link + " scroll-mt-20")
+                        .attr("href", href({ search: { ...base, kind } }))
+                        .children(Icon(h, ArrowLeft), labels[kind])
+                    : h.h2.class("text-base font-semibold").children("Summary"),
+                  showSummary &&
+                    h.a
+                      .class(toolClass(false) + " lg:hidden")
+                      .attrs({
+                        "aria-label": "Close summary",
+                        title: "Close summary",
+                        href: href({ search: { ...base, kind } }),
+                      })
+                      .children(Icon(h, X)),
+                ),
+              item
+                ? current && selected
+                  ? detail(h, selected, kind, current)
+                  : h.p.class("p-4").children("No longer listed.")
+                : summary(h, hosts, kind),
+            ),
+        );
+    },
+  })
+  .pipe(Component.provide([Inventories.layer, Now.layer]));

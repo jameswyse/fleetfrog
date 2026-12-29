@@ -147,10 +147,11 @@ export const authenticateClient = Effect.fn(
   const useDue = sql`(last_used_at is null or last_used_at < now() - ${usesRecordedEvery}::interval)`;
 
   const lookup = Effect.fnUntraced(function* (
-    operation: "projects" | "history" | "settings" | "fleet",
+    operation: "projects" | "history" | "settings" | "fleet" | "containers",
   ) {
     const permission = {
       projects: sql``,
+      containers: sql`and containers_read and project_ids is null and users.role='admin'`,
       history: sql`and history_read`,
       settings: sql`and settings_write and project_ids is null`,
       fleet: sql`and fleet_actions and project_ids is null`,
@@ -201,7 +202,7 @@ export const authenticateClient = Effect.fn(
     yield* sql.afterCommit(notices.publish(owner, ["clients"]));
   }
 
-  const check = (operation: "projects" | "history" | "settings" | "fleet") =>
+  const check = (operation: "projects" | "history" | "settings" | "fleet" | "containers") =>
     lookup(operation).pipe(
       Effect.filterOrFail(
         (grant) => grant.owner === owner && grant.role === role,
@@ -221,6 +222,7 @@ export const authenticateClient = Effect.fn(
     projects: check("projects"),
     history: check("history"),
     settings: check("settings").pipe(Effect.asVoid),
+    containers: check("containers").pipe(Effect.asVoid),
     fleetActions: check("fleet").pipe(Effect.asVoid),
   };
 });

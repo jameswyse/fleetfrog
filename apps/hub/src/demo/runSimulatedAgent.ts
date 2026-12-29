@@ -22,6 +22,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { createFolder, inspect, planAction } from "./demoActions.ts";
 import { demoCodingAgents } from "./demoCodingAgents.ts";
+import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
 import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
@@ -91,6 +92,10 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
     ...capabilities,
+    reportsContainers: true,
+    ...(machine.spec.key !== "dns-backup" && {
+      allowedTiers: [...capabilities.allowedTiers, "containers"],
+    }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
 
@@ -271,6 +276,17 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     Stream.runDrain,
     Effect.forkScoped,
   );
+
+  if (machine.spec.key !== "dns-backup") {
+    const reading = demoContainers(machine.spec.key, yield* DateTime.now);
+    yield* configured
+      .whenOpen(
+        send(client.ReportContainers({ reading })).pipe(
+          Effect.repeat(Schedule.spaced("5 minutes")),
+        ),
+      )
+      .pipe(Effect.forkScoped);
+  }
 
   yield* sendHeartbeat.pipe(
     Effect.repeat(Schedule.spaced(Duration.seconds(heartbeatSeconds))),

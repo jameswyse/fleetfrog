@@ -48,6 +48,15 @@ Use a full name or an ID. Capitals don't matter. If a name matches several entri
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
 
+## Find Docker containers
+
+After signing in, an admin can open **Settings > Clients**, edit the CLI's access and allow Docker with **All projects**. [Allow Docker on each machine](fleet.md#see-docker-containers) too.
+
+```sh
+fleetfrog containers list --compose-project photos
+fleetfrog containers list --kind images --status unused
+```
+
 ## Make changes
 
 ```sh

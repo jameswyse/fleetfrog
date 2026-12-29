@@ -37,6 +37,7 @@ import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
 import { currentOrigin } from "./currentOrigin.ts";
+import { listContainers } from "./listContainers.ts";
 import { approveSignIn } from "./oauth/clientSignIns.ts";
 import { reviewSignIn } from "./oauth/reviewSignIn.ts";
 
@@ -184,6 +185,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadAlerts: () => Effect.flatMap(alertReader, alerts.withDismissed),
       ReadPastAlerts: (query) =>
         Effect.flatMap(alertReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
+      ReadContainers: (query) => listContainers(feed, query).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(
           Effect.map(({ fleet, snapshot }) =>

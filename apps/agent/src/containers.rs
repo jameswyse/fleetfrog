@@ -1,0 +1,499 @@
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+use tokio::sync::watch;
+use tokio::time::Instant;
+
+use crate::config::load_policy;
+use crate::hub::rpc::HubClient;
+use crate::process::run_tool;
+use crate::protocol::{AgentRequest, Tier};
+
+const FULL_INTERVAL: Duration = Duration::from_secs(300);
+const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
+
+pub fn allowed() -> bool {
+    load_policy().is_ok_and(|policy| policy.allows(Tier::Containers))
+}
+
+#[derive(Deserialize, Default)]
+struct Compose {
+    #[serde(rename = "com.docker.compose.project")]
+    project: Option<String>,
+    #[serde(rename = "com.docker.compose.service")]
+    service: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Mount {
+    #[serde(rename = "Type")]
+    kind: String,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Networks {
+    networks: Option<BTreeMap<String, serde::de::IgnoredAny>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct PublishedPort {
+    public_port: Option<u16>,
+    private_port: u16,
+    #[serde(rename = "Type")]
+    protocol: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Summary {
+    id: String,
+    names: Vec<String>,
+    image: String,
+    #[serde(rename = "ImageID")]
+    image_id: String,
+    state: String,
+    status: String,
+    created: u64,
+    labels: Option<Compose>,
+    ports: Option<Vec<PublishedPort>>,
+    mounts: Option<Vec<Mount>>,
+    network_settings: Option<Networks>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Container {
+    id: String,
+    name: String,
+    image: String,
+    image_id: String,
+    created: u64,
+    state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exit_code: Option<u32>,
+    health: Option<String>,
+    project: Option<String>,
+    service: Option<String>,
+    ports: Vec<String>,
+    volumes: Vec<String>,
+    networks: Vec<String>,
+}
+
+impl From<Summary> for Container {
+    fn from(row: Summary) -> Self {
+        let labels = row.labels.unwrap_or_default();
+        let health = if row.status.contains("(unhealthy)") {
+            Some("unhealthy")
+        } else if row.status.contains("(healthy)") {
+            Some("healthy")
+        } else if row.status.contains("(health: starting)") {
+            Some("starting")
+        } else {
+            None
+        };
+        let mut ports: Vec<_> = row
+            .ports
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|port| {
+                Some(format!(
+                    "{} → {}/{}",
+                    port.public_port?, port.private_port, port.protocol
+                ))
+            })
+            .collect();
+        ports.sort();
+        ports.dedup();
+        let mut volumes: Vec<_> = row
+            .mounts
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| m.kind == "volume")
+            .filter_map(|m| m.name)
+            .collect();
+        volumes.sort();
+        volumes.dedup();
+        Self {
+            name: row
+                .names
+                .first()
+                .map(|s| s.trim_start_matches('/').to_owned())
+                .unwrap_or_else(|| row.id.clone()),
+            id: row.id,
+            image: row.image,
+            image_id: row.image_id,
+            created: row.created,
+            exit_code: row
+                .status
+                .strip_prefix("Exited (")
+                .and_then(|text| text.split_once(')'))
+                .and_then(|(code, _)| code.parse().ok()),
+            state: row.state,
+            health: health.map(str::to_owned),
+            project: labels.project,
+            service: labels.service,
+            ports,
+            volumes,
+            networks: row
+                .network_settings
+                .and_then(|n| n.networks)
+                .unwrap_or_default()
+                .into_keys()
+                .collect(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Clone)]
+struct Image {
+    #[serde(alias = "Id")]
+    id: String,
+    #[serde(alias = "RepoTags")]
+    tags: Option<Vec<String>>,
+    #[serde(alias = "Created")]
+    created: i64,
+    #[serde(alias = "Size")]
+    size: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct VolumeList {
+    volumes: Option<Vec<Volume>>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Clone)]
+struct Volume {
+    #[serde(alias = "Name")]
+    name: String,
+    #[serde(alias = "Driver")]
+    driver: String,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Clone)]
+struct Network {
+    #[serde(alias = "Id")]
+    id: String,
+    #[serde(alias = "Name")]
+    name: String,
+    #[serde(alias = "Driver")]
+    driver: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+pub struct Inventory {
+    containers: Vec<Container>,
+    images: Vec<Image>,
+    volumes: Vec<Volume>,
+    networks: Vec<Network>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(tag = "_tag")]
+pub enum Reading {
+    Ready { inventory: Inventory },
+    Missing,
+    Unavailable,
+    Denied,
+    Remote,
+    TooLarge,
+}
+
+fn desktop_socket(home: &str) -> Option<String> {
+    [
+        format!("{home}/.docker/run/docker.sock"),
+        format!("{home}/.orbstack/run/docker.sock"),
+    ]
+    .into_iter()
+    .find(|p| Path::new(p).exists())
+}
+
+pub async fn socket() -> Result<String, Reading> {
+    let home = crate::paths::home();
+    let host = if let Some(host) =
+        crate::paths::env("DOCKER_HOST").filter(|_| crate::paths::env("DOCKER_CONTEXT").is_none())
+    {
+        host
+    } else {
+        match run_tool(
+            "docker",
+            &home,
+            &[
+                "context",
+                "inspect",
+                "--format",
+                "{{.Endpoints.docker.Host}}",
+            ],
+        )
+        .await
+        {
+            Ok(host) => {
+                if host.trim() == "unix:///var/run/docker.sock"
+                    && !Path::new("/var/run/docker.sock").exists()
+                    && crate::paths::env("DOCKER_CONTEXT").is_none()
+                    && let Some(path) = desktop_socket(&home)
+                {
+                    return Ok(path);
+                }
+                host
+            }
+            Err(e) if e.message == "spawn docker ENOENT" => {
+                return desktop_socket(&home)
+                    .or_else(|| {
+                        Path::new("/var/run/docker.sock")
+                            .exists()
+                            .then(|| "/var/run/docker.sock".to_owned())
+                    })
+                    .ok_or(Reading::Missing);
+            }
+            Err(_) => return Err(Reading::Unavailable),
+        }
+    };
+    host.trim()
+        .strip_prefix("unix://")
+        .filter(|p| p.starts_with('/'))
+        .map(str::to_owned)
+        .ok_or(Reading::Remote)
+}
+
+async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result<T, Reading> {
+    let mut stream = UnixStream::connect(socket).await.map_err(|e| {
+        if e.kind() == ErrorKind::PermissionDenied {
+            Reading::Denied
+        } else {
+            Reading::Unavailable
+        }
+    })?;
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .map_err(|_| Reading::Unavailable)?;
+    let response = crate::http::read_response(BufReader::new(stream))
+        .await
+        .map_err(|_| Reading::Unavailable)?;
+    match response.status {
+        200 => serde_json::from_slice(&response.body).map_err(|_| Reading::Unavailable),
+        401 | 403 => Err(Reading::Denied),
+        _ => Err(Reading::Unavailable),
+    }
+}
+
+async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
+    let mut containers: Vec<_> = get::<Vec<Summary>>(socket, "/containers/json?all=1")
+        .await?
+        .into_iter()
+        .map(Container::from)
+        .collect();
+    containers.sort_by(|a, b| a.id.cmp(&b.id));
+    if previous.is_some_and(|p| p.containers == containers) {
+        return Ok(None);
+    }
+    let (mut images, volumes, mut networks) = tokio::try_join!(
+        get::<Vec<Image>>(socket, "/images/json"),
+        get::<VolumeList>(socket, "/volumes"),
+        get::<Vec<Network>>(socket, "/networks")
+    )?;
+    let mut volumes = volumes.volumes.unwrap_or_default();
+    images.sort_by(|a, b| a.id.cmp(&b.id));
+    volumes.sort_by(|a, b| a.name.cmp(&b.name));
+    networks.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(Some(Inventory {
+        containers,
+        images,
+        volumes,
+        networks,
+    }))
+}
+
+pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option<bool>>) {
+    let mut previous = None;
+    let mut full = Instant::now();
+    let mut next = full;
+    loop {
+        let active = *watching.borrow_and_update();
+        let Some(visible) = active.filter(|_| allowed()) else {
+            previous = None;
+            full = Instant::now();
+            next = full;
+            if watching.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+        let due = if visible { next.min(full) } else { full };
+        tokio::select! {
+            ()=tokio::time::sleep_until(due)=>{},
+            changed=watching.changed()=>{
+                if changed.is_err(){return}
+                continue;
+            },
+        }
+        if !allowed() {
+            continue;
+        }
+        let cached = if Instant::now() < full {
+            previous.as_ref()
+        } else {
+            None
+        };
+        let result = tokio::time::timeout(Duration::from_secs(20), async {
+            read(&socket().await?, cached).await
+        })
+        .await
+        .unwrap_or(Err(Reading::Unavailable));
+        next = Instant::now() + VISIBLE_INTERVAL;
+        let reading = match result {
+            Ok(Some(inventory)) => Some(Reading::Ready { inventory }),
+            Ok(None) => None,
+            Err(problem) => Some(problem),
+        };
+        if let Some(mut reading) = reading.filter(|_| allowed()) {
+            if !serde_json::to_vec(&reading).is_ok_and(|data| data.len() <= 2_000_000) {
+                reading = Reading::TooLarge;
+            }
+            previous = None;
+            full = Instant::now() + FULL_INTERVAL;
+            if client
+                .call(AgentRequest::ReportContainers {
+                    reading: reading.clone(),
+                })
+                .await
+                .is_ok()
+                && let Reading::Ready { inventory } = reading
+            {
+                previous = Some(inventory);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tokio::io::AsyncBufReadExt;
+
+    #[test]
+    fn finds_orbstack_when_docker_desktop_is_absent() {
+        let home = crate::test_support::Sandbox::new();
+        assert_eq!(desktop_socket(&home.path("user")), None);
+        std::fs::create_dir_all(home.path("user/.orbstack/run")).unwrap();
+        let path = home.path("user/.orbstack/run/docker.sock");
+        std::fs::File::create(&path).unwrap();
+        assert_eq!(desktop_socket(&home.path("user")), Some(path));
+    }
+
+    #[test]
+    fn extracts_only_the_exit_code_from_the_status() {
+        let row = serde_json::from_value::<Summary>(json!({
+            "Id": "c",
+            "Names": ["/example"],
+            "Image": "web",
+            "ImageID": "i",
+            "State": "exited",
+            "Created": 1,
+            "Status": "Exited (0) 15 seconds ago"
+        }))
+        .unwrap();
+        assert_eq!(Container::from(row).exit_code, Some(0));
+    }
+
+    #[tokio::test]
+    async fn reads_only_local_inventory_and_reuses_resources_for_unchanged_containers() {
+        let dir = std::env::temp_dir().join(format!("ff-{}.sock", std::process::id()));
+        let listener = tokio::net::UnixListener::bind(&dir).unwrap();
+        let server = tokio::spawn(async move {
+            for n in 0..5 {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(stream);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                let body = match line.split_whitespace().nth(1).unwrap() {
+                    "/containers/json?all=1" => json!([{
+                        "Id": "c1",
+                        "Names": ["/photos-web-1"],
+                        "State": "running",
+                        "Status": format!("Up {n} minutes (unhealthy)"),
+                        "Image": "web:1",
+                        "ImageID": "i",
+                        "Created": 2,
+                        "Ports": [{"PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}],
+                        "Labels": {
+                            "com.docker.compose.project": "photos",
+                            "com.docker.compose.service": "web",
+                            "other": "private"
+                        },
+                        "Command": "private",
+                        "Env": ["private"],
+                        "NetworkSettings": {"Networks": {"internal": {"IPAMConfig": "private"}}},
+                        "Mounts": [
+                            {"Type": "bind", "Source": "/private", "Name": "private"},
+                            {"Type": "volume", "Source": "/private", "Name": "files"}
+                        ]
+                    }]),
+                    "/images/json" => json!([{
+                        "Id": "i", "RepoTags": ["web:1"], "Created": -62135596800_i64,
+                        "Size": 1024, "Labels": {"private": "private"}
+                    }]),
+                    "/volumes" => json!({"Volumes": [{
+                        "Name": "files", "Mountpoint": "/private", "Driver": "local"
+                    }]}),
+                    "/networks" => json!([{
+                        "Id": "n", "Name": "internal",
+                        "Driver": "bridge", "Options": {"private": "private"}
+                    }]),
+                    _ => panic!(),
+                }
+                .to_string();
+                while !line.is_empty() {
+                    line.clear();
+                    socket.read_line(&mut line).await.unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+        let socket = dir.to_str().unwrap();
+        let inventory = read(socket, None).await.ok().flatten().unwrap();
+        assert!(
+            !serde_json::to_string(&inventory)
+                .unwrap()
+                .contains("private")
+        );
+        let c = &inventory.containers[0];
+        assert_eq!(inventory.images[0].created, -62135596800);
+        assert_eq!(c.name, "photos-web-1");
+        assert_eq!(c.project.as_deref(), Some("photos"));
+        assert_eq!(c.health.as_deref(), Some("unhealthy"));
+        assert_eq!(c.volumes, ["files"]);
+        assert_eq!(c.networks, ["internal"]);
+        assert_eq!(c.ports, ["8080 → 80/tcp"]);
+        assert!(matches!(read(socket, Some(&inventory)).await, Ok(None)));
+        server.await.unwrap();
+        std::fs::remove_file(dir).unwrap();
+    }
+}

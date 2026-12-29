@@ -404,6 +404,7 @@ test(
         id,
         access: "edit",
         settings: Effect.die("Unexpected settings access"),
+        containers: Effect.die("Unexpected container access"),
         fleetActions: Effect.die("Unexpected fleet access"),
       } as const;
 

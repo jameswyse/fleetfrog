@@ -142,6 +142,8 @@ Session search tries the exact phrase first. If nothing matches, it looks for al
 
 ## Tools
 
+Use `containers-list` to find Docker containers, images, volumes and networks. An admin must [enable collection](fleet.md#see-docker-containers) and allow Docker in **Settings > Clients > Edit access** with **All projects**. Check each machine's status and reading time. Only `Ready` is current.
+
 | Tool                                                                             | What it does                                                      |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | `actions-list`, `actions-run`                                                    | Check settings, repos and machines, and run or ask for one action |

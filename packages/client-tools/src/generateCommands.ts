@@ -40,6 +40,7 @@ const usage = {
   "repos-list": ["List repos across your machines", []],
   "repos-pulls": ["List open pull requests", []],
   "repos-local": ["Find uncommitted or unpushed work", []],
+  "containers-list": ["List Docker containers, images, volumes or networks", []],
   "machines-list": ["Compare machines and their latest readings", []],
   "alerts-list": ["List what needs attention, such as full disks and failed backups", []],
   "sessions-list": ["Find sessions by date, text or edited file", []],

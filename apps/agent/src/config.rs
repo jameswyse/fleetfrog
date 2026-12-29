@@ -443,14 +443,17 @@ mod tests {
             read.policy.allowed_tiers,
             vec![Tier::Git, Tier::Update, Tier::Sessions]
         );
-        assert_eq!(read.defaulted, vec![Tier::Update, Tier::Sessions]);
+        assert_eq!(
+            read.defaulted,
+            vec![Tier::Update, Tier::Sessions, Tier::Containers]
+        );
         assert!(read.incomplete);
     }
 
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","containers","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -468,13 +471,21 @@ mod tests {
         );
         assert_eq!(
             read.defaulted,
-            vec![Tier::Cleanup, Tier::Update, Tier::Sessions]
+            vec![
+                Tier::Cleanup,
+                Tier::Update,
+                Tier::Sessions,
+                Tier::Containers
+            ]
         );
         assert!(read.incomplete);
 
         let missing = decide(None);
 
-        assert_eq!(missing.policy.allowed_tiers, Tier::ALL.to_vec());
+        assert_eq!(
+            missing.policy.allowed_tiers,
+            vec![Tier::Git, Tier::Cleanup, Tier::Update, Tier::Sessions]
+        );
         assert!(missing.incomplete);
     }
 
@@ -486,7 +497,7 @@ mod tests {
         ] {
             let read = read(file);
             assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
-            assert!(read.defaulted.is_empty());
+            assert_eq!(read.defaulted, vec![Tier::Containers]);
             assert!(read.incomplete);
         }
     }

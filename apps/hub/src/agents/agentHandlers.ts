@@ -14,6 +14,7 @@ import { answerT3Code } from "../history/apps/t3CodeThreads.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 import { readMenuBar } from "../limits/readMenuBar.ts";
+import { clearDisabledInventory, recordContainers } from "../machines/containers.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -49,10 +50,14 @@ export const AgentHandlers = AgentRpcs.toLayer(
             const { id } = yield* CurrentMachine;
 
             yield* machines.recordConnection({ machineId: id, info });
+
             yield* updates.connected({ machineId: id, agentVersion: info.agentVersion });
             yield* feed.invalidate;
 
-            return yield* sessions.connect({ machineId: id, capabilities });
+            const commands = yield* sessions.connect({ machineId: id, capabilities });
+            yield* clearDisabledInventory(sql, id, capabilities);
+
+            return commands;
           }),
         ).pipe(streamStorage),
       Report: ({ report }) =>
@@ -183,7 +188,15 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => history.saveActivity(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
-        CurrentMachine.use(({ id }) => sessions.advertise({ machineId: id, capabilities })),
+        CurrentMachine.use(({ id }) =>
+          sessions
+            .advertise({ machineId: id, capabilities })
+            .pipe(Effect.andThen(clearDisabledInventory(sql, id, capabilities)), rpcStorage),
+        ),
+      ReportContainers: ({ reading }) =>
+        CurrentMachine.use(({ id }) =>
+          recordContainers(sql, sessions, id, reading).pipe(rpcStorage),
+        ),
       ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk }) =>
         CurrentMachine.use(({ id }) =>
           machines
