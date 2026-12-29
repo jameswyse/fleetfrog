@@ -34,6 +34,7 @@ enum Work {
 pub struct State {
     pub settings: Settings,
     pub menu_open: bool,
+    pub wants_refresh: bool,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
     pub alerts: Option<Vec<MenuBarAlert>>,
@@ -62,6 +63,8 @@ impl State {
             activity: describe_work(&self.work),
             machine: self.machine.clone(),
             limits: self.limits.clone(),
+            refreshing: self.hub() == HubState::Connected
+                && (self.wants_refresh || self.limits.iter().any(|account| account.checking)),
             alerts: self.alerts.as_ref().map(|alerts| {
                 alerts
                     .iter()
@@ -211,8 +214,30 @@ impl MenuBar {
     }
 
     pub fn open_menu(&self, open: bool) {
-        self.update(|state| state.menu_open = open);
+        self.update(|state| {
+            state.menu_open = open;
+            state.wants_refresh |= open;
+        });
         self.see_alerts();
+    }
+
+    pub fn refresh_limits(&self) {
+        self.update(|state| state.wants_refresh = true);
+    }
+
+    pub fn finish_reading(&self, refreshed: bool, limits: Option<&[MenuBarAccount]>) {
+        self.update(|state| {
+            state.wants_refresh &= !refreshed;
+
+            match limits {
+                Some(limits) => state.limits = limits.to_vec(),
+                None => {
+                    for account in &mut state.limits {
+                        account.checking = false;
+                    }
+                }
+            }
+        });
     }
 
     pub fn show_alerts(&self, alerts: Vec<MenuBarAlert>) {
@@ -434,6 +459,16 @@ mod tests {
         state.snapshot().alerts.unwrap().remove(0)
     }
 
+    fn account(checking: bool) -> MenuBarAccount {
+        MenuBarAccount {
+            tool: "codex".into(),
+            plan: None,
+            read_at: Utc::now(),
+            checking,
+            windows: Vec::new(),
+        }
+    }
+
     fn activity(menu_bar: &MenuBar) -> Option<String> {
         menu_bar.0.state.borrow().snapshot().activity
     }
@@ -539,6 +574,43 @@ mod tests {
             Some("https://frogs.example.test/alerts?alert=disk")
         );
         assert!(!state.snapshot().unseen_alert);
+    }
+
+    #[test]
+    fn limits_are_refreshing_until_every_machine_has_answered() {
+        let menu_bar = MenuBar::default();
+        let refreshing = || menu_bar.0.state.borrow().snapshot().refreshing;
+        let answer = |checking| menu_bar.finish_reading(true, Some(&[account(checking)]));
+
+        menu_bar.open_menu(true);
+        assert!(!refreshing());
+        menu_bar.heard_from_hub();
+        assert!(refreshing());
+        answer(true);
+        assert!(refreshing());
+        answer(false);
+        assert!(!refreshing());
+        menu_bar.refresh_limits();
+        assert!(refreshing());
+        menu_bar.open_menu(false);
+        assert!(refreshing());
+        menu_bar.lost_hub();
+        assert!(!refreshing());
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_limits_and_stops_showing_a_refresh() {
+        let menu_bar = MenuBar::default();
+
+        menu_bar.heard_from_hub();
+        menu_bar.finish_reading(false, Some(&[account(true)]));
+        assert!(menu_bar.0.state.borrow().snapshot().refreshing);
+        menu_bar.finish_reading(false, None);
+
+        let snapshot = menu_bar.0.state.borrow().snapshot();
+
+        assert_eq!(snapshot.limits.len(), 1);
+        assert!(!snapshot.refreshing);
     }
 
     #[test]

@@ -54,6 +54,10 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 
 A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
 
+Each limit shows how much is left and when it resets. The mark on its bar shows how much would be left at a steady pace. If you're using it faster than that, the bar stops short of the mark and the percentage turns amber. It turns red at 10% or less. Hover over a limit to see whether it will run out early and exactly when it resets.
+
+FleetFrog checks your limits when you open the menu. Click **Refresh** to check again, up to once a minute.
+
 Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
 
 To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Each Mac has its own switch. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
