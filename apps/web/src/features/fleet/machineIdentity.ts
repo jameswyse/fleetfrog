@@ -4,6 +4,7 @@ import { sharedElement } from "#/ui/sharedElement.ts";
 
 import { detailNote } from "../overview/OverviewTable.ts";
 import { cornerDot, statusDot } from "./statusDot.ts";
+import { compactHardwareName } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -13,12 +14,15 @@ const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-
 
 export function machineIdentity<M>(
   h: Html.H<M>,
-  { machine, name, hardware, online, agentUpdate: update }: DescribedMachine,
+  { machine, name, hardware: shortName, online, agentUpdate: update }: DescribedMachine,
   { compact, marksStatus, row = false }: { compact: boolean; marksStatus: boolean; row?: boolean },
 ) {
   const { connection } = machine;
   const saysOffline = marksStatus && connection._tag === "Offline" && update?.state !== "missing";
   const besideName = row && compact && !saysOffline && update === null;
+
+  const hardware =
+    besideName && machine.info.system ? compactHardwareName(name, machine.info.system) : shortName;
 
   const hardwareClass = besideName
     ? "truncate text-[0.8125rem] leading-snug text-ink-muted"
