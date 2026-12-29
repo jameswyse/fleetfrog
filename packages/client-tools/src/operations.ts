@@ -30,7 +30,7 @@ import {
   sessionsShow,
   sessionsTimeline,
 } from "./sessionOperations.ts";
-import { usageShow } from "./usageOperations.ts";
+import { usageActions, usageShow } from "./usageOperations.ts";
 
 export { repoPulls } from "./repositoryOperations.ts";
 
@@ -63,6 +63,7 @@ export const operations = [
   sessionsShow,
   sessionsTimeline,
   usageShow,
+  usageActions,
   ...activityOperations,
   ...libraryOperations,
 ];
@@ -113,6 +114,7 @@ export const previousToolNames = {
   "sessions-search": "history-search",
   "sessions-timeline": "history-timeline",
   "usage-show": "history-usage",
+  "usage-actions": "usage-actions",
   "insights-show": "history-activity",
   "insights-failures": "history-failures",
   "library-show": "library-read",

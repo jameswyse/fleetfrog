@@ -52,6 +52,7 @@ const usage = {
   "sessions-outline": ["Show prompts, saves, copies, edits or totals", ["session"]],
   "sessions-timeline": ["Show prompts, steps and costs", ["session"]],
   "usage-show": ["Show tokens and cost by day, model or agent", []],
+  "usage-actions": ["Show GitHub Actions runner minutes and cost by repo and UTC day", []],
   "limits-show": ["Show the latest plan limits and usage", []],
   "limits-refresh": ["Ask online machines to read plan limits again", []],
   "insights-show": ["Compare periods, inspect skills or count failed calls and repeated work", []],

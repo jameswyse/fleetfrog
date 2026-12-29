@@ -1289,7 +1289,11 @@ test(
           yield* answerSandboxes({ connected: [], before: null, actionsCost });
           assert(play.root.query(sandboxesHeading));
           assert(
-            play.root.query(Locator.text("$0.00 for GitHub Actions in December after discounts")),
+            play.root.query(
+              Locator.text(
+                "$0.00 for GitHub Actions in December after discounts, including storage",
+              ),
+            ),
           );
           assert.equal(play.root.query(button(/inactive|CI runners/)), undefined);
           assert(play.root.query(button("Cloud sandboxes")));

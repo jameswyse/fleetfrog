@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
 const Asked = Schema.fromJsonString(
   Schema.Struct({
@@ -122,7 +122,10 @@ export function testGithub(
 
   const usage = new Map<
     string,
-    ReadonlyArray<unknown> | Promise<ReadonlyArray<unknown>> | Response
+    | ReadonlyArray<unknown>
+    | Promise<ReadonlyArray<unknown>>
+    | Response
+    | ((url: URL) => ReadonlyArray<unknown> | Response)
   >();
 
   const allowance = { limit: 5000, remaining: 4999 };
@@ -167,7 +170,8 @@ export function testGithub(
 
     if (request.url.includes("/settings/billing/usage?")) {
       billingRequests.push(request.url);
-      const usageItems = tokenOwner && (await usage.get(tokenOwner));
+      const source = tokenOwner && (await usage.get(tokenOwner));
+      const usageItems = Predicate.isFunction(source) ? source(new URL(request.url)) : source;
 
       if (usageItems instanceof Response) {
         return usageItems;

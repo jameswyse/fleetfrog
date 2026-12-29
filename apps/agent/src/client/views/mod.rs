@@ -20,6 +20,7 @@ mod sessions;
 pub mod settings;
 mod tidy;
 mod usage;
+mod usage_actions;
 
 use super::arguments::commands;
 use super::fallback;
@@ -136,6 +137,7 @@ fn view(command: &str) -> Option<View> {
         "sessions-show" => sessions::show,
         "sessions-timeline" => sessions::timeline,
         "usage-show" => usage::show,
+        "usage-actions" => usage_actions::show,
         "limits-show" => limits::show,
         "limits-refresh" => limits::refresh,
         "insights-show" => insights::show,
