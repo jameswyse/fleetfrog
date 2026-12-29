@@ -13,7 +13,7 @@ import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 const owner = UserId.make(randomUUID());
 
 const upgrade = upgradedTestDatabase(
-  "9000_limitResets",
+  "0146_limitResets",
   SqlClient.SqlClient.use(
     (sql) => sql`insert into users(id,email,display_name,role,created_at)
       values (${owner},'owner@example.test','Owner','admin',now())`,
