@@ -252,26 +252,31 @@ pub fn figure(
     let left = |limit: &LimitRow| limit.reading.as_ref().and_then(|reading| reading.left);
     let lowest = accounts_of(snapshot, tool)
         .filter_map(|account| {
-            let window = main_window(&account.windows).or(first_longest(&account.windows))?;
+            let window = shared_week(&account.windows)
+                .or(main_window(&account.windows))
+                .or(first_longest(&account.windows))?;
 
-            Some(limit_row(
-                account,
-                snapshot,
-                now,
-                &describe_locally,
-                None,
-                Some(window),
+            Some((
+                is_shared_week(window),
+                limit_row(
+                    account,
+                    snapshot,
+                    now,
+                    &describe_locally,
+                    None,
+                    Some(window),
+                ),
             ))
         })
-        .min_by(|one, other| {
-            let order = |limit: &LimitRow| (left(limit).is_none(), limit.muted);
+        .min_by(|(one_is_weekly, one), (other_is_weekly, other)| {
+            let left = |limit| left(limit).unwrap_or(f64::INFINITY);
 
-            order(one).cmp(&order(other)).then(
-                left(one)
-                    .unwrap_or(0.0)
-                    .total_cmp(&left(other).unwrap_or(0.0)),
-            )
-        });
+            other_is_weekly
+                .cmp(one_is_weekly)
+                .then(left(one).total_cmp(&left(other)))
+                .then(one.muted.cmp(&other.muted))
+        })
+        .map(|(_, limit)| limit);
     let Some(limit) = lowest else {
         let text = format!("{}, {}", agent_name(tool), NO_READING.to_lowercase());
 
@@ -373,6 +378,13 @@ fn main_window(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
         [only] => Some(only),
         _ => None,
     })
+}
+
+fn shared_week(windows: &[MenuBarWindow]) -> Option<&MenuBarWindow> {
+    windows
+        .iter()
+        .filter(|window| is_shared_week(window))
+        .max_by_key(|window| window.minutes)
 }
 
 fn is_shared_week(window: &MenuBarWindow) -> bool {
@@ -912,7 +924,7 @@ mod tests {
                 ],
             ),
             account("codex", 0, vec![window(40.0, 6000)]),
-            account("codex", 60, vec![window(80.0, 6000)]),
+            account("codex", 0, vec![lasting(5 * 60, 95.0)]),
             account(
                 "antigravity",
                 0,
@@ -931,6 +943,42 @@ mod tests {
         assert_eq!(
             figure_of(&snapshot, "grok-build"),
             ("–".into(), FigureStyle::Plain)
+        );
+    }
+
+    fn lasting(minutes: u32, used_percent: f64) -> MenuBarWindow {
+        MenuBarWindow {
+            minutes: Some(minutes),
+            ..window(used_percent, 6000)
+        }
+    }
+
+    #[test]
+    fn the_menu_bar_shows_an_old_reading_while_it_is_the_lowest() {
+        let old = account("codex", 60, vec![window(80.0, 6000)]);
+        let shown_beside = |used| {
+            let recent = account("codex", 0, vec![window(used, 6000)]);
+
+            figure_of(&connected(vec![recent, old.clone()]), "codex")
+        };
+
+        assert_eq!(shown_beside(40.0), ("20%".into(), FigureStyle::Old));
+        assert_eq!(shown_beside(85.0), ("15%".into(), FigureStyle::Plain));
+        assert_eq!(shown_beside(80.0), ("20%".into(), FigureStyle::Plain));
+    }
+
+    #[test]
+    fn the_menu_bar_shows_another_limit_only_without_a_weekly_one() {
+        let month = 30 * 24 * 60;
+        let shown = |windows| figure_of(&connected(vec![account("codex", 0, windows)]), "codex").0;
+
+        assert_eq!(
+            shown(vec![lasting(month, 90.0), lasting(WEEK, 40.0)]),
+            "60%"
+        );
+        assert_eq!(
+            shown(vec![lasting(month, 90.0), lasting(5 * 60, 40.0)]),
+            "10%"
         );
     }
 
