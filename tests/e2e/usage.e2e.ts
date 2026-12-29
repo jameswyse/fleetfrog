@@ -249,6 +249,9 @@ test("[deterministic] Actions keeps the period separate from coding agent costs"
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
 
   try {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await browser.clock.setFixedTime(yesterday);
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/usage?range=week`);
     await screen.getByRole("link", { name: "GitHub Actions" }).click();
