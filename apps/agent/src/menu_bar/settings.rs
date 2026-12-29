@@ -94,3 +94,21 @@ pub fn change(change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
 
     Ok(next)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_from_before_notifications_keep_their_choices_and_start_with_them_off() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"visible":false,"icon":"mono","dashboard":{"hub":"hub.example.test","address":"https://frogs.example.test"},"seen_alerts":["cedar"]}"#,
+        )
+        .unwrap();
+
+        assert!(!settings.visible);
+        assert_eq!(settings.icon, IconStyle::Mono);
+        assert_eq!(settings.seen_alerts, ["cedar"]);
+        assert!(!settings.notifications);
+    }
+}

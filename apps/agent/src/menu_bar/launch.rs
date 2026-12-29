@@ -92,3 +92,18 @@ async fn accept(listener: &UnixListener) -> Result<Connection, String> {
         _ => Err("It didn't say that it started".into()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn only_the_agents_user_can_reach_the_socket() {
+        let folder = Folder::with_room_for_a_socket_path(&crate::random_suffix()).unwrap();
+        let mode = folder.0.metadata().unwrap().permissions().mode();
+
+        assert_eq!(mode & 0o777, 0o700);
+    }
+}

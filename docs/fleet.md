@@ -56,7 +56,9 @@ A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is co
 
 Admins also see their fleet's [alerts](alerts.md) in the menu. The frog turns yellow when a new one starts, until you open the menu. Choose an alert to open it on the dashboard.
 
-To hide it, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
+To get a notification when an alert starts, turn on **Alert notifications** in the menu's **Settings…** and allow it when macOS asks. Each Mac has its own switch. Click a notification to open its alert. It goes away once the alert ends or someone dismisses it.
+
+To hide the frog, turn off **Menu bar** in the Mac's settings on the dashboard, or **Show in menu bar** in the menu's own **Settings…**, where you can also switch to a mono icon. On the Mac itself, you can run:
 
 ```sh
 fleetfrog agent menu-bar hide

@@ -15,5 +15,5 @@ mod supervisor;
 mod wording;
 
 pub use app::{open_notification, run};
-pub use application::is_application;
+pub use application::{is_application, uninstall};
 pub use state::MenuBar;

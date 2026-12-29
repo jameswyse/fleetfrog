@@ -188,30 +188,6 @@ impl SettingsWindow {
         sheet.left(&help, EDGE + PAD, 115.0);
         sheet.right(&visible, 105.0);
 
-        let icon = NSSegmentedControl::new(mtm);
-
-        icon.setSegmentCount(2);
-
-        for (index, name, image) in [
-            (0, "Colour", colour_icon(Mood::Well)),
-            (1, "Mono", mono_icon()),
-        ] {
-            icon.setLabel_forSegment(&NSString::from_str(name), index);
-            icon.setImage_forSegment(Some(&image), index);
-        }
-
-        icon.sizeToFit();
-        icon.setAccessibilityLabel(Some(ns_string!("Icon")));
-        sheet.name("Icon", 169.5);
-        sheet.right(&icon, 169.5);
-
-        unsafe {
-            visible.setTarget(Some(&actions.target));
-            visible.setAction(Some(actions.visible));
-            icon.setTarget(Some(&actions.target));
-            icon.setAction(Some(actions.icon));
-        }
-
         let notifications = NSSwitch::new(mtm);
         let allow_notifications = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -226,13 +202,37 @@ impl SettingsWindow {
         notifications.setAccessibilityLabel(Some(ns_string!("Alert notifications")));
         allow_notifications.sizeToFit();
         allow_notifications.setHidden(true);
-        sheet.name("Alert notifications", 213.5);
-        sheet.right(&notifications, 213.5);
-        sheet.right(&allow_notifications, 213.5);
+        sheet.name("Alert notifications", 169.5);
+        sheet.right(&notifications, 169.5);
+        sheet.right(&allow_notifications, 169.5);
 
         unsafe {
             notifications.setTarget(Some(&actions.target));
             notifications.setAction(Some(actions.notifications));
+        }
+
+        let icon = NSSegmentedControl::new(mtm);
+
+        icon.setSegmentCount(2);
+
+        for (index, name, image) in [
+            (0, "Colour", colour_icon(Mood::Well)),
+            (1, "Mono", mono_icon()),
+        ] {
+            icon.setLabel_forSegment(&NSString::from_str(name), index);
+            icon.setImage_forSegment(Some(&image), index);
+        }
+
+        icon.sizeToFit();
+        icon.setAccessibilityLabel(Some(ns_string!("Icon")));
+        sheet.name("Icon", 213.5);
+        sheet.right(&icon, 213.5);
+
+        unsafe {
+            visible.setTarget(Some(&actions.target));
+            visible.setAction(Some(actions.visible));
+            icon.setTarget(Some(&actions.target));
+            icon.setAction(Some(actions.icon));
         }
 
         sheet.group(252.0, 126.0, &[42.0, 84.0]);

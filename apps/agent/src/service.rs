@@ -312,6 +312,12 @@ pub async fn uninstall() -> Result<String, ServiceError> {
 
         let _ = run("launchctl", &["bootout", &launchd_domain(), &plist]).await;
         remove_file(&plist)?;
+        crate::menu_bar::uninstall()
+            .await
+            .map_err(|error| ServiceError::FileFailed {
+                path: "FleetFrog.app".into(),
+                message: format!("Error: {error}"),
+            })?;
 
         return Ok(plist);
     }

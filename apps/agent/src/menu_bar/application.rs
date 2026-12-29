@@ -1,13 +1,15 @@
-use std::os::unix::fs::PermissionsExt;
+use std::fs::DirBuilder;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use objc2_foundation::{NSBundle, NSString, NSURL};
+use objc2_foundation::NSBundle;
 
 use crate::config::config_directory;
 use crate::instance;
 use crate::machine::agent_build;
 use crate::process::run_tool;
 
+const LAUNCH_SERVICES: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const ICON: &[u8] = include_bytes!("FleetFrog.icns");
 const MACH_O_64: u32 = 0xfeed_facf;
 const MACH_O_HEADER: usize = 32;
@@ -29,22 +31,40 @@ fn name() -> String {
     }
 }
 
+fn path() -> PathBuf {
+    PathBuf::from(config_directory()).join("FleetFrog.app")
+}
+
+pub async fn uninstall() -> std::io::Result<()> {
+    let application = path();
+
+    if application.exists() {
+        let _ = run_tool(
+            LAUNCH_SERVICES,
+            "/",
+            &["-u", &application.to_string_lossy()],
+        )
+        .await;
+    }
+
+    remove(&application)
+}
+
 pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
-    let folder = PathBuf::from(config_directory());
-    let application = folder.join("FleetFrog.app");
+    let application = path();
     let executable = |application: &Path| application.join("Contents/MacOS/FleetFrog");
     let mut program = std::fs::read(agent).map_err(|error| error.to_string())?;
     let properties = properties(take_new_uuid(&mut program)?);
     let current = std::fs::read(application.join("Contents/Info.plist"));
 
     if current.is_ok_and(|current| current == properties.as_bytes()) {
-        register(&application)?;
         return Ok(application);
     }
 
-    let next = folder.join("FleetFrog.next.app");
+    let next = application.with_file_name("FleetFrog.next.app");
     let write = || {
         remove(&next)?;
+        DirBuilder::new().mode(0o700).create(&next)?;
 
         for part in ["Contents/MacOS", "Contents/Resources"] {
             std::fs::create_dir_all(next.join(part))?;
@@ -78,23 +98,7 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
     remove(&application)
         .and_then(|()| std::fs::rename(&next, &application))
         .map_err(|error| error.to_string())?;
-    register(&application)?;
     Ok(application)
-}
-
-#[link(name = "CoreServices", kind = "framework")]
-unsafe extern "C" {
-    fn LSRegisterURL(application: *const NSURL, update: u8) -> i32;
-}
-
-fn register(application: &Path) -> Result<(), String> {
-    let path = NSString::from_str(&application.to_string_lossy());
-    let application = NSURL::fileURLWithPath_isDirectory(&path, true);
-
-    match unsafe { LSRegisterURL(&*application, 1) } {
-        0 => Ok(()),
-        status => Err(format!("macOS couldn't register it: {status}")),
-    }
 }
 
 fn remove(application: &Path) -> std::io::Result<()> {

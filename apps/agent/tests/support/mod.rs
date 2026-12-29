@@ -488,7 +488,11 @@ impl World {
     }
 
     pub fn start(&mut self) {
-        self.agent = Some(self.command(&["agent", "run"]).spawn().unwrap());
+        self.start_command(self.command(&["agent", "run"]));
+    }
+
+    pub fn start_command(&mut self, mut command: Command) {
+        self.agent = Some(command.spawn().unwrap());
     }
 
     pub fn start_with(&mut self, variable: &str, value: &str) {
@@ -621,6 +625,9 @@ impl Drop for World {
                     }
                 }
             }
+        }
+        if self.path("config/FleetFrog.app").exists() {
+            let _ = self.command(&["agent", "uninstall"]).as_std_mut().status();
         }
         if !std::thread::panicking() {
             fs::remove_dir_all(&self.home).unwrap();
