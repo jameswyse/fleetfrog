@@ -1,4 +1,13 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Cpu, HardDrive, MemoryStick, Thermometer } from "lucide";
+import {
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  Cpu,
+  Gpu,
+  HardDrive,
+  MemoryStick,
+  Thermometer,
+} from "lucide";
 
 import type { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
@@ -7,6 +16,7 @@ import type { ReadingMetric } from "./readingSeries.ts";
 export const readingLabels = {
   cpu: "CPU",
   memory: "Memory",
+  gpu: "GPU",
   disk: "Disk",
   network: "Network",
   temperature: "CPU temperature",
@@ -29,6 +39,7 @@ export const linePaints = [
 export const readingIcons = {
   cpu: Cpu,
   memory: MemoryStick,
+  gpu: Gpu,
   disk: HardDrive,
   network: ArrowDownUp,
   temperature: Thermometer,

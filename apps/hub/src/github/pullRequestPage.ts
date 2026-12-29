@@ -158,7 +158,15 @@ export function pullRequestPage(
   settings: GithubSettings | null,
   latest: Readings,
   now: DateTime.Utc,
-  { demo, allowed }: { readonly demo: boolean; readonly allowed?: ReadonlySet<string> | undefined },
+  {
+    demo,
+    allowed,
+    watched = true,
+  }: {
+    readonly watched?: boolean;
+    readonly demo: boolean;
+    readonly allowed?: ReadonlySet<string> | undefined;
+  },
 ): PullRequestPage {
   const connections = settings?.connections ?? [];
   const connected = demo || connections.length > 0;
@@ -192,6 +200,9 @@ export function pullRequestPage(
   };
 
   let latestReadAt: DateTime.Utc | null = null;
+  let oldestStaleAt: DateTime.Utc | undefined;
+  const staleBefore = now.epochMilliseconds - Math.max(300, fleet.polling.githubSeconds * 2) * 1000;
+  const old = (at: DateTime.Utc) => at.epochMilliseconds < staleBefore;
 
   function includeReading(at: DateTime.Utc | null) {
     if (at && (!latestReadAt || at.epochMilliseconds > latestReadAt.epochMilliseconds)) {
@@ -231,6 +242,12 @@ export function pullRequestPage(
         pending++;
       } else if (!isReadable(reading)) {
         unavailable++;
+      } else if (
+        hub &&
+        old(hub.readAt) &&
+        (!oldestStaleAt || hub.readAt.epochMilliseconds < oldestStaleAt.epochMilliseconds)
+      ) {
+        oldestStaleAt = hub.readAt;
       }
     }
 
@@ -239,10 +256,6 @@ export function pullRequestPage(
     if (hub?.onlyOwn || reading?.details?.partial || (demo && path === demoLimitedRepository)) {
       partial++;
     }
-
-    const old = (at: DateTime.Utc) =>
-      now.epochMilliseconds - at.epochMilliseconds >
-      Math.max(300, fleet.polling.githubSeconds * 2) * 1000;
 
     if (
       (summary.checkedAt && old(summary.checkedAt)) ||
@@ -334,6 +347,11 @@ export function pullRequestPage(
     ...(input.filter === "all" || !identified ? sections.other : []),
   ];
 
+  const limited =
+    latest.failure?.reason === "RateLimited" || (latest.nearLimit && oldestStaleAt !== undefined);
+
+  const retryAt = watched ? latest.retry?.watched : latest.retry?.idle;
+
   return {
     rows: rows.slice(start, start + localWorkPageSize),
     total: personal + sections.other.length,
@@ -342,7 +360,9 @@ export function pullRequestPage(
     latestReadAt,
 
     connected,
-    limited: latest.nearLimit || latest.failure?.reason === "RateLimited",
+    limited,
+    ...(limited && retryAt && retryAt.epochMilliseconds > now.epochMilliseconds && { retryAt }),
+    ...(oldestStaleAt && { oldestStaleAt }),
     pending,
     unavailable,
     partial,

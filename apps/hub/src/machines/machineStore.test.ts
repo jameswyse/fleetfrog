@@ -123,7 +123,7 @@ test(
 );
 
 test(
-  "network speed and temperature are averaged over the reports that had them",
+  "GPU use, network speed and temperature are averaged over the reports that had them",
   testEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
@@ -133,10 +133,12 @@ test(
         {
           networkSpeed: { receivedBytesPerSecond: 3_000_000, sentBytesPerSecond: 0 },
           cpuCelsius: 40,
+          gpuUsedShare: 0,
         },
         {
           networkSpeed: { receivedBytesPerSecond: 1_000_000, sentBytesPerSecond: 500 },
           cpuCelsius: 50,
+          gpuUsedShare: 0.75,
         },
         {},
       ];
@@ -168,6 +170,19 @@ test(
             cpuCelsius: 45,
           },
         ],
+      );
+      const week = yield* machines.readings({ machineId, range: "week" });
+      assert.deepEqual(
+        hour.readings.map(({ gpu }) => gpu),
+        [0, 0.75, null],
+      );
+      assert.deepEqual(
+        day.readings.map(({ gpu }) => gpu),
+        [0.375],
+      );
+      assert.deepEqual(
+        week.readings.map(({ gpu }) => gpu),
+        [0.375],
       );
       assert.equal(hour.readings.at(-1)?.network, null);
       assert.equal(hour.readings.at(-1)?.cpuCelsius, null);

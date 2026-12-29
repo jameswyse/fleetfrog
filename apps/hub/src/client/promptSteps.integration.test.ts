@@ -223,15 +223,15 @@ test(
 
       const [session, elsewhere] = yield* record([{ machine: machineId, events }, { events }]);
       assert(elsewhere);
-      yield* sql`insert into machine_readings(machine_id,at,cpu,memory,disks_json) values
-      (${machineId},${time("00:59")},1,1,'{}'),
-      (${machineId},${time("01:00")},0.25,null,'{}'),
-      (${machineId},${time("02:00")},0.75,0.5,'{}'),
-      (${machineId},${time("03:00")},null,null,'{}'),
-      (${machineId},${time("04:00")},null,0.75,'{}'),
-      (${machineId},${time("04:01")},1,1,'{}'),
-      (${machineId},${time("08:30")},0.5,null,'{}'),
-      (${machineId},${time("09:01")},1,1,'{}')`;
+      yield* sql`insert into machine_readings(machine_id,at,cpu,memory,gpu,disks_json) values
+      (${machineId},${time("00:59")},1,1,null,'{}'),
+      (${machineId},${time("01:00")},0.25,null,0,'{}'),
+      (${machineId},${time("02:00")},0.75,0.5,null,'{}'),
+      (${machineId},${time("03:00")},null,null,0.75,'{}'),
+      (${machineId},${time("04:00")},null,0.75,null,'{}'),
+      (${machineId},${time("04:01")},1,1,null,'{}'),
+      (${machineId},${time("08:30")},0.5,null,null,'{}'),
+      (${machineId},${time("09:01")},1,1,null,'{}')`;
       const read = (at: number) => reader.client("PromptSteps", { session, at });
       assert(!("machineUsage" in (yield* read(1))));
 
@@ -239,10 +239,12 @@ test(
         machineId,
         cpu: { average: 0.5, peak: 0.75, readings: 2 },
         memory: { average: 0.625, peak: 0.75, readings: 2 },
+        gpu: { average: 0.375, peak: 0.75, readings: 2 },
         samples: [
-          { offsetMs: 0, cpu: 0.25, memory: null },
-          { offsetMs: 60000, cpu: 0.75, memory: 0.5 },
-          { offsetMs: 180000, cpu: null, memory: 0.75 },
+          { offsetMs: 0, cpu: 0.25, memory: null, gpu: 0 },
+          { offsetMs: 60000, cpu: 0.75, memory: 0.5, gpu: null },
+          { offsetMs: 120000, cpu: null, memory: null, gpu: 0.75 },
+          { offsetMs: 180000, cpu: null, memory: 0.75, gpu: null },
         ],
       } as const;
 
