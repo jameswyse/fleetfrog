@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp, Search } from "lucide";
 
 import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
@@ -34,6 +34,7 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { LoadFailed } from "../overview/LoadFailed.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { RecordForm } from "../projects/RecordForm.ts";
@@ -124,6 +125,9 @@ const Message = UiSchema.TaggedEnum({
   Loaded: { refused: Schema.Boolean },
   Opened: { at: Count, match: Schema.NullOr(FoundText), keepFocus: Schema.Boolean },
   Searched: { text: SearchText },
+  Resized: { phone: Schema.Boolean },
+  ToggledDetails: {},
+  ClosedSearch: {},
   RequestedSearch: {},
   ClearedSearch: {},
   ChangedPlace: { from: SessionView },
@@ -158,6 +162,7 @@ const returnToMessage = (recording: typeof DecisionSource.Type | null) =>
     ? []
     : [HtmlCommand.focus(recordDecision.at(recording.message.ordinal), () => Component.noop)];
 
+const searchButton = Html.ref("Find in session", "button");
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
 
@@ -173,17 +178,17 @@ const promptHeading = Html.ref("Timeline prompt", "h2");
 const focusPrompt = HtmlCommand.focus(promptHeading, () => Component.noop);
 
 const pageTool =
-  "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
+  "grid size-9 max-md:size-[44px] shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
 
 const openInT3Code = <M>(h: Html.H<M>, link: string) =>
   h.a
     .key("t3-code")
     .attrs({ href: link, target: "_blank", rel: "noopener noreferrer" })
     .class(
-      "inline-flex min-h-9 items-center justify-center gap-1.5 justify-self-start rounded-md border border-line bg-surface ps-3 pe-2.5 text-sm font-medium whitespace-nowrap hover:bg-surface-raised max-sm:order-last max-sm:col-span-full max-sm:mt-1.5 sm:row-span-2",
+      "inline-flex min-h-11 items-center justify-center gap-1 font-medium whitespace-nowrap max-md:ms-auto max-md:gap-0.5 max-md:text-accent-text max-md:hover:underline md:row-span-2 md:min-h-9 md:gap-1.5 md:justify-self-start md:rounded-md md:border md:border-line md:bg-surface md:ps-3 md:pe-2.5 md:text-sm md:hover:bg-surface-raised",
     )
     .children(
-      "Open in T3 Code",
+      h.span.children(h.span.class("max-md:sr-only").children("Open in "), "T3 Code"),
       Icon(h, ArrowUpRight, "size-3.5"),
       h.span.class("sr-only").children(" (opens in a new tab)"),
     );
@@ -427,6 +432,9 @@ export const SessionReader = Html.component({
     held: Schema.NullOr(HeldRows),
   }),
   model: Schema.Struct({
+    phone: Schema.Boolean,
+    details: Schema.Boolean,
+    searching: Schema.Boolean,
     start: Schema.NullOr(Count),
     known: Schema.NullOr(KnownOutline),
     locating: Schema.Boolean,
@@ -445,7 +453,7 @@ export const SessionReader = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     sessions: {
       query: ListSessions,
-      args: listing,
+      args: ($) => ($.model.phone && !$.model.details ? undefined : listing($)),
     },
     outline: {
       query: ReadOutline,
@@ -496,6 +504,9 @@ export const SessionReader = Html.component({
 })
   .make({
     init: ({ props }) => ({
+      phone: false,
+      details: false,
+      searching: Redacted.value(props.text) !== "",
       start: props.route.search.at === undefined ? 0 : null,
       known: null,
       locating: props.route.search.at !== undefined && viewOf(props.route) === "conversation",
@@ -669,9 +680,19 @@ export const SessionReader = Html.component({
 
         return place === null ? next : next.run(...show(place, { keepFocus }));
       },
-      Searched: ($, { text }) => $.evolve({ text }).run(...leavePlace($.props.route, text)),
+      Resized: ($, { phone }) => $.evolve({ phone }),
+      ToggledDetails: ($) => $.evolve({ details: !$.model.details }),
+      ClosedSearch: ($) =>
+        $.evolve({ searching: false, text: noText }).run(
+          HtmlCommand.focus(searchButton, () => Component.noop, { preventScroll: true }),
+          ...leavePlace($.props.route, noText),
+        ),
+      Searched: ($, { text }) =>
+        $.evolve({ text, searching: true }).run(...leavePlace($.props.route, text)),
       RequestedSearch: ($) =>
-        $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
+        $.evolve({ searching: true })
+          .run(focusSearch)
+          .run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) =>
         $.evolve({ text: noText }).run(focusSearch, ...leavePlace($.props.route, noText)),
       RequestedMore: ($) => $.loadMore("conversation"),
@@ -694,6 +715,7 @@ export const SessionReader = Html.component({
         ),
     },
     subscriptions: ({ props }) => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
       viewOf(props.route) === "conversation" &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
@@ -702,7 +724,7 @@ export const SessionReader = Html.component({
 
       return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
     },
-    view: (h, { start, refused, opened, text, recording }) => {
+    view: (h, { phone, details, searching, start, refused, opened, text, recording }) => {
       const { owner, purges, route } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
@@ -770,20 +792,13 @@ export const SessionReader = Html.component({
 
       const own = ownPrompts(listedPrompts);
       const title = sessionTitle(session);
-      const from = instant(session.startedAt);
-      const until = instant(session.activeAt);
-
-      const duration =
-        from === null || until === null
-          ? null
-          : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
-
-      const held = holdRows(h.props.held, listing(h), sessions);
+      const showDetails = !phone || details;
+      const held = showDetails ? holdRows(h.props.held, listing(h), sessions) : null;
 
       const { order } = held?.listing ?? savedView(preferences);
 
       const listedSessions =
-        AsyncResult.isSuccess(sessions) && AsyncResult.isSuccess(day)
+        showDetails && AsyncResult.isSuccess(sessions) && AsyncResult.isSuccess(day)
           ? arrangeRows(held, sessions.value, order, day.value).flatMap(({ items }) => items)
           : [];
 
@@ -812,8 +827,19 @@ export const SessionReader = Html.component({
               "aria-label": `${label}: ${sessionTitle(item)}`,
               title: label,
             })
-            .class(pageTool)
-            .children(Icon(h, offset === -1 ? ChevronUp : ChevronDown))
+            .class(
+              phone
+                ? "flex min-h-[44px] items-center gap-x-2 text-accent-text hover:underline @max-[17rem]:block @max-[17rem]:py-1"
+                : pageTool,
+            )
+            .children(
+              phone
+                ? [
+                    h.span.class("shrink-0 font-medium text-ink-muted").children(label),
+                    h.span.attr("dir", "auto").class("block truncate").children(sessionTitle(item)),
+                  ]
+                : Icon(h, offset === -1 ? ChevronUp : ChevronDown),
+            )
         );
       };
 
@@ -851,6 +877,7 @@ export const SessionReader = Html.component({
 
         return Button(h, {
           size: "compact",
+          className: "max-md:size-[44px] max-md:min-h-[44px] max-md:p-0",
           disabled: onPress === undefined,
           focusableWhenDisabled: true,
           ...(onPress !== undefined && { onPress }),
@@ -875,43 +902,84 @@ export const SessionReader = Html.component({
           : describeFailure(findFailure, "search this session");
       };
 
+      const showSearch = !phone || searching;
+      const floatingSearch = reading && !showSearch && own.length === 0;
+
       const find = () =>
         h.div
           .key("find")
-          .attrs({ role: "search", "aria-label": "This session" })
+          .on("keydown", ({ key, composing }) =>
+            phone && searching && !composing && key === "Escape"
+              ? Message.ClosedSearch()
+              : undefined,
+          )
+          .attrs(
+            showSearch
+              ? { role: "search", "aria-label": "This session" }
+              : {
+                  role: "group",
+                  "aria-label": own.length > 0 ? "Your prompts" : "Conversation tools",
+                },
+          )
           .class(
-            "flex flex-wrap items-center gap-2 max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 max-lg:py-2 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
+            floatingSearch
+              ? "pointer-events-none sticky top-(--app-header-height) z-[1] ms-auto mb-3 flex min-h-12 w-fit items-center"
+              : "flex flex-wrap items-center gap-2 max-md:@container max-md:gap-1 max-md:py-1 max-md:justify-end max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 md:max-lg:py-2 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
           )
           .children(
-            SearchBox(h, {
-              inputRef: searchRef,
-              label: "Search this session",
-              placeholder: "Search this session",
-              value: Redacted.value(text),
-              maxLength: maxSearchLength,
-              className: "min-w-0 flex-1 lg:max-w-64",
-              onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
-              onClear: Message.ClearedSearch(),
-              onEnter: ({ shift }) => openMatch(shift ? previous : next),
-            }),
+            showSearch &&
+              SearchBox(h, {
+                inputRef: searchRef,
+                label: "Search this session",
+                placeholder: "Search this session",
+                value: Redacted.value(text),
+                maxLength: maxSearchLength,
+                className: "min-w-0 flex-1 max-md:basis-36 max-md:[&_input]:min-h-11 lg:max-w-64",
+                onEscape: phone ? Message.ClosedSearch() : undefined,
+                onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
+                onClear: Message.ClearedSearch(),
+                onEnter: ({ shift }) => openMatch(shift ? previous : next),
+              }),
             isSearchable(text) && [
               step("Previous match", previous, ChevronUp),
               step("Next match", next, ChevronDown),
             ],
-            typedText === "" &&
-              own.length > 0 &&
-              h.div
-                .key("prompts")
-                .class("-me-1.5 md:hidden")
-                .children(
-                  PromptSteps(h, {
-                    props: { prompts: own, current: current?.ordinal ?? null },
-                    onEmit: {
-                      Opened: ({ at: chosen }) =>
-                        Message.Opened({ at: chosen, match: null, keepFocus: true }),
-                    },
-                  }),
-                ),
+            !showSearch &&
+              own.length > 0 && [
+                h.span.class("me-auto font-medium @max-[15rem]:hidden").children("Your prompts"),
+                PromptSteps(h, {
+                  props: { prompts: own, current: current?.ordinal ?? null },
+                  onEmit: {
+                    Opened: ({ at: chosen }) =>
+                      Message.Opened({ at: chosen, match: null, keepFocus: true }),
+                  },
+                }),
+              ],
+            !showSearch &&
+              h.button
+                .ref(searchButton)
+                .attrs({
+                  type: "button",
+                  "aria-label": "Search this session",
+                  title: "Search this session",
+                  "aria-keyshortcuts": "/",
+                })
+                .class(
+                  floatingSearch
+                    ? pageTool + " pointer-events-auto shadow-md ring-1 ring-ink/20"
+                    : pageTool,
+                )
+                .on("click", Message.RequestedSearch())
+                .children(Icon(h, Search)),
+            phone &&
+              searching &&
+              h.button
+                .attrs({ type: "button", "aria-label": "Done searching" })
+                .class(
+                  "min-h-[44px] min-w-[44px] rounded-md px-1 font-medium text-accent-text hover:bg-surface-raised",
+                )
+                .on("click", Message.ClosedSearch())
+                .children("Done"),
             h.p
               .key("status")
               .attr("role", "status")
@@ -939,27 +1007,38 @@ export const SessionReader = Html.component({
 
       const project = ProjectLabel(h, "project", projectOf(places, session.project));
 
-      const facts = [
-        from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
-        duration === null || duration < 1000 ? null : `Lasted ${formatDuration(duration)}`,
-        plural(prompts.length, "prompt"),
-      ].filter((fact) => fact !== null);
+      const facts = () => {
+        const from = instant(session.startedAt);
+        const until = instant(session.activeAt);
 
-      const spending = [
-        otherCopies === 0 ? null : describeCopies(otherCopies),
-        tokens === null
-          ? "Token count unknown"
-          : `${tokens.complete ? "" : "At least "}${compactNumber.format(tokens.known)} tokens`,
-        cost === null
-          ? null
-          : describeCost(cost, {
-              withSubagents: subagents > 0,
-              withCopies: otherCopies > 0,
-            }),
-        matchedProject === null || matchedProject === session.project
-          ? null
-          : `Matched to ${projectOf(places, matchedProject).name}`,
-      ].filter((fact) => fact !== null);
+        const duration =
+          from === null || until === null
+            ? null
+            : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
+
+        return [
+          from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
+          duration === null || duration < 1000 ? null : `Lasted ${formatDuration(duration)}`,
+          plural(prompts.length, "prompt"),
+        ].filter((fact) => fact !== null);
+      };
+
+      const spending = () =>
+        [
+          otherCopies === 0 ? null : describeCopies(otherCopies),
+          tokens === null
+            ? "Token count unknown"
+            : `${tokens.complete ? "" : "At least "}${compactNumber.format(tokens.known)} tokens`,
+          cost === null
+            ? null
+            : describeCost(cost, {
+                withSubagents: subagents > 0,
+                withCopies: otherCopies > 0,
+              }),
+          matchedProject === null || matchedProject === session.project
+            ? null
+            : `Matched to ${projectOf(places, matchedProject).name}`,
+        ].filter((fact) => fact !== null);
 
       const linkedProject =
         session.project !== null && places.projects.has(session.project) ? session.project : null;
@@ -985,57 +1064,68 @@ export const SessionReader = Html.component({
           h.header
             .key("header")
             .class(
-              "-mt-5 -mr-4 -ml-4 border-b border-line bg-surface px-4 py-4 sm:-mx-8 sm:-mt-6 sm:px-8",
+              "@container -mt-5 -mr-4 -ml-4 border-b border-line bg-surface px-4 py-4 max-md:mb-3 max-md:py-2 sm:-mx-8 sm:-mt-6 sm:px-8",
             )
             .children(
               h.div
                 .class(
-                  `grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-xs:grid-cols-1 ${session.threadLink === null ? "" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`,
+                  `grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-md:gap-1 max-md:@max-[17rem]:grid-cols-1 ${session.threadLink === null ? "" : "md:grid-cols-[minmax(0,1fr)_auto_auto]"}`,
                 )
                 .children(
-                  h.div
-                    .class("space-y-1.5")
-                    .children(
-                      outline.forkedFrom &&
-                        originLink(
-                          h,
-                          outline.forkedFrom.session,
-                          `Forked from ${sessionTitle(outline.forkedFrom)}`,
-                          within,
-                        ),
-                      session.startedBy !== null &&
-                        starterLine(h, session.startedBy, outline.startingPrompt, within),
-                      h.h1
-                        .ref(heading)
-                        .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
-                        .class("scroll-mt-32 text-lg leading-snug font-semibold")
-                        .children(title),
-                    ),
-                  session.threadLink !== null && openInT3Code(h, session.threadLink),
-                  h.div.class("flex gap-1.5 sm:row-span-2").children(
-                    neighbour(-1, "Previous session"),
-                    neighbour(1, "Next session"),
-                    SessionOptions(h, {
-                      key: id,
-                      props: {
-                        owner,
-                        purges,
-                        id,
-                        session,
-                        otherCopies,
-                        snapshot: AsyncResult.isSuccess(projects) ? projects.value : null,
-                      },
-                      onEmit: {
-                        Moved: () => Message.Moved(),
-                        Outdated: () => Message.Outdated(),
-                        Deleted: () => Message.Deleted(),
-                      },
-                    }),
+                  h.div.class("space-y-1.5").children(
+                    outline.forkedFrom &&
+                      originLink(
+                        h,
+                        outline.forkedFrom.session,
+                        `Forked from ${sessionTitle(outline.forkedFrom)}`,
+                        within,
+                      ),
+                    session.startedBy !== null &&
+                      starterLine(h, session.startedBy, outline.startingPrompt, within),
+                    h.h1
+                      .ref(heading)
+                      .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
+                      .class(
+                        "scroll-mt-32 text-lg leading-snug font-semibold wrap-anywhere",
+                        !showDetails && "line-clamp-2",
+                      )
+                      .children(title),
                   ),
-                  h.div.class("space-y-1.5 max-sm:col-span-2 max-xs:col-span-1").children(
+                  !phone && session.threadLink !== null && openInT3Code(h, session.threadLink),
+                  h.div
+                    .class("flex gap-1.5 md:row-span-2 max-md:items-center max-md:gap-1")
+                    .children(
+                      phone &&
+                        h.button
+                          .attrs({ type: "button", "aria-expanded": details ? "true" : "false" })
+                          .class(
+                            "flex min-h-11 items-center gap-1 rounded-md px-1 text-[0.8125rem] font-medium text-ink-muted hover:bg-surface-raised",
+                          )
+                          .on("click", Message.ToggledDetails())
+                          .children("Details", Icon(h, ChevronDown, details ? "rotate-180" : "")),
+                      !phone && neighbour(-1, "Previous session"),
+                      !phone && neighbour(1, "Next session"),
+                      SessionOptions(h, {
+                        key: id,
+                        props: {
+                          owner,
+                          purges,
+                          id,
+                          session,
+                          otherCopies,
+                          snapshot: AsyncResult.isSuccess(projects) ? projects.value : null,
+                        },
+                        onEmit: {
+                          Moved: () => Message.Moved(),
+                          Outdated: () => Message.Outdated(),
+                          Deleted: () => Message.Deleted(),
+                        },
+                      }),
+                    ),
+                  h.div.class("space-y-1.5 max-md:col-span-full").children(
                     h.div
                       .class(
-                        "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums pointer-coarse:gap-y-3",
+                        "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums md:pointer-coarse:gap-y-3 max-md:gap-x-2 max-md:gap-y-0 max-md:wrap-anywhere",
                       )
                       .children(
                         linkedProject !== null
@@ -1045,7 +1135,7 @@ export const SessionReader = Html.component({
                                 AppRoute.Project.href({ params: { projectId: linkedProject } }),
                               )
                               .class(
-                                "min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2 pointer-coarse:py-1.5",
+                                "min-w-0 py-1 max-md:inline-flex max-md:min-h-11 max-md:items-center font-medium text-accent-text underline underline-offset-2 hover:decoration-2 pointer-coarse:py-1.5",
                               )
                               .children(project)
                           : project,
@@ -1062,8 +1152,10 @@ export const SessionReader = Html.component({
                               }),
                             }),
                           ),
-                        facts.map((fact) => h.span.key(fact).children(fact)),
-                        session.started > 0 &&
+                        phone && session.threadLink !== null && openInT3Code(h, session.threadLink),
+                        showDetails && facts().map((fact) => h.span.key(fact).children(fact)),
+                        showDetails &&
+                          session.started > 0 &&
                           h.a
                             .key("started")
                             .attr(
@@ -1074,12 +1166,17 @@ export const SessionReader = Html.component({
                               }),
                             )
                             .class(
-                              "py-1 font-medium text-accent-text hover:underline pointer-coarse:py-1.5",
+                              "py-1 font-medium text-accent-text hover:underline pointer-coarse:py-1.5 max-md:inline-flex max-md:min-h-[44px] max-md:items-center",
                             )
                             .children(`${plural(session.started, "session")} started`),
-                        spending.map((fact) => h.span.key(fact).children(fact)),
+                        showDetails && spending().map((fact) => h.span.key(fact).children(fact)),
                         session.incomplete && incompleteNote(h),
                       ),
+                    phone &&
+                      details &&
+                      h.div
+                        .class("text-[0.8125rem] empty:hidden")
+                        .children(neighbour(-1, "Previous session"), neighbour(1, "Next session")),
                     session.latest !== null && latestCopyLine(h, session.latest, within),
                     earlierCopies.length > 0 &&
                       earlierCopiesList(
@@ -1102,7 +1199,10 @@ export const SessionReader = Html.component({
                 started: session.started,
                 saves: outline.saves.length,
                 onTimeline: (view) => Message.OpenedTimeline({ view }),
-              }).class("max-lg:mb-5"),
+              }).class(
+                "max-md:mb-3 md:max-lg:mb-5 max-md:[&_a]:min-h-11 max-md:[&_a]:px-1 max-md:[&_a]:whitespace-normal max-md:wrap-anywhere " +
+                  (floatingSearch ? "float-start me-1" : ""),
+              ),
               reading && find(),
             ),
           RefreshNotice(h, {
@@ -1199,7 +1299,9 @@ export const SessionReader = Html.component({
                   .children(
                     h.div
                       .key("events")
-                      .class("max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32")
+                      .class(
+                        "max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32 max-md:[&_mark]:scroll-mt-48 max-md:[&_mark]:scroll-mb-6",
+                      )
                       .children(
                         sessionTurns(loaded.items).map((turn) =>
                           conversationTurn(h, turn, event, {

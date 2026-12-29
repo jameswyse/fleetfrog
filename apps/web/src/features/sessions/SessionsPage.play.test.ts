@@ -399,6 +399,46 @@ test(
 );
 
 test(
+  "the phone reader reveals session facts and opens search without losing text on rotation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+
+      const { play } = yield* openPage(reader());
+      const details = button("Details");
+      const search = button("Search this session");
+      yield* play.expect(details).toExist();
+      yield* play.expect(readerSearch).toBeAbsent();
+      yield* play.expect(Locator.text("tokens")).toBeAbsent();
+      assert.deepEqual(neighbours(play), []);
+      yield* play.click(details);
+      yield* play.expect(Locator.text("tokens")).toExist();
+      const next = link(/^Next session:/);
+      yield* play.expect(next).toExist();
+      assert.match(Locator.textOf(play.root.get(next)), /Next session.*Print a lid/);
+      yield* play.expect(link(/^Previous session:/)).toBeAbsent();
+      yield* play.click(details);
+      yield* play.click(search);
+      yield* play.expect(readerSearch).toBeFocused();
+      yield* play.type(readerSearch, "order");
+      yield* TestMediaQueries.set(phoneWidth, false);
+      yield* TestHost.settle;
+      yield* play.expect(details).toBeAbsent();
+      assert.equal(HtmlLocator.value(play.root.get(readerSearch)), "order");
+      yield* TestMediaQueries.set(phoneWidth, true);
+      yield* TestHost.settle;
+      assert.equal(HtmlLocator.value(play.root.get(readerSearch)), "order");
+      yield* play.keydown(readerSearch, "Escape");
+      yield* play.expect(readerSearch).toBeAbsent();
+      yield* play.expect(search).toBeFocused();
+      yield* play.click(search);
+      yield* play.keydown(button("Done searching"), "Escape");
+      yield* play.expect(search).toBeFocused();
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+test(
   "an open session can be searched, one place at a time, without changing the list's search",
   testEffect(() =>
     Effect.gen(function* () {
