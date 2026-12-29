@@ -89,7 +89,7 @@ fn read_reply(reply: Value) -> io::Result<Option<Reading>> {
             plan: None,
             windows: limits.windows.into_iter().map(read_window).collect(),
             credits: None,
-            resets: Vec::new(),
+            resets: None,
             pay_as_you_go: None,
             checked_at: Some(limits.checked_at),
         }))

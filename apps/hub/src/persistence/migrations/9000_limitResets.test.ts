@@ -32,6 +32,7 @@ test(
           owner,
           tool: "codex",
           account: "shared",
+          askedAt: null,
           reading: {
             plan: "pro",
             readAt: DateTime.add(start, { minutes }),

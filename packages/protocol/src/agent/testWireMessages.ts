@@ -816,6 +816,7 @@ export const wireMessages = {
             plan: null,
             windows: [weekly],
             credits: { balance: null, unlimited: true, paying: false },
+            resets: [],
           }),
           tag("Read", {
             tool: "claude-code",

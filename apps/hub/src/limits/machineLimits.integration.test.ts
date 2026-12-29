@@ -887,6 +887,43 @@ test(
 );
 
 test(
+  "a reading that another computer's overtook is left out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+
+      yield* report(first, [weekly(60, 2000)]);
+      yield* at(10);
+      assert.deepEqual(yield* report(first, [unchanged]), readNow);
+      yield* at(11);
+      yield* report(second, [weekly(1, 2000)]);
+      yield* at(12);
+      yield* report(first, [weekly(60, 2000)]);
+      yield* at(22);
+      yield* report(second, [weekly(2, 2000)]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 60, kind: "early", between: [0, 11] }]);
+    }),
+  ),
+);
+
+test(
+  "computers that name one plan differently still share its resets",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+      const claude = { tool: "claude-code", home: "/pond/.claude" } as const;
+
+      yield* report(first, [{ ...weekly(60, 2000), ...claude, plan: "max" }]);
+      yield* at(10);
+      yield* report(second, [{ ...weekly(0, week + 5), ...claude, plan: "Claude Max" }]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 60, kind: "early", between: [0, 10] }]);
+    }),
+  ),
+);
+
+test(
   "accounts are compared only with themselves, and folders without one stay apart",
   liveEffect(() =>
     Effect.gen(function* () {

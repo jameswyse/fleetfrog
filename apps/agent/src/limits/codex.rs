@@ -181,10 +181,7 @@ fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>
         plan,
         windows,
         credits,
-        resets: limits
-            .rate_limit_reset_credits
-            .map(read_resets)
-            .unwrap_or_default(),
+        resets: limits.rate_limit_reset_credits.map(read_resets),
         pay_as_you_go: None,
         checked_at: None,
     }))
@@ -361,6 +358,7 @@ mod tests {
                 "rateLimitResetCredits": {"availableCount": available, "credits": credits},
             }))
             .resets
+            .unwrap()
         };
         let full = json!({"status": "available", "title": "Full reset", "expiresAt": 1780000000});
         let used = json!({"status": "redeemed", "title": "Full reset", "expiresAt": 1780000000});
@@ -379,7 +377,7 @@ mod tests {
         assert_eq!(resets(2, Value::Null), [undetailed(2)]);
         assert_eq!(resets(0, json!([full, used])), [detailed]);
         assert_eq!(resets(0, json!([])), []);
-        assert_eq!(read_with(json!({})).resets, []);
+        assert_eq!(read_with(json!({})).resets, None);
     }
 
     #[test]

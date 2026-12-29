@@ -82,7 +82,7 @@ fn read_reply(user: User, usage: Usage) -> io::Result<Option<Reading>> {
             resets_at: usage.resets_at,
         }],
         credits: None,
-        resets: Vec::new(),
+        resets: None,
         pay_as_you_go: usage.pay_as_you_go.and_then(read_spend),
         checked_at: None,
     }))

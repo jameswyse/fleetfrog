@@ -203,17 +203,22 @@ export const recordLimits = Effect.fnUntraced(
 
     const reported = homes
       .filter(({ tool }) => permitted.includes(tool))
-      .map((home) => ({
-        home,
-        held: settle(home, prior.find((held) => isSameHome(home, held)) ?? null, now),
-      }));
+      .map((home) => {
+        const last = prior.find((held) => isSameHome(home, held)) ?? null;
+
+        return { home, askedAt: last?.pending?.since ?? null, held: settle(home, last, now) };
+      });
 
     if (owner) {
-      for (const { home, held } of reported) {
+      for (const { home, askedAt, held } of reported) {
         if (home._tag === "Read" && held?.reading) {
-          const account = accountId(machine, home.home, held.reading);
-
-          yield* recordResets({ owner, tool: home.tool, account, reading: held.reading });
+          yield* recordResets({
+            owner,
+            tool: home.tool,
+            account: accountId(machine, home.home, held.reading),
+            askedAt,
+            reading: held.reading,
+          });
         }
       }
     }

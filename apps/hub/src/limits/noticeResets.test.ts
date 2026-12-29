@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { isOutOfOrder, noticeResets } from "./noticeResets.ts";
+import { noticeResets } from "./noticeResets.ts";
 
 import type { LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
@@ -89,6 +89,18 @@ describe("a reset", () => {
       "early",
     ],
     [
+      "early, used more since than before it",
+      reading(after(1), [weekly(5, friday)]),
+      reading(after(3), [weekly(10, after(9))]),
+      "early",
+    ],
+    [
+      "of a limit without a reset time",
+      reading(after(2), [weekly(60, null)]),
+      reading(after(2, 10), [weekly(0, null)]),
+      "unknown",
+    ],
+    [
       "of a month",
       reading(after(3), [weekly(60, friday, monthly)]),
       reading(after(5), [weekly(5, after(34), monthly)]),
@@ -146,14 +158,19 @@ describe("no reset", () => {
       reading(after(4, 10), [weekly(55, after(4, 30))]),
     ],
     [
-      "a rolling limit used up to its reset time",
+      "a limit that always resets a week from now, used more",
       reading(after(2), [weekly(20, after(9))]),
       reading(after(2, 10), [weekly(22, after(9, 10))]),
     ],
     [
-      "a limit that has no reset time",
-      reading(after(2), [weekly(60, null)]),
-      reading(after(2, 10), [weekly(0, null)]),
+      "a limit that always resets a week from now, used slightly less",
+      reading(after(2), [weekly(60, after(9))]),
+      reading(after(2, 10), [weekly(59, after(9, 10))]),
+    ],
+    [
+      "a short limit without a reset time",
+      reading(after(2), [weekly(60, null, session)]),
+      reading(after(2, 10), [weekly(0, null, session)]),
     ],
     [
       "a short limit that resets on time",
@@ -185,36 +202,18 @@ describe("a saved reset", () => {
 
   test("was spent when one that hadn't expired is gone", () => {
     assert.equal(kindWith([saved(after(20)), saved(after(30))], [saved(after(30))]), "saved");
-    assert.equal(kindWith([saved(after(20))], undefined), "saved");
+    assert.equal(kindWith([saved(after(20))], []), "saved");
   });
 
-  test("isn't blamed when none is gone or it may have expired", () => {
+  test("isn't blamed when none is gone, it may have expired or Codex didn't say", () => {
     assert.equal(kindWith([saved(after(20))], [saved(after(20))]), "early");
-    assert.equal(kindWith([saved(after(2, 5))], undefined), "early");
-    assert.equal(kindWith([saved(null, 2)], undefined), "early");
-    assert.equal(kindWith(undefined, undefined), "early");
+    assert.equal(kindWith([saved(after(2, 5))], []), "early");
+    assert.equal(kindWith([saved(null, 2)], []), "early");
+    assert.equal(kindWith(undefined, []), "early");
+    assert.equal(kindWith([saved(after(20))], undefined), "early");
   });
 
   test("isn't blamed for a reset that was due", () => {
-    assert.equal(kindWith([saved(after(20))], undefined, after(4, 5)), "scheduled");
-  });
-});
-
-describe("a reading is out of order", () => {
-  const known = reading(after(2, 10), [weekly(2, after(9))]);
-
-  test("when it is no newer than the last one", () => {
-    assert(isOutOfOrder(known, reading(after(2, 10), known.windows)));
-    assert(isOutOfOrder(known, reading(after(2), [weekly(60, friday)])));
-  });
-
-  test("when it arrives later but is still in the period before", () => {
-    assert(isOutOfOrder(known, reading(after(2, 11), [weekly(60, friday)])));
-  });
-
-  test("but not when the earlier time is still there hours later, or the plan changed", () => {
-    assert(!isOutOfOrder(known, reading(after(2, 200), [weekly(3, friday)])));
-    assert(!isOutOfOrder(known, reading(after(2, 20), [weekly(3, friday)], { plan: "plus" })));
-    assert(!isOutOfOrder(known, reading(after(2, 20), [weekly(3, after(9))])));
+    assert.equal(kindWith([saved(after(20))], [], after(4, 5)), "scheduled");
   });
 });

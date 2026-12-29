@@ -6,7 +6,8 @@ import { SqlClient } from "effect/sql";
 import { LimitTool, LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
 import { JsonColumn } from "../persistence/database.ts";
-import { ComparedReading, isOutOfOrder, noticeResets } from "./noticeResets.ts";
+import { ComparedReading, noticeResets } from "./noticeResets.ts";
+import { planName } from "./planName.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -25,8 +26,8 @@ const LimitResetRecord = Schema.Struct({
   name: LimitWindow.fields.name,
   minutes: LimitWindow.fields.minutes,
   usedPercent: LimitWindow.fields.usedPercent,
-  kind: Schema.Literals(["scheduled", "early", "saved"]),
-  dueAt: Schema.DateTimeUtcFromDate,
+  kind: Schema.Literals(["scheduled", "early", "saved", "unknown"]),
+  dueAt: Schema.NullOr(Schema.DateTimeUtcFromDate),
   lastReadAt: Schema.DateTimeUtcFromDate,
   noticedAt: Schema.DateTimeUtcFromDate,
 });
@@ -37,19 +38,26 @@ export const recordResets = Effect.fnUntraced(function* ({
   owner,
   tool,
   account,
-  reading,
+  askedAt,
+  reading: reported,
 }: {
   readonly owner: UserId;
   readonly tool: typeof LimitTool.Type;
   readonly account: string;
+  readonly askedAt: DateTime.Utc | null;
   readonly reading: ComparedReading;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const reading = { ...reported, plan: planName(tool, reported.plan) };
 
   const [known] = yield* sql`select reading_json as reading from limit_readings
     where owner=${owner} and tool=${tool} and account=${account}`.pipe(Effect.flatMap(decodeKnown));
 
-  if (known && isOutOfOrder(known.reading, reading)) {
+  if (
+    known &&
+    (DateTime.isLessThanOrEqualTo(reading.readAt, known.reading.readAt) ||
+      (askedAt !== null && DateTime.isLessThan(askedAt, known.reading.readAt)))
+  ) {
     return;
   }
 
@@ -64,7 +72,7 @@ export const recordResets = Effect.fnUntraced(function* ({
       minutes: reset.minutes,
       used_percent: reset.usedPercent,
       kind: reset.kind,
-      due_at: DateTime.formatIso(reset.dueAt),
+      due_at: reset.dueAt && DateTime.formatIso(reset.dueAt),
       last_read_at: DateTime.formatIso(reset.lastReadAt),
       noticed_at: DateTime.formatIso(reset.noticedAt),
     })}`;
