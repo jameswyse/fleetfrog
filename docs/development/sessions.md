@@ -16,6 +16,14 @@ When you change how the agent reads or filters sessions, raise [`parser_version`
 
 When you add an event kind or field that an older hub would refuse, raise `eventVersion` in [`history.ts`](../../packages/protocol/src/agent/history.ts). The hub sends it with the positions it holds, and [`EventForm`](../../apps/agent/src/history/transcript.rs) writes events in a form that hub can read. After the hub is updated, the agent sends the sessions that differ.
 
+### Locks during collection
+
+The hub checks sign-in and locks the user row before it waits for history. Position requests, first batches, activity and titles take the [owner's history lock](../../apps/hub/src/history/lockHistory.ts). A continuation skips that lock. The hub locks the existing session rows the report targets before it [locks the machine row](../../apps/hub/src/history/lockCollectionOwner.ts) and checks the owner and collection switches again.
+
+A machine can report its status or stop collecting while an upload waits for those history locks. Once the hub accepts the upload, the checks hold until the transaction ends. Status updates can still wait while the hub writes the report or updates related sessions, such as copies and subagents.
+
+The owner lock protects decisions that can affect several sessions. Two machines can try to claim the same session before it has a row. Deleting or replacing a session can change its copies, project, usage and the threads linked to other sessions. A title or activity update can tell the hub to read a session again while it is working out those links. The hub makes these changes one at a time for each owner.
+
 ## Replacing a transcript
 
 The hub saves a transcript sent again in `history_replacements` and its tables, where nothing reads it. An interrupted upload continues there. Once every event has arrived, the [transcript replacer](../../apps/hub/src/history/replacements/transcriptReplacer.ts) swaps it in with one transaction, which also marks the session's title and copies to be worked out again, and asks the agent for its activity again. Until that arrives, the activity the hub has moves with the events it describes. If the new transcript doesn't have those events at their new places, the hub stops using that activity. The hub makes one swap at a time. The upload waits up to 15 seconds for its swap, which carries on after that. A replacement that gets nothing for a day is removed.
