@@ -34,13 +34,9 @@ impl MenuBar {
                     MenuBarReading::deserialize(reply).map_err(|error| error.to_string())
                 });
 
-            self.update(|state| {
-                state.wants_refresh &= !refresh;
+            let limits = read.as_ref().ok().map(|reading| reading.limits.as_slice());
 
-                if let Ok(reading) = &read {
-                    state.limits.clone_from(&reading.limits);
-                }
-            });
+            self.finish_reading(refresh, limits);
 
             match read {
                 Ok(reading) => {

@@ -246,3 +246,30 @@ test(
     }),
   ),
 );
+
+test(
+  "accounts stay in the same order while one of them is checked",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { laptop, read, agent, asMachine, sql } = yield* twoMacs;
+      const homes = [reading("pond", 10), { ...reading("bog", 20), home: "/bog/.codex" }];
+
+      const unchanged = homes.map(({ tool, home }) =>
+        HomeLimits.cases.Unchanged.make({ tool, home }),
+      );
+
+      yield* agent.ReportLimits({ homes }, asMachine);
+      yield* sql`update machines set limits_json=regexp_replace(limits_json,'"triedAt":"\\d{4}','"triedAt":"2020')`;
+      assert.match(yield* agent.ReportLimits({ homes: unchanged }, asMachine), {
+        _tag: "Read",
+        home: 0,
+      });
+
+      const { limits } = yield* read(laptop.options);
+      assert.match(limits, [
+        { checking: false, windows: [{ usedPercent: 10 }] },
+        { checking: false, windows: [{ usedPercent: 20 }] },
+      ]);
+    }),
+  ),
+);
