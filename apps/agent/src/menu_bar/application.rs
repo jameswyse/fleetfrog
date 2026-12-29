@@ -39,7 +39,7 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
 
     if current.is_ok_and(|current| current == properties.as_bytes()) {
         register(&application)?;
-        return Ok(executable(&application));
+        return Ok(application);
     }
 
     let next = folder.join("FleetFrog.next.app");
@@ -79,7 +79,7 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
         .and_then(|()| std::fs::rename(&next, &application))
         .map_err(|error| error.to_string())?;
     register(&application)?;
-    Ok(executable(&application))
+    Ok(application)
 }
 
 #[link(name = "CoreServices", kind = "framework")]

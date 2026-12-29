@@ -1,5 +1,6 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::io::{BufRead, Write};
+use std::os::fd::AsRawFd;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -581,9 +582,26 @@ fn leave_after(delay: Duration) {
     });
 }
 
-pub fn run() -> ExitCode {
+pub fn run(agent: &str) -> ExitCode {
+    if let Err(error) = connect_to_agent(agent) {
+        crate::log::error("The menu bar couldn't reach the agent", error);
+        return ExitCode::FAILURE;
+    }
+
     std::thread::spawn(follow_agent);
     start(|| send(Event::Started))
+}
+
+fn connect_to_agent(agent: &str) -> std::io::Result<()> {
+    let stream = std::os::unix::net::UnixStream::connect(agent)?;
+
+    for standard in [libc::STDIN_FILENO, libc::STDOUT_FILENO] {
+        if unsafe { libc::dup2(stream.as_raw_fd(), standard) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+
+    Ok(())
 }
 
 pub fn open_notification() -> ExitCode {

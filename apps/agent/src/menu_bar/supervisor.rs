@@ -6,8 +6,8 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::time::Instant;
 
 use super::MenuBar;
-use super::application;
-use super::launch::{Connection, launch_outside_agent_limits};
+use super::application::prepare;
+use super::launch::{Connection, open};
 use super::messages::Event;
 use crate::cpu_usage::read_ticks;
 use crate::log;
@@ -85,7 +85,7 @@ async fn launch_and_show(
     installed: Option<&Path>,
     stopping: &Cancel,
 ) -> Result<(), String> {
-    match launch_outside_agent_limits(&program(installed).await?, stopping).await? {
+    match open(&application(installed).await?, stopping).await? {
         Some(connection) => show(menu_bar, connection, stopping).await,
         None => Ok(()),
     }
@@ -106,24 +106,16 @@ async fn show(menu_bar: &MenuBar, connection: Connection, stopping: &Cancel) -> 
     Ok(())
 }
 
-async fn program(installed: Option<&Path>) -> Result<Vec<String>, String> {
+async fn application(installed: Option<&Path>) -> Result<PathBuf, String> {
     let current = std::env::current_exe().ok().filter(|path| path.exists());
-    let executable = current
-        .as_deref()
-        .or(installed)
-        .ok_or("The agent's own program is missing")?;
-    let program = match application::prepare(executable).await {
-        Ok(application) => application,
-        Err(error) => {
-            log::warning("Could not prepare FleetFrog.app", error);
-            executable.into()
-        }
-    };
 
-    Ok(vec![
-        program.to_string_lossy().into_owned(),
-        "menu-bar".into(),
-    ])
+    prepare(
+        current
+            .as_deref()
+            .or(installed)
+            .ok_or("The agent's own program is missing")?,
+    )
+    .await
 }
 
 async fn keep_current(menu_bar: &MenuBar, mut input: OwnedWriteHalf) {
