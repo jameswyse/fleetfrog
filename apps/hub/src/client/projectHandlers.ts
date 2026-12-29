@@ -12,6 +12,7 @@ import {
 
 import { FileTransfers } from "../agents/fileTransfers.ts";
 import { Alerts } from "../alerts/alerts.ts";
+import { requestCleanup } from "../approvals/reviewContainerCleanup.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
@@ -252,6 +253,12 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             Effect.catchTag("NoSuchElementError", () => Effect.fail(new Denied())),
           );
         }).pipe(rpcStorage),
+      RequestDockerCleanup: (input) =>
+        CurrentCaller.use((caller) =>
+          caller.role === "admin" && caller._tag === "Grant"
+            ? requestCleanup(caller, input)
+            : Effect.fail(new Denied()),
+        ).pipe(rpcStorage),
       ControlDocker: (input) =>
         CurrentCaller.use((caller) => {
           if (caller.role !== "admin" || caller._tag !== "Grant") {

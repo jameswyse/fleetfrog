@@ -22,6 +22,7 @@ import {
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
+import { CleanupSelection } from "../domain/containerCleanup.ts";
 import { ContainerControl, ContainerOutcome, ContainerMember } from "../domain/containerControl.ts";
 import { LogOverlap, LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerSnapshot } from "../domain/containers.ts";
@@ -426,6 +427,7 @@ export const FleetRpcs = RpcGroup.make(
     success: LogPage,
     stream: true,
   }),
+  Rpc.make("CleanContainers", { payload: CleanupSelection.fields, success: ContainerOutcome }),
   Rpc.make("ControlContainers", {
     payload: { ...ContainerControl.fields, expected: Schema.Array(ContainerMember) },
     success: ContainerOutcome,

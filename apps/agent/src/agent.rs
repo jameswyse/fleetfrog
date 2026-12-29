@@ -77,6 +77,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         reports_live_usage: true,
         reports_containers: true,
         controls_containers: true,
+        cleans_containers: true,
         reads_container_logs: true,
         paces_git_status: true,
         measures_disk_use: true,
@@ -319,7 +320,30 @@ impl Session {
         self.scanner.until_next_pass(&current.schedule)
     }
 
-    /// Follows one command from the hub.
+    fn change_containers(
+        self: &Arc<Self>,
+        request_id: String,
+        operation: crate::containers::control::Operation,
+    ) {
+        let session = self.clone();
+        let mut tasks = self.container_changes.lock().unwrap();
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(tokio::spawn(async move {
+            let result = crate::containers::control::run(operation).await;
+            let (done, reported) = oneshot::channel();
+            if session.refresh_containers.try_send(done).is_ok() {
+                let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+            }
+            if let Err(error) = session
+                .client
+                .call(AgentRequest::ReportContainerControl { request_id, result })
+                .await
+            {
+                log::warning("Could not report container control", error);
+            }
+        }));
+    }
+
     async fn handle(self: &Arc<Self>, received: Value) {
         let command = match read_command(received) {
             Ok(command) => command,
@@ -440,25 +464,14 @@ impl Session {
                     task.abort()
                 }
             }
-            HubCommand::ControlContainers { request_id, change } => {
-                let session = self.clone();
-                let mut tasks = self.container_changes.lock().unwrap();
-                tasks.retain(|task| !task.is_finished());
-                tasks.push(tokio::spawn(async move {
-                    let result = crate::containers::control::run(change).await;
-                    let (done, reported) = oneshot::channel();
-                    if session.refresh_containers.try_send(done).is_ok() {
-                        let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
-                    }
-                    if let Err(error) = session
-                        .client
-                        .call(AgentRequest::ReportContainerControl { request_id, result })
-                        .await
-                    {
-                        log::warning("Could not report container control", error);
-                    }
-                }));
-            }
+            HubCommand::ControlContainers { request_id, change } => self.change_containers(
+                request_id,
+                crate::containers::control::Operation::Control(change),
+            ),
+            HubCommand::CleanContainers { request_id, items } => self.change_containers(
+                request_id,
+                crate::containers::control::Operation::Cleanup(items),
+            ),
             HubCommand::Transfer {
                 request_id,
                 request,

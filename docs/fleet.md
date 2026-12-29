@@ -109,7 +109,9 @@ If FleetFrog loses contact with the machine during an action, Docker may still f
 
 Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. If a machine disconnects, the page keeps the lines you were reading and resumes live output when it reconnects. Paused logs stay paused. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
 
-Run `fleetfrog agent deny container-control` to return to inventory only. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control. Open **Containers**, choose **Clean up** beside the machine and review what to delete. Clean-up skips images with more than one tag. Images can share layers, so Docker may free less space than the total shown. Removing a container keeps its volumes. Deleting a volume permanently erases its data. Review each volume separately.
+
+Run `fleetfrog agent deny container-cleanup` to turn off deletion and `fleetfrog agent deny container-control` to turn off control and logs. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 
 ## See cloud sandboxes
 
@@ -185,7 +187,7 @@ Anyone with the code, including someone controlling a machine while you join it,
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory, container control and both file transfer permissions are off by default.
+You decide what the hub can ask each computer's agent to do. Docker inventory, container control, container clean-up and both file transfer permissions are off by default.
 
 | Permission          | What it allows                                                                   |
 | ------------------- | -------------------------------------------------------------------------------- |
@@ -194,6 +196,7 @@ You decide what the hub can ask each computer's agent to do. Docker inventory, c
 | `update`            | Update the agent to the hub's version                                            |
 | `containers`        | Read the local Docker inventory                                                  |
 | `container-control` | Read logs and start, stop and restart Docker containers. Requires `containers`.  |
+| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.    |
 | `send`              | Send files from locally allowed folders to a machine in the transfer group       |
 | `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
 | `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |

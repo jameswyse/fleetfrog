@@ -41,6 +41,7 @@ const Model = Schema.Struct({
   historyRead: Schema.Boolean,
   containersRead: Schema.Boolean,
   containerControl: Schema.Boolean,
+  containerCleanup: Schema.Boolean,
   settingsWrite: Schema.Boolean,
   fleetActions: Schema.Boolean,
   stage: Stage,
@@ -56,6 +57,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   CheckedFleetActions: { checked: Schema.Boolean },
   CheckedContainers: { checked: Schema.Boolean },
   CheckedControl: { checked: Schema.Boolean },
+  CheckedCleanup: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   Submitted: {},
   Issued: { token: Schema.Redacted(Schema.String) },
@@ -135,6 +137,7 @@ function start(task: ClientTask): Model {
     historyRead: client?.historyRead ?? false,
     containersRead: client?.containersRead ?? false,
     containerControl: client?.containerControl ?? false,
+    containerCleanup: client?.containerCleanup ?? false,
     settingsWrite: client?.settingsWrite ?? false,
     fleetActions: client?.fleetActions ?? false,
     stage: { _tag: "Editing", validate: false },
@@ -373,6 +376,17 @@ function form(
                 .on("change", ({ checked }) => ClientMessage.CheckedControl({ checked })),
               "Allow starting, stopping and restarting Docker containers and reading their logs. Includes Docker read access. Logs can contain secrets.",
             ),
+          admin &&
+            client &&
+            model.scope === "all" &&
+            h.label.class(choice + " font-medium").children(
+              h.input
+                .class(control)
+                .attrs({ type: "checkbox", name: "container-cleanup" })
+                .checked(model.containerCleanup)
+                .on("change", ({ checked }) => ClientMessage.CheckedCleanup({ checked })),
+              "Allow requests to delete stopped containers and unused images, networks and volumes. Includes Docker read access. You approve each request.",
+            ),
           model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
           model.scope === "all" && fleetChoice(h, model, ClientMessage.CheckedFleetActions),
         ),
@@ -403,6 +417,7 @@ export const ClientEditor = Html.component({
           settingsWrite: scope === "all" && $.model.settingsWrite,
           containersRead: scope === "all" && $.model.containersRead,
           containerControl: scope === "all" && $.model.containerControl,
+          containerCleanup: scope === "all" && $.model.containerCleanup,
           fleetActions: scope === "all" && $.model.fleetActions,
         }),
       CheckedProject: ($, { id, checked }) =>
@@ -417,9 +432,12 @@ export const ClientEditor = Html.component({
         $.evolve({
           containersRead: checked,
           containerControl: checked && $.model.containerControl,
+          containerCleanup: checked && $.model.containerCleanup,
         }),
       CheckedControl: ($, { checked }) =>
         $.evolve({ containerControl: checked, containersRead: checked || $.model.containersRead }),
+      CheckedCleanup: ($, { checked }) =>
+        $.evolve({ containerCleanup: checked, containersRead: checked || $.model.containersRead }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
         const { task, owner } = $.props;
@@ -468,6 +486,7 @@ export const ClientEditor = Html.component({
                 ...((task.grant.containersRead || $.model.containersRead) && {
                   containersRead: $.props.admin === true && $.model.containersRead,
                   containerControl: $.props.admin === true && $.model.containerControl,
+                  containerCleanup: $.props.admin === true && $.model.containerCleanup,
                 }),
                 ...(($.model.settingsWrite || task.grant.settingsWrite) && {
                   settingsWrite: $.model.settingsWrite,

@@ -36,7 +36,13 @@ export const Inventory = Schema.Struct({
       size: Count,
     }),
   ),
-  volumes: Schema.Array(Schema.Struct({ name: Schema.String, driver: Schema.String })),
+  volumes: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      driver: Schema.String,
+      createdAt: Schema.optionalKey(Schema.String),
+    }),
+  ),
   networks: Schema.Array(
     Schema.Struct({ id: Schema.String, name: Schema.String, driver: Schema.String }),
   ),

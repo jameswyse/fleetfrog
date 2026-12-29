@@ -485,6 +485,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       ReadContainers: () => Effect.fail(new Denied()),
       ControlDocker: () => Effect.fail(new Denied()),
+      RequestDockerCleanup: () => Effect.fail(new Denied()),
       Actions: () => Effect.fail(new Denied()),
       Act: () => Effect.fail(new Denied()),
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),

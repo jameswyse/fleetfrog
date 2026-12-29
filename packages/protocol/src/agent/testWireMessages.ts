@@ -23,6 +23,7 @@ const tiers = [
   "sessions",
   "containers",
   "container-control",
+  "container-cleanup",
   "send",
   "receive",
 ];
@@ -176,6 +177,7 @@ const capabilities = {
   reportsLiveUsage: true,
   reportsContainers: true,
   controlsContainers: true,
+  cleansContainers: true,
   readsContainerLogs: true,
   pacesGitStatus: true,
   measuresDiskUse: true,
@@ -289,6 +291,37 @@ const stream = [
     window: { container: "c", lines: 500, since: at, until: at },
   }),
   tag("CancelContainerLogs", { requestId }),
+  tag("CleanContainers", {
+    requestId,
+    items: [
+      { kind: "containers", id: "a", name: "worker", detail: "demo", size: null, createdAt: null },
+    ],
+  }),
+  tag("CleanContainers", {
+    requestId,
+    items: [
+      { kind: "images", id: "image", name: "demo", detail: "abc", size: 200, createdAt: null },
+    ],
+  }),
+  tag("CleanContainers", {
+    requestId,
+    items: [
+      {
+        kind: "networks",
+        id: "network",
+        name: "app_default",
+        detail: "bridge",
+        size: null,
+        createdAt: null,
+      },
+    ],
+  }),
+  tag("CleanContainers", {
+    requestId,
+    items: [
+      { kind: "volumes", id: "files", name: "files", detail: "local", size: null, createdAt: at },
+    ],
+  }),
   ...["start", "stop", "restart"].map((action, i) =>
     tag("ControlContainers", {
       requestId,
@@ -889,7 +922,7 @@ export const wireMessages = {
             { id: "i", tags: ["example:1"], created: 1, size: 30 },
             { id: "j", tags: null, created: -62135596800, size: 20 },
           ],
-          volumes: [{ name: "files", driver: "local" }],
+          volumes: [{ name: "files", driver: "local", createdAt: at }],
           networks: [{ id: "n", name: "app_default", driver: "bridge" }],
         },
       },

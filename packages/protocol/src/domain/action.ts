@@ -15,6 +15,7 @@ export const Tier = Schema.Literals([
   "sessions",
   "containers",
   "container-control",
+  "container-cleanup",
   "send",
   "receive",
 ]);
@@ -168,6 +169,7 @@ export const AgentCapabilities = Schema.Struct({
   refreshesLimits: Schema.optionalKey(Schema.Boolean),
   reportsContainers: Schema.optionalKey(Schema.Boolean),
   controlsContainers: Schema.optionalKey(Schema.Boolean),
+  cleansContainers: Schema.optionalKey(Schema.Boolean),
   readsContainerLogs: Schema.optionalKey(Schema.Boolean),
   reportsLiveUsage: Schema.optionalKey(Schema.Boolean),
   pacesGitStatus: Schema.optionalKey(Schema.Boolean),

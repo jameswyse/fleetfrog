@@ -191,6 +191,7 @@ test(
           settingsWrite: false,
           containersRead: false,
           containerControl: false,
+          containerCleanup: false,
           fleetActions: false,
           label: "Test client",
           revision: 1,

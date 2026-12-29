@@ -255,6 +255,20 @@ test("[deterministic] container detail returns focus to the matching service", a
     await screen.getByText("Add a machine", { exact: true }).click();
     await expect(screen.getByText("fleetfrog agent allow containers")).toBeVisible();
     await expect(screen.getByRole("button", { name: "Copy command" })).toBeVisible();
+
+    await screen.getByRole("link", { name: "Clean up Mac Studio" }).press("Enter");
+    await expect(screen.getByRole("heading", { name: "Clean up Mac Studio" })).toBeFocused();
+    await screen.getByRole("checkbox", { name: /lilypad_staging/ }).check();
+    await screen.getByRole("button", { name: "Review deletion" }).click();
+    await expect(screen.getByText("lilypad_db_backup")).toHaveCount(0);
+    await screen.getByRole("button", { name: "Delete 1 item" }).click();
+    await expect(screen.getByText("Deleted lilypad_staging.")).toBeVisible();
+    await screen.getByRole("button", { name: "Review", exact: true }).click();
+    const deleteVolume = screen.getByRole("button", { name: "Delete volume" });
+    await expect(deleteVolume).toHaveAttribute("disabled", "");
+    await screen.getByRole("checkbox", { name: /no longer need/ }).check();
+    await deleteVolume.click();
+    await expect(screen.getByText("Deleted lilypad_db_backup.")).toBeVisible();
   } finally {
     await demo.close();
   }

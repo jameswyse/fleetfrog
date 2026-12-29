@@ -158,7 +158,7 @@ fn view(command: &str) -> Option<View> {
         "library-storage" => library::storage,
         "library-restore" => library::restored,
         "actions-list" => actions::list,
-        "actions-run" => actions::started,
+        "actions-run" | "containers-cleanup" => actions::started,
         "settings-list" => settings::list,
         "settings-set" => settings::changed,
         "login" => signed_in,

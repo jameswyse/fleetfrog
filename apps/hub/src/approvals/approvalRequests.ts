@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { ContainerOutcome } from "@fleetfrog/protocol/domain/containerControl";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { Role } from "@fleetfrog/protocol/domain/user";
 
@@ -17,6 +18,7 @@ import { ProjectStore } from "../projects/projectStore.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import type { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
@@ -36,6 +38,7 @@ const RequestRow = Schema.Struct({
   name: Schema.String,
   machine: Schema.NullOr(Schema.String),
   input_json: Schema.fromJsonString(Schema.Unknown),
+  cleanup_result: Schema.NullOr(Schema.fromJsonString(ContainerOutcome)),
   reason: Schema.NullOr(Schema.String),
   seen_json: Schema.NullOr(Names),
   requested_at: Schema.DateTimeUtcFromDate,
@@ -123,6 +126,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly name: string;
     readonly machine?: string;
     readonly input:
+      | (CleanupSelection & { readonly reason?: never })
       | { readonly reason?: string }
       | { readonly change: RequestedSetting; readonly reason?: never }
       | { readonly session: string; readonly reason?: never };
@@ -225,7 +229,10 @@ const deletion = Effect.gen(function* () {
     ? [...projects.value.removing.values()].filter((id) => id !== null)
     : [];
 
-  return sql`case when r.action='DeleteProject' then
+  return sql`case when r.action='CleanContainers' then
+    case when r.cleanup_result is null and r.decided_at>now()-interval '2 minutes' then 'Running'
+      when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='DeleteProject' then
     (select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
       where p.owner=r.owner and p.project_id=r.target)
     when r.action='ChangeSettings' and r.target like 'DeleteUser/%' then
@@ -244,7 +251,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action='DeleteProject' or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
+        when r.action in ('DeleteProject','CleanContainers') or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -284,7 +291,8 @@ export const findRequest = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
+  const [found] =
+    yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.cleanup_result,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,case when r.decision='Approved' then ${yield* deletion} end as deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read
@@ -292,6 +300,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteRecord' then g.access='edit'
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
+        when 'CleanContainers' then g.containers_read and g.container_cleanup and u.role='admin'
         when 'EmptyTrashAutomatically' then g.settings_write
         when 'ChangeSettings' then case
           when r.input_json::json->'change'->>'_tag'='MoveSession' then g.access='edit' and g.history_read
@@ -301,8 +310,8 @@ export const findRequest = Effect.fnUntraced(function* (
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner
     where r.id=${id} and r.owner=${owner} ${lock ? sql`for update of r for share of g,u` : sql``}`.pipe(
-    Effect.flatMap(decodeRequests),
-  );
+      Effect.flatMap(decodeRequests),
+    );
 
   return found;
 });

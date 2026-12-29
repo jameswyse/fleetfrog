@@ -306,6 +306,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("containers-control" | "containers-logs", "container") => {
             "Full container ID from containers list"
         }
+        ("containers-cleanup", "ids") => {
+            "Comma-separated IDs from containers list, or one volume name"
+        }
         ("containers-control", "action") => "Action to run",
         ("containers-list" | "containers-control", "composeProject") => "Compose project name",
         ("containers-list", "status") => "Container state, unhealthy, used or unused",
@@ -477,7 +480,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, send, receive\n\nUse a folder with sessions, send or receive. Set up transfers with fleetfrog agent files.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive\n\nUse a folder with sessions, send or receive. Set up transfers with fleetfrog agent files.\n");
                     }
                     if name == "pair" {
                         text.push_str(

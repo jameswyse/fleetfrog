@@ -33,6 +33,7 @@ test(
           reportsContainers: true,
           controlsContainers: true,
           readsContainerLogs: true,
+          cleansContainers: true,
           allowedTiers: ["containers"],
           updatesItself: false,
           policyReadable: true,
@@ -66,7 +67,10 @@ test(
               ],
               images: [],
               volumes: [],
-              networks: [],
+              networks: [
+                { id: "old", name: "photos_old", driver: "bridge" },
+                { id: "cache", name: "photos_cache", driver: "bridge" },
+              ],
             },
           },
         },
@@ -124,7 +128,8 @@ test(
             reportsContainers: true,
             controlsContainers: true,
             readsContainerLogs: true,
-            allowedTiers: ["containers", "container-control"],
+            cleansContainers: true,
+            allowedTiers: ["containers", "container-control", "container-cleanup"],
             updatesItself: false,
             policyReadable: true,
           },
@@ -196,6 +201,41 @@ test(
         hub.asMachine,
       );
       assert.match(JSON.parse(yield* Fiber.join(logs)), { entries });
+
+      const cleanup = () =>
+        spawner.string(
+          cliProcess(
+            [
+              "containers",
+              "cleanup",
+              "--machine",
+              machineId,
+              "--kind",
+              "networks",
+              "--ids",
+              "old,cache",
+              "--json",
+            ],
+            { env },
+          ),
+          { includeStderr: true },
+        );
+
+      assert.match(yield* cleanup(), /doesn't have access/);
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 3,
+        label: "CLI",
+        projects: "all",
+        containersRead: true,
+        containerCleanup: true,
+        historyRead: false,
+      });
+      assert.match(JSON.parse(yield* cleanup()), {
+        applied: "ApprovalRequested",
+        result: { state: "Waiting", link: /\/approve\// },
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

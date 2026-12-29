@@ -197,6 +197,7 @@ export const AppRoute = Route.union({
   Home: Route.make("/"),
   Containers: Route.make("/containers", {
     search: {
+      cleanup: Schema.optionalKey(MachineId),
       machine: Schema.optionalKey(MachineId),
       kind: Schema.optionalKey(ResourceKind),
       on: Schema.optionalKey(MachineId),

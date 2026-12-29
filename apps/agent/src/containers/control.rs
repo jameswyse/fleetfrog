@@ -190,6 +190,13 @@ async fn inspect(path: &str, c: &Container) -> Result<Inspection, &'static str> 
     verify(c, current)
 }
 
+pub(super) async fn check_stopped(path: &str, c: &Container) -> Result<(), &'static str> {
+    if inspect(path, c).await?.state.status != "exited" {
+        return Err(CHANGED);
+    }
+    Ok(())
+}
+
 fn verify(c: &Container, current: Inspection) -> Result<Inspection, &'static str> {
     if current.id != c.id || current.name.trim_start_matches('/') != c.name {
         return Err(CHANGED);
@@ -311,7 +318,12 @@ async fn apply(change: Change, changed: &mut Vec<String>) -> Result<(), &'static
     Ok(())
 }
 
-pub async fn run(change: Change) -> Outcome {
+pub enum Operation {
+    Control(Change),
+    Cleanup(Vec<super::cleanup::Item>),
+}
+
+pub async fn run(operation: Operation) -> Outcome {
     static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let mut outcome = Outcome::default();
     let Ok(_guard) = BUSY.try_lock() else {
@@ -321,8 +333,14 @@ pub async fn run(change: Change) -> Outcome {
     };
     outcome.problem = tokio::time::timeout(
         Duration::from_secs(90),
-        crate::http::RESPONSE_TIMEOUT
-            .scope(Duration::from_secs(90), apply(change, &mut outcome.changed)),
+        crate::http::RESPONSE_TIMEOUT.scope(Duration::from_secs(90), async {
+            match operation {
+                Operation::Control(change) => apply(change, &mut outcome.changed).await,
+                Operation::Cleanup(items) => {
+                    super::cleanup::apply(items, &mut outcome.changed).await
+                }
+            }
+        }),
     )
     .await
     .unwrap_or(Err(
