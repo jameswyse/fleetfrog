@@ -1016,6 +1016,10 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     width: 16.5rem;
   }
 
+  thead:has(.compact-without-icon) .compact-machine-icon {
+    display: none;
+  }
+
   th[scope="row"] > div {
     min-width: 0;
   }
@@ -1035,7 +1039,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
 @container page (width >= 42.125rem) {
   .compact-name-measure {
-    margin-inline-start: 0.75rem;
+    margin-inline-start: 0.5rem;
   }
 
   thead th:has(button:focus-visible) {

@@ -59,6 +59,7 @@ export const FleetActions = Html.component({
     fleet: RepositoryFleet,
     machine: Schema.NullOr(Machine),
     heading: Schema.optionalKey(Schema.String),
+    columnName: Schema.optionalKey(Schema.String),
     live: Schema.Boolean,
   }),
   model: Model,
@@ -114,7 +115,8 @@ export const FleetActions = Html.component({
       const admin = isAdmin(h.queries.session);
 
       const online = machine !== null && machine.connection._tag === "Online";
-      const label = machine === null ? "Fleet actions" : machineLabel(machine);
+      const name = machine === null ? "Fleet actions" : machineLabel(machine);
+      const label = h.props.columnName ?? name;
       const menuLabel = machine === null ? label : `${label}, ${online ? "online" : "offline"}`;
       const scope = fleetScope(machine);
 
@@ -136,13 +138,17 @@ export const FleetActions = Html.component({
 
       const dot = h.span
         .attr("aria-hidden", "true")
-        .class("size-2 shrink-0 rounded-full", online ? "bg-clean" : "bg-ink-muted");
+        .class(
+          "shrink-0 rounded-full",
+          heading === undefined ? "size-2" : "size-1.5",
+          online ? "bg-clean" : "bg-ink-muted",
+        );
 
       const triggerClass =
         machine === null
           ? toolClass(false) + " @max-[65rem]:px-2.5"
           : heading !== undefined
-            ? "group relative flex w-full min-h-12 items-center justify-center gap-1 text-xs font-semibold hover:bg-surface-raised " +
+            ? "group relative flex w-full min-h-12 items-center justify-center gap-0.5 sm:px-0.75 text-xs font-semibold hover:bg-surface-raised " +
               focusRing
             : "group relative flex min-h-12 w-52 max-sm:w-40 max-sm:px-2 max-sm:gap-1 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
               focusRing;
@@ -150,7 +156,7 @@ export const FleetActions = Html.component({
       const measureName = (icon: boolean) =>
         h.span
           .class(
-            "compact-name-measure pointer-events-none invisible absolute inset-x-0 me-px h-0 overflow-hidden",
+            "compact-name-measure pointer-events-none invisible absolute inset-x-0 sm:inset-x-0.75 me-px h-0 overflow-hidden",
           )
           .onMount(
             watchOverflow().pipe(
@@ -164,11 +170,12 @@ export const FleetActions = Html.component({
           .children(
             h.span
               .attr("data-measure", "")
-              .class("block w-max whitespace-nowrap", icon && "pe-5")
+              .class("block w-max whitespace-nowrap", icon && "pe-4.5")
               .children(label),
           );
 
       const shown = model.shorten ? heading : label;
+      const fitsIcon = model.showIcon && shown === label;
 
       const triggerContent =
         machine === null
@@ -181,10 +188,13 @@ export const FleetActions = Html.component({
             ? [
                 heading !== label && measureName(false),
                 measureName(true),
-                dot.class("compact-connection"),
-                model.showIcon &&
-                  shown === label &&
-                  MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
+                dot.class("compact-connection", !fitsIcon && "compact-without-icon"),
+                fitsIcon &&
+                  h.span
+                    .class("compact-machine-icon shrink-0")
+                    .children(
+                      MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
+                    ),
                 !online && Icon(h, CloudOff, "compact-offline hidden size-3.5"),
                 h.span
                   .class(
@@ -215,7 +225,7 @@ export const FleetActions = Html.component({
       return h.div.class("contents").children(
         Menu(h, {
           key: "actions",
-          label: shown && shown !== label ? `${menuLabel}, ${shown}` : menuLabel,
+          label: shown && shown !== label && name === label ? `${menuLabel}, ${shown}` : menuLabel,
           open: model.open,
           initialFocus: false,
           triggerRef: trigger,

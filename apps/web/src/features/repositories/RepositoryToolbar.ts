@@ -160,7 +160,7 @@ export const RepositoryToolbar = Html.component({
         repositoryMatches({ repository, filter: value, query, hidden }),
       ).length;
 
-    return h.div.class("@container").children(
+    return h.div.class("@container min-[80rem]:[--filter-search-min:7rem]").children(
       repositoryBar(h, {
         states: gridStates,
         filter,

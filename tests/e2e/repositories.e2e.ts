@@ -54,6 +54,24 @@ test("[deterministic] the grid remembers a hidden summary and keeps its place wh
   await expect.poll(rowPosition).toBe(before);
 });
 
+test("[deterministic] compact machine headings hide all device icons when only one fits", async ({
+  app,
+  browser,
+}) => {
+  const visibleIcons = () =>
+    browser.evaluate<number>(
+      `[...document.querySelectorAll("[data-compact] thead button :is(svg, img)")].filter(icon => icon.getClientRects().length).length`,
+    );
+
+  await browser.setViewport({ width: 1176, height: 720 });
+  await app.open("/repos/grid");
+  await expect.poll(visibleIcons).toBe(2);
+  await browser.setViewport({ width: 1058, height: 720 });
+  await expect.poll(visibleIcons).toBe(0);
+  await browser.setViewport({ width: 1176, height: 720 });
+  await expect.poll(visibleIcons).toBe(2);
+});
+
 test("[deterministic] search and changes filters show the matching repositories", async ({
   app,
   screen,

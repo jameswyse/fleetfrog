@@ -34,7 +34,7 @@ export function shownMachines<T extends Machine>(machines: readonly T[], columns
   ).map(({ machine }) => machine);
 }
 
-export function compactHeadings(labels: readonly string[]) {
+export function machineHeadings(labels: readonly string[]) {
   const headings = labels.map((label) => {
     const characters = Array.from(label);
 
@@ -62,13 +62,12 @@ export function compactHeadings(labels: readonly string[]) {
   const counts = Map.groupBy(headings, (name) => name.toLowerCase());
   const names = Map.groupBy(labels, (name) => name.toLowerCase());
 
-  return headings.map((name, index) => {
-    if (
-      name &&
-      (counts.get(name.toLowerCase())?.length === 1 ||
-        (name === labels[index] && names.get(name.toLowerCase())?.length === 1))
-    ) {
-      return name;
+  return labels.map((full, index) => {
+    const name = headings[index] ?? "";
+    const duplicate = names.get(full.toLowerCase())?.length !== 1;
+
+    if (name && !duplicate && (name === full || counts.get(name.toLowerCase())?.length === 1)) {
+      return { full, short: name };
     }
 
     let number = `#${index + 1}`;
@@ -77,6 +76,6 @@ export function compactHeadings(labels: readonly string[]) {
       number = "#" + number;
     }
 
-    return number;
+    return { full: duplicate ? `${full} ${number}` : full, short: number };
   });
 }
