@@ -38,6 +38,7 @@ const Message = UiSchema.TaggedEnum({
 export const UsagePanel = Html.component({
   name: "UsagePanel",
   props: Schema.Struct({
+    simple: Schema.Boolean,
     period: UsagePeriod,
     measure: UsageMeasure,
     names: UsageNames,
@@ -87,7 +88,9 @@ export const UsagePanel = Html.component({
               .children(
                 h.div
                   .attrs({ role: "group", "aria-label": "Show in chart" })
-                  .class("grid grid-cols-[minmax(0,1fr)] gap-1")
+                  .class(
+                    "grid grid-cols-[minmax(0,1fr)] gap-1 max-md:@min-[19rem]:grid-cols-[1.35fr_1fr]",
+                  )
                   .children(
                     UsageMeasure.literals.map((option) =>
                       h.button
@@ -100,7 +103,7 @@ export const UsagePanel = Html.component({
                         .disabled(option === "cost" && total.cost === null)
                         .on("click", Message.Measured({ measure: option }))
                         .class(
-                          "flex items-center justify-between gap-2 @max-[14rem]:flex-wrap rounded-lg ps-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover " +
+                          "max-md:min-h-11 max-md:@min-[19rem]:flex-col max-md:@min-[19rem]:items-start max-md:@min-[19rem]:gap-0.5 max-md:@min-[19rem]:py-2 flex items-center justify-between gap-2 @max-[14rem]:flex-wrap rounded-lg ps-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover " +
                             (isMinimum(amountOf("cost", total)) ? "pe-5" : "pe-3"),
                         )
                         .children(
@@ -109,7 +112,7 @@ export const UsagePanel = Html.component({
                             .children(option === "cost" ? "Estimated API cost" : "Tokens"),
                           h.span
                             .class(
-                              "ms-auto text-2xl font-semibold tracking-tight tabular-nums @max-[14rem]:text-lg",
+                              "ms-auto max-md:@min-[19rem]:ms-0 text-2xl font-semibold tracking-tight tabular-nums @max-[14rem]:text-lg",
                             )
                             .children(
                               AmountFigure(h, {
@@ -122,55 +125,62 @@ export const UsagePanel = Html.component({
                         ),
                     ),
                   ),
-                h.ul.class("grid grid-cols-[minmax(0,1fr)] gap-1 px-3").children(
-                  largestFirst(agents, measure).map((agent) =>
-                    h.li
-                      .key(agent.id ?? "")
-                      .class(
-                        "grid grid-cols-[minmax(0,1fr)_auto_3rem] items-baseline gap-2 leading-7 @max-[14rem]:flex @max-[14rem]:flex-wrap @max-[14rem]:justify-between",
-                      )
-                      .children(
-                        h.span
-                          .class("flex items-baseline gap-2 font-medium @max-[14rem]:w-full")
-                          .children(
-                            UsageAgentIcon(h, agent.id, "size-4 shrink-0 self-center"),
-                            h.span
-                              .attr("title", agentName(agent.id))
-                              .class("min-w-0 truncate")
-                              .children(agentName(agent.id)),
-                          ),
-                        h.span
-                          .class("font-semibold tabular-nums")
-                          .children(AmountFigure(h, { measure, amount: amountOf(measure, agent) })),
-                        h.span
-                          .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                          .children(shareText(amountOf(measure, agent), all)),
-                      ),
-                  ),
-                ),
-                h.p
-                  .class(
-                    "flex justify-between gap-2 border-t border-line px-3 pt-3 text-[0.8125rem] text-ink-muted @max-[14rem]:flex-wrap",
-                  )
-                  .children(
-                    fast
-                      ? "Extra for fast"
-                      : measure === "cost"
-                        ? "Saved by caching"
-                        : "Read from cache",
-                    h.span.class("font-semibold whitespace-nowrap text-ink tabular-nums").children(
-                      fast
-                        ? AmountFigure(h, {
-                            measure,
-                            amount: { value: fast.extraForFast ?? 0, unpriced: fast.unpriced },
-                          })
-                        : measure === "cost"
-                          ? shortMoney(total.cacheSaving ?? 0)
-                          : percent.format(total.cacheRead / totalTokens(total)),
+                !h.props.simple &&
+                  h.ul.class("grid grid-cols-[minmax(0,1fr)] gap-1 px-3").children(
+                    largestFirst(agents, measure).map((agent) =>
+                      h.li
+                        .key(agent.id ?? "")
+                        .class(
+                          "grid grid-cols-[minmax(0,1fr)_auto_3rem] items-baseline gap-2 leading-7 @max-[14rem]:flex @max-[14rem]:flex-wrap @max-[14rem]:justify-between",
+                        )
+                        .children(
+                          h.span
+                            .class("flex items-baseline gap-2 font-medium @max-[14rem]:w-full")
+                            .children(
+                              UsageAgentIcon(h, agent.id, "size-4 shrink-0 self-center"),
+                              h.span
+                                .attr("title", agentName(agent.id))
+                                .class("min-w-0 truncate")
+                                .children(agentName(agent.id)),
+                            ),
+                          h.span
+                            .class("font-semibold tabular-nums")
+                            .children(
+                              AmountFigure(h, { measure, amount: amountOf(measure, agent) }),
+                            ),
+                          h.span
+                            .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
+                            .children(shareText(amountOf(measure, agent), all)),
+                        ),
                     ),
                   ),
+                (fast || !h.props.simple) &&
+                  h.p
+                    .class(
+                      "flex justify-between gap-2 border-t border-line px-3 pt-3 text-[0.8125rem] text-ink-muted @max-[14rem]:flex-wrap",
+                    )
+                    .children(
+                      fast
+                        ? "Extra for fast"
+                        : measure === "cost"
+                          ? "Saved by caching"
+                          : "Read from cache",
+                      h.span
+                        .class("font-semibold whitespace-nowrap text-ink tabular-nums")
+                        .children(
+                          fast
+                            ? AmountFigure(h, {
+                                measure,
+                                amount: { value: fast.extraForFast ?? 0, unpriced: fast.unpriced },
+                              })
+                            : measure === "cost"
+                              ? shortMoney(total.cacheSaving ?? 0)
+                              : percent.format(total.cacheRead / totalTokens(total)),
+                        ),
+                    ),
               ),
             UsageChart(h, {
+              simple: h.props.simple,
               period,
               measure,
               names,

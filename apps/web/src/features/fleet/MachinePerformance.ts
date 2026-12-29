@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Pause } from "lucide";
 
@@ -17,6 +17,7 @@ import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { ChartedMetric, chartedMetrics } from "@fleetfrog/protocol/domain/preferences";
 
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -36,6 +37,7 @@ import type { MachineView } from "@fleetfrog/protocol/domain/preferences";
 import type { MachineHistory } from "./machineHistory.ts";
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   ChoseMetric: { metric: ChartedMetric },
   ChoseRange: { range: ReadingRange },
   Pointed: { position: Schema.NullOr(Schema.Finite) },
@@ -71,17 +73,23 @@ function shownMetrics({ usage }: Machine, current: Machine, history: MachineHist
 }
 
 function networkFigures(h: Html.H<Message>, values: ReadonlyArray<number>) {
-  return h.span.class("flex flex-wrap justify-end gap-x-3.5").children(
-    networkDirections.map(({ name, arrow }, line) =>
-      h.span
-        .key(name)
-        .class("flex items-center gap-1 whitespace-nowrap")
-        .children(
-          Icon(h, arrow, "size-3.5 text-ink-muted"),
-          h.span.class("min-w-18 text-end").children(formatSpeed(values[line] ?? 0)),
-        ),
-    ),
-  );
+  return h.span
+    .class("flex min-w-0 flex-wrap justify-end gap-x-3.5 max-md:justify-start max-md:gap-x-2")
+    .children(
+      networkDirections.map(({ name, arrow }, line) =>
+        h.span
+          .key(name)
+          .class(
+            "flex items-center gap-1 max-md:gap-0.5 max-xs:flex-wrap whitespace-nowrap max-xs:whitespace-normal",
+          )
+          .children(
+            Icon(h, arrow, "size-3.5 text-ink-muted"),
+            h.span
+              .class("min-w-18 max-md:min-w-0 text-end")
+              .children(formatSpeed(values[line] ?? 0)),
+          ),
+      ),
+    );
 }
 
 function currentFigure(h: Html.H<Message>, format: ReadingFormat, values: ReadonlyArray<number>) {
@@ -99,6 +107,7 @@ function spokenFigure(
   format: ReadingFormat,
   stopped: boolean,
   hasCurrent: boolean,
+  phone: boolean,
 ) {
   const { metric } = format;
   const values = currentValues(stored, metric);
@@ -107,7 +116,7 @@ function spokenFigure(
 
   return [
     values.length > 0
-      ? format.describe(values)
+      ? (phone ? "last saved " : "") + format.describe(values)
       : metric === "gpu" && hasCurrent
         ? "No saved reading"
         : "No reading",
@@ -119,16 +128,46 @@ function spokenFigure(
 function metricButton(
   h: Html.H<Message>,
   { stored, machine }: { readonly stored: Machine; readonly machine: Machine },
-  { format, chosen, stopped }: { format: ReadingFormat; chosen: boolean; stopped: boolean },
+  {
+    format,
+    chosen,
+    stopped,
+    phone,
+  }: { format: ReadingFormat; chosen: boolean; stopped: boolean; phone: boolean },
 ) {
   const { metric } = format;
   const values = currentValues(machine, metric);
   const isShare = metric === "cpu" || metric === "memory";
 
-  return h.button
+  const description = spokenFigure(stored, format, stopped, values.length > 0, phone);
+
+  const button = h.button
     .key(metric)
     .attrs({ type: "button", "aria-pressed": chosen ? "true" : "false" })
-    .on("click", Message.ChoseMetric({ metric }))
+    .on("click", Message.ChoseMetric({ metric }));
+
+  if (phone) {
+    return button
+      .attr("aria-label", readingLabels[metric] + ", " + description)
+      .class(
+        "flex min-w-0 min-h-14 flex-col items-start justify-center rounded-lg border border-transparent bg-fill px-2 py-1.5 text-start wrap-anywhere hover:bg-fill-hover aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
+        metric === "network" && "col-span-full @min-[20rem]:nth-5:col-span-2",
+      )
+      .children(
+        h.span
+          .class("text-[0.8125rem] text-ink-muted")
+          .children(metric === "temperature" ? "CPU temp" : readingLabels[metric]),
+        h.span
+          .class(
+            "flex max-w-full flex-wrap items-center gap-1 font-semibold tabular-nums",
+            metric === "network" ? "text-sm" : "text-base",
+            stopped && "text-ink-muted",
+          )
+          .children(stopped && Icon(h, Pause, "size-3.5"), currentFigure(h, format, values)),
+      );
+  }
+
+  return button
     .class(
       "grid min-h-17 content-center gap-2 rounded-lg px-3 py-2.5 text-start max-xs:grid-cols-1 max-xs:px-1.5 hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
     )
@@ -143,9 +182,7 @@ function metricButton(
             .attr("aria-hidden", "true")
             .class("min-w-0 truncate text-[0.8125rem] text-ink-muted tabular-nums")
             .children(stopped ? notUpdating : describeReadingAmount(machine, metric)),
-        h.span
-          .class("sr-only")
-          .children(` ${spokenFigure(stored, format, stopped, values.length > 0)}`),
+        h.span.class("sr-only").children(` ${description}`),
         h.span
           .attr("aria-hidden", "true")
           .class(
@@ -171,7 +208,7 @@ function metricButton(
 function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
   return h.div
     .attrs({ role: "group", "aria-label": "Time range" })
-    .class("flex rounded-md bg-fill p-0.5 whitespace-nowrap max-xs:flex-wrap")
+    .class("flex max-w-full rounded-md bg-fill p-0.5 whitespace-nowrap max-xs:flex-wrap")
     .children(
       rangeLabels.map(([range, text, name]) =>
         h.button
@@ -183,7 +220,7 @@ function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
           })
           .on("click", Message.ChoseRange({ range }))
           .class(
-            "min-h-7 rounded border pointer-coarse:min-h-9 pointer-coarse:min-w-11 border-transparent px-2.5 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
+            "min-h-7 max-md:min-h-11 max-md:min-w-11 rounded border pointer-coarse:md:min-h-9 pointer-coarse:min-w-11 border-transparent px-2.5 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
           )
           .children(text),
       ),
@@ -254,7 +291,9 @@ function networkLegend(h: Html.H<Message>, history: MachineHistory | null, curso
 
       return h.span
         .key(name)
-        .class("flex items-center gap-1.5 whitespace-nowrap")
+        .class(
+          "flex items-center gap-1.5 whitespace-nowrap max-md:flex-wrap max-md:gap-y-0 max-md:whitespace-normal",
+        )
         .children(
           h.span
             .attr("aria-hidden", "true")
@@ -318,9 +357,7 @@ function remember(machine: MachineView) {
 export const MachinePerformance = Html.component({
   name: "MachinePerformance",
   props: Schema.Struct({ route: AppRoute.subset(["Machine"]), machine: Machine }),
-  model: Schema.Struct({
-    cursor: Schema.NullOr(Schema.Finite),
-  }),
+  model: Schema.Struct({ phone: Schema.Boolean, cursor: Schema.NullOr(Schema.Finite) }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
@@ -339,8 +376,13 @@ export const MachinePerformance = Html.component({
   },
 })
   .make({
-    init: () => ({ cursor: null }),
+    init: () => ({ phone: false, cursor: null }),
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+    ],
     update: {
+      Resized: ($, { phone }) => $.evolve({ phone }),
+
       ChoseMetric: ($, { metric }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { metric }).pipe(Command.asNoop),
@@ -355,7 +397,7 @@ export const MachinePerformance = Html.component({
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("machine", state)),
       Retried: ($) => $.run(refreshMachineHistory.make({})),
     },
-    view: (h, { cursor }) => {
+    view: (h, { cursor, phone }) => {
       const { route } = h.props;
       const live = liveReadingOf(h.queries.readings, h.props.machine.id);
       const stopped = live?.stopped ?? false;
@@ -363,7 +405,13 @@ export const MachinePerformance = Html.component({
       const { range = defaultReadingRange } = route.search;
       const result = h.queries.history;
       const history = loadedValue(result);
-      const metrics = shownMetrics(h.props.machine, machine, history);
+      const available = shownMetrics(h.props.machine, machine, history);
+
+      const metrics =
+        phone && available.includes("network")
+          ? [...available.filter((item) => item !== "network"), "network" as const]
+          : available;
+
       const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const label = readingLabels[metric];
       const fahrenheit = loadedValue(h.queries.preferences)?.fahrenheit ?? false;
@@ -372,12 +420,19 @@ export const MachinePerformance = Html.component({
       return h.section
         .attr("aria-label", "Performance")
         .class(
-          "grid gap-x-7 gap-y-3 rounded-xl border border-line bg-surface p-2 sm:p-3.5 @min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]",
+          "grid grid-cols-[minmax(0,1fr)] gap-x-7 gap-y-3 max-md:gap-y-1 rounded-xl border border-line bg-surface p-2 sm:p-3.5 @min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]",
         )
         .children(
           h.div
             .attrs({ role: "group", "aria-label": "Show in chart" })
-            .class("grid content-start gap-1 max-xs:grid-cols-1")
+            .class(
+              phone
+                ? "grid content-start grid-cols-1 gap-1.5 @min-[14rem]:grid-cols-2 " +
+                    (metrics.length >= 3 && metrics[2] !== "network"
+                      ? "@min-[20rem]:grid-cols-3"
+                      : "")
+                : "grid content-start gap-1 max-xs:grid-cols-1",
+            )
             .children(
               metrics.map((item) =>
                 metricButton(
@@ -386,70 +441,73 @@ export const MachinePerformance = Html.component({
                   {
                     format: readingFormat(item, { fahrenheit }),
                     chosen: item === metric,
+                    phone,
                     stopped,
                   },
                 ),
               ),
             ),
-          h.div.class("flex min-w-0 flex-col gap-4 px-2 py-1.5 sm:ps-0 sm:pe-3").children(
-            h.div
-              .class(
-                "flex justify-between gap-x-3 gap-y-2 @max-[30rem]:flex-col @max-[30rem]:items-start @min-[30rem]:items-center",
-              )
-              .children(
-                h.h3
-                  .class(
-                    "flex items-baseline gap-x-2 text-[0.9375rem] font-semibold whitespace-nowrap max-xs:whitespace-normal @max-[21rem]:flex-col",
-                  )
-                  .children(
-                    label,
-                    h.span
-                      .class(
-                        "text-[0.8125rem] @max-[21rem]:min-h-[1lh] font-normal text-ink-muted tabular-nums",
-                      )
-                      .children(history && readout(history, format, cursor)),
-                  ),
-                rangeButtons(h, range),
-              ),
-            history !== null
-              ? h.div
-                  .attr("aria-busy", history.range === range ? undefined : "true")
-                  .class("transition-opacity aria-busy:opacity-50")
-                  .children(
-                    ReadingChart(h, {
-                      history,
-                      newest:
-                        history.range === "hour" && live !== null && !stopped
-                          ? {
-                              values: currentValues(machine, metric),
-                              topSpeed: live.topSpeed.bytesPerSecond,
-                            }
-                          : null,
-                      format,
+          h.div
+            .class("flex min-w-0 flex-col gap-4 max-md:gap-2 px-2 py-1.5 sm:ps-0 sm:pe-3")
+            .children(
+              h.div
+                .class(
+                  "flex justify-between gap-x-3 gap-y-2 max-md:gap-y-1 @max-[30rem]:flex-col @max-[30rem]:items-start @min-[30rem]:items-center",
+                )
+                .children(
+                  h.h3
+                    .class(
+                      "flex items-baseline gap-x-2 text-[0.9375rem] font-semibold whitespace-nowrap max-xs:whitespace-normal @max-[21rem]:flex-col",
+                    )
+                    .children(
                       label,
-                      cursor,
-                      onPoint: (position) => Message.Pointed({ position }),
-                    }),
-                  )
-              : h.div
-                  .class("grid min-h-42 place-items-center content-center gap-3 text-ink-muted")
-                  .children(
-                    missingHistory(h, machine, AsyncResult.isFailure(result) && !result.waiting),
-                  ),
-            h.p
-              .class(
-                "flex min-h-5 flex-wrap content-start text-[0.8125rem] leading-5 text-ink-muted " +
-                  (metrics.includes("network")
-                    ? "gap-x-3 @max-[32rem]:min-h-10 @max-[19rem]:min-h-15"
-                    : "gap-x-4 @max-[28rem]:min-h-10"),
-              )
-              .children(footnote(h, machine, { metric, history, cursor })),
-            RefreshNotice(h, {
-              subject: "the chart",
-              results: [result],
-              onRetry: Message.Retried(),
-            }),
-          ),
+                      h.span
+                        .class(
+                          "text-[0.8125rem] @max-[21rem]:min-h-[1lh] font-normal text-ink-muted tabular-nums",
+                        )
+                        .children(history && readout(history, format, cursor)),
+                    ),
+                  rangeButtons(h, range),
+                ),
+              history !== null
+                ? h.div
+                    .attr("aria-busy", history.range === range ? undefined : "true")
+                    .class("transition-opacity aria-busy:opacity-50")
+                    .children(
+                      ReadingChart(h, {
+                        history,
+                        newest:
+                          history.range === "hour" && live !== null && !stopped
+                            ? {
+                                values: currentValues(machine, metric),
+                                topSpeed: live.topSpeed.bytesPerSecond,
+                              }
+                            : null,
+                        format,
+                        label,
+                        cursor,
+                        onPoint: (position) => Message.Pointed({ position }),
+                      }),
+                    )
+                : h.div
+                    .class("grid min-h-42 place-items-center content-center gap-3 text-ink-muted")
+                    .children(
+                      missingHistory(h, machine, AsyncResult.isFailure(result) && !result.waiting),
+                    ),
+              h.p
+                .class(
+                  "flex min-h-5 flex-wrap content-start text-[0.8125rem] leading-5 text-ink-muted " +
+                    (metrics.includes("network")
+                      ? "gap-x-3 @max-[32rem]:min-h-10 @max-[19rem]:min-h-15"
+                      : "gap-x-4 max-md:gap-x-2 @max-[28rem]:min-h-10"),
+                )
+                .children(footnote(h, machine, { metric, history, cursor })),
+              RefreshNotice(h, {
+                subject: "the chart",
+                results: [result],
+                onRetry: Message.Retried(),
+              }),
+            ),
         );
     },
   })

@@ -46,11 +46,12 @@ testOwner(
 
     await browser.goto(`${fleet.url}/fleet`);
     await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
-    await browser.evaluate("() => scrollTo(0, 150)");
-    await expect.poll(pageTop).toBe(150);
+    const position = 60;
+    await browser.evaluate(`() => scrollTo(0, ${position})`);
+    await expect.poll(pageTop).toBe(position);
     await updateHub({ fleet, browser, screen });
     await expect.poll(() => runsOldVersion(browser)).toBe(false);
-    await expect.poll(pageTop).toBe(150);
+    await expect.poll(pageTop).toBe(position);
     expect(await browser.evaluate<string>("() => location.pathname")).toBe("/fleet");
 
     const gridPlace = () =>

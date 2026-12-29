@@ -260,7 +260,13 @@ export const AppShell = Html.component({
                         .class(
                           "flex shrink-0 items-center overflow-hidden rounded-md max-xl:w-[2.0625rem] @max-[22.5rem]/page:hidden",
                         )
-                        .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
+                        .children(
+                          h.span
+                            .class(
+                              "contents max-md:block max-md:w-[2.0625rem] max-md:overflow-hidden",
+                            )
+                            .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
+                        ),
                       MainNavigation(h, {
                         key: "main",
                         props: {

@@ -79,6 +79,7 @@ const StartedSessions = Html.component({
     expected: Count,
     filter: SessionFilter,
     view: SessionsView,
+    phone: Schema.Boolean,
     depth: Count,
     date: Schema.NullOr(Schema.String),
     opened: OpenedSessions,
@@ -153,7 +154,9 @@ const StartedSessions = Html.component({
       const loaded = list !== null && places !== null && day !== null;
       const more = list?.more ?? { _tag: "End" as const };
       const indent = "ps-4 @min-[68rem]:ps-6 ";
-      const row = "flex min-h-(--nested-row) items-center gap-3 text-[0.8125rem] text-ink-muted ";
+
+      const row =
+        "flex min-h-(--nested-row) max-md:flex-wrap items-center gap-3 text-[0.8125rem] text-ink-muted ";
 
       const items =
         list && (h.props.reading || actions !== null) && held !== null
@@ -181,18 +184,18 @@ const StartedSessions = Html.component({
                 .class(indent + "min-h-(--nested-row)")
                 .children(
                   index === 0 &&
-                    h.div
-                      .class(row + nestingAt(depth).row)
-                      .children(
-                        failure === undefined
-                          ? h.p.attr("role", "status").children(LineLoading(h, "Loading sessions…"))
-                          : [
-                              h.p.attr("role", "alert").children("Couldn’t load sessions."),
-                              Button(h, { size: "compact", onPress: Message.Retried() }).children(
-                                "Try again",
-                              ),
-                            ],
-                      ),
+                    h.div.class(row + nestingAt(depth).row).children(
+                      failure === undefined
+                        ? h.p.attr("role", "status").children(LineLoading(h, "Loading sessions…"))
+                        : [
+                            h.p.attr("role", "alert").children("Couldn’t load sessions."),
+                            Button(h, {
+                              className: "max-md:min-h-11",
+                              size: "compact",
+                              onPress: Message.Retried(),
+                            }).children("Try again"),
+                          ],
+                    ),
                 ),
             );
 
@@ -217,6 +220,7 @@ const StartedSessions = Html.component({
                 .children(
                   h.div.class(row + nestingAt(depth).row).children(
                     Button(h, {
+                      className: "max-md:min-h-11",
                       size: "compact",
                       disabled: more._tag === "Loading",
                       focusableWhenDisabled: true,
@@ -303,7 +307,7 @@ export function sessionBranch<M>(
               })
               .on("click", onToggle(conversation))
               .class(
-                "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted max-xs:relative max-xs:h-7 max-xs:ps-3 hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
+                "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted max-xs:relative max-xs:h-11 max-xs:ps-3 hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
                   nestingAt(depth).toggle,
               )
               .children(
@@ -322,6 +326,7 @@ export function sessionBranch<M>(
             expected: started,
             filter,
             view,
+            phone: branch.phone,
             depth: depth + 1,
             date,
             opened,

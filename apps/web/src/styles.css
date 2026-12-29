@@ -353,7 +353,7 @@
   }
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 47rem) {
   input,
   select,
   textarea {
@@ -1183,5 +1183,39 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     .ripple-out {
       animation: ripple-out 1.5s calc(800ms + var(--ring) * 110ms) ease-out;
     }
+  }
+}
+
+@media (width < 47rem) {
+  :is(.app-header, .machine-page) :is(button:not([role="switch"]), a) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  [data-filter-bar] :is(input, select) {
+    font-size: max(16px, 1rem);
+  }
+}
+
+@container usage-table (width < 22rem) {
+  .usage-table,
+  .usage-table > :is(thead, tbody, tfoot, caption) {
+    display: block;
+  }
+
+  .usage-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  .usage-table :is(th, td) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .usage-table td[colspan] {
+    grid-column: 1 / -1;
   }
 }

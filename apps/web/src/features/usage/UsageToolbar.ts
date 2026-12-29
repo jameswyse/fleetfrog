@@ -26,6 +26,7 @@ export const ColumnArrangement = Schema.Struct(
 type ColumnArrangement = typeof ColumnArrangement.Type;
 
 interface ViewOptions<M> {
+  readonly phoneDetails?: boolean;
   readonly columns: ReadonlyArray<UsageColumn>;
   readonly columnOrder: ReadonlyArray<UsageColumn>;
   readonly draft: ViewDraft<ColumnArrangement>;
@@ -68,22 +69,28 @@ function groupBy<M>(
 function viewOptions<M>(h: Html.H<M>, by: UsageGrouping, view: ViewOptions<M>) {
   const current = { columns: view.columns, columnOrder: view.columnOrder };
 
+  const directLink = by === "type" && view.phoneDetails === undefined;
+
   const openUsage =
     view.usageHref !== null &&
     h.a
       .key("usage")
       .attrs({ href: view.usageHref, title: "Open Usage" })
-      .class(by === "type" ? toolClass(false) : menuItemClass)
+      .class(directLink ? toolClass(false) : menuItemClass)
       .children(
         Icon(h, ArrowRight),
-        h.span.class(by === "type" ? "max-md:sr-only" : "").children("Open Usage"),
+        h.span.class(directLink ? "max-md:sr-only" : "").children("Open Usage"),
       );
 
-  if (by === "type") {
+  if (directLink) {
     return openUsage;
   }
 
   const { columns = usageColumns, columnOrder = [] } = view.draft?.view ?? current;
+
+  const showColumns =
+    by !== "type" &&
+    (view.phoneDetails === undefined || (view.draft?.details ?? view.phoneDetails));
 
   const change = (next: ColumnArrangement) =>
     view.onDraft(editView(view.draft, { columns, columnOrder, ...next }));
@@ -91,25 +98,27 @@ function viewOptions<M>(h: Html.H<M>, by: UsageGrouping, view: ViewOptions<M>) {
   return ViewDialog(h, {
     ...view,
     view: current,
-    resetLabel: "Reset columns",
-    ...((columnOrder.length > 0 || columns.length < usageColumns.length) && {
-      reset: change({ columns: usageColumns, columnOrder: [] }),
-    }),
-    display: [
-      ColumnList(h, {
-        title: "Extra columns",
-        columns: extraColumns,
-        order: columnOrder,
-        onAll: (shown) => change({ columns: shown ? usageColumns : [] }),
-        shows: (column) => columns.includes(column),
-        onToggle: (column, shown) =>
-          change({
-            columns: usageColumns.filter((other) =>
-              other === column ? shown : columns.includes(other),
-            ),
-          }),
-        onOrder: (next) => change({ columnOrder: next }),
+    resetLabel: showColumns ? "Reset columns" : null,
+    ...(showColumns &&
+      (columnOrder.length > 0 || columns.length < usageColumns.length) && {
+        reset: change({ columns: usageColumns, columnOrder: [] }),
       }),
+    display: [
+      showColumns &&
+        ColumnList(h, {
+          title: "Extra columns",
+          columns: extraColumns,
+          order: columnOrder,
+          onAll: (shown) => change({ columns: shown ? usageColumns : [] }),
+          shows: (column) => columns.includes(column),
+          onToggle: (column, shown) =>
+            change({
+              columns: usageColumns.filter((other) =>
+                other === column ? shown : columns.includes(other),
+              ),
+            }),
+          onOrder: (next) => change({ columnOrder: next }),
+        }),
       openUsage,
     ],
   });
