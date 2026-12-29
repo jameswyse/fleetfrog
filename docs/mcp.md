@@ -138,7 +138,7 @@ Ask in your own words, such as:
 - "Which repos have changes I haven't committed?"
 - "Which worktrees take up the most space on this machine, and which can go?"
 
-Session search tries the exact phrase first. If nothing matches, it looks for all the words in any order in one entry. Use up to eight words, including one of at least three letters or digits.
+Session search tries the phrase first, then all its words in one entry in any order. Use up to eight words, one with at least three letters or digits. If nothing matches, try two more short phrases, such as `login redirect` and `auth callback` for `sign-in loop`, then stop.
 
 ## Tools
 

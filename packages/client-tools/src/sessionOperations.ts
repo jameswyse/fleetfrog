@@ -39,7 +39,7 @@ function withNextOffset(event: (typeof SessionPage.Type.events)[number], start: 
 }
 
 const searchRule =
-  "text needs at least three characters. It matches a phrase, ignoring case. If the phrase finds nothing, FleetFrog looks for all the words in any order in one entry (up to eight words). word tells you which one the offset points to.";
+  "text matches a phrase (3+ characters, ignoring case), then all its words in one entry (up to eight, any order) if none match. word marks the term at offset. No matches after the last page? Try two more short phrases, changing the verb or name. Stop after three in total.";
 
 export const sessionsList = typedOperation(
   "sessions-list",
