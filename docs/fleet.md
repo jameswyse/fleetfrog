@@ -119,9 +119,9 @@ Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time an
 
 To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control.
 
-Open **Containers** and choose **Clean up**. To work on just one machine, select it in **Summary** first. Searching the list doesn't limit clean-up. Removing a container deletes files in its writable layer and keeps its mounts. Stopped containers and volumes start unselected. FleetFrog leaves them out if it can't check their size or identify the last time the container stopped. Deleting a volume permanently erases its data. These deletions skip the Trash.
+Open **Containers** and choose **Clean up**. To work on just one machine, select it in **Summary** first. Searching the list doesn't limit clean-up. Removing a container deletes files in its writable layer and keeps its mounts. Unused bridge networks start selected. Check for custom network settings you need to keep. Stopped containers and volumes start unselected. FleetFrog leaves them out if it can't check their size or identify the last time the container stopped. Deleting a volume permanently erases its data. These deletions skip the Trash.
 
-Docker counts shared layers once in the total for all images on a machine. A filtered list or an older agent may only have individual image sizes. Their sum is an upper bound. Clean-up skips images with multiple tags and resources needed to recover a service. It only removes items you reviewed, so removing a stopped container can leave its image available for a later clean-up.
+Docker counts shared layers once in the total for all images on a machine. A filtered list or an older agent may only have individual image sizes. Their sum is an upper bound. Clean-up selects an image by default only when Docker reports a registry source. Check that you can still pull it before deleting it. Clean-up skips images with multiple tags and resources needed to recover a service. It only removes items you reviewed, so removing a stopped container can leave its image available for a later clean-up.
 
 Agents can use `containers-list` and `containers-cleanup` with separate clean-up access. Each request covers one kind on one machine and needs your approval. Request one volume at a time.
 

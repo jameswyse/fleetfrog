@@ -60,7 +60,7 @@ pub struct Outcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) review: Option<super::service::Review>,
     pub(super) changed: Vec<String>,
-    pub(crate) problem: Option<String>,
+    problem: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) unconfirmed: Option<usize>,
 }

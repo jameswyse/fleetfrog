@@ -84,6 +84,7 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
         })),
         ...projects.slice(0, 1).map((name) => ({
           id: "sha256:60b77e957cf7",
+          origin: name === "lilypad" ? ("built" as const) : ("registry" as const),
           tags: ["ghcr.io/" + name + "/api:2.3"],
           created,
           size: 368000000,

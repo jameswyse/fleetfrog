@@ -158,6 +158,8 @@ test(
           exit: Exit.succeed({ changed: ["one"], problem: null }),
         });
         const request = yield* takeRequest(sent, "CleanContainers");
+        yield* TestHost.settle;
+        yield* play.expect(Locator.text("1 of 2 processed")).toExist();
 
         if (leave) {
           yield* Scope.close(page, Exit.void);
@@ -285,3 +287,82 @@ test("a volume without a size cannot be selected", () => {
     ["networks"],
   );
 });
+
+test(
+  "only registry images start selected and selecting the group reveals local and unknown images",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub } = yield* controlledHub;
+      const image = { tags: ["web:1"], size: 123, created: 1 };
+
+      const inventory = {
+        ...studio.inventory,
+        networks: [],
+        images: [
+          { ...image, id: "sha256:abc", origin: "registry" as const },
+          { ...image, id: "sha256:def", origin: "built" as const },
+          { ...image, id: "sha256:ghi" },
+        ],
+      };
+
+      const play = yield* HtmlPlay.make(ContainerCleanup, {
+        machines: [machine],
+        sources: [{ ...studio, inventory }],
+      }).pipe(Effect.provide(hub));
+
+      yield* play.click(button("Clean up"));
+      yield* play.expect(button("Delete 1 item")).toExist();
+      assert(play.root.query(Locator.text("2 may only exist here")));
+      yield* play.click(checkbox(/Unused images on Studio/));
+      yield* play.expect(button("Delete 3 items")).toExist();
+      yield* play.expect(checkbox(/Image def · Built here/)).toExist();
+      yield* play.expect(checkbox(/Image ghi · Origin unknown/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a machine with only unmeasured volumes and stopped containers is named instead of appearing empty",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub } = yield* controlledHub;
+      const { size: _, ...unmeasured } = volume;
+
+      const inventory = {
+        ...studio.inventory,
+        networks: [],
+        volumes: [unmeasured],
+        containers: [
+          {
+            id: "c",
+            name: "web",
+            image: "web:1",
+            imageId: "i",
+            created: 1,
+            state: "exited",
+            health: null,
+            project: null,
+            service: null,
+            ports: [],
+            volumes: [],
+            networks: [],
+          },
+        ],
+      };
+
+      const play = yield* HtmlPlay.make(ContainerCleanup, {
+        machines: [machine],
+        sources: [{ ...studio, inventory }],
+      }).pipe(Effect.provide(hub));
+
+      yield* play.click(button("Clean up"));
+      yield* play
+        .expect(
+          Locator.text("Docker couldn't measure stopped containers or unused volumes on Studio."),
+        )
+        .toExist();
+      assert(!play.root.query(Locator.text("Nothing to clean up.")));
+      yield* play.expect(HtmlLocator.role("checkbox")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

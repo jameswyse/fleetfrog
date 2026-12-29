@@ -1581,3 +1581,23 @@ test("a clean-up result separates deleted, unconfirmed and untouched items", () 
     assert(seen(scene, label), label);
   }
 });
+
+test("image clean-up approvals distinguish local builds and unverified images", () => {
+  const item = { kind: "images" as const, name: "web:1", size: 123, createdAt: null };
+
+  const scene = open(
+    waiting({
+      action: "CleanContainers",
+      findings: {
+        _tag: "CleanContainers",
+        items: [
+          { ...item, id: "sha256:abc", detail: "abc", origin: "built" },
+          { ...item, id: "sha256:def", detail: "def" },
+        ],
+      },
+    }),
+  );
+
+  assert(seen(scene, "Image abc · Built here"));
+  assert(seen(scene, "Image def · Origin unknown"));
+});

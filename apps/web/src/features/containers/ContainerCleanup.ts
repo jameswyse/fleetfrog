@@ -15,6 +15,7 @@ import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { toolClass } from "../overview/overviewMenus.ts";
 import {
   Clean,
+  CleanupEvent,
   Source,
   Plan,
   Results,
@@ -46,7 +47,7 @@ const Message = UiSchema.TaggedEnum({
   Toggle: { keys: Schema.Array(Schema.String), reveal: Schema.optionalKey(Schema.String) },
   Expand: { key: Schema.String },
   Submit: {},
-  Finished: { results: Results },
+  Updated: { event: CleanupEvent },
 });
 
 type H = Html.H<typeof Message.Type>;
@@ -103,26 +104,31 @@ export const ContainerCleanup = Html.component({
     selected: Schema.Array(Schema.String),
     expanded: Schema.Array(Schema.String),
     results: Schema.NullOr(Results),
-    busy: Schema.Boolean,
+    processed: Schema.NullOr(Schema.Int),
   }),
   message: Message,
 })
   .make({
-    init: () => ({ review: null, selected: [], expanded: [], results: null, busy: false }),
+    init: () => ({ review: null, selected: [], expanded: [], results: null, processed: null }),
     update: {
       Open: ($) => {
         const review = plan($.props.sources);
 
         const selected = review.flatMap(({ machine, items }) =>
           items
-            .filter((item) => item.kind === "images" || item.kind === "networks")
+            .filter(
+              (item) =>
+                (item.kind === "images" && item.origin === "registry") || item.kind === "networks",
+            )
             .map((item) => keyOf(machine, item)),
         );
 
         return $.evolve({ review, selected, expanded: [], results: null });
       },
       Close: ($) =>
-        $.model.busy ? $.model : $.evolve({ review: null, results: null, selected: [] }),
+        $.model.processed !== null
+          ? $.model
+          : $.evolve({ review: null, results: null, selected: [] }),
       Clear: ($) => $.evolve({ selected: [] }),
       Expand: ($, { key }) =>
         $.evolve({
@@ -151,23 +157,31 @@ export const ContainerCleanup = Html.component({
         });
       },
       Submit: ($) => {
-        const { review, selected, busy, results } = $.model;
+        const { review, selected, processed, results } = $.model;
 
-        if (!review || !selected.length || busy || results) {
+        if (!review || !selected.length || processed !== null || results) {
           return $.model;
         }
 
-        return $.evolve({ busy: true }).run(
+        return $.evolve({ processed: 0 }).run(
           Command.map(
             Clean.make({ selected: selection(review, selected), current: plan($.props.sources) }),
-            (outcomes) => Message.Finished({ results: outcomes }),
+            (event) => Message.Updated({ event }),
           ),
         );
       },
-      Finished: ($, { results }) =>
-        $.evolve({ results, busy: false }).run(HtmlCommand.focus(heading, () => Component.noop)),
+      Updated: ($, { event }) =>
+        CleanupEvent.match(event, {
+          Processed: () => $.evolve({ processed: ($.model.processed ?? 0) + 1 }),
+          Finished: ({ results }) =>
+            $.evolve({ results, processed: null }).run(
+              HtmlCommand.focus(heading, () => Component.noop),
+            ),
+        }),
     },
-    view: (h, { review, selected, expanded, results, busy }) => {
+    view: (h, { review, selected, expanded, results, processed }) => {
+      const busy = processed !== null;
+      const incomplete = review?.filter((host) => host.unmeasured.length) ?? [];
       const { machines, sources } = h.props;
       const hosts = review?.filter((host) => host.items.length) ?? [];
       const chosen = new Set(selected);
@@ -193,6 +207,10 @@ export const ContainerCleanup = Html.component({
                 const label = cleanupLabels[kind];
                 const total = cleanupSize(rows);
 
+                const local = rows.filter(
+                  (item) => item.kind === "images" && item.origin !== "registry",
+                ).length;
+
                 return h.div
                   .key(key)
                   .class("border-t border-line")
@@ -209,11 +227,21 @@ export const ContainerCleanup = Html.component({
                             .disabled(busy)
                             .on(
                               "change",
-                              Message.Toggle({ keys, ...(kind === "volumes" && { reveal: key }) }),
+                              Message.Toggle({
+                                keys,
+                                ...((kind === "volumes" || local > 0) && { reveal: key }),
+                              }),
                             ),
                           h.span
                             .class("min-w-0")
-                            .children(label, h.span.class("sr-only").children(" on ", name)),
+                            .children(
+                              label,
+                              h.span.class("sr-only").children(" on ", name),
+                              local > 0 &&
+                                h.span
+                                  .class("block text-xs text-ink-muted")
+                                  .children(String(local) + " may only exist here"),
+                            ),
                           h.span
                             .class("text-xs text-ink-muted tabular-nums")
                             .children(
@@ -312,9 +340,23 @@ export const ContainerCleanup = Html.component({
                 : [
                     !hosts.length &&
                       !denied.length &&
+                      !incomplete.length &&
                       !h.props.sources.some((source) => source.unavailable) &&
                       h.p.children("Nothing to clean up."),
                     ...sections,
+                    ...incomplete.map((host) =>
+                      h.p
+                        .class("wrap-anywhere")
+                        .children(
+                          "Docker couldn't measure " +
+                            host.unmeasured
+                              .map((kind) => cleanupLabels[kind].toLowerCase())
+                              .join(" or ") +
+                            " on " +
+                            host.name +
+                            ".",
+                        ),
+                    ),
                     denied.length > 0 &&
                       h.div.class("space-y-2 wrap-anywhere").children(
                         h.h3.class("font-semibold").children("Allow clean-up"),
@@ -356,7 +398,12 @@ export const ContainerCleanup = Html.component({
                       "flex flex-wrap items-baseline justify-between gap-x-3 font-semibold tabular-nums",
                     )
                     .children(
-                      selected.length.toLocaleString() + " selected",
+                      busy
+                        ? processed.toLocaleString() +
+                            " of " +
+                            selected.length.toLocaleString() +
+                            " processed"
+                        : selected.length.toLocaleString() + " selected",
                       size && h.span.children(size),
                     ),
                   selected.length > 0 &&

@@ -333,13 +333,19 @@ impl Session {
         let task = tokio::spawn(async move {
             let cleanup = matches!(operation, crate::containers::control::Operation::Cleanup(_));
             let result = crate::containers::control::run(operation).await;
-            let (done, reported) = oneshot::channel();
-            let refresh = crate::containers::Refresh {
-                done,
-                reuse_volume_sizes: cleanup && result.problem.is_none(),
-            };
-            if session.refresh_containers.try_send(refresh).is_ok() {
-                let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+            if cleanup {
+                let _ = session
+                    .refresh_containers
+                    .try_send(crate::containers::Refresh::AfterCleanup);
+            } else {
+                let (done, reported) = oneshot::channel();
+                if session
+                    .refresh_containers
+                    .try_send(crate::containers::Refresh::Now(done))
+                    .is_ok()
+                {
+                    let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+                }
             }
             if let Err(error) = session
                 .client

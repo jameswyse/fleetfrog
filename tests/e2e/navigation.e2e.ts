@@ -266,6 +266,10 @@ test("[deterministic] container detail returns focus to the matching service", a
     await expect(
       confirmation.getByRole("checkbox", { name: /Unused volumes on Mac Studio/ }),
     ).not.toBeChecked();
+    await confirmation.getByRole("button", { name: /Unused images on Mac Studio details/ }).click();
+    await expect(
+      confirmation.getByRole("checkbox", { name: /lilypad.*Built here/ }),
+    ).not.toBeChecked();
     await confirmation.getByRole("button", { name: "Clear selection" }).click();
     await expect(confirmation.getByRole("button", { name: "Delete" })).toHaveAttribute(
       "disabled",

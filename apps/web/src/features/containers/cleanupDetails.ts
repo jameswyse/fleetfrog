@@ -60,7 +60,14 @@ export function cleanupRow<M>(h: Html.H<M>, item: CleanupItem) {
               ? "Creation date unknown"
               : "Created " + dateOnly.format(created),
             networks: "Bridge network",
-            images: "Image " + item.detail,
+            images:
+              "Image " +
+              item.detail +
+              (item.origin === "registry"
+                ? ""
+                : item.origin === "built"
+                  ? " · Built here"
+                  : " · Origin unknown"),
             containers: item.detail,
           }[item.kind],
         ),

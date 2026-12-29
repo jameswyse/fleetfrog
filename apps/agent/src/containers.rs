@@ -230,6 +230,8 @@ impl From<Summary> for Container {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Image {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<usage::Origin>,
     #[serde(rename = "RepoDigests", default, skip_serializing)]
     digests: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -446,7 +448,8 @@ async fn list(socket: &str) -> Result<Vec<Container>, Reading> {
 async fn read(
     socket: &str,
     previous: Option<&Inventory>,
-    refresh: Option<&Inventory>,
+    image_cache: &mut usage::ImageCache,
+    deadline: Instant,
 ) -> Result<Option<Inventory>, Reading> {
     let mut containers = list(socket).await?;
     if previous.is_some_and(|p| p.containers == containers) {
@@ -461,17 +464,13 @@ async fn read(
             )
         },
         async {
-            let layers = usage::read(socket, usage::LAYERS).await;
-            let volumes = if refresh.is_some()
-                || layers
-                    .as_ref()
-                    .is_some_and(|data| data["Volumes"].is_array())
-            {
+            let data = usage::read(socket, usage::CONTAINERS).await;
+            let volumes = if data.as_ref().is_some_and(|data| data["Volumes"].is_array()) {
                 None
             } else {
                 usage::read(socket, usage::VOLUMES).await
             };
-            (layers, volumes)
+            (data, volumes)
         },
         tokio::time::timeout(
             Duration::from_secs(3),
@@ -503,25 +502,17 @@ async fn read(
         volumes,
         networks,
     };
-    let layers = usage.unwrap_or_default();
+    let containers = usage.unwrap_or_default();
     usage::measure(
         &mut inventory,
-        &layers,
-        volume_data.as_ref().unwrap_or(&layers),
+        &containers,
+        volume_data.as_ref().unwrap_or(&containers),
     );
-    if let Some(previous) = refresh {
-        for volume in &mut inventory.volumes {
-            if let Ok(index) = previous
-                .volumes
-                .binary_search_by(|v| v.name.cmp(&volume.name))
-            {
-                let old = &previous.volumes[index];
-                if old.created_at == volume.created_at && old.driver == volume.driver {
-                    volume.size = old.size;
-                }
-            }
-        }
-    }
+    let _ = tokio::time::timeout_at(
+        deadline,
+        image_cache.update(socket, &mut inventory, &containers),
+    )
+    .await;
     Ok(Some(inventory))
 }
 
@@ -550,9 +541,9 @@ impl Reading {
     }
 }
 
-pub struct Refresh {
-    pub done: oneshot::Sender<()>,
-    pub reuse_volume_sizes: bool,
+pub enum Refresh {
+    AfterCleanup,
+    Now(oneshot::Sender<()>),
 }
 
 pub async fn report(
@@ -564,6 +555,7 @@ pub async fn report(
     let mut checks = updates::Checks::start();
     let mut jobs = tokio::task::JoinSet::new();
     let mut previous = None;
+    let mut image_cache = usage::ImageCache::default();
     let mut full = Instant::now();
     let mut next = full;
     let mut requested = false;
@@ -574,6 +566,7 @@ pub async fn report(
             jobs = tokio::task::JoinSet::new();
             checks = updates::Checks::start();
             previous = None;
+            image_cache = usage::ImageCache::default();
             full = Instant::now();
             next = full;
             if watching.changed().await.is_err() {
@@ -594,7 +587,14 @@ pub async fn report(
             },
             ()=check.notified(), if jobs.is_empty()=>{requested=true; full=Instant::now(); None},
             ()=tokio::time::sleep_until(due)=>None,
-            request=refreshes.recv()=>match request {Some(done)=>Some(done),None=>return},
+            request=refreshes.recv()=>match request {
+                Some(Refresh::AfterCleanup)=>{
+                    full = Instant::now() + Duration::from_millis(500);
+                    continue;
+                }
+                Some(Refresh::Now(done))=>Some(done),
+                None=>return
+            },
             changed=watching.changed()=>{
                 if changed.is_err(){return}
                 next=Instant::now();
@@ -609,13 +609,10 @@ pub async fn report(
         } else {
             None
         };
-        let reuse = refresh
-            .as_ref()
-            .filter(|r| r.reuse_volume_sizes && Instant::now() < full)
-            .and(previous.as_ref());
+        let deadline = Instant::now() + Duration::from_secs(19);
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let path = socket().await?;
-            read(&path, cached, reuse)
+            read(&path, cached, &mut image_cache, deadline)
                 .await
                 .map(|inventory| inventory.map(|i| (path, i)))
         })
@@ -638,9 +635,7 @@ pub async fn report(
         };
         if let Some(reading) = reading.filter(|_| allowed()) {
             let reading = reading.bounded(2_000_000);
-            if reuse.is_none() {
-                full = Instant::now() + FULL_INTERVAL;
-            }
+            full = Instant::now() + FULL_INTERVAL;
             previous = None;
             if client
                 .call(AgentRequest::ReportContainers {
@@ -658,8 +653,8 @@ pub async fn report(
                 previous = Some(inventory);
             }
         }
-        if let Some(refresh) = refresh {
-            let _ = refresh.done.send(());
+        if let Some(done) = refresh {
+            let _ = done.send(());
         }
     }
 }
@@ -715,17 +710,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ff-{}.sock", std::process::id()));
         let listener = tokio::net::UnixListener::bind(&dir).unwrap();
         let server = tokio::spawn(async move {
-            for n in 0..17 {
+            let mut reports = 0;
+            let mut identities = 0;
+            let mut inventories = 0;
+            loop {
                 let (stream, _) = listener.accept().await.unwrap();
                 let mut socket = BufReader::new(stream);
                 let mut line = String::new();
                 socket.read_line(&mut line).await.unwrap();
                 let body = match line.split_whitespace().nth(1).unwrap() {
-                    "/containers/json?all=1" => json!([{
+                    "/containers/json?all=1" => {
+                        inventories += 1;
+                        json!([{
                         "Id": "c1",
                         "Names": ["/photos-web-1"],
                         "State": "running",
-                        "Status": format!("Up {n} minutes (unhealthy)"),
+                        "Status": format!("Up {inventories} minutes (unhealthy)"),
                         "Image": "web:1",
                         "ImageID": "i",
                         "Created": 2,
@@ -742,20 +742,34 @@ mod tests {
                             {"Type": "bind", "Source": "/private", "Name": "private"},
                             {"Type": "volume", "Source": "/private", "Name": "files"}
                         ]
-                    }]),
-                    usage::LAYERS if n >= 12 => {
-                        json!({"LayersSize":900,"Images":[{"Id":"i"}], "Containers":[{"Id":"c1"}], "Volumes":[{"Name":"files","UsageData":{"Size":209}}]})
+                    }])}
+                    usage::CONTAINERS => json!({"Containers":[{"Id":"c1"}]}),
+                    usage::VOLUMES => json!({"Volumes":[{"Name":"files","UsageData":{"Size":if inventories == 1 {101} else {209}}}]}),
+                    usage::IDENTITIES => {
+                        identities += 1;
+                        assert!(matches!(inventories, 1 | 4));
+                        if inventories == 1 {
+                            json!([
+                                {"Id":"i","RepoDigests":["example/web@sha256:i"],"Manifests":[
+                                    {"Kind":"image","Available":true,"ImageData":{"Identity":{"Build":[{"Ref":"private"}]}}}
+                                ]},
+                                {"Id":"p","Manifests":[
+                                    {"Kind":"image","Available":true,"ImageData":{"Identity":{"Pull":[{"Repository":"private"}]}}}
+                                ]}
+                            ])
+                        } else {
+                            json!([{"Id":"j","RepoDigests":["example/web@sha256:j"]},{"Id":"p","RepoDigests":[]}])
+                        }
                     }
-                    usage::LAYERS => {
-                        json!({"LayersSize":900,"Images":[{"Id":"i"}], "Containers":[{"Id":"c1"}]})
-                    }
-                    usage::VOLUMES => {
-                        json!({"Volumes":[{"Name":"files","UsageData":{"Size":101}}]})
+                    usage::IMAGES => {
+                        reports += 1;
+                        assert!(matches!(inventories, 1 | 4));
+                        json!({"LayersSize":reports * 900,"Images":[{"Id": if inventories == 1 {"i"} else {"j"}},{"Id":"p"}]})
                     }
                     "/images/json" => json!([{
-                        "Id": "i", "RepoTags": ["web:1"], "Created": -62135596800_i64,
+                        "Id": if inventories < 4 {"i"} else {"j"}, "RepoTags": ["web:1"], "Created": -62135596800_i64,
                         "Size": 1024, "Labels": {"private": "private"}
-                    }]),
+                    }, {"Id":"p","Created":1,"Size":512}]),
                     "/volumes" => json!({"Volumes": [{
                         "Name": "files", "Mountpoint": "/private", "Driver": "local"
                     }]}),
@@ -783,10 +797,19 @@ mod tests {
                     )
                     .await
                     .unwrap();
+                if reports == 2 && identities == 2 {
+                    break (reports, identities);
+                }
             }
         });
         let socket = dir.to_str().unwrap();
-        let mut inventory = read(socket, None, None).await.ok().flatten().unwrap();
+        let mut cache = usage::ImageCache::default();
+        let deadline = Instant::now() + Duration::from_secs(19);
+        let mut inventory = read(socket, None, &mut cache, deadline)
+            .await
+            .ok()
+            .flatten()
+            .unwrap();
         assert!(
             !serde_json::to_string(&inventory)
                 .unwrap()
@@ -801,22 +824,37 @@ mod tests {
         assert_eq!(c.networks, ["internal"]);
         assert_eq!(c.ports, ["8080 → 80/tcp"]);
         assert_eq!(inventory.image_bytes, Some(900));
+        assert_eq!(inventory.images[0].origin, Some(usage::Origin::Built));
+        assert_eq!(inventory.images[1].origin, Some(usage::Origin::Registry));
         assert_eq!(c.size, Some(0));
         assert_eq!(inventory.volumes[0].size, Some(101));
         inventory.containers[0].size = None;
         assert!(matches!(
-            read(socket, Some(&inventory), None).await,
+            read(socket, Some(&inventory), &mut cache, deadline).await,
             Ok(None)
         ));
-        let cached = read(socket, None, Some(&inventory))
+        let cached = read(socket, None, &mut cache, deadline)
             .await
             .ok()
             .flatten()
             .unwrap();
-        assert_eq!(cached.volumes[0].size, Some(101));
-        let fresh = read(socket, None, None).await.ok().flatten().unwrap();
-        assert_eq!(fresh.volumes[0].size, Some(209));
-        server.await.unwrap();
+        assert_eq!(cached.image_bytes, Some(900));
+        assert_eq!(cached.images[1].origin, Some(usage::Origin::Registry));
+        assert_eq!(cached.volumes[0].size, Some(209));
+        let fresh = read(socket, None, &mut cache, deadline)
+            .await
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(fresh.image_bytes, Some(1800));
+        assert_eq!(fresh.images[0].origin, None);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), server)
+                .await
+                .unwrap()
+                .unwrap(),
+            (2, 2)
+        );
         std::fs::remove_file(dir).unwrap();
     }
 }

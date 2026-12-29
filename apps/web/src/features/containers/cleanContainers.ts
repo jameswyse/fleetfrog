@@ -1,11 +1,11 @@
-import { Effect, Schema } from "effect";
-import { Command } from "effect/ui";
+import { Effect, Queue, Schema, Stream } from "effect";
+import { Command, UiSchema } from "effect/ui";
 
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import {
   CleanupItem,
-  cleanupCandidates,
+  cleanupReview,
   cleanupKey,
   validCleanup,
 } from "@fleetfrog/protocol/domain/containerCleanup";
@@ -25,6 +25,7 @@ export const Plan = Schema.Array(
     name: Schema.String,
     imageBytes: Inventory.fields.imageBytes,
     imageIds: Schema.Array(Schema.String),
+    unmeasured: Schema.Array(Schema.Literals(["containers", "volumes"])),
     items: Schema.Array(CleanupItem),
   }),
 );
@@ -50,66 +51,88 @@ export function plan(sources: readonly (typeof Source.Type)[]) {
             name,
             imageIds: inventory.images.map(({ id }) => id),
             ...(inventory.imageBytes !== undefined && { imageBytes: inventory.imageBytes }),
-            items: cleanupCandidates(inventory),
+            ...cleanupReview(inventory),
           },
         ]
       : [],
   );
 }
 
+export const CleanupEvent = UiSchema.TaggedEnum({
+  Processed: {},
+  Finished: { results: Results },
+});
+
 export class Clean extends Command.Service<Clean>()("web/CleanContainers", {
   args: { selected: Plan, current: Plan },
-  success: Results,
+  success: CleanupEvent,
+  stream: true,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
       (hub) =>
         ({ selected, current }) =>
-          Effect.forEach(
-            selected,
-            ({ machine, name, items }) => {
-              const available = new Map(
-                current
-                  .find((host) => host.machine === machine)
-                  ?.items.map((item) => [cleanupKey(item), item]),
+          Stream.callback<typeof CleanupEvent.Type>((queue) =>
+            Effect.gen(function* () {
+              const results = yield* Effect.forEach(
+                selected,
+                ({ machine, name, items }) => {
+                  const available = new Map(
+                    current
+                      .find((host) => host.machine === machine)
+                      ?.items.map((item) => [cleanupKey(item), item]),
+                  );
+
+                  const remove = (item: CleanupItem) => {
+                    const latest = available.get(cleanupKey(item));
+
+                    if (!latest || !validCleanup([item], [latest])) {
+                      return Effect.succeed({
+                        item,
+                        problem: "The item changed or the machine is unavailable.",
+                      });
+                    }
+
+                    return hub
+                      .write(
+                        (client) =>
+                          Effect.gen(function* () {
+                            const result = yield* client.CleanContainers({
+                              machine,
+                              items: [item],
+                            });
+
+                            if (!result.changed.includes(item.name)) {
+                              return yield* new HubRequestFailed({
+                                message: result.problem ?? "Docker didn't confirm the deletion.",
+                              });
+                            }
+
+                            return result;
+                          }),
+                        { task: "finish cleaning up Docker" },
+                      )
+                      .pipe(
+                        Effect.match({
+                          onSuccess: () => ({ item, problem: null }),
+                          onFailure: (error) => ({ item, problem: error.message }),
+                        }),
+                      );
+                  };
+
+                  return Effect.forEach(items, (item) =>
+                    remove(item).pipe(
+                      Effect.tap(() => Queue.offer(queue, CleanupEvent.Processed())),
+                    ),
+                  ).pipe(Effect.map((outcomes) => ({ machine, name, outcomes })));
+                },
+                { concurrency: 4 },
               );
 
-              return Effect.forEach(items, (item) => {
-                const latest = available.get(cleanupKey(item));
-
-                if (!latest || !validCleanup([item], [latest])) {
-                  return Effect.succeed({
-                    item,
-                    problem: "The item changed or the machine is unavailable.",
-                  });
-                }
-
-                return hub
-                  .write(
-                    (client) =>
-                      Effect.gen(function* () {
-                        const result = yield* client.CleanContainers({ machine, items: [item] });
-
-                        if (!result.changed.includes(item.name)) {
-                          return yield* new HubRequestFailed({
-                            message: result.problem ?? "Docker didn't confirm the deletion.",
-                          });
-                        }
-
-                        return result;
-                      }),
-                    { task: "finish cleaning up Docker" },
-                  )
-                  .pipe(
-                    Effect.match({
-                      onSuccess: () => ({ item, problem: null }),
-                      onFailure: (error) => ({ item, problem: error.message }),
-                    }),
-                  );
-              }).pipe(Effect.map((outcomes) => ({ machine, name, outcomes })));
-            },
-            { concurrency: 4 },
+              yield* Queue.offer(queue, CleanupEvent.Finished({ results }));
+              yield* Queue.end(queue);
+            }),
           ),
     ),
   );

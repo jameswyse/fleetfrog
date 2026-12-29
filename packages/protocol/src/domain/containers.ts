@@ -46,6 +46,8 @@ export const Container = Schema.Struct({
 });
 export type Container = typeof Container.Type;
 
+export const ImageOrigin = Schema.Literals(["built", "registry"]);
+
 export const Inventory = Schema.Struct({
   imageBytes: Schema.optionalKey(Count),
   checkingUpdates: Schema.optionalKey(Schema.Boolean),
@@ -54,6 +56,7 @@ export const Inventory = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       held: Schema.optionalKey(Schema.Boolean),
+      origin: Schema.optionalKey(ImageOrigin),
       tags: Schema.NullOr(names),
       created: Schema.Int,
       size: Count,
