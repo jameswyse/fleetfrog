@@ -93,7 +93,20 @@ test("[deterministic] post, correct and delete a problem update without reportin
     await screen.getByRole("link", { name: "Lilypad", exact: true }).first().click();
     const add = screen.getByRole("button", { name: /^Add update: The webhook/ });
     await add.click();
-    await screen.getByRole("textbox", { name: "New update" }).fill("Try the new queue in #83.");
+    const field = screen.getByRole("textbox", { name: "New update" });
+
+    const nativeMenu = await browser.evaluate(`() => {
+      const field = document.activeElement;
+      return field instanceof HTMLTextAreaElement && field.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })
+      );
+    }`);
+
+    expect(nativeMenu).toBe(true);
+    await field.press("Shift+F10");
+    await expect(field).toBeFocused();
+    await expect(screen.getByRole("menuitem", { name: "Mark fixed" })).toBeHidden();
+    await field.fill("Try the new queue in #83.");
     await screen.getByRole("button", { name: "Post update" }).click();
     const remove = screen.getByRole("button", { name: /^Delete update: Try the new queue/ });
     await expect(remove).toBeVisible();
