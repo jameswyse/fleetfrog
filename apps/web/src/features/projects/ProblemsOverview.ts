@@ -159,9 +159,11 @@ function mergeChoices(
 ) {
   const match = term.trim().toLowerCase();
 
-  const choices = others?.filter(
-    (p) => p.title.toLowerCase().includes(match) || p.workaround?.toLowerCase().includes(match),
-  );
+  const matches = (problem: ProjectProblem) =>
+    problem.title.toLowerCase().includes(match) ||
+    problem.workaround?.toLowerCase().includes(match);
+
+  const choices = others?.filter((p) => matches(p) || p.merged?.some(matches));
 
   const keep = choices?.find((p) => p.problemId === into);
 
@@ -526,7 +528,9 @@ export const ProblemsOverview = Html.component({
                     .children(
                       h.p.children(withInlineCode(h, d.title)),
                       d.workaround &&
-                        h.p.class("text-ink-muted").children(withInlineCode(h, d.workaround)),
+                        h.p
+                          .class("whitespace-pre-line text-ink-muted")
+                          .children(withInlineCode(h, d.workaround)),
                     ),
                 ),
                 closing && closingLine(h, problem, clients),

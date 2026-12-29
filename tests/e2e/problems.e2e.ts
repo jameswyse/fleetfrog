@@ -40,6 +40,25 @@ test("[deterministic] browse and act on project problems without leaving the lis
     await screen.getByRole("radio", { name: /^The staging shop/ }).click();
     await screen.getByRole("button", { name: "Merge problems" }).click();
     await expect(title).toBeHidden();
+    await screen.getByRole("button", { name: /^The staging shop/ }).click();
+    await expect(screen.getByText(/Use the address in config\/staging/)).toBeVisible();
+
+    const lineBreaks = await browser.evaluate(`() => {
+      const workaround = [...document.querySelectorAll("main p")].find(p => p.textContent.includes("config/staging"));
+      return workaround && getComputedStyle(workaround).whiteSpace;
+    }`);
+
+    expect(lineBreaks).toBe("pre-line");
+
+    await screen.getByRole("button", { name: /^The webhook delivery/ }).click();
+    await screen.getByRole("button", { name: "Merge into…" }).click();
+    const destination = screen.getByRole("radio", { name: /^The staging shop/ });
+    const find = screen.getByRole("searchbox", { name: "Search open problems" });
+    await find.fill("API guide");
+    await expect(destination).toBeVisible();
+    await find.fill("config/staging");
+    await expect(destination).toBeVisible();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     await screen.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(title).toBeVisible();
   } finally {
