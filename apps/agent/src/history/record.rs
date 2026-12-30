@@ -269,6 +269,7 @@ impl Record {
                     && entry.inode == file.inode
                     && file.same_companions(entry.changed)
                     && (entry.size < file.size
+                        || file.active && self.unchanged(file).is_some()
                         || file.opencode().is_some() && entry.size == file.size)
             })
             .map(|entry| &entry.end)
@@ -352,12 +353,8 @@ mod tests {
     use crate::history::sources::{Source, session_file};
     use crate::test_support::Sandbox;
 
-    #[test]
-    fn a_legacy_log_is_due_for_rereading_without_losing_its_position() {
-        let home = Sandbox::new();
-        let path = home.path("session.jsonl");
-        std::fs::write(&path, "{}\n").unwrap();
-        let mut file = session_file(
+    fn codex_log(path: &str) -> SessionFile {
+        session_file(
             path.into(),
             HistoryTool::Codex,
             Recording {
@@ -366,11 +363,95 @@ mod tests {
             },
             Source::Log,
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    fn empty_record() -> Record {
+        serde_json::from_str(r#"{"pairing":{"hub":"hub","machine":"machine"},"files":{}}"#).unwrap()
+    }
+
+    #[test]
+    fn opencode_can_still_check_undo_at_the_same_size_after_going_quiet() {
+        let home = Sandbox::new();
+        let mut file = crate::history::opencode_database::example(&home);
+        let mut record = empty_record();
+        record.insert(
+            &file,
+            Scan {
+                end: Checkpoint::start(file.key.tool, None),
+                continued: false,
+            },
+        );
+        file.active = false;
+        file.modified += 1;
+        assert!(record.earlier(&file).is_some());
+    }
+
+    #[test]
+    fn a_pause_after_an_append_checks_the_tail_and_reads_no_rows_until_quiet() {
+        use crate::history::transcript::{Reading, read};
+        use std::io::Write;
+
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        let row = format!("{{\"text\":\"{}\"}}\n", "a".repeat(40_000));
+        std::fs::write(&path, row.repeat(3)).unwrap();
+        let mut record = empty_record();
+        let mut check = |file: &SessionFile| {
+            if !record.needs_scan(file) {
+                return (false, 0);
+            }
+            let prior = record
+                .earlier(file)
+                .filter(|end| end.precedes(file).unwrap());
+            let continued = prior.is_some();
+            let from = prior
+                .cloned()
+                .unwrap_or_else(|| Checkpoint::start(file.key.tool, None));
+            let mut rows = 0;
+            let end = read(
+                file,
+                &from,
+                None,
+                || false,
+                |item| {
+                    if matches!(item, Reading::RowEnd(_)) {
+                        rows += 1;
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            record.insert(file, Scan { end, continued });
+            (continued, rows)
+        };
+        assert_eq!(check(&codex_log(&path)), (false, 3));
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(row.as_bytes())
+            .unwrap();
+        let mut file = codex_log(&path);
         file.changed = Some(Change::new(9_001_234_567, 10_000));
-        let mut record: Record =
-            serde_json::from_str(r#"{"pairing":{"hub":"hub","machine":"machine"},"files":{}}"#)
-                .unwrap();
+        assert_eq!(check(&file), (true, 1));
+        assert_eq!(check(&file), (true, 0));
+        file.changed = Some(Change::new(9_001_234_567, 13_000));
+        assert_eq!(check(&file), (true, 0));
+        assert_eq!(check(&file), (false, 0));
+        file.active = false;
+        assert_eq!(check(&file), (false, 4));
+        assert_eq!(check(&file), (false, 0));
+    }
+
+    #[test]
+    fn a_legacy_log_is_due_for_rereading_without_losing_its_position() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        std::fs::write(&path, "{}\n").unwrap();
+        let mut file = codex_log(&path);
+        file.changed = Some(Change::new(9_001_234_567, 10_000));
+        let mut record = empty_record();
 
         record.insert(
             &file,
@@ -385,6 +466,9 @@ mod tests {
         settled.changed = Some(Change::new(9_001_234_567, 13_000));
         assert!(record.last_read(&settled).is_some());
         assert!(record.needs_scan(&settled));
+        let mut rewritten = settled.clone();
+        rewritten.changed = Some(Change::new(9_001_234_568, 13_000));
+        assert!(record.earlier(&rewritten).is_none());
         let mut saved = serde_json::to_value(&record).unwrap();
         saved["files"][&file.path]
             .as_object_mut()
@@ -393,5 +477,9 @@ mod tests {
         let older: Record = serde_json::from_value(saved).unwrap();
         assert!(older.last_read(&file).is_some());
         assert!(older.current(&file).is_none());
+        assert!(older.earlier(&file).is_some());
+        file.active = false;
+        assert!(older.earlier(&file).is_none());
+        assert!(older.needs_scan(&file));
     }
 }

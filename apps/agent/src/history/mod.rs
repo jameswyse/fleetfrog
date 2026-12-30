@@ -962,6 +962,12 @@ impl Collector {
             .await
             .map_err(|_| Interruption::FileChanged)?;
 
+        if let Some(private) = &mut self.progress.private
+            && !private.check_origin(file, &origin)
+        {
+            return Err(Interruption::FileChanged);
+        }
+
         if origin.repository.is_none()
             && let Some(folder) = &origin.folder
         {

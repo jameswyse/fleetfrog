@@ -498,6 +498,11 @@ pub fn read(
             break;
         };
         let row = value.as_ref();
+        if let (Some(screened), Some(row)) = (&file.screened, row)
+            && !screened.includes_row(row)
+        {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
 
         end.offset = offset;
         emitted.begin(end.events);
@@ -578,7 +583,7 @@ pub fn read(
         if let Some(message) = last {
             end.tail = opencode_database::digest(&message);
         }
-    } else if !file.is_compressed() {
+    } else if !file.is_compressed() && (end.offset != from.offset || from.tail.is_empty()) {
         end.tail = read_tail(&file.path, end.offset)?;
     }
 

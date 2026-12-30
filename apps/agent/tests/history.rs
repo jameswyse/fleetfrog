@@ -5561,7 +5561,7 @@ async fn uploaded_sessions_remove_secrets_from_cli_and_mcp_container_logs() {
     }
 }
 #[tokio::test]
-async fn antigravity_keeps_a_corrected_generation_when_the_log_also_grows() {
+async fn antigravity_keeps_a_corrected_generation_with_and_without_an_append() {
     let mut world = World::new().await;
     world.collect(&["antigravity"]);
     let path = antigravity_log(FIXTURE_ID);
@@ -5603,4 +5603,16 @@ async fn antigravity_keeps_a_corrected_generation_when_the_log_also_grows() {
         usage_counted(&world.stored(&id)),
         [("antigravity:first".to_owned(), 9)]
     );
+    save(11);
+    world.check_again();
+    world
+        .until(
+            "the database correction arrives without an append",
+            |state| {
+                let stored = &state.stored[&id];
+                stored.is_complete()
+                    && usage_counted(stored) == [("antigravity:first".to_owned(), 11)]
+            },
+        )
+        .await;
 }

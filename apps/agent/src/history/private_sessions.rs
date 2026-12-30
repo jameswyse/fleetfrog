@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -19,7 +20,7 @@ use crate::files::replace_private;
 use crate::paths;
 use crate::private_folders::{self, Boundaries, PrivateFolders};
 use crate::process::Cancel;
-use crate::protocol::{HistoryTool, ThreadSession};
+use crate::protocol::{HistoryOrigin, HistoryTool, ThreadSession};
 use crate::silent_drives::{PLACES_ASKED_AT_ONCE, ask};
 use aws_lc_rs::digest::{Context, SHA256};
 
@@ -87,9 +88,21 @@ impl Visited {
         }
     }
 
+    pub(super) fn includes_row(&self, row: &Value) -> bool {
+        row_folders(self.tool, row).all(|folder| self.folders.contains(folder))
+    }
+
+    fn includes_origin(&self, origin: &HistoryOrigin) -> bool {
+        self.parent == origin.parent
+            && self.forked_from == origin.forked_from
+            && origin
+                .folder
+                .as_ref()
+                .is_none_or(|folder| self.folders.contains(folder))
+    }
+
     pub(super) fn includes(&self, workspace: &antigravity::Workspace) -> bool {
-        self.parent == workspace.origin.parent
-            && self.forked_from == workspace.origin.forked_from
+        self.includes_origin(&workspace.origin)
             && (!workspace.folders.is_empty() || self.parent.is_some())
             && workspace
                 .folders
@@ -176,6 +189,22 @@ fn records_each_folder(file: &SessionFile) -> bool {
     )
 }
 
+fn row_folders(tool: HistoryTool, row: &Value) -> impl Iterator<Item = &str> {
+    let named = match tool {
+        HistoryTool::Codex => [row["payload"]["cwd"].as_str(), None],
+        HistoryTool::KimiCode => [row["environmentDisclosure"]["cwd"].as_str(), None],
+        HistoryTool::ClaudeCode => [
+            row["cwd"].as_str(),
+            super::claude::progress(row).and_then(|inner| inner["cwd"].as_str()),
+        ],
+        _ => [None, None],
+    };
+    named
+        .into_iter()
+        .flatten()
+        .filter(|cwd| cwd.starts_with('/'))
+}
+
 fn folders_from(
     file: &SessionFile,
     offset: &mut u64,
@@ -188,24 +217,12 @@ fn folders_from(
     while let Some(line) = read_hashed_line(&mut input, &mut buffer, prefix.as_deref_mut())? {
         *offset += line.length;
 
-        let row = line.row.unwrap_or_default();
-        let folder = match file.key.tool {
-            HistoryTool::Codex => &row["payload"]["cwd"],
-            HistoryTool::KimiCode => &row["environmentDisclosure"]["cwd"],
-            _ => &row["cwd"],
-        };
-
-        if file.key.tool == HistoryTool::ClaudeCode
-            && let Some(inner) = super::claude::progress(&row)
-            && let Some(cwd) = inner["cwd"].as_str().filter(|cwd| cwd.starts_with('/'))
-            && !folders.contains(cwd)
-        {
-            folders.insert(cwd.to_owned());
-        }
-        if let Some(folder) = folder.as_str().filter(|folder| folder.starts_with('/'))
-            && !folders.contains(folder)
-        {
-            folders.insert(folder.to_owned());
+        if let Some(row) = line.row {
+            for folder in row_folders(file.key.tool, &row) {
+                if !folders.contains(folder) {
+                    folders.insert(folder.to_owned());
+                }
+            }
         }
     }
 
@@ -456,7 +473,7 @@ impl PrivateSessions {
         let kept: HashSet<_> = kept.into_iter().map(|file| file.key).collect();
 
         for file in &mut shared {
-            if file.key.tool == HistoryTool::Antigravity {
+            if records_each_folder(file) || file.key.tool == HistoryTool::Antigravity {
                 file.screened = self.last_visit(file).map(Into::into);
             }
         }
@@ -475,6 +492,16 @@ impl PrivateSessions {
 
     pub fn last_visit(&self, file: &SessionFile) -> Option<Visited> {
         self.facts.files.get(&file.path).cloned()
+    }
+
+    pub(super) fn check_origin(&mut self, file: &SessionFile, origin: &HistoryOrigin) -> bool {
+        if let Some(screened) = &file.screened
+            && !screened.includes_origin(origin)
+        {
+            self.visit_again(file);
+            return false;
+        }
+        true
     }
 
     pub fn visit_again(&mut self, file: &SessionFile) {
@@ -686,6 +713,103 @@ mod tests {
         assert!(!visited.has_moved_since(shared).unwrap());
         std::fs::write(&path, row("hidden") + &row("shared")).unwrap();
         assert!(visited.has_moved_since(shared).unwrap());
+    }
+
+    #[test]
+    fn a_new_kimi_origin_is_screened_again_even_when_the_log_is_unchanged() {
+        let home = Sandbox::new();
+        let state = home.path("work/session/state.json");
+        std::fs::create_dir_all(home.path("work/session/agents/main")).unwrap();
+        std::fs::write(home.path("work/session/agents/main/wire.jsonl"), "{}\n").unwrap();
+        std::fs::write(&state, r#"{"cwd":"/first"}"#).unwrap();
+        let mut file = crate::history::kimi::list(std::path::Path::new(&home.path("")))
+            .pop()
+            .unwrap();
+        file.changed = None;
+        let mut private = PrivateSessions::default();
+        private.visit(&file).unwrap();
+        let previous = private.share(vec![file.clone()], &HashSet::new());
+        std::fs::write(state, r#"{"cwd":"/second"}"#).unwrap();
+        let origin = read_origin(&file).unwrap();
+        assert!(!private.check_origin(&previous.shared[0], &origin));
+        private.visit(&file).unwrap();
+        let next = private.share(vec![file], &HashSet::new());
+        assert!(private.check_origin(&next.shared[0], &origin));
+    }
+
+    #[test]
+    fn reverting_a_private_rewrite_cannot_release_a_buffered_batch() {
+        use crate::history::transcript::{Checkpoint, read};
+        use crate::history::upload::{LARGEST_PLAIN_BATCH, Upload};
+        use tokio::sync::mpsc;
+
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        let row = |folder: &str| {
+            format!(
+                "{{\"type\":\"user\",\"cwd\":\"/{folder}\",\"message\":{{\"role\":\"user\",\"content\":\"{folder}\"}}}}\n"
+            )
+        };
+        let listed = || {
+            session_file(
+                path.clone().into(),
+                HistoryTool::ClaudeCode,
+                Recording {
+                    session: "one".into(),
+                    subagent: None,
+                },
+                Source::Log,
+            )
+            .unwrap()
+        };
+        let public = row("shared").repeat(3);
+        std::fs::write(&path, &public).unwrap();
+        let mut private = PrivateSessions::default();
+        private.visit(&listed()).unwrap();
+        let file = private
+            .share(vec![listed()], &HashSet::new())
+            .shared
+            .pop()
+            .unwrap();
+        let from = Checkpoint::start(file.key.tool, None);
+        let end = read(&file, &from, None, || false, |_| Ok(())).unwrap();
+        let upload = Upload {
+            file: file.clone(),
+            resume: from.position.clone(),
+            from: from.clone(),
+            end,
+        };
+        std::fs::write(&path, row("hidden").repeat(3)).unwrap();
+        let (limits, requested) = mpsc::channel(8);
+        let (sender, mut buffered) = mpsc::channel(8);
+        for _ in 0..8 {
+            limits
+                .try_send(crate::history::upload::BatchLimit {
+                    pieces: 1,
+                    ..LARGEST_PLAIN_BATCH
+                })
+                .unwrap();
+        }
+        drop(limits);
+        let result = upload.read_batches(|| false, requested, sender);
+        std::fs::write(&path, &public).unwrap();
+        private.visit(&listed()).unwrap();
+        assert!(
+            !private
+                .last_visit(&file)
+                .unwrap()
+                .has_moved_since(&file)
+                .unwrap()
+        );
+        assert!(buffered.try_recv().is_err());
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+
+        std::fs::write(&path, public + &row("second")).unwrap();
+        let scan = |log| read(log, &from, None, || false, |_| Ok(()));
+        assert_eq!(scan(&file).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        private.visit(&listed()).unwrap();
+        let next = private.share(vec![listed()], &HashSet::new());
+        assert_eq!(scan(&next.shared[0]).unwrap().events, 5);
     }
 
     #[test]
