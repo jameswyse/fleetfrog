@@ -1225,3 +1225,136 @@ async fn every_folder_that_other_tools_record_counts() {
         })
         .await;
 }
+
+async fn transfer_folders(world: &World, tier: &str) -> Value {
+    let status = world
+        .command(&["agent", "files", "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(status.status.success());
+    serde_json::from_slice::<Value>(&status.stdout).unwrap()[tier].take()
+}
+
+#[tokio::test]
+async fn transfer_denial_checks_the_current_location_on_the_first_call() {
+    let world = World::new().await;
+    let drafts = world.text_path("Drafts");
+    let shared = world.text_path("Shared");
+    let moved = world.text_path("Shared/Drafts");
+    fs::create_dir(&drafts).unwrap();
+    fs::create_dir(&shared).unwrap();
+    run(&world, &["agent", "files", "--new"]).await;
+    for tier in ["send", "receive"] {
+        for folder in [&drafts, &shared] {
+            run(&world, &["agent", "allow", tier, folder]).await;
+        }
+    }
+    fs::rename(&drafts, &moved).unwrap();
+    symlink(&moved, &drafts).unwrap();
+    symlink(world.path(""), world.path("link")).unwrap();
+    let linked = world.text_path("link/Drafts");
+
+    for (tier, path) in [("send", &drafts), ("receive", &linked)] {
+        let denied = world
+            .command(&["agent", "deny", tier, path, "--json"])
+            .output()
+            .await
+            .unwrap();
+        assert!(!denied.status.success());
+        let result: Value = serde_json::from_slice(&denied.stdout).unwrap();
+        assert_eq!(result["allowed"], true);
+        assert_eq!(result["parent"], shared);
+        assert_eq!(
+            result["command"],
+            format!("fleetfrog agent deny {tier} {shared}")
+        );
+        assert_eq!(transfer_folders(&world, tier).await, json!([shared]));
+    }
+}
+
+#[tokio::test]
+async fn transfer_denial_removes_an_unresolvable_entry_without_claiming_access_stopped() {
+    let world = World::new().await;
+    let folder = world.text_path("Drafts");
+    let other = world.text_path("Shared");
+    fs::create_dir(&folder).unwrap();
+    fs::create_dir(&other).unwrap();
+    run(
+        &world,
+        &["agent", "files", "--send", &folder, "--send", &other],
+    )
+    .await;
+    fs::rename(&folder, world.path("Moved")).unwrap();
+    symlink(&folder, &folder).unwrap();
+
+    let denied = world
+        .command(&["agent", "deny", "send", &folder, "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!denied.status.success());
+    assert!(denied.stdout.is_empty());
+    assert_eq!(transfer_folders(&world, "send").await, json!([other]));
+    let message = String::from_utf8(denied.stderr).unwrap();
+    assert!(
+        message.contains("Removed the folder from the send list"),
+        "{message}"
+    );
+    assert!(message.contains("couldn't check"), "{message}");
+}
+
+#[tokio::test]
+async fn transfer_denial_removes_a_missing_parent_and_keeps_a_separate_child_entry() {
+    let world = World::new().await;
+    let parent = world.text_path("Shared");
+    let child = world.text_path("Shared/Drafts");
+    fs::create_dir_all(&child).unwrap();
+    run(
+        &world,
+        &["agent", "files", "--receive", &parent, "--receive", &child],
+    )
+    .await;
+    fs::rename(&parent, world.path("Moved")).unwrap();
+    run(&world, &["agent", "deny", "receive", &parent]).await;
+    assert_eq!(transfer_folders(&world, "receive").await, json!([child]));
+}
+
+#[tokio::test]
+async fn transfer_denial_reports_a_parent_that_still_shares_the_folder() {
+    let world = World::new().await;
+    let parent = world.text_path("Build files");
+    let child = world.text_path("Build files/drafts");
+    fs::create_dir_all(&child).unwrap();
+    symlink(&parent, world.text_path("link")).unwrap();
+    let linked = world.text_path("link/drafts");
+    run(&world, &["agent", "files", "--new"]).await;
+    for tier in ["send", "receive"] {
+        for folder in [&child, &parent] {
+            run(&world, &["agent", "allow", tier, folder]).await;
+        }
+        let denied = world
+            .command(&["agent", "deny", tier, &linked, "--json"])
+            .output()
+            .await
+            .unwrap();
+        let result: Value = serde_json::from_slice(&denied.stdout).unwrap();
+        assert_eq!(result["allowed"], true);
+        assert_eq!(result["parent"], parent);
+        assert_eq!(
+            result["command"],
+            format!("fleetfrog agent deny {tier} '{parent}'")
+        );
+        assert!(!denied.status.success());
+        let protected = world.text_path("Build files/.ssh");
+        let refused = world
+            .command(&["agent", "deny", tier, &protected, "--json"])
+            .output()
+            .await
+            .unwrap();
+        assert!(!refused.status.success());
+        assert!(refused.stdout.is_empty());
+        run(&world, &["agent", "deny", tier, &parent]).await;
+        assert_eq!(transfer_folders(&world, tier).await, json!([]));
+    }
+}

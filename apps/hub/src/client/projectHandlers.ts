@@ -10,19 +10,29 @@ import {
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
+import { FileTransfers } from "../agents/fileTransfers.ts";
 import { Alerts } from "../alerts/alerts.ts";
+import { requestCleanup } from "../approvals/reviewContainerCleanup.ts";
+import { requestServiceUpdate } from "../approvals/reviewServiceUpdate.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { ActionsUsageReader } from "../github/actionsUsage.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { ContainerControls } from "../machines/containerControl.ts";
+import { ContainerLogs } from "../machines/containerLogs.ts";
+import { checkContainerUpdates } from "../machines/containers.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import {
   changeProblemMerge,
+  changeProblemUpdate,
+  postProblemUpdate,
   closeProblem,
   countOpenProblems,
   readRankedProblems,
@@ -80,8 +90,13 @@ const equivalent = Schema.toEquivalence(LiveProjects);
 export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
+    const sessions = yield* AgentSessions;
+    const controls = yield* ContainerControls;
+    const logs = yield* ContainerLogs;
     const feed = yield* FleetFeed;
+    const transfers = yield* FileTransfers;
     const alerts = yield* Alerts;
+    const actionsUsage = yield* ActionsUsageReader;
     const users = yield* UserStore;
     const preferences = yield* PreferencesStore;
     const github = yield* GithubStore;
@@ -101,7 +116,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
 
-    const alertReader = Effect.gen(function* () {
+    const adminReader = Effect.gen(function* () {
       const caller = yield* CurrentCaller;
 
       if (caller.role !== "admin") {
@@ -113,6 +128,25 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       }
 
       return { role: caller.role, signedIn: true };
+    });
+
+    const recheckBillingAccess = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+
+      if (caller._tag === "Grant") {
+        return yield* caller.settings;
+      }
+
+      yield* caller.projects;
+
+      return yield* users.find(caller.owner).pipe(
+        Effect.catchTag("UserNotFound", () => Effect.fail(new Denied())),
+        Effect.filterOrFail(
+          (user) => user.role === "admin",
+          () => new Denied(),
+        ),
+        Effect.asVoid,
+      );
     });
 
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
@@ -149,6 +183,9 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadRecords: (input) => readRecords(input),
       ConfirmRecord: (input) => manageRecord("confirm", input),
       DeleteRecord: (input) => manageRecord("delete", input),
+      PostProblemUpdate: (input) => postProblemUpdate(input),
+      EditProblemUpdate: (input) => changeProblemUpdate(input, input.text),
+      DeleteProblemUpdate: (input) => changeProblemUpdate(input, null),
       ReportProblem: (input) => reportProblem(input),
       MergeProblems: (input) => changeProblemMerge(input, "merge"),
       SeparateProblem: (input) => changeProblemMerge(input, "separate"),
@@ -157,7 +194,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       RankedProblems: (input) => readRankedProblems(input),
       OpenProblems: () => countOpenProblems(),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
-      ReadPullRequests: ({ machine, page }) =>
+      ReadPullRequests: (input) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
           const { fleet, selection, snapshot } = yield* read;
@@ -171,7 +208,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
           const result = pullRequestPage(
             fleet,
-            { query: "", filter: "all", machine, page, repositories: null },
+            { query: "", filter: "all", ...input, repositories: null },
             Option.getOrNull(account),
             yield* SubscriptionRef.get(github.connection),
             yield* SubscriptionRef.get(readings),
@@ -197,9 +234,62 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             visibleRepositories(fleet, snapshot, selection),
           ),
         ),
-      ReadAlerts: () => Effect.flatMap(alertReader, alerts.withDismissed),
+      ReadActionsUsage: ({ period }) =>
+        adminReader.pipe(
+          Effect.andThen(actionsUsage(period)),
+          Effect.tap(() => recheckBillingAccess),
+          rpcStorage,
+        ),
+      ReadAlerts: () => Effect.flatMap(adminReader, alerts.withDismissed),
       ReadPastAlerts: (query) =>
-        Effect.flatMap(alertReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
+        Effect.flatMap(adminReader, (reader) => alerts.past(reader, query)).pipe(rpcStorage),
+      ReadDockerLogs: (input) =>
+        CurrentCaller.use((caller) => {
+          if (caller.role !== "admin" || caller._tag !== "Grant") {
+            return Effect.fail(new Denied());
+          }
+
+          return caller.containerControl.pipe(
+            Effect.andThen(logs.open(input, caller.owner, caller.id)),
+            Effect.flatMap(Stream.runHead),
+            Effect.flatMap(Effect.fromOption),
+            Effect.tap(() => caller.containerControl),
+            Effect.catchTag("NoSuchElementError", () => Effect.fail(new Denied())),
+          );
+        }).pipe(rpcStorage),
+      RequestServiceUpdate: (input) =>
+        CurrentCaller.use((caller) =>
+          caller.role === "admin" && caller._tag === "Grant"
+            ? requestServiceUpdate(caller, input)
+            : Effect.fail(new Denied()),
+        ).pipe(rpcStorage),
+      RequestDockerCleanup: (input) =>
+        CurrentCaller.use((caller) =>
+          caller.role === "admin" && caller._tag === "Grant"
+            ? requestCleanup(caller, input)
+            : Effect.fail(new Denied()),
+        ).pipe(rpcStorage),
+      CheckDockerUpdates: ({ machine }) =>
+        CurrentCaller.use((caller) => {
+          if (caller.role !== "admin" || caller._tag !== "Grant") {
+            return Effect.fail(new Denied());
+          }
+
+          return caller.containerControl.pipe(
+            Effect.andThen(checkContainerUpdates(sessions, machine)),
+          );
+        }).pipe(rpcStorage),
+      ControlDocker: (input) =>
+        CurrentCaller.use((caller) => {
+          if (caller.role !== "admin" || caller._tag !== "Grant") {
+            return Effect.fail(new Denied());
+          }
+
+          return caller.containerControl.pipe(
+            Effect.andThen(controls.run(input, caller.owner, caller.id)),
+          );
+        }).pipe(rpcStorage),
+      TransferFiles: ({ request }) => transfers.request(request).pipe(rpcStorage),
       ReadContainers: (query) => listContainers(feed, query).pipe(rpcStorage),
       ReadMachines: ({ machine }) =>
         read.pipe(

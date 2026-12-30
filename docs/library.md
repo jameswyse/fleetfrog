@@ -38,7 +38,7 @@ When a project has a lot of items, put them in folders, such as Drawings and Rep
 
 Pin the items you open most. They come first in their project.
 
-Agents with edit access to all projects can move and pin items and rename folders. If a folder contains an item in the trash, only its owner can rename it. To rename a folder from the command line, use `fleetfrog library edit --project <project> --folder Reports --rename-folder Results`.
+Agents with edit access to all projects can move and pin items and rename folders, including those with items in the Trash. To rename a folder from the command line, use `fleetfrog library edit --project <project> --folder Reports --rename-folder Results`.
 
 ## Versions
 
@@ -54,7 +54,7 @@ You can edit a Markdown or plain text file of up to 512 KB on its page. Choose *
 
 If another version arrives while you edit, **Save** combines changes to different lines. Where you both changed the same lines, choose which text to keep. The other version stays in the history. If FleetFrog can't read the version you started from, saving adds your draft as a new version without combining the changes. If the newer file is too large to compare, you can save your draft separately.
 
-Your browser keeps unsaved text on this device. If you have unsaved drafts when you sign out, choose whether to keep or discard them. On a shared device, discard them. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
+Your browser keeps unsaved text on this device. If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
 
 **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
@@ -72,7 +72,7 @@ Archived items are kept until you restore or delete them, and their links still 
 
 Deleted items and versions go to the trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of the Library.
 
-An agent can ask to delete an item or one version for good, which skips the trash. Nothing goes until [you approve it](mcp.md#approve-a-request).
+Agents with editing access can move items and versions to the Trash and restore them. To skip the Trash or erase something from it early, they need [your approval](mcp.md#approve-a-request).
 
 ## Storage
 

@@ -21,7 +21,8 @@ import { HttpClient } from "effect/http";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { diagnostic } from "../hubTracing.ts";
+import { supervise } from "../persistence/repeatInBackground.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { archiveOf, progressAfter, reasonFor } from "./backupArchive.ts";
 import { BackupEncryption } from "./backupEncryption.ts";
@@ -218,11 +219,10 @@ export class BucketBackups extends Context.Service<
         yield* store.recordCheck(now);
       });
 
-      const backUp = Effect.fn("BucketBackups.backUp")(function* (
-        settings: StoredBackups,
-        bucket: Bucket,
-        recipient: string | null,
-      ) {
+      const backUp = Effect.fn(
+        "BucketBackups.backUp",
+        diagnostic("job"),
+      )(function* (settings: StoredBackups, bucket: Bucket, recipient: string | null) {
         const names = backupNames(settings.folder, installation);
         const startedAt = yield* DateTime.now;
         const key = names.startedAt(startedAt, recipient !== null);
@@ -293,10 +293,12 @@ export class BucketBackups extends Context.Service<
       });
 
       const waitAndBackUp = Effect.fnUntraced(function* (settings: StoredBackups, bucket: Bucket) {
-        const runs = yield* store.runs;
+        const [runs, last] = yield* Effect.all([store.runs, store.lastCheck]).pipe(
+          Effect.withSpan("BucketBackups.check", diagnostic("job")),
+        );
+
         const now = yield* DateTime.now;
         const next = nextBackup(settings, runs, now);
-        const last = yield* store.lastCheck;
         const { prefix } = backupNames(settings.folder, installation);
 
         yield* SubscriptionRef.set(progress, {
@@ -321,6 +323,7 @@ export class BucketBackups extends Context.Service<
           }
 
           yield* clearUploads(bucket).pipe(
+            Effect.withSpan("BucketBackups.clearUploads", diagnostic("job")),
             Effect.andThen(backUp(settings, bucket, recipient)),
             Effect.onInterrupt(() => Queue.offer(requests, request)),
           );
@@ -330,13 +333,13 @@ export class BucketBackups extends Context.Service<
 
       const follow = Effect.fnUntraced(function* (settings: StoredBackups) {
         const bucket = openBucket(settings);
-        yield* recover(bucket);
+        yield* recover(bucket).pipe(Effect.withSpan("BucketBackups.recover", diagnostic("job")));
 
         return yield* Effect.forever(waitAndBackUp(settings, bucket));
       });
 
       const followWithoutStopping = (settings: StoredBackups) =>
-        outliveFailures(follow(settings), "Backing up to the bucket").pipe(
+        supervise(follow(settings), "Backing up to the bucket").pipe(
           Effect.andThen(Effect.sleep("1 minute")),
           Effect.forever,
         );

@@ -25,7 +25,7 @@ export const summaryButtonId = "repository-summary";
 export const ToolbarEvents = {
   Searched: { query: Schema.String },
   Filtered: { filter: GridFilter },
-  OpenedSummary: {},
+  ToggledSummary: {},
   ...GridViewEvents,
 };
 
@@ -60,6 +60,7 @@ export function repositoryBar<M, R, State extends string>(
     readonly filter: State | "all";
     readonly count: (value: State | "all") => number;
     readonly shown: boolean;
+    readonly inlineStates: boolean;
     readonly shortcut: boolean;
     readonly onFilter: (filter: State | "all") => M;
     readonly onSearch: (query: string) => M;
@@ -92,12 +93,17 @@ export function repositoryBar<M, R, State extends string>(
       searching: false,
     },
     filters: [
-      singleFilter({
+      singleFilter<M, State | "all">({
         id: "state",
-        options: states.map((state) => ({ ...state, count: count(state.value) })),
+        options: [
+          ...(options.inlineStates
+            ? []
+            : [{ value: "all" as const, label: "All", count: count("all"), isDefault: true }]),
+          ...states.map((state) => ({ ...state, count: count(state.value) })),
+        ],
         active: filter === "all" ? undefined : filter,
         label: (value) => states.find((state) => state.value === value)?.label ?? value,
-        shortcuts: { allCount: count("all") },
+        ...(options.inlineStates && { shortcuts: { allCount: count("all") } }),
         onChange: (next) => onFilter(next ?? "all"),
       }),
     ],
@@ -122,6 +128,7 @@ export const RepositoryToolbar = Html.component({
     archived: Schema.Int,
     admin: Schema.Boolean,
     covered: Schema.Boolean,
+    summaryOpen: Schema.optionalKey(Schema.Boolean),
     sessions: Schema.optionalKey(Schema.Boolean),
   }),
   model: Schema.Null,
@@ -134,7 +141,7 @@ export const RepositoryToolbar = Html.component({
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
     Previewed: ($, event) => $.emit(event),
     Applied: ($, event) => $.emit(event),
-    OpenedSummary: ($) => $.emit(Events.OpenedSummary()),
+    ToggledSummary: ($) => $.emit(Events.ToggledSummary()),
     Cleared: ($) =>
       $.emit(Events.Searched({ query: "" })).run(
         HtmlCommand.focus(repositorySearch, () => Component.noop),
@@ -149,7 +156,7 @@ export const RepositoryToolbar = Html.component({
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
   ],
   view: (h) => {
-    const { fleet, filter, query, layout, live, archived, covered } = h.props;
+    const { fleet, filter, query, layout, live, archived, covered, summaryOpen } = h.props;
     const { repositories } = fleet;
 
     const hidden = new Set(layout.hidden);
@@ -159,9 +166,10 @@ export const RepositoryToolbar = Html.component({
         repositoryMatches({ repository, filter: value, query, hidden }),
       ).length;
 
-    return h.div.class("@container max-w-repositories").children(
+    return h.div.class("@container min-[80rem]:[--filter-search-min:7rem]").children(
       repositoryBar(h, {
         states: gridStates,
+        inlineStates: true,
         filter,
         query,
         count,
@@ -207,7 +215,10 @@ export const RepositoryToolbar = Html.component({
                 h.a
                   .key("archive")
                   .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
-                  .class(toolClass(false) + " px-2.5 @max-[44rem]:hidden")
+                  .class(
+                    toolClass(false) +
+                      " px-2.5 @max-[44rem]:hidden min-[80rem]:@max-[52rem]:hidden",
+                  )
                   .children(
                     Icon(h, Archive),
                     h.span.class("sr-only").children("Archived"),
@@ -215,9 +226,20 @@ export const RepositoryToolbar = Html.component({
                   ),
               h.button
                 .key("summary")
-                .attrs({ type: "button", id: summaryButtonId, title: "Summary" })
-                .on("click", Message.OpenedSummary())
-                .class(toolClass(false) + " lg:hidden")
+                .attrs({
+                  type: "button",
+                  id: summaryButtonId,
+                  title:
+                    summaryOpen === undefined
+                      ? "Summary"
+                      : summaryOpen
+                        ? "Hide summary"
+                        : "Show summary",
+                  "aria-expanded":
+                    summaryOpen === undefined ? undefined : summaryOpen ? "true" : "false",
+                })
+                .on("click", Message.ToggledSummary())
+                .class(toolClass(Boolean(summaryOpen)), summaryOpen === undefined && "lg:hidden")
                 .children(Icon(h, ClipboardList), h.span.class("sr-only").children("Summary")),
               FleetActions(h, { key: "fleet", props: { fleet, machine: null, live } }),
             ),

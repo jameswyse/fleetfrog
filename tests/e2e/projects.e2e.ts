@@ -135,6 +135,15 @@ testOwner(
     const search = screen.getByRole("searchbox", { name: "Search repositories" });
     await repos.click();
     await search.fill("clone");
+
+    if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
+      const actions = button(screen, "Actions");
+      await actions.click();
+      await expect(button(screen, "Fetch 1 repo")).toBeVisible();
+      await button(screen, "Pull 1 repo…").press("Escape");
+      await expect(actions).toBeFocused();
+    }
+
     await button(screen, "Edit clone-project").click();
     await expect(screen.getByRole("combobox", { name: "Repo" })).toBeFocused();
     await screen.getByRole("textbox", { name: /Title/ }).fill("clone-project");
@@ -166,19 +175,51 @@ testOwner(
       screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }),
     ).toBeFocused();
 
-    await link(screen, "Overview").click();
-    await screen.getByRole("link", { name: /^E2E clone machine/ }).click();
+    const sections = screen.getByRole("button", { name: /, project sections$/ });
+
+    const openTab = async (name: string) => {
+      if (await sections.isVisible()) {
+        await sections.click();
+      }
+
+      await screen
+        .getByRole("navigation", { name: "Project", exact: true })
+        .getByRole("link", { name, exact: true })
+        .click();
+    };
+
+    await openTab("Overview");
+
+    if (await sections.isVisible()) {
+      await repos.click();
+      await screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }).click();
+    } else {
+      await screen.getByRole("link", { name: /^E2E clone machine/ }).click();
+    }
+
     await expect(screen.getByRole("heading", { name: "clone-project" })).toBeFocused();
 
     await browser.setViewport({ width: 390, height: 500 });
-    await link(screen, "Overview").click();
-    await link(screen, "Resources").click();
+    await expect(sections).toBeVisible();
+    await openTab("Overview");
+    await openTab("Resources");
     await expect(screen.getByRole("region", { name: "Resources" })).toBeFocused();
-    await expect(link(screen, "Resources")).toBeInViewport();
+    await expect(button(screen, "Resources, project sections")).toBeInViewport();
     await browser.setViewport({ width: 1440, height: 900 });
     await expect(link(screen, "Overview")).toBeInViewport();
     await browser.setViewport({ width: 375, height: 800 });
-    await expect(link(screen, "Resources")).toBeInViewport();
+    await expect(button(screen, "Resources, project sections")).toBeInViewport();
+
+    const projects = button(screen, "Project list");
+    const picker = screen.getByRole("searchbox", { name: "Search projects" });
+    await projects.press("Enter");
+    await browser.keyboard.press("Tab");
+    await expect(picker).toBeFocused();
+    await picker.fill("orchard");
+    await expect(link(screen, "Orchard")).toBeVisible();
+    await picker.press("Escape");
+    await expect(projects).toBeFocused();
+    await expect(picker).toBeHidden();
   },
 );
 
@@ -207,12 +248,17 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Sapling");
     await link(screen, "All projects").click();
+    await expect(button(screen, "View options")).toBeVisible();
+    await expect(button(screen, "New group")).toBeHidden();
+    await button(screen, "View options").click();
+    await screen.getByRole("tab", { name: "Groups" }).click();
     await button(screen, "New group").click();
     await screen.getByRole("textbox", { name: "Name", exact: true }).fill("Garden");
     await button(screen, "Apply").click();
-    await expect(button(screen, "Manage groups")).toBeVisible();
+    await expect(screen.getByRole("dialog", { name: "View options" })).toBeHidden();
+    await expect(button(screen, "Manage groups")).toBeHidden();
     await screen.getByRole("link", { name: /^Sapling/ }).click();
-    await button(screen, "Edit project").click();
+    await button(screen, "Edit project details").click();
     await screen.getByRole("textbox", { name: "Project name" }).fill("Orchard");
     await screen.getByRole("combobox", { name: "Group" }).selectOption({ label: "Garden" });
     const icons = screen.getByRole("button", { name: /Project icon/ });
@@ -232,7 +278,7 @@ testOwner(
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
     await showProjectList(screen);
     await expect(link(screen, "Orchard")).toBeVisible();
-    await button(screen, "Edit project").click();
+    await button(screen, "Edit project details").click();
     await icons.click();
     await expect(leaf).toBeChecked();
     await button(screen, "Delete project").click();
@@ -244,6 +290,9 @@ testOwner(
     await expect(empty).toBeVisible();
     await browser.reload();
     await expect(empty).toBeVisible();
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    expect(await browser.evaluate("document.documentElement.scrollWidth")).toBe(320);
   },
 );
 
@@ -253,12 +302,12 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     const project = await browser.url();
-    await button(screen, "Edit project").click();
+    await button(screen, "Edit project details").click();
     const name = screen.getByRole("textbox", { name: "Project name" });
     await name.fill("Stale draft");
     const tab = await browser.newTab();
     await browser.goto(project);
-    await button(screen, "Edit project").click();
+    await button(screen, "Edit project details").click();
     await name.fill("Market");
     await button(screen, "Save changes").click();
     const saved = screen.getByRole("heading", { name: "Market" });
@@ -294,14 +343,14 @@ testOwner(
     await observer.activate();
     await expect(screen.getByRole("link", { name: /^Orchard/ })).toBeVisible();
     await editor.activate();
-    await button(screen, "Edit project").click();
+    await button(screen, "Edit project details").click();
     await screen.getByRole("textbox", { name: "Project name" }).fill("Garden");
     await button(screen, "Save changes").click();
     await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
     await observer.activate();
     await expect(screen.getByRole("link", { name: /^Garden/ })).toBeVisible();
     await editor.activate();
-    await button(screen, "Edit project").click();
+    await button(screen, "Edit project details").click();
     await button(screen, "Delete project").click();
     await screen
       .getByRole("dialog", { name: "Delete project?" })

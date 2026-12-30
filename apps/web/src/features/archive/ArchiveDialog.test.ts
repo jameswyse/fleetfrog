@@ -13,6 +13,7 @@ import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { checkout, featureCheckout, machine, repository } from "../actions/testActionTargets.ts";
 import { button, batchId, connectedHub, pressEscape } from "../cleanup/testCleanupDialog.ts";
 import { ArchiveDialog } from "./ArchiveDialog.ts";
+import { ReviewSharedArchive } from "./SharedArchive.ts";
 
 const props = {
   machine,
@@ -24,6 +25,27 @@ const props = {
 
 const configured = { ...props, machine: { ...machine, archiveFolder: "~/Archive" } };
 const archive = button("Archive");
+
+test("a failed shared review still offers first-time local setup", () => {
+  const { connection } = machine;
+  assert(connection._tag === "Online");
+
+  const scene = HtmlScene.start(ArchiveDialog, {
+    ...props,
+    machine: {
+      ...machine,
+      archiveFolder: null,
+      connection: {
+        ...connection,
+        capabilities: { ...connection.capabilities, sharedArchive: true },
+      },
+    },
+  }).resolve(ReviewSharedArchive, { _tag: "Failed", message: "This copy has linked worktrees." });
+
+  assert(scene.query(Locator.text("This copy has linked worktrees.")));
+  scene.click(button("Use a local folder instead"));
+  assert(scene.query(Locator.text("Choose an Archive folder, such as ~/Archive.")));
+});
 
 test("archive requires a destination and the main checkout", () => {
   for (const target of [props, { ...configured, checkout: featureCheckout }]) {

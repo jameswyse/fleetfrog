@@ -58,6 +58,8 @@ const targetPlacements = {
   DeleteBranches: "Either",
   RemoveWorktree: "Either",
   DropStashes: "Either",
+  ShareArchive: "Active",
+  RestoreArchive: "Either",
   Archive: "Active",
   Unarchive: "Archived",
   Trash: "Either",
@@ -560,6 +562,18 @@ export const planBatch = Effect.fn("planBatch")(function* (
       const planned = runs.map((run: TargetedRun): PlannedRun => {
         const { machineId, request: targeted, guard } = run;
         const machine = machines.get(machineId);
+
+        if (machine && targeted._tag === "RestoreArchive") {
+          return {
+            machineId,
+            machineName: machineLabel(machine),
+            repositoryKey: null,
+            repositoryName: targeted.record.originalPath.split("/").at(-1) ?? targeted.path,
+            path: targeted.path,
+            request: targeted,
+            outcome: actionBlocker(machine, kind),
+          };
+        }
 
         const found =
           machine === undefined ? undefined : Option.getOrUndefined(locate(machine, targeted));

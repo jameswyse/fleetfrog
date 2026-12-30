@@ -9,6 +9,7 @@ import {
   isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
+import { logProblem } from "@fleetfrog/protocol/domain/containerLogs";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -16,6 +17,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { inspectCheckout } from "../agents/inspectCheckout.ts";
+import { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -23,7 +25,9 @@ import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
-import { watchContainers } from "../machines/containers.ts";
+import { ContainerControls, refused } from "../machines/containerControl.ts";
+import { ContainerLogs } from "../machines/containerLogs.ts";
+import { checkContainerUpdates, watchContainers } from "../machines/containers.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -44,6 +48,8 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const controls = yield* ContainerControls;
+    const logs = yield* ContainerLogs;
     const feed = yield* FleetFeed;
     const alerts = yield* Alerts;
     const checkouts = yield* CheckoutStore;
@@ -55,6 +61,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const createFolder = yield* createRepositoryFolder;
+    const shared = yield* inspectSharedArchive;
     const inspect = yield* inspectCheckout;
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
@@ -236,7 +243,43 @@ export const FleetHandlers = FleetRpcs.toLayer(
       SetMenuBar: setMenuBar,
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
-      WatchContainers: () => watchContainers(sql, presence.containers.watch).pipe(streamStorage),
+      CheckContainerUpdates: ({ machine }) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? checkContainerUpdates(sessions, machine)
+            : Effect.succeed("Sign in as an admin to check for updates."),
+        ),
+      WatchContainerLogs: (input) =>
+        Stream.unwrap(
+          CurrentViewer.use((viewer) =>
+            isSignedInAdmin(viewer)
+              ? logs.open(input, viewer.userId)
+              : Effect.succeed(Stream.succeed(logProblem("Denied"))),
+          ),
+        ).pipe(streamStorage),
+      UpdateService: (input) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? controls.services.run(input, viewer.userId)
+            : Effect.succeed(refused("Sign in as an admin to update services.")),
+        ).pipe(rpcStorage),
+      CleanContainers: (input) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? controls.cleanup.run(input, viewer.userId)
+            : Effect.succeed(refused("Sign in as an admin to clean up Docker.")),
+        ).pipe(rpcStorage),
+      ControlContainers: (input) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? controls.run(input, viewer.userId)
+            : Effect.succeed(refused("Sign in as an admin to control containers.")),
+        ).pipe(rpcStorage),
+      WatchContainers: () =>
+        watchContainers(
+          sql,
+          Stream.merge(presence.containers.watch, Stream.fromPubSub(controls.readings)),
+        ).pipe(streamStorage),
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
@@ -268,6 +311,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         createFolder(input, (event) => recordCompleted(event, input.machineId)).pipe(rpcStorage),
       ForgetCheckout: (selection) =>
         checkouts.forget(selection).pipe(Effect.andThen(feed.invalidate), rpcStorage),
+      ReviewSharedArchive: (selection) =>
+        machines.find(selection.machineId).pipe(Effect.andThen(shared(selection)), rpcStorage),
       InspectCheckout: (selection) =>
         machines.find(selection.machineId).pipe(Effect.andThen(inspect(selection)), rpcStorage),
       RemoveMachine: ({ machineId }) => remove(machineId, recordChange).pipe(rpcStorage),

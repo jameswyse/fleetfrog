@@ -1,6 +1,7 @@
 import { Context, Schema, Struct } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
+import { ActionsPeriod, ActionsResult } from "../domain/actionsUsage.ts";
 import {
   ActivityRead,
   ActivityReport,
@@ -8,8 +9,12 @@ import {
   FailedCallsRead,
 } from "../domain/activityReport.ts";
 import { ActiveAlert, PastAlerts, PastAlertsQuery } from "../domain/alert.ts";
+import { CleanupQuery } from "../domain/containerCleanup.ts";
+import { ContainerControl, ContainerOutcome } from "../domain/containerControl.ts";
+import { LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerPage, ContainerQuery } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
+import { FileRequest, FileResult } from "../domain/fileTransfer.ts";
 import {
   ConversationPage,
   EditedFiles,
@@ -36,7 +41,9 @@ import {
   SkillInsights,
 } from "../domain/insights.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
+import { MachineId } from "../domain/machine.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { ServiceQuery } from "../domain/serviceUpdate.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
@@ -68,6 +75,8 @@ import {
   LibrarySave,
   LibrarySaveProgress,
   LibraryStatus,
+  LibraryStorageUsage,
+  LibraryUsage,
   LibraryTarget,
   LibraryTrash,
   LibraryUnavailable,
@@ -80,6 +89,9 @@ import { SavePageStorage } from "../library/pageStorage.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import {
   OpenProblems,
+  PostProblemUpdate,
+  UpdateTarget,
+  UpdateVersion,
   ProblemClosing,
   ProblemMerge,
   ProblemReport,
@@ -175,6 +187,8 @@ export class CurrentCaller extends Context.Service<
         readonly settings: Check<void>;
         readonly fleetActions: Check<void>;
         readonly containers: Check<void>;
+        readonly containerControl: Check<void>;
+        readonly containerCleanup: Check<void>;
       }
   )
 >()("fleetfrog/CurrentCaller") {}
@@ -226,8 +240,24 @@ export const ProjectRpcs = RpcGroup.make(
     payload: {
       ...RecordTarget.fields,
       merged: Schema.optionalKey(Schema.Array(RecordTarget.fields.recordId)),
+      updates: Schema.optionalKey(Schema.Array(UpdateVersion)),
     },
     success: RecordTarget,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("PostProblemUpdate", {
+    payload: PostProblemUpdate,
+    success: RecordReceipt,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("EditProblemUpdate", {
+    payload: { ...UpdateTarget.fields, text: PostProblemUpdate.fields.text },
+    success: UpdateVersion,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("DeleteProblemUpdate", {
+    payload: UpdateTarget,
+    success: UpdateVersion,
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("ReportProblem", {
@@ -254,7 +284,10 @@ export const ProjectRpcs = RpcGroup.make(
     error: changeError,
   }).annotate(Changes, ["saves"]),
   Rpc.make("ReadProblems", {
-    payload: { projectId: RecordTarget.fields.projectId },
+    payload: {
+      projectId: RecordTarget.fields.projectId,
+      recent: Schema.optionalKey(Schema.Boolean),
+    },
     success: Schema.Array(ProjectProblem),
     error: ProjectsUnavailable,
   }),
@@ -266,7 +299,12 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("OpenProblems", { payload: {}, success: OpenProblems, error: ProjectsUnavailable }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("ReadPullRequests", {
-    payload: { machine: PullRequestQuery.fields.machine, page: Count },
+    payload: {
+      machine: PullRequestQuery.fields.machine,
+      page: Count,
+      sort: PullRequestQuery.fields.sort,
+      groupByRepo: PullRequestQuery.fields.groupByRepo,
+    },
     success: PullRequestPage,
     error: ProjectsUnavailable,
   }),
@@ -275,8 +313,29 @@ export const ProjectRpcs = RpcGroup.make(
     success: Schema.Array(RepositoryCopies),
     error: ProjectsUnavailable,
   }),
+  Rpc.make("ReadActionsUsage", {
+    payload: { period: Schema.optionalKey(ActionsPeriod) },
+    success: ActionsResult,
+  }),
   Rpc.make("ReadAlerts", { payload: {}, success: Schema.Array(ActiveAlert) }),
   Rpc.make("ReadPastAlerts", { payload: PastAlertsQuery.fields, success: PastAlerts }),
+  Rpc.make("CheckDockerUpdates", {
+    payload: { machine: MachineId },
+    success: Schema.NullOr(Schema.String),
+  }),
+  Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
+  Rpc.make("RequestServiceUpdate", {
+    payload: ServiceQuery.fields,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }),
+  Rpc.make("RequestDockerCleanup", {
+    payload: CleanupQuery.fields,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }),
+  Rpc.make("ControlDocker", { payload: ContainerControl.fields, success: ContainerOutcome }),
+  Rpc.make("TransferFiles", { payload: { request: FileRequest }, success: FileResult }),
   Rpc.make("ReadContainers", { payload: ContainerQuery.fields, success: ContainerPage }),
   Rpc.make("ReadMachines", {
     payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },
@@ -527,6 +586,13 @@ export const LibraryRpcs = RpcGroup.make(
     error: Schema.Union([LibraryItemMissing, SearchTimeout]),
   }),
   Rpc.make("LibraryStatus", { payload: {}, success: LibraryStatus }),
+  Rpc.make("LibrarySpace", {
+    payload: { all: Schema.Boolean },
+    success: Schema.Union([
+      Schema.Struct({ ...LibraryStorageUsage.fields, ...LibraryStatus.fields }),
+      LibraryUsage,
+    ]),
+  }),
   Rpc.make("StartLibrarySave", {
     payload: LibrarySave,
     success: LibrarySaveProgress,

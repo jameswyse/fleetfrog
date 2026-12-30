@@ -4,7 +4,9 @@ Choose a period and narrow it to a project or provider. Each report keeps your s
 
 For Today, 7, 30 and 90 days, Insights can show the last report while it updates, even after a hub update. If a calculation has changed, that section waits for new figures. When the hub starts and just after midnight in your time zone, it prepares the reports you opened in the past week. Filters and custom dates always run a new report.
 
-[Sessions](sessions.md) counts each conversation active in the period once, even if it has several copies. Time worked adds up the time agents spent responding to prompts within the period. A model filter selects sessions with recorded usage for that model. Their working time can include other models.
+[Sessions](sessions.md) counts each conversation active in the period once, even if it has several copies. Open Sessions from the activity totals to see those conversations for the same dates and filters. The link is unavailable when you filter by model or repository.
+
+Time worked adds up the time agents spent responding to prompts within the period. A model filter selects sessions with recorded usage for that model. Their working time can include other models.
 
 To investigate a slowdown, open a time or failure to see an example in Sessions.
 

@@ -27,6 +27,9 @@ type Message = typeof Message.Type;
 const jiraField = Html.ref("Jira URL", "input");
 const lineBreak = /[\r\n]/u;
 
+const fieldGroup =
+  "grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-5 max-xs:p-2 max-md:wrap-anywhere";
+
 function savedReference(item: ProjectReference) {
   const { target } = item;
 
@@ -168,14 +171,14 @@ export const ReferenceEditor = Html.component({
       .children(
         kind !== "Folder" &&
           !editing &&
-          h.fieldset.class("grid grid-cols-3 gap-2").children(
+          h.fieldset.class("grid grid-cols-3 gap-2 max-xs:grid-cols-1").children(
             h.legend.class("sr-only").children("Service"),
             (["Jira", "SentryProject", "AwsAccount"] as const).map((key) => {
               const logo = serviceMarks[key];
 
               return h.label
                 .class(
-                  "flex min-h-14 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-line bg-surface p-2 text-center font-medium focus-within:outline-2 has-checked:border-accent has-checked:bg-accent-soft sm:flex-row",
+                  "flex min-h-14 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-line bg-surface p-2 text-center font-medium max-xs:flex-row focus-within:outline-2 has-checked:border-accent has-checked:bg-accent-soft sm:flex-row",
                 )
                 .children(
                   h.input
@@ -189,7 +192,7 @@ export const ReferenceEditor = Html.component({
                 );
             }),
           ),
-        h.div.class("grid min-w-0 gap-4 rounded-xl border border-line bg-surface p-5").children(
+        h.div.class(fieldGroup).children(
           field("label", "Title", {
             placeholder: titleExamples[kind],
           }),
@@ -197,7 +200,7 @@ export const ReferenceEditor = Html.component({
             h.label.class("min-w-0").children(
               "Machine",
               Select(h, {
-                className: "mt-1",
+                className: "mt-1 max-md:[&_select]:min-h-11",
                 element: h.select
                   .attrs({ name: "machineId", required: "" })
                   .disabled(blocked)
@@ -257,7 +260,7 @@ export const ReferenceEditor = Html.component({
             ),
         ),
         h.details
-          .class("rounded-xl border border-line bg-surface px-5")
+          .class("rounded-xl border border-line bg-surface px-5 max-xs:px-2 max-md:wrap-anywhere")
           .children(
             h.summary.class("cursor-pointer py-4 font-medium").children("Additional details"),
             h.div

@@ -59,6 +59,8 @@ If the proxy has its own sign-in page, agents and `fleetfrog` can't get past it.
 
 Keep `/oauth/authorize`, `/mobile/connect` and `/mobile/v1/authorize` behind the proxy sign-in. People open these in the browser.
 
+To disconnect a lost phone or tablet, open your profile in the dashboard and remove it under **Connected devices**. This ends the app's access to this hub. The browser keeps its own sign-in.
+
 ## Choose how machines connect
 
 The FleetFrog agent on each machine connects to port 7421 at the host name you open the dashboard with. It doesn't go through the dashboard's proxy.

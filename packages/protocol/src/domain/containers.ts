@@ -7,11 +7,31 @@ import type { Machine } from "./fleet.ts";
 
 const names = Schema.Array(Schema.String);
 
+export const ImageCheck = Schema.Struct({
+  status: Schema.Literals([
+    "available",
+    "current",
+    "pinned",
+    "unverified",
+    "local",
+    "signIn",
+    "rateLimited",
+    "unavailable",
+  ]),
+  checkedAt: Schema.DateTimeUtc,
+  managedBy: Schema.NullOr(Schema.String),
+});
+export type ImageCheck = typeof ImageCheck.Type;
+
 export const Container = Schema.Struct({
+  replacement: Schema.optionalKey(Schema.Literals(["updating", "previous", "failed", "blocked"])),
+  update: Schema.optionalKey(ImageCheck),
   id: Schema.String,
   name: Schema.String,
   image: Schema.String,
   imageId: Schema.String,
+  protected: Schema.optionalKey(Schema.Boolean),
+  oneOff: Schema.optionalKey(Schema.Boolean),
   created: Count,
   state: Schema.String,
   exitCode: Schema.optionalKey(Count),
@@ -25,6 +45,7 @@ export const Container = Schema.Struct({
 export type Container = typeof Container.Type;
 
 export const Inventory = Schema.Struct({
+  checkingUpdates: Schema.optionalKey(Schema.Boolean),
   containers: Schema.Array(Container),
   images: Schema.Array(
     Schema.Struct({
@@ -34,7 +55,13 @@ export const Inventory = Schema.Struct({
       size: Count,
     }),
   ),
-  volumes: Schema.Array(Schema.Struct({ name: Schema.String, driver: Schema.String })),
+  volumes: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      driver: Schema.String,
+      createdAt: Schema.optionalKey(Schema.String),
+    }),
+  ),
   networks: Schema.Array(
     Schema.Struct({ id: Schema.String, name: Schema.String, driver: Schema.String }),
   ),
@@ -99,6 +126,7 @@ export const ContainerPage = Schema.Struct({
       name: Schema.String,
       status: Schema.String,
       sampledAt: ContainerSnapshot.fields.sampledAt,
+      checkingUpdates: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   kind: ResourceKind,

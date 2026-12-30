@@ -11,7 +11,7 @@ import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { Owner } from "./clientAuthenticationLive.ts";
 
@@ -21,10 +21,24 @@ const decodeClients = Schema.decodeUnknownEffect(Schema.Array(ClientGrant));
 
 export const hashGrant = (token: string) => createHash("sha256").update(token).digest("hex");
 
+export const stillHasFleetAccess = (
+  sql: SqlClient.SqlClient,
+  owner: UserId,
+  client: string,
+  role: Role,
+) =>
+  sql`select 1 from project_grants g join users u on u.id=g.owner
+    where g.owner=${owner} and g.id=${client} and g.fleet_actions
+      and g.project_ids is null and u.role=${role} for share of g,u`.pipe(
+    Effect.map((clients) => clients.length > 0),
+  );
+
 export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: string) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`select id,label,access,revision,history_read as "historyRead",
+      container_control and containers_read and exists(select 1 from users where id=${owner} and role='admin') as "containerControl",
+      container_cleanup and containers_read and exists(select 1 from users where id=${owner} and role='admin') as "containerCleanup",
       containers_read and exists(select 1 from users where id=${owner} and role='admin') as "containersRead",
       settings_write as "settingsWrite",fleet_actions as "fleetActions",
       coalesce(to_json(project_ids),'"all"'::json) as projects,
@@ -165,7 +179,16 @@ export const updateGrant = Effect.fnUntraced(function* (
   const containersRead =
     change.containersRead ?? (change.projects === "all" && grant.containersRead === true);
 
-  if (containersRead && (caller.role !== "admin" || change.projects !== "all")) {
+  const containerCleanup =
+    change.containerCleanup ?? (containersRead && grant.containerCleanup === true);
+
+  const containerControl =
+    change.containerControl ?? (containersRead && grant.containerControl === true);
+
+  if (
+    ((containerControl || containerCleanup) && !containersRead) ||
+    (containersRead && (caller.role !== "admin" || change.projects !== "all"))
+  ) {
     return yield* new InvalidSelection();
   }
 
@@ -185,6 +208,8 @@ export const updateGrant = Effect.fnUntraced(function* (
   const label = change.label ?? grant.label;
   const renamed = grant.label !== label;
   const sessionAccessChanged = grant.historyRead !== change.historyRead;
+  const controlChanged = (grant.containerControl === true) !== containerControl;
+  const cleanupChanged = (grant.containerCleanup === true) !== containerCleanup;
   const containersChanged = (grant.containersRead === true) !== containersRead;
   const fleetChanged = grant.fleetActions !== fleetActions;
   const settingsChanged = grant.settingsWrite !== settingsWrite;
@@ -199,7 +224,7 @@ export const updateGrant = Effect.fnUntraced(function* (
       yield* write;
 
       const [updated] = yield* sql`update project_grants
-        set label=${label},project_ids=${selected}::text[],history_read=${change.historyRead},containers_read=${containersRead},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
+        set label=${label},project_ids=${selected}::text[],history_read=${change.historyRead},containers_read=${containersRead},container_control=${containerControl},container_cleanup=${containerCleanup},settings_write=${settingsWrite},fleet_actions=${fleetActions},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
         and access=${grant.access} and project_ids is not distinct from ${previous}::text[]
         returning id`;
@@ -216,7 +241,9 @@ export const updateGrant = Effect.fnUntraced(function* (
         sessionAccessChanged ||
         settingsChanged ||
         fleetChanged ||
-        containersChanged
+        containersChanged ||
+        cleanupChanged ||
+        controlChanged
       ) {
         yield* audit.recordForOwner({
           owner,
@@ -228,6 +255,8 @@ export const updateGrant = Effect.fnUntraced(function* (
             ...(reselected && { projectsChanged: true }),
             ...(sessionAccessChanged && { sessionAccess: change.historyRead }),
             ...(settingsChanged && { settingsAccess: settingsWrite }),
+            ...(controlChanged && { containerControlAccess: containerControl }),
+            ...(cleanupChanged && { containerCleanupAccess: containerCleanup }),
             ...(containersChanged && { containersAccess: containersRead }),
             ...(fleetChanged && { fleetAccess: fleetActions }),
           },

@@ -535,6 +535,7 @@ export const domainStore = Layer.effect(ProjectStore)(
 
       return results.every((result) => result._tag === "Success");
     }).pipe(
+      Effect.withSpan("Projects.recover", diagnostic("job")),
       Effect.catch((error) =>
         (isStorageError(error)
           ? logStorageFailure(error)

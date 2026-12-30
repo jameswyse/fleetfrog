@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 
-import type { ContainerReading } from "@fleetfrog/protocol/domain/containers";
+import type { Container, ContainerReading } from "@fleetfrog/protocol/domain/containers";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
 
@@ -34,7 +34,7 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
   const created = Math.floor(DateTime.toEpochMillis(now) / 1000) - 648000;
 
   const containers = projects.flatMap((project) =>
-    services.map(([service, image, port], i) => {
+    services.map(([service, image, port], i): Container => {
       const name = project + "-" + service + "-1";
 
       return {
@@ -44,6 +44,16 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
         service,
         image,
         imageId: "image-" + service,
+        update: {
+          status:
+            service === "web" || (service === "db" && machine === "nas")
+              ? "available"
+              : service === "worker"
+                ? "signIn"
+                : "current",
+          checkedAt: now,
+          managedBy: machine === "nas" && service === "web" ? "Arcane" : null,
+        },
         created: created + i,
         state:
           name === "payments-worker-1" ? "restarting" : service === "mail" ? "exited" : "running",
@@ -60,14 +70,34 @@ export function demoContainers(machine: DemoMachineKey, now: DateTime.Utc): Cont
     _tag: "Ready",
     inventory: {
       containers,
-      images: services.map(([service, tag], i) => ({
-        id: "image-" + service,
-        created,
-        tags: [tag],
-        size: (i + 1) * 45000000,
-      })),
-      networks: projects.map((name) => ({ id: name, name: name + "_default", driver: "bridge" })),
-      volumes: projects.map((name) => ({ name: name + "_data", driver: "local" })),
+      images: [
+        ...services.map(([service, tag], i) => ({
+          id: "image-" + service,
+          created,
+          tags: [tag],
+          size: (i + 1) * 45000000,
+        })),
+        ...projects.slice(0, 1).map((name) => ({
+          id: "sha256:60b77e957cf7",
+          tags: ["ghcr.io/" + name + "/api:2.3"],
+          created,
+          size: 368000000,
+        })),
+      ],
+      networks: [
+        ...projects.map((name) => ({ id: name, name: name + "_default", driver: "bridge" })),
+        ...projects
+          .slice(0, 1)
+          .map((name) => ({ id: "old-" + name, name: name + "_staging", driver: "bridge" })),
+      ],
+      volumes: [
+        ...projects.map((name) => ({ name: name + "_data", driver: "local" })),
+        ...projects.slice(0, 1).map((name) => ({
+          name: name + "_db_backup",
+          driver: "local",
+          createdAt: new Date(created * 1000).toISOString(),
+        })),
+      ],
     },
   };
 }

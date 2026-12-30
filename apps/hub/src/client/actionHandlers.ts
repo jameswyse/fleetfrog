@@ -1029,12 +1029,16 @@ export const ActionHandlers = ActionRpcs.toLayer(
     });
 
     return {
-      Actions: ({ area: requested, target, cleanOnly }) =>
+      Actions: ({ area: requested, target, cleanOnly, ...activity }) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
 
           if (caller._tag !== "Grant") {
             return yield* new Denied();
+          }
+
+          if (requested !== "activity" && Object.keys(activity).length) {
+            return yield* invalid("Use audit log filters with the activity area.");
           }
 
           const allowed = (check: typeof caller.settings) =>
@@ -1048,7 +1052,13 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           const editing = yield* Effect.isSuccess(libraryEditor);
 
-          if (!canChangeSettings && !fleet && !editing) {
+          const canUpdateService =
+            requested === requestsArea && (yield* allowed(caller.containerControl));
+
+          const canReadCleanup =
+            requested === requestsArea && (yield* allowed(caller.containerCleanup));
+
+          if (!canChangeSettings && !fleet && !editing && !canReadCleanup && !canUpdateService) {
             return yield* new Denied();
           }
 
@@ -1069,7 +1079,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
           ];
 
           if (requested === requestsArea) {
-            return { areas: available, ...(yield* listRequests(caller, target)) };
+            return {
+              areas: available,
+              ...(yield* listRequests(caller, canReadCleanup, canUpdateService, target)),
+            };
           }
 
           const deletion = deletionAreas.find((area) => area === requested);
@@ -1087,12 +1100,19 @@ export const ActionHandlers = ActionRpcs.toLayer(
           if (operation) {
             return {
               areas: available,
-              ...(yield* operations.read(caller, operation, target, cleanOnly)),
+              ...(yield* operations.read(caller, operation, {
+                activity,
+                target,
+                cleanOnly,
+              })),
             };
           }
 
           if (requested === undefined && target === undefined) {
-            return { areas: available };
+            return {
+              areas: available,
+              ...(fleet && caller.role === "admin" && { fileTransfers: true }),
+            };
           }
 
           const area = areas.find((value) => value === requested);

@@ -276,7 +276,7 @@ export const AppShell = Html.component({
                       }),
                       h.div
                         .class(
-                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 lg:gap-x-2 xl:gap-x-4",
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 md:max-lg:min-w-40 md:max-lg:justify-end lg:gap-x-2 xl:gap-x-4",
                         )
                         .children(
                           CommandPalette(h, {
@@ -335,7 +335,7 @@ export const AppShell = Html.component({
                   user === null &&
                     h.p
                       .class(
-                        "border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
+                        "border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes max-md:wrap-anywhere sm:px-6",
                       )
                       .children(
                         "Sign-in is off, so anyone who can open this page can use it as an admin. To turn it on, remove FLEETFROG_AUTH_MODE from the hub's environment and deploy it again.",

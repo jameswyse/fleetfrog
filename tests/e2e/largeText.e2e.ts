@@ -36,6 +36,13 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       "document.documentElement.scrollWidth - document.documentElement.clientWidth",
     );
 
+  const overflowingStats = () =>
+    browser.evaluate<
+      ReadonlyArray<string>
+    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd")]
+      .filter(item => item.scrollWidth > item.clientWidth)
+      .map(item => item.textContent)`);
+
   const controlsOffScreen = () =>
     browser.evaluate<ReadonlyArray<string>>(`(() => {
       const menu = document.activeElement.closest("[role='dialog']");
@@ -85,10 +92,11 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       },
       { address: `${hub.url}/projects`, shows: "Projects" },
       { address: project, shows: "Lilypad" },
+      { address: `${project}?tab=records`, shows: "Lilypad" },
       { address: `${project}?tab=resources`, shows: "Lilypad" },
       { address: repo, shows: "web" },
       { address: `${hub.url}/repos/local-work`, shows: "Repos" },
-      { address: `${hub.url}/repos/pull-requests`, shows: /^Your review\b/ },
+      { address: `${hub.url}/repos/pull-requests`, shows: /jameswyse\/fleetfrog/ },
       { address: `${hub.url}/repos/grid?sessions=true`, shows: "Repos" },
       { address: `${hub.url}/repos/grid`, shows: "Repos" },
       { address: `${hub.url}/library`, shows: "Library" },
@@ -101,11 +109,52 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     for (const { address, shows } of pages) {
       await browser.goto(address);
       await expect(screen.getByRole("heading", { name: shows }).first()).toBeVisible();
+
+      if (shows === "Fleet") {
+        await screen.getByRole("button", { name: "Stats", exact: true }).click();
+        await expect(screen.getByRole("region", { name: "Fleet stats" })).toBeVisible();
+      }
+
       expect(await labelsLeftSmall()).toEqual([]);
 
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
+
+        if (address.endsWith("?tab=records") && width === 320) {
+          const first = screen.getByRole("button", { name: /^Failed deliveries can be resent/ });
+          const next = screen.getByRole("button", { name: /^Stop retrying webhooks/ });
+          await first.click();
+          await next.click();
+          await expect(next).toHaveAttribute("aria-expanded", "true");
+          await expect(next).toBeInViewport();
+          await expect.poll(sidewaysScroll).toBe(0);
+          await next.press("Shift+F10");
+          const edit = screen.getByRole("menuitem", { name: "Edit", exact: true });
+          await expect(edit).toBeInViewport({ ratio: 1 });
+          await edit.press("Escape");
+        }
+
+        if (address.endsWith("?tab=resources") && width === 320) {
+          await screen.getByRole("button", { name: /^Edit Lilypad · Jira/ }).click();
+          await screen.getByRole("button", { name: "Remove reference" }).click();
+          const keep = screen.getByRole("button", { name: "Keep link" });
+          await expect(keep).toBeAttached();
+          await expect
+            .poll(() =>
+              browser.evaluate<boolean>(`(() => {
+            const dialog = document.querySelector('[role="dialog"]');
+            return dialog && dialog.scrollWidth <= dialog.clientWidth;
+          })()`),
+            )
+            .toBe(true);
+          await keep.click();
+          await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+        }
+
+        if (shows === "Fleet") {
+          await expect.poll(overflowingStats).toEqual([]);
+        }
 
         if (address.includes("/repos/")) {
           await expect
@@ -224,6 +273,102 @@ test("[deterministic] every page and menu grows and fits the screen with text at
   }
 });
 
+test("[deterministic] phone Local work keeps the checkout status and pull request in reach", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/repos/local-work`);
+
+    const row = screen
+      .getByRole("list", { name: "Local work" })
+      .getByRole("link", { name: /^web, feat\/checkout-v2, Mac Studio/ });
+
+    const session = row.getByText(/Split checkout into steps: address/);
+    await expect(row).toContainText("5 changes");
+    await expect(row).toContainText("4 to push");
+    await expect(session).toBeHidden();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("switch", { name: "More details" }).click();
+    await screen.getByRole("button", { name: "Apply" }).click();
+    await expect(session).toBeVisible();
+    await browser.reload();
+    await expect(session).toBeVisible();
+    await browser.setViewport({ width: 320, height: 844 });
+    await row.click();
+
+    const folder = screen.getByRole("region", { name: "Selected folder" });
+    const details = folder.getByRole("button", { name: "Checkout details" });
+    const pull = folder.getByRole("link", { name: /#812/ });
+    const commit = folder.getByText("Last commit");
+    await expect(pull).toContainText("draft");
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(`(() => {
+            const actions = [...document.querySelectorAll('[aria-labelledby="checkout-actions"] button')]
+              .filter(button => button.offsetWidth > 0)
+              .map(button => button.getBoundingClientRect());
+            return actions.length === 5 && actions.every(({ top, width, height }) =>
+              top === actions[0].top && width >= 44 && height >= 44
+            );
+          })()`),
+      )
+      .toBe(true);
+    await expect(folder).toContainText("4 to push");
+    await expect(commit).toBeHidden();
+    await details.click();
+    await expect(commit).toBeVisible();
+    await expect(folder).toContainText("Redesign checkout");
+    await expect(pull).toBeVisible();
+    await expect(folder.getByText("4 to push", { exact: true })).toBeVisible();
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await expect
+      .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth"))
+      .toBe(320);
+    await browser.evaluate('document.documentElement.style.fontSize = ""');
+    await details.click();
+    await expect(commit).toBeHidden();
+    await browser.setViewport({ width: 1280, height: 844 });
+    await expect(commit).toBeVisible();
+    await expect(details).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] the Repos summary fits machine and repo names on a narrow phone", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  const clipped = () =>
+    browser.evaluate<ReadonlyArray<string>>(`(() => {
+      const rows = document.querySelectorAll('#repository-panel :is(h3, a[href^="/fleet/"], [data-summary-selection])');
+      return [...rows].flatMap(row => [row, ...row.querySelectorAll("span:not(.sr-only)")])
+        .filter(item => item.scrollWidth > item.clientWidth)
+        .map(item => item.textContent);
+    })()`);
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.goto(`${hub.url}/repos/grid`);
+    await screen.getByRole("button", { name: "Summary", exact: true }).click();
+    await expect(screen.getByRole("link", { name: /^MacBook Pro/ })).toBeVisible();
+    await expect(
+      screen.getByRole("button", { name: /^excalidraw.*Mac Studio/ }).first(),
+    ).toBeVisible();
+    await expect.poll(clipped).toEqual([]);
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await expect.poll(clipped).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] a repo and the summary take focus when large text makes them cover the page", async ({
   app,
   browser,
@@ -241,6 +386,61 @@ test("[deterministic] a repo and the summary take focus when large text makes th
   await expect(screen.getByRole("heading", { name: "Summary" })).toBeFocused();
 });
 
+test("[deterministic] refreshing GitHub readings leaves the first pull request group in place", async ({
+  screen,
+  browser,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.addInitScript(`
+      globalThis.WebSocket = class extends WebSocket {
+        constructor(url) {
+          super(url);
+          this.addEventListener("message", ({ data, isTrusted }) => {
+            if (!isTrusted || !data.includes('"latestReadAt"')) return;
+            globalThis.showReading = (pending, stale) => {
+              const reading = data.replace('"pending":0', '"pending":' + pending)
+                .replace('"stale":0', '"stale":' + stale);
+              this.dispatchEvent(new MessageEvent("message", { data: reading }));
+            };
+          });
+        }
+      };
+    `);
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/repos/pull-requests`);
+
+    const first = screen
+      .getByRole("region", { name: "Pull requests", exact: true })
+      .getByRole("heading")
+      .first();
+
+    await expect(first).toBeVisible();
+    const top = async () => (await first.boundingBox())?.y;
+    const start = await top();
+    await expect(screen.getByText(/^Last read /)).toBeVisible();
+    await browser.evaluate("showReading(3, 0)");
+    await expect(screen.getByText("Reading 3 repos…")).toBeVisible();
+    expect(await top()).toBe(start);
+    await browser.evaluate("showReading(0, 2)");
+    await expect(screen.getByText("Old readings for 2 repos")).toBeVisible();
+    expect(await top()).toBe(start);
+
+    const quietFooter = await browser.evaluate<boolean>(`(() => {
+      const list = document.querySelector('[role="region"][aria-label="Pull requests"]');
+      const reading = [...document.querySelectorAll("main time")]
+        .find(time => time.parentElement.textContent.startsWith("Last read "));
+      return reading.getBoundingClientRect().top >= list.getBoundingClientRect().bottom &&
+        !reading.closest('[aria-live], [role="status"], [role="alert"]');
+    })()`);
+
+    expect(quietFooter).toBe(true);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] compare a GitHub head with local work and return to the right copy", async ({
   screen,
   browser,
@@ -250,14 +450,40 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   try {
     await browser.setViewport({ width: 1280, height: 844 });
     await browser.goto(`${hub.url}/repos/pull-requests`);
-    await expect(screen.getByRole("heading", { name: /^Your review\b/ })).toBeVisible();
+    const repo = screen.getByRole("heading", { name: /jameswyse\/fleetfrog/ });
+    await expect(repo).toBeVisible();
     await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeHidden();
     const list = screen.getByRole("region", { name: "Pull requests", exact: true });
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
     await expect(change).toContainText("Passed");
     await expect(change).toContainText("Ready to merge");
+    const warning = "Local commit differs from GitHub";
+    const title = change.getByRole("link", { name: /Run the hub with a demo fleet/ });
+    await expect(title).toContainText(warning);
+    await expect(
+      list.getByRole("link", { name: /Keep the grid's header in view/ }),
+    ).not.toContainText(warning);
+
+    const reviewers = list.getByRole("button", {
+      name: "Reviewers, 1 approved, 1 requested changes, 1 awaiting review",
+    });
+
+    await reviewers.press("Enter");
+    const people = screen.getByRole("dialog", { name: /Reviewers/ });
+    await expect(people).toContainText("@moss requested changes");
+    await people.press("Escape");
+    await expect(reviewers).toBeFocused();
+    await expect(change.getByRole("button", { name: "Reviewers, 2 approved" })).toBeVisible();
+    await expect(change.getByRole("link", { name: /^MacBook Pro/ })).toBeHidden();
+    await screen.getByRole("button", { name: "Regular", exact: true }).click();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("checkbox", { name: "Local work" }).click();
+    await screen.getByRole("switch", { name: "Group by repo" }).click();
+    await screen.getByRole("button", { name: "Apply" }).click();
     await expect(list.getByRole("link", { name: /Update the webhook guide/ })).toBeVisible();
-    await expect(change).toContainText("Local commit differs from GitHub");
+    await expect(change).toContainText("#47 · jameswyse/fleetfrog · ");
+    await expect(title).not.toContainText(warning);
+    await expect(change.getByText(warning, { exact: true })).toHaveCount(1);
     await expect(change.getByRole("link", { name: /Last session in this folder/ })).toBeVisible();
     const copy = change.getByRole("link", { name: /^MacBook Pro/ }).first();
     await copy.click();
@@ -267,7 +493,7 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await screen.getByRole("button", { name: "Close", exact: true }).click();
     await expect(copy).toBeFocused();
     await screen.getByRole("link", { name: /All open/ }).click();
-    await expect(screen.getByRole("heading", { name: /^Other pull requests\b/ })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: /^Open pull requests\b/ })).toBeVisible();
     await screen.getByRole("button", { name: "View options" }).click();
     await screen.getByRole("switch", { name: "Group by repo" }).click();
     await screen.getByRole("checkbox", { name: "Branch" }).click();
@@ -276,9 +502,18 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await move.press("ArrowUp");
     await move.press("Space");
     await screen.getByRole("button", { name: "Apply" }).click();
-    const repo = screen.getByRole("heading", { name: /jameswyse\/fleetfrog/ });
     await expect(repo).toBeVisible();
+    await list
+      .getByRole("button", { name: "Sort by Updated, currently descending" })
+      .first()
+      .click();
+    await expect(
+      list.getByRole("button", { name: "Sort by Updated, currently ascending" }).first(),
+    ).toBeVisible();
     await browser.reload();
+    await expect(
+      list.getByRole("button", { name: "Sort by Updated, currently ascending" }).first(),
+    ).toBeVisible();
     await expect(repo).toBeVisible();
     await expect(list).toContainText("fix/webhook-retries");
     await screen.getByRole("button", { name: "View options" }).click();

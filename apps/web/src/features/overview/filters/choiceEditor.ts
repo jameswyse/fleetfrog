@@ -26,7 +26,7 @@ function choiceButton(
 ) {
   const { field, option, className } = options;
   const { id, chosen, single } = field;
-  const on = chosen.some(({ key }) => key === option.key);
+  const on = option.isDefault ? chosen.length === 0 : chosen.some(({ key }) => key === option.key);
 
   return h.button
     .key(`option-${option.key}`)

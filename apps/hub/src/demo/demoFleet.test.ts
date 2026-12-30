@@ -40,12 +40,15 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
+import { wrappedForDeepSeek } from "../history/apps/testT3Prompts.ts";
 import { StoredServices } from "../hubServices.ts";
+import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { mobileSessionHash } from "../mobile/mobileSessions.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { demoClientId } from "./demoClient.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
@@ -291,6 +294,14 @@ describe("DemoFleet", () => {
           from retained_history_sessions cross join generate_series(1000,2229) as ordinal
           where owner=${owner} and title like 'Update the webhook guide%'`;
 
+        yield* sql`insert into history_events(owner,session,ordinal,kind,body,details,prompt)
+          select owner,session,ordinal,'user',body,'{}',true
+          from retained_history_sessions cross join (values
+            (998,'    return delivery;'),
+            (999,${wrappedForDeepSeek("Keep the delivery receipt.")})
+          ) as prompts(ordinal,body)
+          where owner=${owner} and title like 'Update the webhook guide%'`;
+
         yield* sql`insert into users(id,email,display_name,role,created_at)
           values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
         yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
@@ -391,6 +402,9 @@ describe("DemoFleet", () => {
           assert.greaterThan(local.tokens, 0);
           assert(local.daily.every(({ day }) => day <= local.through));
           assert(local.previous.tokens >= 0);
+          const older = await read("usage?timeZone=Asia%2FCalcutta", MobileUsageV1);
+          const kolkata = await read("usage?timeZone=Asia%2FKolkata", MobileUsageV1);
+          assert.deepEqual(older.daily, kolkata.daily);
           assert.equal((await request("usage?timeZone=Unknown", { headers })).status, 404);
           const recent = await read("sessions", MobileSessionsV1);
           const [first] = recent.sessions;
@@ -399,10 +413,11 @@ describe("DemoFleet", () => {
           const conversation = await read("sessions/" + first.id + "/0", MobileConversationV1);
 
           assert.greaterThan(conversation.messages.length, 0);
-          const wrapped = conversation.messages.find((item) => item.text.startsWith("# AGENTS.md"));
+          const wrapped = conversation.messages.find((item) => item.speaker === "user");
           assert(wrapped);
           assert(wrapped.blocks?.length);
-          assert(!JSON.stringify(wrapped.blocks).includes("Read this."));
+          assert(!JSON.stringify(wrapped).includes("Read this."));
+          assert.equal(wrapped.truncated, false);
           const blocks = conversation.messages.flatMap((message) => message.blocks ?? []);
           assert(blocks.some((block) => block.kind === "table"));
           assert(blocks.some((block) => block.marker === "•" && block.depth === 2));
@@ -413,29 +428,48 @@ describe("DemoFleet", () => {
           assert(project !== undefined);
           const details = await read("projects/" + project.id, MobileProblemsV1);
           assert.equal(details.problems.length, project.problems);
+
+          const result = details.records.find(
+            (record) => record.title === snapshot.requests[0]?.title,
+          );
+
+          assert.equal(result?.kind, "claimed");
+          assert(details.records.some((record) => record.kind === "result"));
           assert.equal((await request("projects/" + randomUUID(), { headers })).status, 404);
           const otherAccount = { headers: { authorization: "Bearer " + secret } };
           assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);
           assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
           const pulls = await read("pull-requests", MobilePullRequestsV1);
-          assert.greaterThan(pulls.rows.length, 0);
+          const sections = pulls.rows.map((row) => row.section);
+          assert.deepEqual(
+            sections.filter((section, index) => section !== sections[index - 1]),
+            ["review", "opened", "other"],
+          );
 
           const linked = pulls.rows
-            .flatMap((row) => row.copies)
-            .find((copy) => copy.session)?.session;
+            .find((row) => row.number === 1284)
+            ?.copies.find((copy) => copy.session)?.session;
 
           assert(linked);
           const thread = await read("sessions/" + linked.id + "/0", MobileConversationV1);
           const [prompt] = thread.messages;
           assert(prompt);
           assert(prompt.senderTool || prompt.sender);
-          assert(prompt.text.includes("[T3 Code:"));
+          assert(!prompt.text.includes("[T3 Code:"));
           assert(!JSON.stringify(prompt.blocks).includes("[T3 Code:"));
           const filtered = await read("sessions?tool=codex", MobileSessionsV1);
           assert.greaterThan(filtered.sessions.length, 0);
           assert(filtered.sessions.every((row) => row.tool === "codex"));
           assert.equal((await request("sessions?tool=invalid", { headers })).status, 404);
           assert(prompt.text.includes("webhook"));
+          const code = thread.messages.find((message) => message.ordinal === 998);
+          assert.equal(code?.text, "    return delivery;");
+          const person = thread.messages.find((message) => message.ordinal === 999);
+          assert(person);
+          assert.equal(person.sender, undefined);
+          assert.equal(person.text, "Keep the delivery receipt.");
+          assert.equal(person.truncated, false);
+          assert.equal(person.blocks?.[0]?.spans[0]?.text, "Keep the delivery receipt.");
           assert.equal(thread.canJump, true);
           const ending = "sessions/" + linked.id + "/ending/";
           assert.equal((await request(ending + "latest", otherAccount)).status, 404);
@@ -457,6 +491,32 @@ describe("DemoFleet", () => {
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);
           assert.equal((await request("fleet", { headers })).status, 401);
         });
+      }),
+    ),
+  );
+
+  test(
+    "a former admin cannot see pending container requests on mobile",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const ids: string[] = [randomUUID(), randomUUID()];
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (const [index, action] of ["CleanContainers", "UpdateService"].entries()) {
+              yield* sql`insert into approval_requests
+                (id,owner,client,action,target,name,input_json,seen_json,asked_revision,expires_at)
+                values (${ids[index]},${owner},${demoClientId},${action},'target','service','{}','[]','v1',now()+interval '1 hour')`;
+            }
+
+            const admin = yield* mobileFleet({ owner, role: "admin" });
+            const user = yield* mobileFleet({ owner, role: "user" });
+            assert.equal(admin.requests.filter((row) => ids.includes(row.id)).length, 2);
+            assert(!user.requests.some((row) => ids.includes(row.id)));
+            yield* sql`delete from approval_requests where ${sql.in("id", ids)}`;
+          }),
+        );
       }),
     ),
   );

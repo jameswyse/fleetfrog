@@ -92,6 +92,155 @@ function lostFrom(findings: ApprovalFindings | null) {
   return findings.lost.map(({ kind, items }) => [kind, items.map(({ name }) => name)]);
 }
 
+for (const { name, legacy, changedSinceAsked } of [
+  { name: "cache growth before review counts as a change", legacy: false, changedSinceAsked: true },
+  {
+    name: "requests saved without a cache fingerprint still compare the copy",
+    legacy: true,
+    changedSinceAsked: false,
+  },
+]) {
+  test(
+    name,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { hub, inspect, list, act, open } = yield* setup;
+
+        const inspectionId = yield* inspect(
+          ofCopy({ linkedWorktrees: 1, cacheDeletionFingerprint: "caches:first" }),
+        );
+
+        const { revision } = yield* list("trash", inspectionId);
+        assert(revision);
+
+        const { requestId } = yield* receiptOf(
+          yield* act("Trash", { inspectionId, removeCaches: true }, revision),
+        );
+
+        if (legacy) {
+          yield* hub.sql`update approval_requests
+          set input_json = (input_json::jsonb - 'cacheDeletionFingerprint')::text
+          where id = ${requestId}`;
+        }
+
+        const shown = yield* open(
+          requestId,
+          ofCopy({
+            linkedWorktrees: 1,
+            cacheDeletionFingerprint: "caches:larger",
+            caches: [{ path: "node_modules", sizeBytes: 8000 }],
+          }),
+        );
+
+        assert.match(shown.findings, {
+          _tag: "Trash",
+          changedSinceAsked,
+          caches: { items: [{ name: "node_modules", sizeBytes: 8000, isNew: false }] },
+        });
+      }),
+    ),
+  );
+}
+
+test(
+  "deleting caches while trashing a copy waits for approval of the latest inspection",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, inspect, list, act, page, open, finish, answer } = yield* setup;
+      const old = yield* inspect(inspected);
+      const previous = yield* list("trash", old);
+      assert(previous.revision);
+      assert.match(
+        yield* Effect.flip(
+          act("Trash", { inspectionId: old, removeCaches: true }, previous.revision),
+        ),
+        { _tag: "InvalidAction" },
+      );
+      assert(inspected._tag === "Inspected");
+
+      const inspectionId = yield* inspect({
+        _tag: "Inspected",
+        inspection: { ...inspected.inspection, cacheDeletionFingerprint: "caches:first" },
+      });
+
+      const { revision } = yield* list("trash", inspectionId);
+      assert(revision);
+
+      const { requestId } = yield* receiptOf(
+        yield* act("Trash", { inspectionId, removeCaches: true }, revision),
+      );
+
+      assert.deepEqual(yield* hub.sql`select id from action_runs`, []);
+
+      const reviewed: InspectionResult = {
+        _tag: "Inspected",
+        inspection: {
+          ...inspected.inspection,
+          fingerprint: "rechecked",
+          cacheDeletionFingerprint: "caches:rechecked",
+          caches: [
+            ...inspected.inspection.caches,
+            ...Array.from({ length: 100 }, (_, index) => ({
+              path: `folder-${index}/target`,
+              sizeBytes: 40,
+            })),
+          ],
+        },
+      };
+
+      const shown = yield* open(requestId, reviewed);
+
+      assert.match(shown, {
+        action: "Trash",
+        findings: {
+          _tag: "Trash",
+          linkedWorktrees: 1,
+          changedSinceAsked: true,
+          caches: { total: 101 },
+        },
+      });
+      assert(shown.findings?._tag === "Trash");
+      assert.equal(shown.findings.caches.items.length, 101);
+      assert.match(shown.findings.caches.items[0], { name: "folder-0/target", isNew: true });
+      assert.match(shown.findings.caches.items.at(-1), {
+        name: "node_modules",
+        sizeBytes: 4000,
+        isNew: false,
+      });
+      const click = (review: string) => page.approve(requestId, review).pipe(Effect.forkChild);
+      const approving = yield* click(shown.revision);
+
+      const changed: InspectionResult = {
+        _tag: "Inspected",
+        inspection: {
+          ...reviewed.inspection,
+          cacheDeletionFingerprint: "caches:changed",
+          caches: [{ path: "node_modules", sizeBytes: 6500 }],
+        },
+      };
+
+      yield* answer(changed);
+      const refreshed = waiting(yield* Fiber.join(approving));
+      assert.match(refreshed.findings, {
+        caches: { items: [{ name: "node_modules", sizeBytes: 6500 }] },
+      });
+      assert.deepEqual(yield* hub.sql`select id from action_runs`, []);
+      const confirmed = yield* click(refreshed.revision);
+      yield* answer(changed);
+      assert.equal((yield* Fiber.join(confirmed))._tag, "Running");
+      assert.deepEqual(
+        yield* finish({ _tag: "Succeeded", result: { _tag: "Trashed", freedBytes: 6500 } }),
+        {
+          _tag: "Trash",
+          path: checkoutPath,
+          fingerprint: "caches:changed",
+          removeCaches: true,
+        },
+      );
+    }),
+  ),
+);
+
 test(
   "a person sees everything only the copy has, approves it, and only that copy is deleted",
   liveEffect(() =>

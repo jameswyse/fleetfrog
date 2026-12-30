@@ -5,12 +5,14 @@ import { ActionOutcome } from "../domain/action.ts";
 import { BatchId } from "../domain/activity.ts";
 import { trashDays } from "../domain/automation.ts";
 import { Operation } from "../domain/checkout.ts";
+import { CleanupItem } from "../domain/containerCleanup.ts";
 import { Count } from "../domain/count.ts";
 import { SessionId } from "../domain/history.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachinePurpose } from "../domain/machineFeature.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
+import { ServiceChange } from "../domain/serviceUpdate.ts";
 import { RemoteCheck } from "../domain/trash.ts";
 import { LibraryKindName } from "../library/libraryItem.ts";
 import { Id } from "../projects/projectFields.ts";
@@ -95,6 +97,13 @@ export const ApprovalFindings = Schema.TaggedUnion({
       Schema.Struct({ path: Schema.String, bytes: Count, folders: Schema.Array(Schema.String) }),
     ),
   },
+  Trash: {
+    ...folder,
+    caches: FoundItems,
+    linkedWorktrees: Count,
+    emptyTrashDays: Schema.NullOr(Count),
+    changedSinceAsked: Schema.Boolean,
+  },
   DeleteCopy: {
     ...inspectedFolder,
     sizeBytes: Count,
@@ -113,6 +122,8 @@ export const ApprovalFindings = Schema.TaggedUnion({
     locked: Schema.NullOr(Schema.String),
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
+  UpdateService: ServiceChange.fields,
+  CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   EmptyTrash: {
     items: Schema.Array(TrashedItem),
     alreadyGone: Count,
@@ -179,6 +190,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     kind: Schema.Literals(["decision", "result", "problem"]),
     confirmed: Schema.Boolean,
     reports: Count,
+    updateTexts: Schema.optionalKey(Schema.Array(Schema.String)),
     mergedTitles: Schema.optionalKey(Schema.Array(Schema.String)),
     previous: Schema.NullOr(Schema.String),
     recordedAt: Schema.String,
@@ -248,6 +260,15 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    cleanup: Schema.optionalKey(
+      Schema.Struct({
+        kind: CleanupItem.fields.kind,
+        deleted: Schema.Array(Schema.String),
+        notDeleted: Schema.Array(Schema.String),
+        unknown: Schema.Array(Schema.String),
+        problem: Schema.NullOr(Schema.String),
+      }),
+    ),
     pairing: Schema.optionalKey(PairingDetails),
     tokenCreated: Schema.optionalKey(Schema.Literal(true)),
     ...approved,

@@ -26,6 +26,12 @@ export function actionBlocker(
     return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.NotAllowed.make({ tier }) });
   }
 
+  if ((kind === "ShareArchive" || kind === "RestoreArchive") && !capabilities.sharedArchive) {
+    return ActionOutcome.cases.Failed.make({
+      message: "Mount the shared archive and restart the agent.",
+    });
+  }
+
   return kind === "FastForward" && capabilities.fastForwardsBranches !== true
     ? ActionOutcome.cases.Failed.make({
         message: "Update the agent before fast-forwarding a parked branch.",

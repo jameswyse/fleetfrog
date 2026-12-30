@@ -19,7 +19,9 @@ mod sandboxes;
 mod sessions;
 pub mod settings;
 mod tidy;
+mod transfers;
 mod usage;
+mod usage_actions;
 
 use super::arguments::commands;
 use super::fallback;
@@ -117,6 +119,9 @@ fn view(command: &str) -> Option<View> {
         "projects-edit-link" | "projects-edit-reference" => projects::changed,
         "projects-unlink" | "projects-remove-reference" => projects::removed,
         "problems-list" => problems::list,
+        "problems-update" => problems::posted,
+        "problems-edit-update" => problems::edited,
+        "problems-delete-update" => problems::deleted,
         "problems-report" => problems::reported,
         "problems-fix" => problems::fixed,
         "problems-merge" => problems::merged,
@@ -124,7 +129,11 @@ fn view(command: &str) -> Option<View> {
         "repos-show" => repos::show,
         "repos-local" => repos::local,
         "repos-pulls" => repos::pulls,
+        command if command.starts_with("files-") => transfers::show,
         "machines-list" => machines::list,
+        "containers-logs" => containers::logs,
+        "containers-control" => containers::control,
+        "containers-check-updates" => containers::check_updates,
         "containers-list" => containers::list,
         "alerts-list" => alerts::list,
         "machines-show" => machines::show,
@@ -133,6 +142,7 @@ fn view(command: &str) -> Option<View> {
         "sessions-show" => sessions::show,
         "sessions-timeline" => sessions::timeline,
         "usage-show" => usage::show,
+        "usage-actions" => usage_actions::show,
         "limits-show" => limits::show,
         "limits-refresh" => limits::refresh,
         "insights-show" => insights::show,
@@ -143,9 +153,13 @@ fn view(command: &str) -> Option<View> {
         "library-download" => library::downloaded,
         "library-edit" => library::edited,
         "library-archive" => library::archived,
+        "library-trashed" => library::trashed,
+        "library-trash" => library::trash,
+        "library-cancel" => library::cancel,
+        "library-storage" => library::storage,
         "library-restore" => library::restored,
         "actions-list" => actions::list,
-        "actions-run" => actions::started,
+        "actions-run" | "containers-cleanup" | "containers-update" => actions::started,
         "settings-list" => settings::list,
         "settings-set" => settings::changed,
         "login" => signed_in,

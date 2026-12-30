@@ -9,6 +9,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { AgentUpdates, steadyFor } from "./agentUpdates.ts";
+import { FileTransfers } from "./fileTransfers.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -57,7 +58,12 @@ export const updateNextAgent = Effect.gen(function* () {
   }
 
   const unfinished = yield* activity.unfinished({ _tag: "All" });
-  const busy = new Set(unfinished.map(({ machineId }) => machineId));
+  const busy = yield* FileTransfers.use((transfers) => transfers.busy);
+
+  for (const { machineId } of unfinished) {
+    busy.add(machineId);
+  }
+
   const machine = nextToUpdate(yield* feed.current("admin"), busy, yield* DateTime.now);
 
   if (machine === undefined) {

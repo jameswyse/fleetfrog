@@ -160,6 +160,7 @@ export const usageColumns = [
   "cacheWrite",
   "output",
   "reasoning",
+  "cacheHitRate",
   "cacheSaving",
 ] as const;
 export type UsageColumn = (typeof usageColumns)[number];
@@ -232,8 +233,10 @@ export const defaultLocalWorkView: LocalWorkView = {
 
 export const pullRequestColumns = [
   "status",
+  "reviewers",
   "checks",
   "changes",
+  "comments",
   "local",
   "updated",
   "author",
@@ -242,19 +245,54 @@ export const pullRequestColumns = [
 ] as const;
 export type PullRequestColumn = (typeof pullRequestColumns)[number];
 
-export const PullRequestsView = Schema.Struct({
+export const PullRequestSortBy = Schema.Literals(["title", ...pullRequestColumns]);
+export const PullRequestSort = Schema.Struct({ by: PullRequestSortBy, descending: Schema.Boolean });
+export type PullRequestSort = typeof PullRequestSort.Type;
+
+export const defaultPullRequestSort: PullRequestSort = { by: "updated", descending: true };
+
+const pullRequestViewFields = {
   compact: Schema.Boolean,
   groupByRepo: Schema.Boolean,
   hiddenColumns: Schema.Array(Schema.Literals(pullRequestColumns)),
   columnOrder: columnOrder(pullRequestColumns),
-});
+  sort: PullRequestSort,
+};
+
+export const PullRequestsView = Schema.Struct({
+  ...pullRequestViewFields,
+  sort: Schema.optionalKey(PullRequestSort),
+}).pipe(
+  Schema.decodeTo(Schema.toType(Schema.Struct(pullRequestViewFields)), {
+    decode: SchemaGetter.transform((view) => ({
+      ...view,
+      sort: view.sort ?? defaultPullRequestSort,
+      hiddenColumns: view.sort
+        ? view.hiddenColumns
+        : Array.append(view.hiddenColumns, "comments" as const),
+    })),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
 export type PullRequestsView = typeof PullRequestsView.Type;
 
 export const defaultPullRequestsView: PullRequestsView = {
-  compact: false,
-  groupByRepo: false,
-  hiddenColumns: ["author", "branch", "opened"],
-  columnOrder: [],
+  compact: true,
+  groupByRepo: true,
+  hiddenColumns: ["branch", "local", "comments"],
+  columnOrder: [
+    "author",
+    "status",
+    "reviewers",
+    "checks",
+    "branch",
+    "changes",
+    "comments",
+    "local",
+    "opened",
+    "updated",
+  ],
+  sort: defaultPullRequestSort,
 };
 
 export const GridColumns = Schema.Struct({
@@ -312,7 +350,7 @@ const patches = {
   ...preferences,
   gridColumns: viewPatch(GridColumns.fields),
   localWork: viewPatch(LocalWorkView.fields),
-  pullRequests: viewPatch(PullRequestsView.fields),
+  pullRequests: viewPatch(pullRequestViewFields),
   fleet: viewPatch({
     ...FleetView.fields,
     showStats: FleetView.fields.showStats.to,

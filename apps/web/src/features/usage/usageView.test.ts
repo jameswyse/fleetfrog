@@ -23,6 +23,7 @@ const nothing = {
   reasoning: null,
   cost: null,
   cacheSaving: null,
+  cacheHitRate: null,
   unpriced: 0,
 };
 
@@ -309,8 +310,10 @@ test("a cost chart keeps tokens without a price apart from tokens that cost noth
   assert.deepEqual(slots[1]?.total, { value: 0, unpriced: 0 });
 });
 
-test("a day that cost cents still fills the chart", () => {
+test("small costs have whole cents at the top and middle of the chart", () => {
   assert.equal(axisTop(0.38), 0.4);
+  assert.equal(axisTop(0.027) / 2, 0.02);
+  assert.equal(axisTop(0.003) / 2, 0.01);
 });
 
 test("a chart labels every bar that has room, and evenly spaced ones when they don't all fit", () => {
@@ -353,7 +356,7 @@ test("a breakdown below one cent never assigns a full cent to a row", () => {
   assert.equal(roundedCosts([input], input)[0]?.rounded, 0);
 });
 
-test("partial rows stay within their known costs while sharing the total", () => {
+test("only fully priced rows can take a spare cent", () => {
   const partial = { value: 3.556, unpriced: 9 };
 
   for (const unpriced of [0, 1]) {
@@ -362,7 +365,7 @@ test("partial rows stay within their known costs while sharing the total", () =>
 
     assert.deepEqual(
       costs.map((part) => part.rounded),
-      unpriced ? [3.556, 1.004] : [3.55, 1.01],
+      unpriced ? [3.55, 1] : [3.55, 1.01],
     );
   }
 });

@@ -54,11 +54,13 @@ function gridLine<M>(h: Html.H<M>, y: string) {
   return h.line.key(y).attrs({ x1: "0", x2: "100%", y1: y, y2: y }).class("stroke-line stroke-1");
 }
 
+type PlotSeries = ChartSeries & { readonly striped?: boolean };
+
 function bar<M>(
   h: Html.H<M>,
   options: {
     readonly slot: ChartSlot;
-    readonly series: ReadonlyArray<ChartSeries>;
+    readonly series: ReadonlyArray<PlotSeries>;
     readonly index: number;
     readonly count: number;
     readonly top: number;
@@ -85,7 +87,10 @@ function bar<M>(
             .key(String(position))
             .attrs({ y: percentage(1 - below / top), height: percentage(value / top) })
             .class(
-              `${seriesPaint(series[position]?.color ?? null).fill} [x:max(13%,calc(50%-3rem))] [width:min(74%,6rem)] stroke-surface stroke-1`,
+              "[x:max(13%,calc(50%-3rem))] [width:min(74%,6rem)] stroke-surface stroke-1",
+              series[position]?.striped
+                ? "fill-[url(#usage-stripes)]"
+                : seriesPaint(series[position]?.color ?? null).fill,
             );
         }),
       )
@@ -123,6 +128,105 @@ function timeAxis<M>(
     );
 }
 
+export function UsagePlot<M>(
+  h: Html.H<M>,
+  {
+    measure,
+    series,
+    slots,
+    pointed,
+    label,
+    labelsThatFit,
+    onPoint,
+    onFit,
+    valueText,
+    compact,
+  }: {
+    readonly measure: UsageMeasure;
+    readonly series: ReadonlyArray<PlotSeries>;
+    readonly slots: ReadonlyArray<ChartSlot>;
+    readonly pointed: number | null;
+    readonly label: string;
+    readonly labelsThatFit: number | null;
+    readonly onPoint: (position: number | null) => M;
+    readonly onFit: (count: number) => M;
+    readonly compact?: boolean;
+    readonly valueText: string | undefined;
+  },
+) {
+  const count = slots.length;
+  const top = axisTop(Math.max(...slots.map(({ total }) => total.value)));
+
+  return h.div
+    .class(
+      "grid flex-1 grid-cols-[max-content_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-2 text-xs text-ink-muted tabular-nums",
+    )
+    .children(
+      h.div
+        .attr("aria-hidden", "true")
+        .class("-my-2 flex min-w-10 flex-col justify-between text-end")
+        .children(
+          [top, top / 2, 0].map((tick) =>
+            h.span.key(String(tick)).children(axisText(measure, tick)),
+          ),
+        ),
+      h.div
+        .class(
+          "relative touch-pan-y rounded-sm outline-offset-4 outline-accent has-[:focus-visible]:outline-2",
+          compact ? "min-h-28 @min-[44rem]:min-h-40" : "min-h-40",
+        )
+        .onMount(followPointer().pipe(Mount.map(onPoint)))
+        .children(
+          h.svg
+            .attr("aria-hidden", "true")
+            .class("absolute inset-0 size-full overflow-visible")
+            .children(
+              series.some((item) => item.striped) &&
+                h.defs.children(
+                  h.pattern
+                    .attrs({
+                      id: "usage-stripes",
+                      patternUnits: "userSpaceOnUse",
+                      width: "4",
+                      height: "4",
+                      patternTransform: "rotate(45)",
+                    })
+                    .children(h.rect.attrs({ width: "2", height: "4" }).class("fill-ink-muted")),
+                ),
+              pointed !== null &&
+                h.rect
+                  .key("pointed")
+                  .attrs({
+                    x: percentage(pointed / count),
+                    y: "0",
+                    width: percentage(1 / count),
+                    height: "100%",
+                  })
+                  .class("fill-fill-hover"),
+              gridLine(h, "0%"),
+              gridLine(h, "50%"),
+              slots.map((item, index) => bar(h, { slot: item, series, index, count, top })),
+              gridLine(h, "100%"),
+            ),
+          h.input
+            .attrs({
+              type: "range",
+              min: "0",
+              max: String(count - 1),
+              step: "1",
+              "aria-label": label,
+              "aria-valuetext": valueText,
+            })
+            .value(String(pointed ?? count - 1))
+            .on("focus", onPoint((count - 0.5) / count))
+            .on("blur", onPoint(null))
+            .on("input", ({ value }) => onPoint((Number(value) + 0.5) / count))
+            .class("pointer-events-none absolute inset-0 size-full opacity-0"),
+        ),
+      timeAxis(h, { slots, labelsThatFit, onFit }),
+    );
+}
+
 export function UsageChart<M>(
   h: Html.H<M>,
   options: {
@@ -140,7 +244,6 @@ export function UsageChart<M>(
   const { period, measure, names, colors, cursor, labelsThatFit, onPoint, onFit } = options;
   const { by } = period;
   const { step, series, slots } = chartUsage(period, { colors, measure });
-  const top = axisTop(Math.max(...slots.map(({ total }) => total.value)));
   const count = slots.length;
   const pointed = cursor === null ? null : Math.min(count - 1, Math.floor(cursor * count));
   const slot = pointed === null ? undefined : slots[pointed];
@@ -184,76 +287,30 @@ export function UsageChart<M>(
                 : describeDays(period),
             ),
         ),
-      h.div
-        .class(
-          "grid flex-1 grid-cols-[max-content_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-2 text-xs text-ink-muted tabular-nums",
-        )
-        .children(
-          h.div
-            .attr("aria-hidden", "true")
-            .class("-my-2 flex min-w-10 flex-col justify-between text-end")
-            .children(
-              [top, top / 2, 0].map((tick) =>
-                h.span.key(String(tick)).children(axisText(measure, tick)),
-              ),
-            ),
-          h.div
-            .class(
-              "relative min-h-40 touch-pan-y rounded-sm outline-offset-4 outline-accent has-[:focus-visible]:outline-2",
-            )
-            .onMount(followPointer().pipe(Mount.map(onPoint)))
-            .children(
-              h.svg
-                .attr("aria-hidden", "true")
-                .class("absolute inset-0 size-full overflow-visible")
-                .children(
-                  pointed !== null &&
-                    h.rect
-                      .key("pointed")
-                      .attrs({
-                        x: percentage(pointed / count),
-                        y: "0",
-                        width: percentage(1 / count),
-                        height: "100%",
-                      })
-                      .class("fill-fill-hover"),
-                  gridLine(h, "0%"),
-                  gridLine(h, "50%"),
-                  slots.map((item, index) => bar(h, { slot: item, series, index, count, top })),
-                  gridLine(h, "100%"),
-                ),
-              h.input
-                .attrs({
-                  type: "range",
-                  min: "0",
-                  max: String(count - 1),
-                  step: "1",
-                  "aria-label": label,
-                  "aria-valuetext":
-                    described &&
-                    [
-                      `${describeStart(described.start)}, ${amountText(measure, described.total)}${measure === "tokens" ? " tokens" : ""}`,
-                      ...(by === "day"
-                        ? []
-                        : series.flatMap((item, index) => {
-                            const amount = describedValues?.[index];
+      UsagePlot(h, {
+        measure,
+        series,
+        slots,
+        pointed,
+        label,
+        labelsThatFit,
+        onPoint,
+        onFit,
+        valueText:
+          described &&
+          [
+            `${describeStart(described.start)}, ${amountText(measure, described.total)}${measure === "tokens" ? " tokens" : ""}`,
+            ...(by === "day"
+              ? []
+              : series.flatMap((item, index) => {
+                  const amount = describedValues?.[index];
 
-                            return amount && amount.value + amount.unpriced > 0
-                              ? [
-                                  `${seriesName(item, { by, names })} ${amountText(measure, amount)}`,
-                                ]
-                              : [];
-                          })),
-                    ].join(", "),
-                })
-                .value(String(pointed ?? count - 1))
-                .on("focus", onPoint((count - 0.5) / count))
-                .on("blur", onPoint(null))
-                .on("input", ({ value }) => onPoint((Number(value) + 0.5) / count))
-                .class("pointer-events-none absolute inset-0 size-full opacity-0"),
-            ),
-          timeAxis(h, { slots, labelsThatFit, onFit }),
-        ),
+                  return amount && amount.value + amount.unpriced > 0
+                    ? [`${seriesName(item, { by, names })} ${amountText(measure, amount)}`]
+                    : [];
+                })),
+          ].join(", "),
+      }),
       by !== "day" &&
         !options.simple &&
         h.ul

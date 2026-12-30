@@ -49,6 +49,19 @@ function collectionSwitch(screen: Screen, agent: string) {
   return screen.getByRole("checkbox", { name: `Collect ${agent} sessions on E2E machine` });
 }
 
+async function expectSessionUsage(browser: Browser, screen: Screen, tokens: RegExp) {
+  const usage = screen.getByText(tokens);
+
+  if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
+    const details = button(screen, "Details");
+    await expect(details).toBeVisible();
+    await expect(usage).toBeHidden();
+    await details.click();
+  }
+
+  await expect(usage).toBeVisible();
+}
+
 async function waitUntilCollected(browser: Browser, session: Locator) {
   const timeouts = [2_000, 4_000];
 
@@ -120,15 +133,18 @@ const onePage = 50;
 
 const pruneId = (index: number) => `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
 
-const testSessionPages = createOwnerTest((directory) => {
-  for (let index = 1; index <= onePage + 2; index += 1) {
+const recordRows = (count: number) => (directory: string) => {
+  for (let index = 1; index <= count; index += 1) {
     recordCodexSession(directory, {
       id: pruneId(index),
       startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
       prompt: `Prune row ${index}.`,
     });
   }
-});
+};
+
+const testSessionPages = createOwnerTest(recordRows(onePage + 2));
+const testFullPage = createOwnerTest(recordRows(onePage));
 
 testSessionPages(
   "[deterministic] the last page of sessions takes keyboard focus to its first new row, and deleting a session from its menu takes it to the next",
@@ -157,16 +173,18 @@ testSessionPages(
 );
 
 for (const input of ["pointer", "keyboard"] as const) {
-  testSessionPages(
+  testFullPage(
     `[deterministic] a new session waits for the menu and recent ${input} input, then appears without taking focus`,
     async ({ fleet, browser, screen }) => {
       await browser.clock.install();
       await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
       await waitUntilCollected(
         browser,
-        screen.getByRole("status").filter({ hasText: "52 sessions" }),
+        screen.getByRole("status").filter({ hasText: `${onePage} sessions` }),
       );
-      const row = screen.getByRole("link", { name: "Prune row 51" });
+      const more = screen.getByText("Show more sessions", { exact: true });
+      await expect(more).toHaveCount(0);
+      const row = screen.getByRole("link", { name: "Prune row 49" });
       const search = screen.getByRole("searchbox", { name: "Search sessions" });
       await row.press("Shift+F10");
       await expect(screen.getByRole("menuitem", { name: "Delete session…" })).toBeVisible();
@@ -183,27 +201,22 @@ for (const input of ["pointer", "keyboard"] as const) {
         };
 
         appendFileSync(
-          path.join(fleet.directory, ".codex/sessions", `rollout-${pruneId(51)}.jsonl`),
+          path.join(fleet.directory, ".codex/sessions", `rollout-${pruneId(49)}.jsonl`),
           JSON.stringify(next) + "\n",
         );
       }
 
       const title = "Check the apple trees";
 
-      const listed = browser.waitForResponse(
-        async (response) =>
-          response.request.postData?.includes('"Sessions"') === true &&
-          (await response.text().catch(() => "")).includes(title),
-        { timeout: 90_000 },
-      );
-
       recordCodexSession(fleet.directory, {
         startedAt: "2026-12-21T01:00",
         prompt: title + ".",
       });
-      await listed;
-      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible();
-      const added = screen.getByRole("link", { name: title });
+      await expect(more).toBeAttached({ timeout: 90_000 });
+      await expect(
+        screen.getByRole("status").filter({ hasText: `${onePage + 1} sessions` }),
+      ).toBeVisible();
+      const added = browser.locator(`a[href="/sessions/${recorded.id}"]`);
       await browser.clock.runFor(6_000);
       await expect(added).toHaveCount(0);
       await browser.keyboard.press("Escape");
@@ -231,43 +244,44 @@ for (const input of ["pointer", "keyboard"] as const) {
       await expect(added).toHaveCount(0);
       await browser.clock.runFor(2_100);
       await expect(added).toBeVisible();
+      await expect(added).toHaveAccessibleName(title);
       await expect(input === "pointer" ? search : row).toBeFocused();
 
       if (input === "keyboard") {
         await expect(screen.getByRole("link", { name: /Prune row/ }).first()).toHaveAttribute(
           "aria-label",
-          "Prune row 51",
+          "Prune row 49",
         );
       }
     },
   );
 }
 
+const codexResponse = (payload: Schema.JsonObject) =>
+  JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
+
+const codexMessage = (role: string, type: string, text: string) =>
+  codexResponse({ type: "message", role, content: [{ type, text }] });
+
 const testLongSession = createOwnerTest((directory) => {
   const folder = path.join(directory, ".codex/sessions");
   const file = path.join(folder, `rollout-${recorded.id}.jsonl`);
   recordCodexSession(directory);
 
-  const response = (payload: Schema.JsonObject) =>
-    JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
-
-  const said = (role: string, type: string, text: string) =>
-    response({ type: "message", role, content: [{ type, text }] });
-
   const pruned = Array.from({ length: 110 }, (_, index) => index + 1).flatMap((tree) => [
-    response({
+    codexResponse({
       type: "function_call",
       name: "exec_command",
       arguments: JSON.stringify({ cmd: `prune --tree=${tree}` }),
       call_id: `tree_${tree}`,
     }),
-    response({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
+    codexResponse({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
   ]);
 
   const added = [
-    said("user", "input_text", "Prune every tree."),
+    codexMessage("user", "input_text", "Prune every tree."),
     ...pruned,
-    said("assistant", "output_text", "Every tree is pruned."),
+    codexMessage("assistant", "output_text", "Every tree is pruned."),
   ];
 
   const log = readFileSync(file, "utf8").replace("passed\\n", "passed\\n".repeat(1500));
@@ -326,7 +340,12 @@ testCodexSession(
 
     await openPage(screen, "Projects");
     await link(screen, "clean-project").click();
-    await expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+    await expect(
+      screen
+        .getByRole("main")
+        .getByRole("link", { name: /^(Recent sessions|Sessions)$/ })
+        .last(),
+    ).toBeVisible();
     await browser.goto(`${await browser.url()}?tab=sessions&period=week`);
     await session.click();
     await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
@@ -468,6 +487,97 @@ const reply = `Fixed 🐸\n\n> [!CAUTION]\n> Caution: the lid is hot.\n\n${"- Sw
 
 const thread = "0a7c3e52-5d1f-4b0e-8a39-6f2b1c9d4e70";
 const threadLink = `https://app.t3.codes/threads/shed/${thread}`;
+
+const testPhoneSearch = createOwnerTest((directory) => {
+  const longReply = Array.from({ length: 100 }, (_, line) => `Check tree ${line} for damage.`).join(
+    "\n\n",
+  );
+
+  recordCodexSession(directory, { reply: longReply });
+  recordCodexSession(directory, {
+    id: "9116d12a-6752-4aca-bd93-112eed3ff6f1",
+    startedAt: "2026-12-20T00:10",
+    prompt: "Check the orchard.",
+    reply: longReply,
+  });
+
+  const notice = codexMessage(
+    "user",
+    "input_text",
+    `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\nCheck the shed too.`,
+  );
+
+  appendFileSync(
+    path.join(directory, ".codex/sessions", `rollout-${recorded.id}.jsonl`),
+    `${notice}\n`,
+  );
+});
+
+testPhoneSearch(
+  "[deterministic] phone search stays within reach while reading with and without prompt steps",
+  async ({ fleet, browser, screen }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    const search = button(screen, "Search this session");
+    const input = screen.getByRole("searchbox", { name: "Search this session" });
+    const steps = button(screen, "Your next prompt");
+    const position = () => browser.evaluate<number>("window.scrollY");
+    const paragraph = screen.getByText("Check tree 35 for damage.");
+
+    for (const [title, hasSteps] of [
+      [/Check the orchard/, false],
+      [/Find the failing revision/, true],
+    ] as const) {
+      await browser.goto(`${fleet.url}/sessions`);
+      const session = screen.getByRole("link", { name: title });
+      await waitUntilCollected(browser, session);
+      await session.click();
+      await expect(paragraph).toBeAttached();
+
+      if (hasSteps) {
+        await expect(steps).toBeVisible();
+      } else {
+        await expect(steps).toBeHidden();
+
+        const gap = await browser.evaluate<number>(`(() => {
+          const tabs = document.querySelector('nav[aria-label="Session view"]');
+          const first = document.querySelector('main [aria-label="Copy prompt"]').closest('[tabindex]');
+          return first.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+        })()`);
+
+        expect(gap).toBe(12);
+      }
+
+      await browser.evaluate("window.scrollTo(0, 1400)");
+      await expect.poll(position).toBe(1400);
+      const before = await paragraph.boundingBox();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await search.tap();
+      await expect(input).toBeFocused();
+      await expect(input).toBeInViewport({ ratio: 1 });
+      await button(screen, "Done searching").tap();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await expect.poll(position).toBe(1400);
+      expect(await paragraph.boundingBox()).toEqual(before);
+
+      if (!hasSteps) {
+        const pinned = await search.boundingBox();
+
+        if (!before || !pinned) {
+          throw new Error("Missing paragraph or search button");
+        }
+
+        const y = pinned.y + pinned.height / 2;
+
+        await browser.evaluate(`window.scrollBy(0, ${before.y + before.height / 2 - y})`);
+        await browser.evaluate(`document.addEventListener("click", event => {
+          event.target.setAttribute("data-tapped", "true");
+        }, { once: true })`);
+        await screen.tapAt({ x: before.x + 8, y });
+        await expect(paragraph).toHaveAttribute("data-tapped", "true");
+      }
+    }
+  },
+);
 
 const testThread = createOwnerTest((directory) => {
   recordCodexSession(directory);
@@ -624,7 +734,7 @@ testOwner(
     const session = screen.getByRole("link", { name: /Count the mangoes/ });
     await waitUntilCollected(browser, session);
     await session.click();
-    await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
+    await expectSessionUsage(browser, screen, /At least 520 tokens/);
     await openSettings(screen, "Sessions");
     await button(screen, "E2E machine").click();
     const deepseek = collectionSwitch(screen, "DeepSeek");
@@ -709,7 +819,7 @@ testOwner(
       const session = screen.getByRole("link", { name: /Lemon harvest/ });
       await waitUntilCollected(browser, session);
       await session.click();
-      await expect(screen.getByText(/200 tokens/)).toBeVisible();
+      await expectSessionUsage(browser, screen, /200 tokens/);
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");
       await button(screen, "E2E machine").click();

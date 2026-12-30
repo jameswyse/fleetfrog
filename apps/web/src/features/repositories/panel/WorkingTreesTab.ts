@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { canRun, isAdmin } from "#/rpc/viewerRole.ts";
@@ -28,6 +28,7 @@ import { ReviewProps } from "../../cleanup/worktreeReview.ts";
 import { LiveDiskUse } from "../../fleet/diskUse.ts";
 import { shownTab } from "../../fleet/machineTabs.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import { cellFor } from "../cellSummary.ts";
 import { folderSize } from "../folderSize.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
@@ -81,6 +82,8 @@ const TreeMessage = UiSchema.TaggedEnum({
   RequestedPull: paths,
   ChosePath: paths,
   ShowList: {},
+  Resized: { phone: Schema.Boolean },
+  ToggledDetails: {},
   ChangedPath: {},
   ToggledGroup: Group.fields,
   OpenedDialog: { dialog: Dialog },
@@ -104,7 +107,7 @@ function finishedWorktrees(clones: ReadonlyArray<CloneOutline>) {
 
 const detail = Html.ref("Selected folder", "h3");
 const list = Html.ref("Working trees", "div");
-const expanded = { groups: [] };
+const expanded = { groups: [], details: false };
 
 export const WorkingTreesTab = Html.component({
   name: "WorkingTreesTab",
@@ -116,6 +119,8 @@ export const WorkingTreesTab = Html.component({
     selectedPath: Schema.String,
   }),
   model: Schema.Struct({
+    phone: Schema.Boolean,
+    details: Schema.Boolean,
     pending: Schema.Boolean,
     groups: Schema.Array(Group),
     dialog: Schema.NullOr(Dialog),
@@ -135,10 +140,15 @@ export const WorkingTreesTab = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ pending: false, ...expanded, dialog: null }),
+    init: () => ({ phone: false, pending: false, ...expanded, dialog: null }),
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => TreeMessage.Resized({ phone })),
+    ],
     onPropsChange: (next, prev) =>
       next.selectedPath !== prev.selectedPath ? TreeMessage.ChangedPath() : undefined,
     update: {
+      Resized: ($, { phone }) => $.evolve({ phone }),
+      ToggledDetails: ($) => $.evolve({ details: !$.model.details }),
       ChangedPath: ($) => $.evolve(expanded),
       ChosePath: ($, { path }) =>
         $.evolve(expanded)
@@ -255,7 +265,9 @@ export const WorkingTreesTab = Html.component({
       const use = sizes.get(selectedPath);
 
       return h.div
-        .class("grid items-start gap-5 lg:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)]")
+        .class(
+          "grid items-start gap-5 lg:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)] max-md:[&_button]:min-h-[44px] max-md:[&_button]:min-w-[44px]",
+        )
         .children(
           clone &&
             tree?.entry &&
@@ -298,6 +310,9 @@ export const WorkingTreesTab = Html.component({
                     ),
                   WorkingTreeDetail(h, {
                     id: "working-tree-detail",
+                    details: model.phone
+                      ? { open: model.details, toggle: TreeMessage.ToggledDetails() }
+                      : null,
                     receivedAt: h.props.receivedAt,
                     repository,
                     machine,

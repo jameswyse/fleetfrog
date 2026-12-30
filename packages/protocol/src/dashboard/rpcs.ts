@@ -3,6 +3,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import {
   ActivityFilter,
+  ActivityLimit,
   ActivityPage,
   BatchDetail,
   BatchId,
@@ -21,6 +22,9 @@ import {
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus, BackupPolicy, BackupVolume } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
+import { CleanupSelection } from "../domain/containerCleanup.ts";
+import { ContainerControl, ContainerOutcome, ContainerMember } from "../domain/containerControl.ts";
+import { LogOverlap, LogPage, LogQuery } from "../domain/containerLogs.ts";
 import { ContainerSnapshot } from "../domain/containers.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -48,6 +52,8 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { ServiceUpdate } from "../domain/serviceUpdate.ts";
+import { SharedArchivePage } from "../domain/sharedArchive.ts";
 import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
@@ -69,7 +75,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
-import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
@@ -270,7 +276,7 @@ export const CancelTarget = Schema.TaggedUnion({
 export type CancelTarget = typeof CancelTarget.Type;
 
 export const activityPageSize = 50;
-export const activityLimit = 1000;
+export { activityLimit } from "../domain/activity.ts";
 
 export const RefreshTarget = Schema.TaggedUnion({
   All: {},
@@ -413,6 +419,25 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("ArrangeMachineGroups", { payload: machineInputs.ArrangeMachineGroups }),
   Rpc.make("DeleteMachineGroup", { payload: machineInputs.DeleteMachineGroup }),
+  Rpc.make("CheckContainerUpdates", {
+    payload: { machine: MachineId },
+    success: Schema.NullOr(Schema.String),
+  }),
+  Rpc.make("WatchContainerLogs", {
+    payload: {
+      ...LogQuery.fields,
+      overlap: Schema.optionalKey(LogOverlap),
+      until: Schema.optionalKey(Schema.NonEmptyString),
+    },
+    success: LogPage,
+    stream: true,
+  }),
+  Rpc.make("UpdateService", { payload: ServiceUpdate.fields, success: ContainerOutcome }),
+  Rpc.make("CleanContainers", { payload: CleanupSelection.fields, success: ContainerOutcome }),
+  Rpc.make("ControlContainers", {
+    payload: { ...ContainerControl.fields, expected: Schema.Array(ContainerMember) },
+    success: ContainerOutcome,
+  }),
   Rpc.make("WatchContainers", { success: Schema.Array(ContainerSnapshot), stream: true }),
   Rpc.make("WatchLiveReadings", { success: LiveReadings, stream: true }).annotate(Access, "user"),
   Rpc.make("ReadMachineReadings", {
@@ -456,6 +481,11 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("CheckForUpdates", {
     success: Schema.Struct({ newerVersion: Schema.NullOr(Schema.String) }),
     error: UpdateCheckFailed,
+  }),
+  Rpc.make("ReviewSharedArchive", {
+    payload: { machineId: MachineId, path: Schema.String },
+    success: SharedArchivePage,
+    error: MachineNotFound,
   }),
   Rpc.make("InspectCheckout", {
     payload: {
@@ -507,7 +537,7 @@ export const ActivityRpcs = RpcGroup.make(
   Rpc.make("WatchActivity", {
     payload: {
       filter: ActivityFilter,
-      limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: activityLimit })),
+      limit: ActivityLimit,
       before: Schema.optionalKey(Schema.DateTimeUtc),
     },
     success: ActivityPage,
@@ -625,10 +655,7 @@ export const AuthenticationRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
-export const LibraryStorageUsage = Schema.Struct({
-  used: Count,
-  storageAllowanceBytes: StorageAllowance,
-});
+export { LibraryStorageUsage };
 
 export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("ReadLibraryStorage", {

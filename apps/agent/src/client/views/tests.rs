@@ -77,8 +77,44 @@ Greenhouse
     1 report · 1h ago
     no workaround yet
 
-See one project's problems in full with fleetfrog problems list Orchard
+See all statuses for one project with fleetfrog problems list Orchard
 "
+    );
+}
+
+#[test]
+fn problem_updates_show_the_writer_and_linked_session_in_order() {
+    let mut answer = problems();
+    answer["problems"][0]["updates"] = json!([
+        {"text": "Check the valve.", "author": null, "createdAt": "2026-06-10T01:00:00Z"},
+        {"text": "See kit 42.", "author": "abc", "createdAt": "2026-06-10T02:00:00Z", "source":{"session":"session-7"}}
+    ]);
+    answer["problems"][0]["updateCount"] = json!(2);
+    for input in [json!({}), json!({"project":"Orchard"})] {
+        let shown = at(80, "problems-list", &answer, input);
+        assert!(shown.contains("Owner"), "{shown}");
+        assert!(shown.contains("Client abc"), "{shown}");
+        assert!(shown.contains("session-7"), "{shown}");
+        assert!(shown.find("Check the valve.").unwrap() < shown.find("See kit 42.").unwrap());
+    }
+}
+
+#[test]
+fn problem_filters_show_closed_status_and_whether_more_updates_exist() {
+    let input = json!({"problem": "id"});
+    let mut answer = problems();
+    answer["problems"][0]["updates"] = json!([
+        {"text":"Check #41.", "author":null, "createdAt":"2026-06-10T02:00:00Z"}
+    ]);
+    answer["problems"][0]["updateCount"] = json!(3);
+    answer["problems"][0]["status"] = json!("fixed");
+    let shown = at(80, "problems-list", &answer, input.clone());
+    assert!(shown.contains("fixed problem"), "{shown}");
+    assert!(shown.contains("Latest of 3 updates"), "{shown}");
+    let empty = json!({"problems":[],"more":0});
+    assert_eq!(
+        at(80, "problems-list", &empty, input),
+        "No matching problems.\n"
     );
 }
 
@@ -183,17 +219,30 @@ greenhouse  barn        main          3 to push
 
 #[test]
 fn usage_puts_the_costliest_first() {
+    let mut answer = usage();
+    answer["total"]["cacheHitRate"] = json!(0.75);
+    answer["groups"][1]["cacheHitRate"] = json!(0.75);
     assert_eq!(
-        at(80, "usage-show", &usage(), json!({"by": "project"})),
+        at(80, "usage-show", &answer, json!({"by": "project"})),
         "\
 $13.50 from 12 May to 10 Jun 2026
-801K tokens · 2 sessions
+801K tokens · 2 sessions · 75% cache hit rate
 
-PROJECT       COST                    TOKENS  SESSIONS
-Orchard     $12.00  ████████████████    801K         2
-Greenhouse   $1.50  ██░░░░░░░░░░░░░░    801K         2
+PROJECT       COST  TOKENS  CACHE HIT RATE  SESSIONS
+Orchard     $12.00    801K             75%         2  ████████████████
+Greenhouse   $1.50    801K               -         2  ██░░░░░░░░░░░░░░
 "
     );
+}
+
+#[test]
+fn usage_keeps_partial_prices_visible_at_eighty_columns() {
+    let mut answer = usage();
+    answer["groups"][0]["unpriced"] = json!(1);
+    answer["groups"][0]["cacheHitRate"] = json!(0.5);
+    let shown = at(80, "usage-show", &answer, json!({"by": "project"}));
+    assert!(shown.contains("some without a price"), "{shown}");
+    assert!(shown.contains("50%"), "{shown}");
 }
 
 #[test]
@@ -205,6 +254,7 @@ fn usage_names_token_types_and_shows_the_fast_premium() {
     groups[0]["id"] = json!("cacheRead");
     groups[1]["id"] = json!("cacheWrite");
     let types = at(80, "usage-show", &answer, json!({"by": "type"}));
+    assert!(!types.contains("CACHE HIT RATE"), "{types}");
     assert!(
         types.contains("TYPE") && types.contains("Cache read") && types.contains("Cache write"),
         "{types}"
@@ -439,10 +489,33 @@ fn only_a_finished_text_search_suggests_other_phrases() {
 }
 
 #[test]
+fn a_finished_text_search_suggests_removing_filters_only_when_they_could_hide_matches() {
+    for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
+        let answer = json!({list: []});
+        for input in [
+            json!({"text": "pears", "project": "orchard"}),
+            json!({"text": "pears", "from": "2026-09-01"}),
+        ] {
+            let shown = at(80, command, &answer, input);
+            assert!(shown.contains("Try removing filters"), "{shown}");
+            assert!(shown.contains("Try two more short phrases"), "{shown}");
+        }
+        let shown = at(80, command, &answer, json!({"text": "pears", "limit": 10}));
+        assert!(!shown.contains("removing filters"), "{shown}");
+    }
+}
+
+#[test]
 fn a_search_that_paused_does_not_say_nothing_matches() {
     for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
         let answer = json!({list: [], "before": "1/a"});
-        let shown = at(80, command, &answer, json!({"text": "pears"}));
+        let shown = at(
+            80,
+            command,
+            &answer,
+            json!({"text": "pears", "project": "orchard"}),
+        );
+        assert!(!shown.contains("removing filters"), "{shown}");
         assert!(shown.starts_with("Nothing found so far."), "{shown}");
         assert!(!shown.contains("Try two more"), "{shown}");
         assert!(shown.ends_with("with --before 1/a\n"), "{shown}");
@@ -823,6 +896,7 @@ Everything else       200 GB  ████████░░░░░░░░
 
 Measure it again with
   fleetfrog actions run disk-use --target barn change=Start
+Use change=Copies to measure just the repos.
 "
     );
 }
@@ -953,6 +1027,34 @@ fn private_space_is_shown_only_when_the_measurement_identifies_shared_files() {
             && shared.contains("3.0 MB")
             && shared.contains("4.0 MB (0 B private)"),
         "{shared}"
+    );
+}
+
+#[test]
+fn measuring_only_copies_shows_the_result_without_suggesting_a_full_scan_started() {
+    let shown = at(
+        100,
+        "actions-list",
+        &json!({"current":{"incomplete":true,"copies":[{
+            "repositoryKey":"remote:example.test/kit/plum","path":"/work/plum","bytes":8000000,
+            "rebuildableBytes":4000000,"changedAt":null
+        }]}}),
+        json!({"area": "disk-use-copies", "target": "barn"}),
+    );
+    assert!(
+        shown.contains("plum") && shown.contains("8.0 MB") && shown.contains("incomplete"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Started measuring"), "{shown}");
+    let started = at(
+        100,
+        "actions-run",
+        &json!({"applied":"MeasureDiskUse","result":{"state":"MeasuringCopies"}}),
+        json!({"area":"disk-use","target":"barn"}),
+    );
+    assert!(
+        started.contains("fleetfrog actions disk-use-copies --target barn"),
+        "{started}"
     );
 }
 
@@ -1206,11 +1308,27 @@ fn trashing_names_everything_only_that_copy_holds() {
         "Linked worktrees that go with it\n  /home/kit/src/pears  feat/pears",
         "It has a linked worktree, which this didn't check.",
         "FleetFrog deletes it for good after 30\ndays.",
+        "remove-caches=true",
         "fleetfrog actions run trash --target i-1",
         "fleetfrog actions restore --target m-1",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
+}
+
+#[test]
+fn clearing_caches_when_trashing_requests_approval() {
+    let shown = settings::review(
+        &plain(200),
+        "trash",
+        &json!({"current": inspected()}),
+        &json!({"inspectionId": "i-1", "removeCaches":true}),
+        &Value::Null,
+    );
+    assert!(
+        shown.contains("Ask to move this copy to the Trash and permanently delete its caches?"),
+        "{shown}"
+    );
 }
 
 fn inspected_to_delete() -> Value {
@@ -1456,6 +1574,47 @@ fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
     let shown = at(40, "library-show", &answer, input);
     assert!(
         shown.contains(&format!("\ntwo  spaces\n\ttab\n{long}\n  end\n")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn switch_review_names_untracked_files_git_will_replace() {
+    let answer = json!({"current": [{
+        "machineId":"lab", "repositoryKey":"orchard", "path":"/work/orchard",
+        "branches":[{"name":"feature"}], "untrackedReplacements":["src/lid.ts"],
+        "changes":{"changed":[{"path":"src/lid.ts"}],"untracked":["src/lid.ts","notes"]}
+    }]});
+    let change =
+        json!({"machineId":"lab", "path":"/work/orchard", "branch":"feature", "stashChanges":true});
+    let shown = settings::review(&plain(80), "switch", &answer, &change, &Value::Null);
+    assert!(
+        shown.contains("replace") && shown.contains("src/lid.ts"),
+        "{shown}"
+    );
+    assert!(!shown.contains("notes"), "{shown}");
+}
+
+#[test]
+fn a_failed_switch_shows_where_to_find_stashed_changes() {
+    let answer = json!({"current": {
+        "batch":{"id":"b","kind":"Switch","scope":{"_tag":"Checkout","repositoryName":"Orchard","machineName":"Lab"},"counts":{"Failed":1},"machineNames":["Lab"]},
+        "runs":[{"machineName":"Lab","path":"/work/copies/orchard","state":{"_tag":"Finished","outcome":{"_tag":"Failed"}}}],
+        "recovery":"Run git stash list in the original checkout."
+    }});
+    let shown = at(
+        40,
+        "actions-list",
+        &answer,
+        json!({"area":"batch","target":"b"}),
+    );
+    assert!(shown.contains("/work/copies/orchard on Lab."), "{shown}");
+    assert!(
+        shown
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("git stash list"),
         "{shown}"
     );
 }
@@ -1840,7 +1999,7 @@ fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
         "The pear press needs a warm start",
         "problem in Orchard · 3 reports",
         "Ask to delete it for good with fleetfrog actions run delete-record --target r-1",
-        "Deleting a problem deletes every report of it.",
+        "Deleting a problem deletes all its reports and updates.",
         "Nothing is deleted until you approve it.",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
@@ -1854,7 +2013,7 @@ fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
     );
     assert!(
         shown.ends_with(
-            "Ask to permanently delete the problem record The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes every report of it. Nothing is deleted until you approve it.\n"
+            "Ask to permanently delete the problem record The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes all its reports and updates. Nothing is deleted until you approve it.\n"
         ),
         "{shown}"
     );
@@ -1933,6 +2092,26 @@ fn choosing_a_library_version_lists_versions_and_asks_about_that_version() {
         ),
         "{shown}"
     );
+}
+
+#[test]
+fn cleanup_requests_distinguish_confirmed_and_unconfirmed_deletions() {
+    let answer = json!({"current":[
+        {"requestId":"r-1","action":"CleanContainers","name":"2 containers","state":"Partial",
+        "cleanup":{"deleted":["web"],"notDeleted":["worker"],"unknown":[],"problem":"Docker refused."}},
+        {"requestId":"r-2","action":"CleanContainers","name":"backup","state":"Unknown",
+        "cleanup":{"deleted":[],"notDeleted":[],"unknown":["backup"],"problem":"Check Docker."}}
+    ]});
+    let shown = at(80, "actions-list", &answer, json!({"area":"requests"}));
+    for part in [
+        "Deleted web",
+        "Not deleted: worker",
+        "Docker refused.",
+        "Unconfirmed: backup",
+        "Check Docker.",
+    ] {
+        assert!(shown.contains(part), "{part} missing from {shown}");
+    }
 }
 
 #[test]
@@ -2228,6 +2407,18 @@ fn alerts_show_what_happened_since_when_and_where_to_fix_it() {
 }
 
 #[test]
+fn empty_alert_pages_describe_only_the_requested_alerts() {
+    let shown = at(
+        80,
+        "alerts-list",
+        &json!({"alerts":[],"past":[]}),
+        json!({"conditions":["backup-failed"],"before":"id"}),
+    );
+    assert!(shown.contains("No active alerts match."), "{shown}");
+    assert!(shown.contains("No older alerts match."), "{shown}");
+}
+
+#[test]
 fn dismissed_and_past_alerts_say_so() {
     let mut dismissed = json!({
         "id": "a", "condition": "server-offline", "level": "warning",
@@ -2323,17 +2514,44 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
 }
 
 #[test]
+fn a_transferred_repo_explains_missing_pull_requests_even_on_an_empty_page() {
+    let answer = json!({
+        "total":0, "connected":true, "failed":false, "rows":[], "transferred":["orchard/pump"]
+    });
+    let shown = at(120, "repos-pulls", &answer, json!({}));
+    assert!(shown.contains("orchard/pump changed owners"), "{shown}");
+    assert!(shown.contains("git remote set-url origin"), "{shown}");
+    assert!(
+        shown.contains("After FleetFrog rescans, use Edit repo in each linked project"),
+        "{shown}"
+    );
+    assert!(shown.contains("No open pull requests to show"), "{shown}");
+    let mut several = answer;
+    several["transferred"] = json!(["orchard/pump", "orchard/well"]);
+    let shown = at(120, "repos-pulls", &several, json!({}));
+    assert!(shown.contains("orchard/pump, orchard/well"), "{shown}");
+    assert_eq!(shown.matches("git remote set-url origin").count(), 1);
+}
+
+#[test]
 fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
     let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
     let answer = json!({
         "total":1, "connected":true, "failed":false,
         "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
         "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "comments":7,"reviewers":{"approved":["bee","fern"],"changesRequested":[],"awaitingReview":["orchard/api"],"partial":true},
         "copies":[{"name":"Alex's MacBook Pro","matches":false,"lastSession":{"session":session,"title":"Repair valve"}}]}]
     });
     let shown = at(120, "repos-pulls", &answer, json!({}));
     for part in [
         "ready to merge",
+        "7 comments",
+        "Partial reviewer list",
+        "2 approved",
+        "@bee, @fern",
+        "1 awaiting review",
+        "@orchard/api",
         "+25 −8",
         "checks passed",
         "Alex's MacBook Pro",
@@ -2352,4 +2570,198 @@ fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
         narrow.lines().any(|line| line.trim() == session),
         "{narrow}"
     );
+}
+
+#[test]
+fn pull_requests_wrap_reviewers_and_keep_the_sort_value_at_eighty_columns() {
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":250,"deletions":80,
+        "author":"greenhouse-maintainer","comments":79,"branch":"feature/review-watering-schedule",
+        "updatedAt":"2026-06-10T01:00:00Z","createdAt":"2026-06-09T02:00:00Z",
+        "reviewers":{"approved":[],"changesRequested":[],"awaitingReview":[
+            "orchard/watering-maintainers","orchard/greenhouse-operators","orchard/irrigation-engineers"
+        ],"partial":false},"copies":[]}]
+    });
+    for input in [
+        json!({}),
+        json!({"sort":"opened"}),
+        json!({"sort":"branch"}),
+    ] {
+        let shown = at(80, "repos-pulls", &answer, input);
+        for part in [
+            "3 awaiting review",
+            "@orchard/watering-maintainers",
+            "@orchard/greenhouse-operators",
+            "@orchard/irrigation-engineers",
+            "updated 1h ago",
+            "opened 1d ago",
+            "feature/review-watering-schedule",
+        ] {
+            assert!(shown.contains(part), "{shown}");
+        }
+        assert!(shown.lines().all(|line| width(line) <= 80), "{shown}");
+    }
+}
+
+#[test]
+fn library_trash_shows_which_version_to_restore_and_when_it_expires() {
+    let listing = json!({"items":[{"item":"item-id","title":"Notes","version":2,"size":84,"erasedAfter":"2026-06-10T01:00:00Z"}]});
+    let shown = at(60, "library-trashed", &listing, json!({}));
+    for label in ["Notes", "item-id", "version 2", "Erased after"] {
+        assert!(shown.contains(label), "{shown}");
+    }
+    let receipt = at(
+        80,
+        "library-trash",
+        &listing["items"][0],
+        json!({"item":"Notes"}),
+    );
+    assert!(
+        receipt.contains("fleetfrog library restore item-id --version 2"),
+        "{receipt}"
+    );
+    let usage = at(
+        60,
+        "library-storage",
+        &json!({"used":84,"storageAllowanceBytes":null,"missing":[{"item":"item-id","title":"Notes","version":2,"paths":["plan.txt"]}]}),
+        json!({}),
+    );
+    for label in ["Unlimited", "Notes", "item-id", "version 2", "plan.txt"] {
+        assert!(usage.contains(label), "{usage}");
+    }
+}
+
+#[test]
+fn erasing_from_the_library_trash_shows_the_count_and_suggests_an_eligible_version() {
+    let mut answer = json!({"current":{"title":"Notes","item":"i-1","versions":[],"versionCount":2,"trashedAt":"2026-06-01T00:00:00Z"}});
+    let shown = at(
+        120,
+        "actions-list",
+        &answer,
+        json!({"area":"library-item","target":"i-1"}),
+    );
+    assert!(
+        shown.contains("Notes, 2 versions") && !shown.contains("library archive"),
+        "{shown}"
+    );
+    let question = settings::review(
+        &plain(240),
+        "library-item",
+        &answer,
+        &json!({"item":"i-1"}),
+        &Value::Null,
+    );
+    assert!(
+        question.contains("2 versions") && question.contains("Trash"),
+        "{question}"
+    );
+    answer["current"] = json!({"title":"Notes","item":"i-1","versionCount":2,"versions":[{"version":2,"file":"current.md"}],"trashedVersions":[{"version":1,"trashedAt":"2026-06-01T00:00:00Z"}]});
+    let shown = at(
+        120,
+        "actions-list",
+        &answer,
+        json!({"area":"library-version","target":"i-1"}),
+    );
+    assert!(
+        shown.contains("2 versions, 1 in the Trash")
+            && shown.contains("version=1")
+            && !shown.contains("version=2"),
+        "{shown}"
+    );
+    let question = settings::review(
+        &plain(240),
+        "library-version",
+        &answer,
+        &json!({"item":"i-1","version":1}),
+        &Value::Null,
+    );
+    assert!(
+        question.contains("in the Trash") && !question.contains("skips"),
+        "{question}"
+    );
+}
+
+#[test]
+fn library_receipts_describe_the_current_state_without_restarting_retention() {
+    let receipt = at(
+        120,
+        "library-trash",
+        &json!({"item":"i-1","version":null}),
+        json!({"item":"Notes"}),
+    );
+    assert!(!receipt.contains("30 days"), "{receipt}");
+    let restored = at(
+        120,
+        "library-restore",
+        &json!({"item":"i-1","status":"OutOfTrash","link":"https://example.test/library/i-1"}),
+        json!({"item":"Notes","trash":true}),
+    );
+    assert!(restored.contains("out of the Trash"), "{restored}");
+    let totals = at(
+        120,
+        "library-storage",
+        &json!({"used":1, "free":12, "missing":[], "unavailable":null}),
+        json!({"all":true,"missing":true}),
+    );
+    assert!(
+        totals.contains("All Libraries") && totals.contains("in your Library"),
+        "{totals}"
+    );
+    let unavailable = at(
+        120,
+        "library-storage",
+        &json!({"used":1,"unavailable":"NotFound","missing":[]}),
+        json!({}),
+    );
+    assert!(
+        unavailable.contains("unavailable") && !unavailable.contains("No missing"),
+        "{unavailable}"
+    );
+}
+
+#[test]
+fn actions_shows_runner_minutes_and_both_prices_even_when_fully_discounted() {
+    let totals = json!({"minutes": 100, "grossAmount": 0.8, "discountAmount": 0.8, "netAmount": 0});
+    let mut answer = totals.clone();
+    answer["from"] = json!("2026-06-01");
+    answer["to"] = json!("2026-06-01");
+    answer["partial"] = json!(true);
+    let mut runner = totals.clone();
+    runner["sku"] = json!("Actions Linux");
+    let mut repo = totals.clone();
+    repo["repository"] = json!("orchard/pump");
+    repo["runners"] = json!([runner]);
+    answer["repositories"] = json!([repo]);
+    let mut day = totals;
+    day["day"] = answer["from"].clone();
+    answer["days"] = json!([day]);
+    let text = at(80, "usage-actions", &answer, json!({}));
+    for part in [
+        "orchard/pump",
+        "Actions Linux",
+        "100",
+        "$0.80",
+        "$0.00",
+        "BEFORE DISCOUNTS",
+        "DISCOUNTS",
+        "COST",
+        "DAY",
+        "missing",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+}
+
+#[test]
+fn container_updates_name_the_manager() {
+    let result = json!({
+        "machines":[{"machineId":"m","name":"nas","status":"Ready"}],
+        "items":[{"machineId":"m","name":"web","id":"c","status":"running",
+            "container":{"update":{"status":"available","checkedAt":"2026-06-10T01:00:00Z","managedBy":"Watchtower"}}}]
+    });
+    let shown = at(120, "containers-list", &result, json!({}));
+    assert!(shown.contains("Update available"));
+    assert!(shown.contains("Managed by Watchtower"));
 }

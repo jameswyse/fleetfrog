@@ -17,6 +17,7 @@ import {
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
+  LibraryOnlyVersion,
   LibraryReplacementRefused,
   LibraryUnavailable,
   type LibraryUploadError,
@@ -89,6 +90,7 @@ const LibraryRefusal = Schema.Union([
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
+  LibraryOnlyVersion,
   LibraryReplacementRefused,
   LibraryUnavailable,
   LibraryVersionMissing,
@@ -116,7 +118,22 @@ export class Unconfirmed extends Schema.TaggedError<
   ]),
 }) {}
 
+export class ContainerControlFailed extends Schema.TaggedError<
+  ContainerControlFailed,
+  { readonly brand: unique symbol }
+>()("ContainerControlFailed", {
+  changed: Schema.Array(Schema.String),
+  problem: Schema.String,
+}) {}
+
+export class ContainerLogsFailed extends Schema.TaggedError<
+  ContainerLogsFailed,
+  { readonly brand: unique symbol }
+>()("ContainerLogsFailed", { problem: Schema.String }) {}
+
 export type ClientFailure =
+  | ContainerLogsFailed
+  | ContainerControlFailed
   | Invalid
   | ActionChanged
   | InvalidAction
@@ -174,6 +191,8 @@ const messages = {
     "This upload address no longer works. Repeat the same save with the same ID to get a new one.",
   LibraryUploadDamaged:
     "A file didn't match its size or checksum. If it changed on disk, start a new save with a new ID.",
+  LibraryOnlyVersion:
+    "This is the only version left. To move the whole item to the Trash, omit version.",
   LibraryVersionMissing: "That version isn't in the Library. Check the item and version.",
   LocalGitFolderRefused:
     "Some of this item's files belong in a .git folder, so it can't be downloaded as a folder. Nothing was downloaded. Its files still open in the dashboard.",
@@ -235,6 +254,21 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     );
 
     return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
+
+  if (reason._tag === "ContainerLogsFailed") {
+    return { reason: reason._tag, message: reason.problem };
+  }
+
+  if (reason._tag === "ContainerControlFailed") {
+    const { changed, problem } = reason;
+
+    return {
+      reason: reason._tag,
+      message: changed.length ? "Changed " + changed.join(", ") + ". " + problem : problem,
+      changed,
+      problem,
+    };
   }
 
   if (reason._tag === "InvalidAction") {

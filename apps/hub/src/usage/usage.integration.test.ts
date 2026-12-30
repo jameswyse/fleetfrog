@@ -84,7 +84,10 @@ const forkedSession = Effect.gen(function* () {
 const priced = (
   message: string,
   model: string,
-  counts: { uncached: number; cached?: number; output: number } & Record<string, number>,
+  counts: { uncached: number; cached?: number | null; output: number } & Record<
+    string,
+    number | null
+  >,
   speed?: string,
 ) =>
   line({
@@ -118,6 +121,65 @@ const costs = Effect.fnUntraced(function* (
 
   return yield* hub.reader.client("Usage", { ...usageRead, by });
 });
+
+test(
+  "DeepSeek omits zero cache reads from otherwise complete usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const prompt = (message: string, uncached: number, cached: number | null) =>
+        line({
+          ...common,
+          kind: "usage",
+          model: "heron",
+          at: "2026-06-03T10:00:00Z",
+          request: null,
+          response: { message, uncached, cached, cacheWrite: null, output: 5, reasoning: null },
+          last: null,
+          total: null,
+        });
+
+      const { total } = yield* costs(
+        [prompt("first", 100, null), prompt("next", 10, 90)],
+        "deepseek",
+      );
+
+      assert.match(total, { input: 110, cacheRead: 90, cacheHitRate: 0.45 });
+    }),
+  ),
+);
+
+test(
+  "cache hit rate counts reported misses and skips unknown reads in the same bucket",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { total, groups, agents } = yield* costs([
+        priced("hit", "heron", { uncached: 10, cached: 60, cacheWrite: 10, output: 100 }),
+        priced("missing", "heron", { uncached: 50, cached: null, cacheWrite: 20, output: 0 }),
+        priced("miss", "swift", { uncached: 20, cached: 0, output: 0 }),
+        priced("silent", "finch", { uncached: 200, cached: null, output: 0 }),
+        priced("empty", "tern", { uncached: 0, cached: 0, output: 10 }),
+      ]);
+
+      assert.match(total, {
+        input: 280,
+        cacheRead: 60,
+        cacheWrite: 30,
+        output: 110,
+        cacheHitRate: 0.6,
+      });
+      assert.match(agents, [{ cacheHitRate: 0.6 }]);
+      assert.deepEqual(
+        Object.fromEntries(groups.map(({ id, cacheHitRate }) => [id, cacheHitRate])),
+        {
+          heron: 0.75,
+          swift: 0,
+          finch: null,
+          tern: null,
+        },
+      );
+    }),
+  ),
+);
 
 test(
   "type separates read and write prices, includes reasoning once and leaves unknown costs out",

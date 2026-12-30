@@ -189,9 +189,59 @@ test("[deterministic] container detail returns focus to the matching service", a
 
     await expect(back).toBeFocused();
     await expect(screen.getByRole("link", { name: "media_data", exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Stop", exact: true }).press("Enter");
+    await expect(screen.getByRole("button", { name: "Start", exact: true })).toBeFocused();
+    await screen.getByRole("link", { name: "Logs", exact: true }).click();
+    await expect(screen.getByText(/^Stopped · /)).toBeVisible();
+    const earlier = screen.getByRole("button", { name: "Load earlier lines" });
+    await expect(earlier).toBeVisible();
+    await screen.getByRole("searchbox", { name: "Find in logs" }).fill("retrying");
+    await screen.getByRole("button", { name: "Jump to latest" }).click();
+    await expect(screen.getByText(/^Stopped · /)).toBeVisible();
+    await expect(earlier).toBeVisible();
+    await screen.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(screen.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await expect(screen.getByText(/^Live · /)).toBeVisible();
+    const output = screen.getByRole("region", { name: "Log output" });
+    await expect(output).toContainText("Retrying connection");
+    await expect(screen.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+    const find = screen.getByRole("searchbox", { name: "Find in logs" });
+    await find.fill("retrying");
+    await find.press("Enter");
+    await expect(screen.getByText(/^2 of /)).toBeVisible();
+    await find.press("Shift+Enter");
+    await expect(screen.getByText(/^1 of /)).toBeVisible();
+    await screen.getByRole("button", { name: "Jump to latest" }).click();
+    await expect(find).toHaveValue("");
+    await screen.getByRole("link", { name: "Full width" }).click();
+    await expect(screen.getByRole("link", { name: "Show in panel" })).toBeVisible();
+    await screen.getByRole("link", { name: "Details", exact: true }).click();
     await back.press("Enter");
     await expect(service).toBeFocused();
     await expect(search).toHaveValue("media-db");
+    await screen.getByRole("button", { name: "Actions for media on nas" }).press("Enter");
+    await screen.getByRole("button", { name: "Restart 5 containers" }).click();
+    const confirmation = screen.getByRole("dialog");
+    await expect(confirmation.getByText("media-web-1")).toBeVisible();
+    await expect(confirmation.getByText("media-mail-1")).toHaveCount(0);
+    await confirmation.getByRole("button", { name: "Cancel" }).press("Enter");
+    const trigger = screen.getByRole("button", { name: "Actions for media on nas" });
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
+    await screen.getByRole("button", { name: "Restart 5 containers" }).click();
+    await confirmation.getByRole("button", { name: "Restart 5 containers" }).click();
+    await expect(screen.getByText(/Restarted media-api-1/)).toBeVisible();
+    await search.fill("");
+    await screen.getByRole("button", { name: "Problems only" }).click();
+    const lilypad = screen.getByRole("button", { name: /^Actions for lilypad on / });
+    await lilypad.click();
+    await screen.getByRole("button", { name: "Stop 5 containers" }).click();
+    await confirmation.getByRole("button", { name: "Stop 5 containers" }).click();
+    await expect(lilypad).toHaveCount(0);
+    const stopped = screen.getByText(/Stopped lilypad-api-1/);
+    await expect(stopped).toBeVisible();
+    await screen.getByRole("button", { name: "Dismiss result" }).click();
+    await expect(stopped).toHaveCount(0);
 
     const summary = screen.getByRole("link", { name: "Summary", exact: true });
 
@@ -205,6 +255,20 @@ test("[deterministic] container detail returns focus to the matching service", a
     await screen.getByText("Add a machine", { exact: true }).click();
     await expect(screen.getByText("fleetfrog agent allow containers")).toBeVisible();
     await expect(screen.getByRole("button", { name: "Copy command" })).toBeVisible();
+
+    await screen.getByRole("link", { name: "Clean up Mac Studio" }).press("Enter");
+    await expect(screen.getByRole("heading", { name: "Clean up Mac Studio" })).toBeFocused();
+    await screen.getByRole("checkbox", { name: /lilypad_staging/ }).check();
+    await screen.getByRole("button", { name: "Review deletion" }).click();
+    await expect(screen.getByText("lilypad_db_backup")).toHaveCount(0);
+    await screen.getByRole("button", { name: "Delete 1 item" }).click();
+    await expect(screen.getByText("Deleted lilypad_staging.")).toBeVisible();
+    await screen.getByRole("button", { name: "Review", exact: true }).click();
+    const deleteVolume = screen.getByRole("button", { name: "Delete volume" });
+    await expect(deleteVolume).toHaveAttribute("disabled", "");
+    await screen.getByRole("checkbox", { name: /no longer need/ }).check();
+    await deleteVolume.click();
+    await expect(screen.getByText("Deleted lilypad_db_backup.")).toBeVisible();
   } finally {
     await demo.close();
   }

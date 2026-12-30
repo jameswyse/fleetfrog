@@ -1,6 +1,13 @@
 import { activityOperations } from "./activityOperations.ts";
 import { alertsList } from "./alertOperations.ts";
-import { containersList } from "./containerOperations.ts";
+import {
+  containersList,
+  containersLogs,
+  containersCleanup,
+  containersUpdate,
+  containersCheckUpdates,
+  containersControl,
+} from "./containerOperations.ts";
 import { dashboardOperations } from "./dashboardOperations.ts";
 import { guide } from "./guideOperation.ts";
 import { libraryOperations } from "./libraryOperations.ts";
@@ -30,7 +37,8 @@ import {
   sessionsShow,
   sessionsTimeline,
 } from "./sessionOperations.ts";
-import { usageShow } from "./usageOperations.ts";
+import { transferOperations } from "./transferOperations.ts";
+import { usageActions, usageShow } from "./usageOperations.ts";
 
 export { repoPulls } from "./repositoryOperations.ts";
 
@@ -40,7 +48,13 @@ export const operations = [
   projectsList,
   reposLocal,
   machinesList,
+  containersCheckUpdates,
   containersList,
+  containersControl,
+  containersCleanup,
+  containersUpdate,
+  containersLogs,
+  ...transferOperations,
   alertsList,
   projectsFind,
   projectsRecord,
@@ -63,6 +77,7 @@ export const operations = [
   sessionsShow,
   sessionsTimeline,
   usageShow,
+  usageActions,
   ...activityOperations,
   ...libraryOperations,
 ];
@@ -71,6 +86,10 @@ type OperationName = (typeof operations)[number]["name"];
 
 export const previousToolNames = {
   guide: "guide",
+  "library-trashed": "library-trashed",
+  "library-trash": "library-trash",
+  "library-cancel": "library-cancel",
+  "library-storage": "library-storage",
   "library-edit": "library-edit",
   "library-archive": "library-archive",
   "library-restore": "library-restore",
@@ -91,12 +110,26 @@ export const previousToolNames = {
   "projects-remove-reference": "remove-reference",
   "projects-order-services": "order-services",
   "problems-list": "problems",
+  "problems-update": "problems-update",
+  "problems-edit-update": "problems-edit-update",
+  "problems-delete-update": "problems-delete-update",
   "problems-report": "report-problem",
   "problems-merge": "merge-problems",
   "problems-fix": "fix-problem",
   "repos-local": "repos",
   "machines-list": "machines",
+  "containers-logs": "containers-logs",
+  "containers-update": "containers-update",
+  "containers-cleanup": "containers-cleanup",
+  "containers-control": "containers-control",
+  "containers-check-updates": "containers-check-updates",
   "containers-list": "containers-list",
+  "files-list": "files-list",
+  "files-review": "files-review",
+  "files-confirm": "files-confirm",
+  "files-send": "files-send",
+  "files-status": "files-status",
+  "files-cancel": "files-cancel",
   "alerts-list": "alerts-list",
   "limits-show": "plan-limits",
   "limits-refresh": "limits-refresh",
@@ -106,6 +139,7 @@ export const previousToolNames = {
   "sessions-search": "history-search",
   "sessions-timeline": "history-timeline",
   "usage-show": "history-usage",
+  "usage-actions": "usage-actions",
   "insights-show": "history-activity",
   "insights-failures": "history-failures",
   "library-show": "library-read",

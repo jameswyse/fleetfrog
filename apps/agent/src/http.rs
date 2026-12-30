@@ -20,8 +20,12 @@ pub type Stream = Pin<Box<dyn Io>>;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a response may go quiet. A slow download fails only once it stops arriving.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
+tokio::task_local! {
+    pub static RESPONSE_TIMEOUT:Duration;
+}
 const MAXIMUM_HEAD: usize = 64 * 1024;
 /// Well above any release asset, so a runaway response can't use up the machine's memory.
+pub const RESPONSE_TOO_LARGE: &str = "The response is too large";
 const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
 /// GitHub sends a release download through one redirect, to its storage host.
 const MAXIMUM_REDIRECTS: usize = 5;
@@ -79,13 +83,13 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
-struct Head {
-    status: u16,
+pub(crate) struct Head {
+    pub status: u16,
     headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(found, _)| found.eq_ignore_ascii_case(name))
@@ -95,7 +99,12 @@ impl Head {
 
 /// Fails a read that goes quiet for too long.
 async fn in_time<T>(reading: impl Future<Output = std::io::Result<T>>) -> Result<T, String> {
-    match tokio::time::timeout(READ_TIMEOUT, reading).await {
+    match tokio::time::timeout(
+        RESPONSE_TIMEOUT.try_with(|t| *t).unwrap_or(READ_TIMEOUT),
+        reading,
+    )
+    .await
+    {
         Err(_) => Err("The server stopped responding".into()),
         Ok(result) => result.map_err(|error| error.to_string()),
     }
@@ -262,7 +271,7 @@ async fn read_line(
     Ok(String::from_utf8_lossy(&line).into_owned())
 }
 
-async fn read_head(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Head, String> {
+pub(crate) async fn read_head(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Head, String> {
     let malformed = || "The server sent a malformed response".to_string();
     let status_line = read_line(reader, MAXIMUM_HEAD).await?;
     let status = status_line
@@ -295,7 +304,7 @@ async fn read_exactly(
     limit: &mut u64,
 ) -> Result<(), String> {
     if length > *limit {
-        return Err("The response is too large".into());
+        return Err(RESPONSE_TOO_LARGE.into());
     }
     *limit -= length;
     while length > 0 {
@@ -371,7 +380,7 @@ async fn copy_body(
         }
 
         if available.len() as u64 > limit {
-            return Err("The response is too large".into());
+            return Err(RESPONSE_TOO_LARGE.into());
         }
 
         let taken = available.len();
@@ -396,9 +405,17 @@ pub async fn request(
     read_response(reader).await
 }
 
-pub async fn read_response(mut reader: impl AsyncBufRead + Unpin) -> Result<Response, String> {
+pub async fn read_response(reader: impl AsyncBufRead + Unpin) -> Result<Response, String> {
+    read_limited_response(reader, MAXIMUM_BODY).await
+}
+
+pub async fn read_limited_response(
+    mut reader: impl AsyncBufRead + Unpin,
+    limit: usize,
+) -> Result<Response, String> {
     let head = read_head(&mut reader).await?;
-    let body = read_body(&mut reader, &head).await?;
+    let mut body = Vec::new();
+    copy_body(&mut reader, &head, &mut body, limit as u64).await?;
 
     Ok(Response {
         session: head.header("mcp-session-id").map(str::to_owned),

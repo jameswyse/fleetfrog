@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Stream, Option } from "effect";
+import { DateTime, Effect, Stream, Option, Redacted, Fiber } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -31,6 +31,11 @@ test(
         machineId,
         capabilities: {
           reportsContainers: true,
+          checksContainerUpdates: true,
+          updatesServices: true,
+          controlsContainers: true,
+          readsContainerLogs: true,
+          cleansContainers: true,
           allowedTiers: ["containers"],
           updatesItself: false,
           policyReadable: true,
@@ -55,6 +60,11 @@ test(
                   state: "running",
                   imageId: "i",
                   image: "web:1",
+                  update: {
+                    status: "available",
+                    checkedAt: DateTime.makeUnsafe(0),
+                    managedBy: "Watchtower",
+                  },
                   created: 1,
                   ports: [],
                   networks: [],
@@ -64,7 +74,10 @@ test(
               ],
               images: [],
               volumes: [],
-              networks: [],
+              networks: [
+                { id: "old", name: "photos_old", driver: "bridge" },
+                { id: "cache", name: "photos_cache", driver: "bridge" },
+              ],
             },
           },
         },
@@ -85,6 +98,178 @@ test(
         items: [{ machineId, name: "photos-web", status: "running" }],
       });
       assert.match(JSON.parse(yield* read("garden")), { items: [] });
+
+      const control = () =>
+        spawner.string(
+          cliProcess(
+            [
+              "containers",
+              "control",
+              "restart",
+              "--machine",
+              machineId,
+              "--container",
+              "web",
+              "--json",
+            ],
+            { env },
+          ),
+          { includeStderr: true },
+        );
+
+      const check = () =>
+        spawner.string(cliProcess(["containers", "check-updates", machineId, "--json"], { env }), {
+          includeStderr: true,
+        });
+
+      assert.match(yield* check(), /doesn't have access/);
+      assert.match(yield* control(), /doesn't have access/);
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 2,
+        label: "CLI",
+        projects: "all",
+        containersRead: true,
+        containerControl: true,
+        historyRead: false,
+      });
+      assert.match(yield* control(), /Allow container control on the machine/);
+      yield* hub.agent.Advertise(
+        {
+          capabilities: {
+            reportsContainers: true,
+            checksContainerUpdates: true,
+            controlsContainers: true,
+            readsContainerLogs: true,
+            cleansContainers: true,
+            allowedTiers: ["containers", "container-control", "container-cleanup"],
+            updatesItself: false,
+            policyReadable: true,
+          },
+        },
+        hub.asMachine,
+      );
+      assert.match(JSON.parse(yield* check()), { requested: true });
+
+      const updates = yield* spawner.string(
+        cliProcess(["containers", "list", "--status", "update"], { env }),
+      );
+
+      assert.match(JSON.parse(updates), {
+        items: [{ container: { update: { status: "available", managedBy: "Watchtower" } } }],
+      });
+
+      const managed = yield* spawner.string(
+        cliProcess(
+          ["containers", "update", "--machine", machineId, "--container", "web", "--json"],
+          { env },
+        ),
+        { includeStderr: true },
+      );
+
+      assert.match(managed, /Use Watchtower/);
+
+      const restarting = yield* control().pipe(Effect.forkScoped);
+
+      const restart = Option.getOrThrow(
+        yield* commands.pipe(
+          Stream.filter((command) => command._tag === "ControlContainers"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        ),
+      );
+
+      const problem =
+        "FleetFrog couldn't confirm what changed. Check the containers before trying again.";
+
+      yield* hub.agent.ReportContainerControl(
+        { requestId: restart.requestId, result: { changed: [], problem } },
+        hub.asMachine,
+      );
+      assert.match(yield* Fiber.join(restarting), /Check the containers before trying again/);
+      const at = "2026-01-01T00:00:00.000000001Z";
+
+      const logs = yield* spawner
+        .string(
+          cliProcess(
+            [
+              "containers",
+              "logs",
+              "--machine",
+              machineId,
+              "--container",
+              "web",
+              "--lines",
+              "100",
+              "--since",
+              at,
+              "--json",
+            ],
+            { env },
+          ),
+        )
+        .pipe(Effect.forkScoped);
+
+      const request = Option.getOrThrow(
+        yield* commands.pipe(
+          Stream.filter((c) => c._tag === "ReadContainerLogs"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        ),
+      );
+
+      assert.match(request.window, { lines: 100, since: at, container: "web" });
+
+      const entries = [
+        { at, stderr: false, text: "KEY=orchard_sample_27" },
+        { at, stderr: true, text: "Authorization: Bearer orchard_sample_29" },
+        { at, stderr: false, text: "https://user:orchard_sample_30@example.test/path" },
+      ];
+
+      yield* hub.agent.ReportContainerLogs(
+        {
+          requestId: request.requestId,
+          page: { entries: Redacted.make(entries), limited: false, problem: null, running: true },
+        },
+        hub.asMachine,
+      );
+      assert.match(JSON.parse(yield* Fiber.join(logs)), { entries });
+
+      const cleanup = () =>
+        spawner.string(
+          cliProcess(
+            [
+              "containers",
+              "cleanup",
+              "--machine",
+              machineId,
+              "--kind",
+              "networks",
+              "--ids",
+              "old,cache",
+              "--json",
+            ],
+            { env },
+          ),
+          { includeStderr: true },
+        );
+
+      assert.match(yield* cleanup(), /doesn't have access/);
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 3,
+        label: "CLI",
+        projects: "all",
+        containersRead: true,
+        containerCleanup: true,
+        historyRead: false,
+      });
+      assert.match(JSON.parse(yield* cleanup()), {
+        applied: "ApprovalRequested",
+        result: { state: "Waiting", link: /\/approve\// },
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

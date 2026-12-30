@@ -3,7 +3,6 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
-import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { AmountFigure } from "./AmountFigure.ts";
 import { UsageChart } from "./UsageChart.ts";
@@ -11,6 +10,8 @@ import {
   agentName,
   amountText,
   isMinimum,
+  columnLabels,
+  notReported,
   percent,
   shareText,
   shortMoney,
@@ -25,6 +26,8 @@ import {
   SeriesColors,
   UsagePeriod,
 } from "./usageView.ts";
+
+import type { View } from "effect/ui";
 
 const Measured = { measure: UsageMeasure };
 const Events = UiSchema.TaggedEnum({ Measured });
@@ -71,6 +74,14 @@ export const UsagePanel = Html.component({
         : undefined;
 
     const all = amountOf(measure, total).value;
+
+    const detail = (label: string, figure: View.Input<typeof Message.Type>) =>
+      h.div
+        .class("flex justify-between gap-2 @max-[14rem]:flex-wrap")
+        .children(
+          h.dt.children(label),
+          h.dd.class("font-semibold whitespace-nowrap text-ink tabular-nums").children(figure),
+        );
 
     return h.section
       .attr("aria-label", "Usage overview")
@@ -154,30 +165,29 @@ export const UsagePanel = Html.component({
                         ),
                     ),
                   ),
-                (fast || !h.props.simple) &&
-                  h.p
-                    .class(
-                      "flex justify-between gap-2 border-t border-line px-3 pt-3 text-[0.8125rem] text-ink-muted @max-[14rem]:flex-wrap",
-                    )
-                    .children(
-                      fast
-                        ? "Extra for fast"
-                        : measure === "cost"
-                          ? "Saved by caching"
-                          : "Read from cache",
-                      h.span
-                        .class("font-semibold whitespace-nowrap text-ink tabular-nums")
-                        .children(
-                          fast
-                            ? AmountFigure(h, {
-                                measure,
-                                amount: { value: fast.extraForFast ?? 0, unpriced: fast.unpriced },
-                              })
-                            : measure === "cost"
-                              ? shortMoney(total.cacheSaving ?? 0)
-                              : percent.format(total.cacheRead / totalTokens(total)),
-                        ),
+                h.dl
+                  .class(
+                    "grid gap-2 border-t border-line px-3 pt-3 text-[0.8125rem] text-ink-muted",
+                  )
+                  .children(
+                    detail(
+                      columnLabels.cacheHitRate,
+                      total.cacheHitRate === null
+                        ? notReported(h)
+                        : percent.format(total.cacheHitRate),
                     ),
+                    fast
+                      ? detail(
+                          "Extra for fast",
+                          AmountFigure(h, {
+                            measure,
+                            amount: { value: fast.extraForFast ?? 0, unpriced: fast.unpriced },
+                          }),
+                        )
+                      : !h.props.simple &&
+                          measure === "cost" &&
+                          detail("Saved by caching", shortMoney(total.cacheSaving ?? 0)),
+                  ),
               ),
             UsageChart(h, {
               simple: h.props.simple,

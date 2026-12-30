@@ -718,7 +718,7 @@ fn allowed_clone_destination(folders: &[String], target: &str, resolved: &str, h
 /// Why a destination that passed the path checks still can't be cloned into, or None when it can.
 /// Its discovery folder must exist, it must not, and with symbolic links resolved it must still
 /// pass the path checks, so a link can't lead the clone elsewhere.
-fn clone_destination_problem(
+pub(super) fn clone_destination_problem(
     target: &str,
     root: &str,
     home: &str,

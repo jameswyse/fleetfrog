@@ -28,7 +28,7 @@ import { alertsQuery, currentAlerts } from "../alerts/liveAlerts.ts";
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, managingGroups } from "../groups/groupDraft.ts";
+import { GroupDialog } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -39,7 +39,6 @@ import {
 } from "../groups/groupDrag.ts";
 import { memberWords } from "../groups/groupMembers.ts";
 import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
-import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
@@ -557,17 +556,16 @@ export const FleetOverview = Html.component({
               .children(Icon(h, ChartColumn), "Stats"),
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
-            !simple &&
-              manageGroupsButton(h, {
-                hasGroups,
-                onPress: Message.OpenedDialog({ dialog: managingGroups({ hasGroups }) }),
-              }),
             UpdateAllAgents(h, { key: "updates", props: { fleet } }),
             addMachineLink(h, "max-md:sr-only"),
           ],
         }),
         view.showStats &&
-          FleetStats(h, { machines: fleet.machines, simple, animate: statsEntrance === "playing" }),
+          FleetStats(h, {
+            machines: sections.flatMap(({ items }) => items.map(({ machine }) => machine)),
+            simple,
+            animate: statsEntrance === "playing",
+          }),
         h.div
           .class("@container " + width.container)
           .onMount(

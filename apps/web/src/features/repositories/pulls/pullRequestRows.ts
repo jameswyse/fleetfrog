@@ -1,10 +1,10 @@
 import { DateTime } from "effect";
 import {
   CircleCheck,
-  CircleHelp,
   CircleX,
   Clock3,
   ExternalLink,
+  FilePenLine,
   MessagesSquare,
   GitMerge,
   GitPullRequest,
@@ -23,11 +23,12 @@ import { projectIcon, ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
 import { groupColors } from "@fleetfrog/protocol/domain/group";
-import { pullRequestColumns } from "@fleetfrog/protocol/domain/preferences";
+import { defaultPullRequestSort, pullRequestColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import { shownColumns } from "../../overview/columnOrder.ts";
-import { columnHeading, overviewGroup, OverviewPlainRow } from "../../overview/OverviewTable.ts";
+import { sortButton, overviewGroup, OverviewPlainRow } from "../../overview/OverviewTable.ts";
 import { localWorkFocus } from "../local/localWorkFocus.ts";
+import { Reviewers } from "./Reviewers.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -38,15 +39,18 @@ import type {
   PullRequestStatus,
 } from "@fleetfrog/protocol/dashboard/pullRequests";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
-import type { PullRequestColumn, PullRequestsView } from "@fleetfrog/protocol/domain/preferences";
+import type {
+  PullRequestColumn,
+  PullRequestsView,
+  PullRequestSort,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import type { Snapshot } from "../../projects/directoryModel.ts";
 
-const sections = { review: "Your review", opened: "Opened by you", other: "Other pull requests" };
-const colors = { review: "blue", opened: "green", other: "violet" } as const;
-
 const labels = {
   status: "Status",
+  reviewers: "Reviewers",
+  comments: "Comments",
   checks: "Checks",
   changes: "Changes",
   local: "Local work",
@@ -63,7 +67,7 @@ type Badge = readonly [IconNode, string, string];
 const statuses: Record<PullRequestStatus, Badge> = {
   draft: [GitPullRequestDraft, "Draft", "text-ink-muted"],
   conflicts: [TriangleAlert, "Conflicts", "text-danger"],
-  "changes-requested": [MessageSquare, "Changes requested", "text-changes"],
+  "changes-requested": [FilePenLine, "Changes requested", "text-changes"],
   "your-review": [MessageSquare, "Review requested", "text-accent-text"],
   "awaiting-review": [Clock3, "Awaiting review", "text-ink-muted"],
   behind: [Clock3, "Behind base", "text-changes"],
@@ -71,11 +75,13 @@ const statuses: Record<PullRequestStatus, Badge> = {
   ready: [GitMerge, "Ready to merge", "text-clean"],
   approved: [CircleCheck, "Approved", "text-clean"],
   open: [GitPullRequest, "Open", "text-ink-muted"],
-  unknown: [CircleHelp, "Merge state unknown", "text-ink-muted"],
+  unknown: [GitPullRequest, "Open", "text-ink-muted"],
 };
 
 const widths = {
-  status: 1.35,
+  status: 1.45,
+  reviewers: 1.25,
+  comments: 1.05,
   checks: 0.88,
   changes: 0.85,
   local: 2.25,
@@ -85,7 +91,7 @@ const widths = {
   opened: 0.7,
 };
 
-function checks(state: string | null, layout: "phone" | "column"): Badge {
+function checks(state: string | null, layout: "phone" | "column"): Badge | null {
   switch (state ?? "") {
     case "SUCCESS":
       return [CircleCheck, layout === "phone" ? "Checks passed" : "Passed", "text-clean"];
@@ -97,15 +103,23 @@ function checks(state: string | null, layout: "phone" | "column"): Badge {
     case "PENDING":
       return [Clock3, layout === "phone" ? "Checks running" : "Running", "text-ink-muted"];
     default:
-      return [CircleHelp, layout === "phone" ? "Checks unknown" : "Unknown", "text-ink-muted"];
+      return null;
   }
 }
 
-function badge<M>(h: Html.H<M>, [icon, label, tone]: Badge) {
+function badge<M>(h: Html.H<M>, value: Badge | null) {
+  if (!value) {
+    return null;
+  }
+
+  const [icon, label, tone] = value;
+
   return h.span
-    .class("inline-flex items-center gap-1.5 " + tone)
+    .class("flex items-center gap-1 @machines:gap-1.5 " + tone)
     .children(Icon(h, icon, "size-3.5 shrink-0"), label);
 }
+
+const commitMismatch = "Local commit differs from GitHub";
 
 function copyNotice(copy: PullRequestCopy) {
   const messages = [];
@@ -115,7 +129,7 @@ function copyNotice(copy: PullRequestCopy) {
   } else if (copy.parked === null) {
     messages.push("Worktree unavailable", "Branch location unknown");
   } else if (copy.matches === false) {
-    messages.push("Local commit differs from GitHub");
+    messages.push(commitMismatch);
   } else if (!copy.unavailable && copy.matches === null) {
     messages.push(copy.branchVerified ? "Commit not compared" : "Branch match unverified");
   }
@@ -225,6 +239,10 @@ function cell<M>(
   switch (column) {
     case "status":
       return badge(h, statuses[row.status]);
+    case "reviewers":
+      return row.reviewers && Reviewers(h, { key: row.url, props: row.reviewers });
+    case "comments":
+      return row.comments?.toLocaleString() ?? null;
     case "checks":
       return badge(h, checks(row.checks, "column"));
     case "changes":
@@ -265,14 +283,29 @@ export function pullRequestRows<M>(
   page: PullRequestPage,
   machines: readonly Machine[],
   view: PullRequestsView,
-  { snapshot, simple, count }: { snapshot: Snapshot | null; simple: boolean; count: number },
+  {
+    snapshot,
+    simple,
+    count,
+    onSort,
+  }: {
+    snapshot: Snapshot | null;
+    simple: boolean;
+    count: number;
+    onSort: (sort: PullRequestSort) => M;
+  },
 ) {
   const visible = shownColumns(columns, view);
-  const groups = Map.groupBy(page.rows, (row) => (view.groupByRepo ? row.label : row.section));
+
+  const groups = Map.groupBy(page.rows, (row) =>
+    view.groupByRepo ? row.label : "Open pull requests",
+  );
+
   const author = !simple && !visible.some(({ column }) => column === "author");
 
-  const showReview =
-    view.groupByRepo && (simple || visible.some(({ column }) => column === "status"));
+  const showReview = simple || visible.some(({ column }) => column === "status");
+  const showBranch = simple || view.hiddenColumns.includes("branch");
+  const localHidden = !simple && view.hiddenColumns.includes("local");
 
   const identity = (row: PullRequestRow) =>
     h.div.class("col-span-6 min-w-0 @machines:col-span-1").children(
@@ -291,16 +324,19 @@ export function pullRequestRows<M>(
           h.span
             .class("mt-0.5 block text-[0.8125rem] text-ink-muted")
             .children(
-              !view.groupByRepo && row.label + " ",
               `#${row.number}`,
+              !view.groupByRepo && " · " + row.label,
+              showBranch && " · " + row.branch,
               row.section === "review" &&
-                view.groupByRepo &&
                 (!showReview || row.status !== "your-review") &&
                 h.span.class("text-accent-text").children(" · Your review"),
               author &&
                 h.span
                   .class("inline")
                   .children(row.author ? " · @" + row.author : " · Author unknown"),
+              localHidden &&
+                row.copies.some((copy) => copy.matches === false) &&
+                h.span.class("text-changes").children(" · " + commitMismatch),
             ),
           h.span.class("sr-only").children(" on GitHub"),
         ),
@@ -318,9 +354,17 @@ export function pullRequestRows<M>(
       cells: simple
         ? [
             h.div
-              .class("col-span-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem]")
+              .class("col-span-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[0.8125rem]")
               .children(
                 badge(h, statuses[row.status]),
+                !view.hiddenColumns.includes("reviewers") &&
+                  row.reviewers &&
+                  (row.reviewers.partial ||
+                    row.reviewers.approved.length +
+                      row.reviewers.changesRequested.length +
+                      row.reviewers.awaitingReview.length >
+                      0) &&
+                  Reviewers(h, { key: row.url, props: row.reviewers }),
                 badge(h, checks(row.checks, "phone")),
                 row.copies.map((copy) => {
                   const notice = copyNotice(copy);
@@ -382,23 +426,22 @@ export function pullRequestRows<M>(
             links.some((link) => link.key === first.repository),
           );
 
-        const title = view.groupByRepo
-          ? name
-          : page.identified
-            ? sections[first.section]
-            : "Open pull requests";
-
         return overviewGroup(h, {
           id: `pulls-${index}`,
           group: null,
           title: project
-            ? ProjectLabel(h, name, { name: title, icon: projectIcon(snapshot, project.projectId) })
-            : title,
+            ? ProjectLabel(h, name, { name, icon: projectIcon(snapshot, project.projectId) })
+            : name,
           count: page.rows.length === count ? rows.length : null,
-          color: view.groupByRepo
-            ? (groupColors[index % groupColors.length] ?? null)
-            : colors[first.section],
-          headings: visible.map((column) => columnHeading(h, column)),
+          color: view.groupByRepo ? (groupColors[index % groupColors.length] ?? null) : "blue",
+          headings: visible.map((column) =>
+            sortButton(h, {
+              column,
+              sort: view.sort,
+              defaultSort: defaultPullRequestSort,
+              onSort: (sort) => onSort(sort ?? defaultPullRequestSort),
+            }),
+          ),
           content: h.ul.class(sectionBody + " wrap-anywhere").children(rows.map(renderRow)),
         });
       }),

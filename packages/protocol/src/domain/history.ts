@@ -190,6 +190,13 @@ export const SessionSave = Schema.Union([
     ...saved,
   }),
   Schema.Struct({
+    kind: Schema.Literal("update"),
+    record: uuid,
+    project: ProjectId,
+    problem: uuid,
+    ...saved,
+  }),
+  Schema.Struct({
     kind: Schema.Literals(["problem", "fixed"]),
     project: ProjectId,
     problem: uuid,

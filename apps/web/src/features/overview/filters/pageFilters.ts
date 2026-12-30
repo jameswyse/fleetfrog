@@ -75,7 +75,9 @@ export function choiceFilter<M, Value extends string | null>(options: {
 
 export function singleFilter<M, Value extends string | null>(options: {
   readonly id: FieldId;
-  readonly options: ReadonlyArray<FacetOption<Value> & { readonly symbol?: FilterSymbol }>;
+  readonly options: ReadonlyArray<
+    FacetOption<Value> & { readonly symbol?: FilterSymbol; readonly isDefault?: boolean }
+  >;
   readonly active: Value | undefined;
   readonly label: (value: Value) => string;
   readonly picture?: (value: Value) => FilterPicture | undefined;
@@ -95,6 +97,7 @@ export function singleFilter<M, Value extends string | null>(options: {
         picture: options.picture?.(option.value),
         count: option.count,
         ...(option.symbol && { symbol: option.symbol }),
+        ...(option.isDefault && { isDefault: true }),
       })),
       chosen:
         active === undefined

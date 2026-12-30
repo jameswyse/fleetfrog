@@ -29,6 +29,7 @@ import { BatchCancellation, RunCancellation } from "../../settings/auditLog/Canc
 import { LiveBatch } from "../../settings/auditLog/liveActivity.ts";
 import { fileSize } from "../folderSize.ts";
 import { Choice, Completed, reviewRun } from "./selection.ts";
+import { stepLabel } from "./stepCount.ts";
 
 const choices = Schema.Array(Choice);
 const inspections = Schema.Array(Schema.NullOr(InspectionResult));
@@ -468,6 +469,7 @@ export const ReviewRemoval = Html.component({
                   .attr("tabindex", "-1")
                   .class("flex items-center gap-2 text-xl font-semibold")
                   .children(active && Spinner(h, "text-accent-text", "size-5"), title),
+                !started && stepLabel(h, 3),
                 active &&
                   runs.length > 0 &&
                   h.span
@@ -514,6 +516,7 @@ export const ReviewRemoval = Html.component({
                     .key(item.id)
                     .class(
                       "grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 wrap-anywhere",
+                      "max-xs:flex max-xs:flex-col max-xs:items-start max-xs:px-2",
                       failedRow && "bg-danger-soft",
                       columns,
                     )
@@ -606,7 +609,7 @@ export const ReviewRemoval = Html.component({
                 h.a
                   .attr("href", AppRoute.AuditLog.href({ search: { batch: batchId } }))
                   .class(
-                    "me-auto inline-flex min-h-9 items-center font-medium text-accent-text hover:underline",
+                    "me-auto inline-flex min-h-9 items-center font-medium text-accent-text hover:underline max-md:min-h-11",
                   )
                   .children("View in the audit log"),
               error &&

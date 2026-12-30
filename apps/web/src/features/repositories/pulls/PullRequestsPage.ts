@@ -29,7 +29,7 @@ import { GithubIdentity } from "../../account/GithubIdentity.ts";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
-import { DisplayOptions, menuRow, toolClass } from "../../overview/overviewMenus.ts";
+import { DisplayOptions, menuRow, sortControl, toolClass } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
 import { editView, preview, viewDraft } from "../../overview/ViewDialog.ts";
@@ -40,6 +40,7 @@ import { LiveProjects } from "../../projects/projectCommands.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { columns, pullRequestRows } from "./pullRequestRows.ts";
+import { TransferredRepository } from "./TransferredRepository.ts";
 
 export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   "web/LivePullRequests",
@@ -120,7 +121,7 @@ export const PullRequestsPage = Html.component({
 
         return entry?._tag === "Ready" && entry.value.identified ? Message.Identified() : undefined;
       },
-      args: ({ props, queries }) => {
+      args: ({ props, queries, model }) => {
         const { search } = props.route;
         const projects = AsyncResult.getOrElse(queries.projects, () => null)?.projects;
         const project = projects?.find(({ projectId }) => projectId === search.project);
@@ -133,9 +134,16 @@ export const PullRequestsPage = Html.component({
           return undefined;
         }
 
+        const view =
+          preview(model.viewing) ??
+          AsyncResult.getOrElse(queries.preferences, () => null)?.pullRequests ??
+          defaultPullRequestsView;
+
         return {
           owner: props.owner,
           input: {
+            sort: view.sort,
+            groupByRepo: view.groupByRepo,
             query: search.q ?? "",
             filter: search.all ? ("all" as const) : ("personal" as const),
             machine: search.machine ?? null,
@@ -172,6 +180,14 @@ export const PullRequestsPage = Html.component({
 
         const next = $.evolve({ viewing: null, details }).run(
           ...rememberDetails("pullRequests", { current: $.model.details, details }),
+          ...($.props.route.search.page &&
+          (!Equal.equals(saved.sort, view.sort) || saved.groupByRepo !== view.groupByRepo)
+            ? [
+                Router.patchSearch(AppRoute, $.props.route, { page: undefined }).pipe(
+                  Command.asNoop,
+                ),
+              ]
+            : []),
         );
 
         return Equal.equals(view, saved)
@@ -299,7 +315,13 @@ export const PullRequestsPage = Html.component({
       const link = (number: number) =>
         AppRoute.PullRequests.href({ search: { ...search, page: number } });
 
-      const warning = page && (!page.connected || page.limited || page.failed || page.unavailable);
+      const transfers = page?.transferred?.map((path) =>
+        TransferredRepository(h, { key: path, props: { path } }),
+      );
+
+      const warning =
+        page &&
+        (!page.connected || page.limited || page.failed || page.unavailable || transfers?.length);
 
       const pending = page?.failed ? 0 : (page?.pending ?? 0);
 
@@ -311,10 +333,8 @@ export const PullRequestsPage = Html.component({
       const readings =
         page &&
         (page.latestReadAt || pending > 0 || page.stale > 0) &&
-        h.div
-          .class(
-            "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted",
-          )
+        h.p
+          .class("flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-ink-muted")
           .children(
             pending > 0
               ? h.span.children(
@@ -412,6 +432,23 @@ export const PullRequestsPage = Html.component({
               columns,
               onDraft: (draft) => Message.ToggledView({ draft }),
               onApply: changeView,
+              order: [
+                sortControl(h, {
+                  sort: current.sort,
+                  sorts: [
+                    { by: "title", label: "Title" },
+                    ...columns.map(({ column, label }) => ({ by: column, label })),
+                  ],
+                  startsAscending: "title",
+                  onChange: (sort) =>
+                    Message.ToggledView({
+                      draft: editView(viewing, {
+                        ...current,
+                        sort: sort ?? defaultPullRequestsView.sort,
+                      }),
+                    }),
+                }),
+              ],
               grouping: [
                 h.div.class(menuRow).children(
                   h.span.attr("aria-hidden", "true").children("Group by repo"),
@@ -455,6 +492,16 @@ export const PullRequestsPage = Html.component({
             h.div
               .class("space-y-1 rounded-md bg-changes-soft px-3 py-2 text-sm text-changes")
               .children(
+                transfers && transfers.length > 1
+                  ? h.details.children(
+                      h.summary
+                        .class("cursor-pointer py-1 underline")
+                        .children(
+                          `${transfers.length} repos changed owners. Update their remotes to see pull requests`,
+                        ),
+                      h.div.class("ps-3").children(transfers),
+                    )
+                  : transfers,
                 !page.connected &&
                   h.p.children(
                     "Only pull requests reported by machines are available. ",
@@ -512,10 +559,10 @@ export const PullRequestsPage = Html.component({
                   ? "Review requests without a local branch stay visible."
                   : "Requests without a local branch stay visible.",
               ),
-          readings,
           page.rows.length
             ? pullRequestRows(h, page, machines, view, {
                 snapshot,
+                onSort: (sort) => changeView({ ...view, sort }),
                 simple: phone && !(viewing?.details ?? details),
                 count,
               })
@@ -539,6 +586,7 @@ export const PullRequestsPage = Html.component({
                     .attr("href", link(index + 1))
                     .children("Next"),
               ),
+          readings,
         ],
       );
     },

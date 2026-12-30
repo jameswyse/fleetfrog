@@ -17,6 +17,61 @@ import { createProject, linkRepository, testOwner } from "./testOwner.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
+test("[deterministic] the grid remembers a hidden summary and keeps its place when it reopens", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1100, height: 520 });
+  await app.open("/repos/grid");
+  const toggle = screen.getByRole("button", { name: "Summary", exact: true });
+  const summary = screen.getByRole("heading", { name: "Summary", exact: true });
+  await expect(summary).toBeVisible();
+  await toggle.click();
+  await expect(summary).toBeHidden();
+  await browser.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(summary).toBeHidden();
+
+  const top = () =>
+    browser.evaluate<number>("document.querySelector('[data-preview-grid]').scrollTop");
+
+  await browser.evaluate("document.querySelector('[data-preview-grid]').scrollTop = 90");
+  await expect.poll(top).toBe(90);
+
+  const rowPosition = () =>
+    browser.evaluate<number>(
+      "document.querySelectorAll('th[scope=row]')[4].getBoundingClientRect().top",
+    );
+
+  const before = await rowPosition();
+  await toggle.press("Enter");
+  await expect(summary).toBeVisible();
+  await expect
+    .poll(() => browser.evaluate<boolean>("!!document.querySelector('[data-compact]')"))
+    .toBe(true);
+  await expect.poll(top).toBe(90);
+  await expect.poll(rowPosition).toBe(before);
+});
+
+test("[deterministic] compact machine headings hide all device icons when only one fits", async ({
+  app,
+  browser,
+}) => {
+  const visibleIcons = () =>
+    browser.evaluate<number>(
+      `[...document.querySelectorAll("[data-compact] thead button :is(svg, img)")].filter(icon => icon.getClientRects().length).length`,
+    );
+
+  await browser.setViewport({ width: 1176, height: 720 });
+  await app.open("/repos/grid");
+  await expect.poll(visibleIcons).toBe(2);
+  await browser.setViewport({ width: 1058, height: 720 });
+  await expect.poll(visibleIcons).toBe(0);
+  await browser.setViewport({ width: 1176, height: 720 });
+  await expect.poll(visibleIcons).toBe(2);
+});
+
 test("[deterministic] search and changes filters show the matching repositories", async ({
   app,
   screen,
@@ -267,6 +322,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     .click();
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
+  await screen.getByRole("button", { name: "Use a local folder instead" }).click();
   const dialog = screen.getByRole("dialog", { name: "Archive archive-project on E2E machine?" });
 
   await expect(dialog).toContainText("1 linked worktree");
@@ -438,3 +494,50 @@ testOwner(
     await expect.poll(pageTop).toBe(top);
   },
 );
+
+test("[deterministic] save a shared archive and restore its ignored files on another machine", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/repos/grid");
+  await screen
+    .getByRole("row", { name: /^shared-copy / })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await screen.getByRole("button", { name: "More actions for this checkout" }).click();
+  await screen.getByRole("button", { name: "Archive…", exact: true }).click();
+  const review = screen.getByRole("dialog");
+  await expect(review).toContainText("ignored.txt");
+  await review.getByRole("button", { name: "Save to shared archive" }).click();
+  await expect.poll(() => existsSync(path.join(fixtures.projects, "shared-copy"))).toBe(false);
+  await app.open("/repos/grid");
+
+  if (await browser.evaluate<boolean>("window.innerWidth < 640")) {
+    await screen.getByRole("button", { name: "View options" }).click();
+  }
+
+  await screen.getByRole("link", { name: /^Archived/ }).click();
+  await screen
+    .getByRole("combobox", { name: "Restore on" })
+    .selectOption({ label: "E2E clone machine" });
+  const archived = screen.getByRole("listitem").filter({ hasText: "shared-copy" });
+  await expect(archived.getByText("E2E machine", { exact: true })).toBeVisible();
+  await expect(archived).toContainText(/Archived .+ · [0-9.,]+ [KMGT]B/);
+  await screen.getByRole("button", { name: "Restore…", exact: true }).click();
+  await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
+  const copy = path.join(fixtures.secondProjects, "shared-copy");
+  await expect.poll(() => readFileSync(path.join(copy, "ignored.txt"), "utf8")).toBe("Local notes");
+  await expect.poll(() => git(copy, "branch", "--show-current")).toBe("main");
+
+  await screen.getByRole("combobox", { name: "Restore on" }).selectOption({ label: "E2E machine" });
+  await archived.getByRole("button", { name: "Restore…", exact: true }).click();
+  await screen.getByRole("textbox", { name: "New folder" }).fill("~/fixture-repos/restored-copy");
+  await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
+  await expect
+    .poll(() => existsSync(path.join(fixtures.projects, "restored-copy", ".git")))
+    .toBe(true);
+  await app.open("/repos/grid");
+  const restored = screen.getByRole("row", { name: /^(shared-copy|restored-copy) / });
+  await expect(restored.getByRole("button", { name: /main/ })).toHaveCount(2);
+});

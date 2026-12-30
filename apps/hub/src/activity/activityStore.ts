@@ -227,6 +227,8 @@ export class ActivityStore extends Context.Service<
       readonly filter: ActivityFilter;
       readonly limit: number;
       readonly before?: DateTime.Utc;
+      readonly skipEvents?: number;
+      readonly skipBatches?: number;
     }) => Effect.Effect<ActivityPage, StorageError>;
     readonly batch: (
       batchId: BatchId,
@@ -458,6 +460,8 @@ export class ActivityStore extends Context.Service<
           filter,
           limit,
           before,
+          skipBatches = 0,
+          skipEvents = 0,
         }) {
           const { machineIds, repositoryKeys, outcomes, kinds, userIds } = filter;
 
@@ -493,7 +497,14 @@ export class ActivityStore extends Context.Service<
           const eventMatching = [
             ...upTo("at"),
             ...visible,
-            ...anyOf("machine_id", machineIds),
+            ...(machineIds.length === 0
+              ? []
+              : [
+                  sql.or([
+                    sql.in("machine_id", machineIds),
+                    sql`(event = 'FileTransfer' and ${sql.or(machineIds.map((id) => sql`event_json::jsonb ->> 'destinationId' = ${id}`))})`,
+                  ]),
+                ]),
             ...anyOf("event", eventsOfKinds(kinds)),
             ...anyOf("actor", userIds),
           ];
@@ -502,7 +513,9 @@ export class ActivityStore extends Context.Service<
             kinds.length === 0 || kinds.includes("Git")
               ? yield* sql`select * from ${batchesFor(reader)} as batch
                   where ${sql.and(batchMatching)}
-                  order by requested_at desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeBatches))
+                  order by requested_at desc, id desc limit ${limit + 1} offset ${skipBatches}`.pipe(
+                  Effect.flatMap(decodeBatches),
+                )
               : [];
 
           const eventRows =
@@ -515,7 +528,9 @@ export class ActivityStore extends Context.Service<
                     end as detail_json
                   from hub_events
                   where ${sql.and(eventMatching)}
-                  order by at desc, id desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeEvents))
+                  order by at desc, id desc limit ${limit + 1} offset ${skipEvents}`.pipe(
+                  Effect.flatMap(decodeEvents),
+                )
               : [];
 
           const batches = yield* summarise(batchRows, reader);

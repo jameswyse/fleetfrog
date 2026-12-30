@@ -59,6 +59,7 @@ export const columnLabels = {
   cacheWrite: "Cache write",
   output: "Output",
   reasoning: "Reasoning",
+  cacheHitRate: "Cache hit rate",
   cacheSaving: "Cache savings",
 } satisfies Record<UsageColumn, string>;
 
@@ -88,11 +89,6 @@ const currency = {
 const roundedDown = { ...currency, roundingMode: "floor" } as const;
 
 const dollars = new Intl.NumberFormat(undefined, currency);
-
-const breakdownDollars = new Intl.NumberFormat(undefined, {
-  ...currency,
-  maximumFractionDigits: 12,
-});
 
 const fullDollars = new Intl.NumberFormat(undefined, roundedDown);
 
@@ -171,9 +167,7 @@ export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compa
   }
 
   if (amount.rounded !== undefined) {
-    return amount.rounded === 0 && unpriced === 0
-      ? money(value)
-      : breakdownDollars.format(amount.rounded);
+    return amount.rounded === 0 && unpriced === 0 ? money(value) : dollars.format(amount.rounded);
   }
 
   if (isMinimum(amount)) {
@@ -198,6 +192,13 @@ export const percent = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
+
+export function notReported<M>(h: Html.H<M>) {
+  return [
+    h.span.attr("aria-hidden", "true").children("–"),
+    h.span.class("sr-only").children("Not reported"),
+  ];
+}
 
 export function shareText({ value, unpriced }: Amount, all: number) {
   return value === 0 && unpriced > 0 ? "–" : percent.format(all === 0 ? 0 : value / all);

@@ -20,6 +20,7 @@ import {
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
+import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
 import { connectMobile, exchangeMobileCode, mobileAccount } from "./mobileSessions.ts";
 import { usage, sessions, conversation, projects, problems, pullRequests } from "./mobileWork.ts";
@@ -110,7 +111,13 @@ export const MobileRoutes = Layer.mergeAll(
   HttpRouter.add("POST", "/mobile/v1/logout", signOut),
   HttpRouter.add("GET", "/mobile/v1/fleet", fleet),
   HttpRouter.add("GET", "/mobile/v1/machines/:machineId/:range", read(MobileReadingsV1, readings)),
-  HttpRouter.add("GET", "/mobile/v1/usage", read(MobileUsageV1, usage)),
+  Layer.unwrap(
+    databaseTimeZones.pipe(
+      Effect.map((zones) =>
+        HttpRouter.add("GET", "/mobile/v1/usage", read(MobileUsageV1, usage(zones))),
+      ),
+    ),
+  ),
   HttpRouter.add("GET", "/mobile/v1/sessions", read(MobileSessionsV1, sessions)),
   HttpRouter.add(
     "GET",

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ChevronDown, CloudOff, Ellipsis, FolderDown } from "lucide";
@@ -12,6 +12,7 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { actionButton, menuButton } from "#/ui/MenuItem.ts";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { cloneBlocker } from "../actions/actionAvailability.ts";
@@ -33,11 +34,15 @@ const RequestFailure = batchResults.FailedToConfirm.error;
 const Model = Schema.Struct({
   error: Schema.NullOr(RequestFailure),
   open: Schema.Boolean,
+  shorten: Schema.Boolean,
+  showIcon: Schema.Boolean,
   dialog: Schema.NullOr(Schema.Literals(["pull", "clone"])),
 });
 
 const Message = UiSchema.TaggedEnum({
   ...batchResults,
+  MeasuredName: { shorten: Schema.Boolean },
+  MeasuredIcon: { fits: Schema.Boolean },
   ChangedOpen: { open: Schema.Boolean },
   RequestedFetch: {},
   RequestedPull: {},
@@ -54,6 +59,7 @@ export const FleetActions = Html.component({
     fleet: RepositoryFleet,
     machine: Schema.NullOr(Machine),
     heading: Schema.optionalKey(Schema.String),
+    columnName: Schema.optionalKey(Schema.String),
     live: Schema.Boolean,
   }),
   model: Model,
@@ -64,10 +70,14 @@ export const FleetActions = Html.component({
   .make({
     init: () => ({
       error: null,
+      shorten: true,
+      showIcon: false,
       open: false,
       dialog: null,
     }),
     update: {
+      MeasuredIcon: ($, { fits }) => $.evolve({ showIcon: fits }),
+      MeasuredName: ($, { shorten }) => $.evolve({ shorten }),
       ChangedOpen: ($, { open }) => $.evolve({ open }),
       RequestedFetch: ($) =>
         $.evolve({ error: null })
@@ -105,7 +115,8 @@ export const FleetActions = Html.component({
       const admin = isAdmin(h.queries.session);
 
       const online = machine !== null && machine.connection._tag === "Online";
-      const label = machine === null ? "Fleet actions" : machineLabel(machine);
+      const name = machine === null ? "Fleet actions" : machineLabel(machine);
+      const label = h.props.columnName ?? name;
       const menuLabel = machine === null ? label : `${label}, ${online ? "online" : "offline"}`;
       const scope = fleetScope(machine);
 
@@ -127,16 +138,44 @@ export const FleetActions = Html.component({
 
       const dot = h.span
         .attr("aria-hidden", "true")
-        .class("size-2 shrink-0 rounded-full", online ? "bg-clean" : "bg-ink-muted");
+        .class(
+          "shrink-0 rounded-full",
+          heading === undefined ? "size-2" : "size-1.5",
+          online ? "bg-clean" : "bg-ink-muted",
+        );
 
       const triggerClass =
         machine === null
           ? toolClass(false) + " @max-[65rem]:px-2.5"
           : heading !== undefined
-            ? "group flex w-full min-h-12 items-center justify-center gap-1 text-xs font-semibold hover:bg-surface-raised " +
+            ? "group relative flex w-full min-h-12 items-center justify-center gap-0.5 sm:px-0.75 text-xs font-semibold hover:bg-surface-raised " +
               focusRing
             : "group relative flex min-h-12 w-52 max-sm:w-40 max-sm:px-2 max-sm:gap-1 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
               focusRing;
+
+      const measureName = (icon: boolean) =>
+        h.span
+          .class(
+            "compact-name-measure pointer-events-none invisible absolute inset-x-0 sm:inset-x-0.75 me-px h-0 overflow-hidden",
+          )
+          .onMount(
+            watchOverflow().pipe(
+              Mount.map((overflow) =>
+                icon
+                  ? Message.MeasuredIcon({ fits: !overflow })
+                  : Message.MeasuredName({ shorten: overflow }),
+              ),
+            ),
+          )
+          .children(
+            h.span
+              .attr("data-measure", "")
+              .class("block w-max whitespace-nowrap", icon && "pe-4.5")
+              .children(label),
+          );
+
+      const shown = model.shorten ? heading : label;
+      const fitsIcon = model.showIcon && shown === label;
 
       const triggerContent =
         machine === null
@@ -147,18 +186,24 @@ export const FleetActions = Html.component({
             ]
           : heading !== undefined
             ? [
-                dot.class("compact-connection"),
-                h.span
-                  .class("compact-machine-icon")
-                  .children(
-                    MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
-                  ),
+                heading !== label && measureName(false),
+                measureName(true),
+                dot.class("compact-connection", !fitsIcon && "compact-without-icon"),
+                fitsIcon &&
+                  h.span
+                    .class("compact-machine-icon shrink-0")
+                    .children(
+                      MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
+                    ),
                 !online && Icon(h, CloudOff, "compact-offline hidden size-3.5"),
                 h.span
-                  .attr("title", label)
-                  .class("group-focus-visible:hidden wrap-anywhere")
-                  .children(heading),
-                h.span.class("hidden group-focus-visible:inline wrap-anywhere").children(label),
+                  .class(
+                    "compact-machine-heading relative min-w-0 max-w-full group-focus-visible:hidden wrap-anywhere",
+                  )
+                  .children(shown),
+                h.span
+                  .class("compact-machine-name hidden group-focus-visible:inline wrap-anywhere")
+                  .children(label),
               ]
             : [
                 dot,
@@ -180,7 +225,7 @@ export const FleetActions = Html.component({
       return h.div.class("contents").children(
         Menu(h, {
           key: "actions",
-          label: heading && heading !== label ? `${menuLabel}, ${heading}` : menuLabel,
+          label: shown && shown !== label && name === label ? `${menuLabel}, ${shown}` : menuLabel,
           open: model.open,
           initialFocus: false,
           triggerRef: trigger,

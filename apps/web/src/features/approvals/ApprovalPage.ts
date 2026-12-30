@@ -15,6 +15,8 @@ import { ApprovalFields } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { User } from "@fleetfrog/protocol/domain/user";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
+import { confirmVolume } from "../containers/cleanupDetails.ts";
+import { confirmFiles } from "../containers/ServiceUpdate.ts";
 import { addMachineCommand } from "../fleet/addMachineCommand.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { BackupKeyDialog } from "../settings/backups/BackupKeyDialog.ts";
@@ -58,6 +60,7 @@ export const ApprovalMessage = UiSchema.TaggedEnum({
   Received: { approval: Approval },
   ShowedChange: {},
   Approved: ApprovalFields,
+  ConfirmedLoss: {},
   OpenedKey: {},
   ClosedKey: {},
   Declined: {},
@@ -187,6 +190,7 @@ const stages = {
 const Model = Schema.Struct({
   latest: Schema.NullOr(Approval),
   reviewed: Schema.NullOr(Approval.cases.Waiting),
+  confirmedLoss: Schema.Boolean,
   showedChange: Schema.Boolean,
   showsKey: Schema.Boolean,
   token: Schema.NullOr(Schema.Redacted(Schema.String)),
@@ -204,7 +208,9 @@ function phaseOf(approval: Approval): Phase | null {
     return approval._tag;
   }
 
-  return approval._tag === "Finished" && succeeded(approval) ? "Done" : null;
+  return approval._tag === "Finished" && approval.action !== "Trash" && succeeded(approval)
+    ? "Done"
+    : null;
 }
 
 const isReviewedHere = (
@@ -309,6 +315,8 @@ function lineAbove(
 }
 
 const approveLabels = {
+  UpdateService: "Approve update",
+  CleanContainers: "Approve and delete",
   Discard: "Approve and discard",
   DeleteLibraryItem: "Delete Library item",
   DeleteProject: "Delete project",
@@ -316,6 +324,7 @@ const approveLabels = {
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete version",
   ClearRebuildable: "Clear build files",
+  Trash: "Trash and delete caches",
   DeleteCopy: "Delete copy",
   RemoveWorktree: "Remove worktree",
   EmptyTrash: "Delete permanently",
@@ -341,6 +350,24 @@ function connectionProblem(
 
 const lineTones = { changes: "text-changes", danger: "text-danger" } as const;
 
+function confirmation(approval: WaitingApproval) {
+  const findings = approval.findings;
+
+  if (findings?._tag === "CleanContainers" && findings.items[0].kind === "volumes") {
+    return "volume";
+  }
+
+  if (
+    findings?._tag === "UpdateService" &&
+    findings.action === "update" &&
+    findings.review.files?.count
+  ) {
+    return "files";
+  }
+
+  return null;
+}
+
 function decision(
   h: H,
   model: Model,
@@ -362,13 +389,24 @@ function decision(
   const actionLabel =
     shown.findings?._tag === "EmptyTrashAutomatically"
       ? `Set ${shown.findings.days}-day retention`
-      : approveLabels[shown.action];
+      : shown.findings?._tag === "UpdateService" && shown.findings.action === "restore"
+        ? "Restore previous version"
+        : approveLabels[shown.action];
 
   const destructive = setting ? destructiveLabel(setting) : actionLabel;
 
   const approveLabel = destructive ?? (signIn ? "Approve and sign in" : actionLabel);
 
+  const loss = confirmation(shown);
+
   const controls = [
+    loss === "files" &&
+      confirmFiles(h, { checked: model.confirmedLoss, toggle: ApprovalMessage.ConfirmedLoss() }),
+    loss === "volume" &&
+      confirmVolume(h, {
+        checked: model.confirmedLoss,
+        toggle: ApprovalMessage.ConfirmedLoss(),
+      }),
     statusRow(
       h,
       text,
@@ -391,7 +429,11 @@ function decision(
         Button(h, {
           tone: destructive ? "danger" : "primary",
           className: "min-h-11 flex-auto",
-          disabled: answering || current.problem !== null || current.revision !== shown.revision,
+          disabled:
+            answering ||
+            (loss !== null && !model.confirmedLoss) ||
+            current.problem !== null ||
+            current.revision !== shown.revision,
           focusableWhenDisabled: true,
           ...(fields.length
             ? { type: "submit" as const }
@@ -459,6 +501,8 @@ function decision(
 }
 
 const activeWords = {
+  UpdateService: "Updating the service",
+  CleanContainers: "Deleting",
   Discard: "Discarding",
   DeleteLibraryItem: "Deleting",
   DeleteProject: "Deleting",
@@ -466,6 +510,7 @@ const activeWords = {
   DeleteSession: "Deleting",
   DeleteLibraryVersion: "Deleting",
   ClearRebuildable: "Clearing build files",
+  Trash: "Moving to the Trash",
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
   EmptyTrash: "Deleting",
@@ -738,6 +783,7 @@ export const ApprovalPage = Html.component({
       $.set({
         latest: null,
         reviewed: null,
+        confirmedLoss: false,
         showedChange: false,
         showsKey: false,
         token: null,
@@ -797,6 +843,7 @@ export const ApprovalPage = Html.component({
         $.model.latest?._tag === "Waiting"
           ? $.evolve({
               reviewed: $.model.latest,
+              confirmedLoss: false,
               showsKey: false,
               showedChange: true,
               failure: null,
@@ -804,12 +851,14 @@ export const ApprovalPage = Html.component({
           : $.model,
       OpenedKey: ($) => $.evolve({ showsKey: true }),
       ClosedKey: ($) => $.evolve({ showsKey: false }),
+      ConfirmedLoss: ($) => $.evolve({ confirmedLoss: !$.model.confirmedLoss }),
       Approved: ($, { _tag: _, ...fields }) => {
         const { latest, reviewed, sending } = $.model;
 
         return latest?._tag === "Waiting" &&
           latest.problem === null &&
           latest.revision === reviewed?.revision &&
+          (!confirmation(reviewed) || $.model.confirmedLoss) &&
           sending === null
           ? $.evolve({ sending: "Approve", failure: null, showsKey: false }).run(
               Decide.make({
@@ -835,7 +884,7 @@ export const ApprovalPage = Html.component({
         $.props.user === null || $.model.switching === "Pending"
           ? $.model
           : $.evolve({ switching: "Pending" }).run(
-              signOut({ owner: $.props.user.id, answer: null, known: 0 }),
+              signOut({ owner: $.props.user.id, answer: null, known: [] }),
             ),
       AnsweredDrafts: ($, { answer }) => {
         const { user } = $.props;
@@ -846,19 +895,19 @@ export const ApprovalPage = Html.component({
           : $.evolve({
               switching: "Pending",
               question: { ...question, answer },
-            }).run(signOut({ owner: user.id, answer, known: question.count }));
+            }).run(signOut({ owner: user.id, answer, known: question.drafts }));
       },
       StayedSignedIn: ($) => $.evolve({ question: null }).run(focusSwitch),
       FinishedSignOut: ($, { outcome: finished }) =>
         SignOutOutcome.match(finished, {
           SignedOut: () => $.model,
-          FoundDrafts: ({ count }) =>
+          FoundDrafts: ({ drafts }) =>
             $.evolve({
               switching: "No",
-              question: { count, answer: null, failed: false },
+              question: { drafts, answer: null, failed: false },
             }).run(focusQuestion),
-          KeptDrafts: ({ count }) =>
-            $.evolve({ switching: "No", question: { count, answer: null, failed: true } }).run(
+          KeptDrafts: ({ drafts }) =>
+            $.evolve({ switching: "No", question: { drafts, answer: null, failed: true } }).run(
               focusQuestion,
             ),
           Unconfirmed: () => $.evolve({ switching: "Failed", question: null }).run(focusSwitch),
@@ -974,11 +1023,32 @@ export const ApprovalPage = Html.component({
       }
 
       const { title, lead, text, trash } = shortPage(latest, now);
+      const cleanup = latest._tag === "Finished" ? latest.cleanup : undefined;
+
+      const group = (label: string, names: readonly string[]) =>
+        names.length > 0 &&
+        h.div
+          .class("space-y-1")
+          .children(
+            h.h2.class("font-semibold").children(label),
+            h.ul
+              .class("wrap-anywhere")
+              .children(
+                names.map((name) => h.li.children(h.bdi.attr("translate", "no").children(name))),
+              ),
+          );
 
       return approvalCard(
         h,
         title,
-        [cardHeading(h, lead), h.p.children(text), trash && h.p.children(trashLink(h))],
+        [
+          cardHeading(h, lead),
+          h.p.children(text),
+          cleanup && group("Deleted", cleanup.deleted),
+          cleanup && group("Unconfirmed", cleanup.unknown),
+          cleanup && group("Not deleted", cleanup.notDeleted),
+          trash && h.p.children(trashLink(h)),
+        ],
         user.email,
         null,
       );

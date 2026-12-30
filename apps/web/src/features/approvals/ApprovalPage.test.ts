@@ -13,6 +13,7 @@ import { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval"
 import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -138,6 +139,13 @@ test("the page leads with what would go and keeps the agent's words apart", () =
     Locator.textOf(scene.get(Locator.tag("blockquote"))),
     "Start again from the last commit.",
   );
+});
+
+test("the footer says when each pending request expires", () => {
+  for (const action of ApprovalAction.literals) {
+    const scene = open(waiting({ action, findings: null }));
+    assert(seen(scene, "Request expires "), action);
+  }
 });
 
 test("approving sends what the person reviewed, once", () => {
@@ -271,6 +279,7 @@ test("a link opened after the decision says how it ended and offers no buttons",
   ] as const) {
     const scene = open(value);
     assert(scene.query(title(heading)), heading);
+    assert(!seen(scene, "Request expires"), heading);
     assert.equal(scene.query(approve), undefined);
     assert.equal(scene.query(button("Decline")), undefined);
   }
@@ -284,12 +293,13 @@ test("somebody else's request and a missing one look the same", () => {
 
 test("switching accounts asks about unsaved drafts before signing out", () => {
   const owner = admin.id;
+  const drafts = [{ key: "report", value: "Draft" }];
 
   const question = open(Approval.cases.Missing.make({}))
     .click(button("Sign in with another account"))
     .resolve(
-      SignOut.make({ owner, answer: null, known: 0 }),
-      SignOutOutcome.FoundDrafts({ count: 1 }),
+      SignOut.make({ owner, answer: null, known: [] }),
+      SignOutOutcome.FoundDrafts({ drafts }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -299,8 +309,8 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
   const failed = question
     .click(button("Discard and sign out"))
     .resolve(
-      SignOut.make({ owner, answer: "Discard", known: 1 }),
-      SignOutOutcome.KeptDrafts({ count: 1 }),
+      SignOut.make({ owner, answer: "Discard", known: drafts }),
+      SignOutOutcome.KeptDrafts({ drafts }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -308,7 +318,7 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
 
   failed
     .click(button("Sign out anyway"))
-    .resolve(SignOut.make({ owner, answer: "Keep", known: 1 }), SignOutOutcome.SignedOut());
+    .resolve(SignOut.make({ owner, answer: "Keep", known: drafts }), SignOutOutcome.SignedOut());
 });
 
 test("nothing can be approved while sign-in is off", () => {
@@ -334,6 +344,24 @@ test("switching branches says what stays, and where commits on no branch go", ()
   assert(seen(detached, "1 file and 3 unpushed commits will be discarded"));
   assert(seen(detached, "Commits that aren't on a branch go there too."));
   assert(!seen(detached, "unpushed commits stay"));
+});
+
+test("declined and expired deletion requests don't claim the item is still in the Library", () => {
+  const item = {
+    ...asked,
+    action: "DeleteLibraryItem",
+    name: "Pump wiring",
+    machine: null,
+  } as const;
+
+  for (const request of [
+    Approval.cases.Declined.make({ ...item, decidedAt: at }),
+    Approval.cases.Expired.make({ ...item, expiresAt: at }),
+  ]) {
+    const scene = open(request);
+    assert(seen(scene, "This request didn't delete the item"));
+    assert(!seen(scene, "still in the Library"));
+  }
 });
 
 test("deleting a Library item lists every version and says it can't be undone", () => {
@@ -433,6 +461,55 @@ const copy = (
   ],
   caches: found("Cache", [{ name: "node_modules/", sizeBytes: 40_000_000 }]),
   ...change,
+});
+
+const trashing = () =>
+  waiting({
+    action: "Trash",
+    findings: {
+      _tag: "Trash",
+      ...folder,
+      linkedWorktrees: 1,
+      emptyTrashDays: 7,
+      caches: found("Cache", [{ name: "node_modules", sizeBytes: 40_000_000 }]),
+    },
+  });
+
+test("trashing with cache deletion distinguishes what can be restored", () => {
+  const scene = open(trashing());
+  assert(scene.query(title("Move orchard on workshop to the Trash and delete its caches?")));
+  assert(seen(scene, "1 linked worktree"));
+  assert(seen(scene, "after 7 days"));
+  assert(seen(scene, "You can't restore anything in the cache folders."));
+  assert(seen(scene, "node_modules"));
+  assert(scene.query(button("Trash and delete caches")));
+});
+
+test("the open Trash approval shows the same cache result as the reopened link", () => {
+  for (const [freedBytes, message] of [
+    [0, "No cache space was freed."],
+    [40000000, "of caches. Restoring the copy won't bring those files back."],
+  ] as const) {
+    const done = Approval.cases.Finished.make({
+      ...discarded,
+      action: "Trash",
+      outcome: ActionOutcome.cases.Succeeded.make({ result: { _tag: "Trashed", freedBytes } }),
+    });
+
+    const scene = show(
+      open(trashing()),
+      Approval.cases.Running.make({ ...running, action: "Trash" }),
+    ).resolve(focusOutcome, { found: true });
+
+    assert(!seen(scene, "You can't restore anything in the cache folders."));
+    const completed = show(scene, done).resolve(focusPage, { found: true });
+
+    for (const result of [completed, open(done)]) {
+      assert(seen(result, message), message);
+      assert(!seen(result, "You can't restore anything in the cache folders."));
+      assert(result.query(HtmlLocator.role("link", { name: "Open Trash" })));
+    }
+  }
 });
 
 test("deleting a copy leads with everything only it has, by name", () => {
@@ -843,12 +920,14 @@ test("the four personal deletion requests distinguish what goes from what stays"
     confirmed: false,
     reports: 3,
     mergedTitles: ["Low pressure", "Check the valves"],
+    updateTexts: ["Read the pump manual"],
     previous: null,
     recordedAt,
   });
 
   assert(problem.query(dangerButton("Delete record")));
-  assert(seen(problem, "The problem and 3 reports will be lost for good"));
+  assert(seen(problem, "1 update will be lost for good"));
+  assert(seen(problem, "Read the pump manual"));
   assert(seen(problem, "Low pressure"));
   assert(seen(problem, "Check the valves"));
 
@@ -1465,4 +1544,40 @@ test("a session move names the projects clients need and omits empty counts", ()
       "Only clients with session access to Garden and all previous projects will be able to read this conversation.",
     ),
   );
+});
+
+test("a clean-up result separates deleted, unconfirmed and untouched items", () => {
+  const problem = "Docker didn't reply. Check what was deleted before trying again.";
+
+  const partial = Approval.cases.Finished.make({
+    ...approved,
+    action: "CleanContainers",
+    batchId: null,
+    done: 1,
+    kept: 1,
+    outcome: { _tag: "Failed", message: problem },
+    cleanup: {
+      kind: "containers",
+      deleted: ["web"],
+      unknown: ["worker"],
+      notDeleted: ["cache"],
+      problem,
+    },
+  });
+
+  const scene = open(partial);
+  assert(scene.query(title("Deletion unconfirmed")));
+
+  for (const label of [
+    problem,
+    "Containers on workshop",
+    "Deleted",
+    "web",
+    "Unconfirmed",
+    "worker",
+    "Not deleted",
+    "cache",
+  ]) {
+    assert(seen(scene, label), label);
+  }
 });

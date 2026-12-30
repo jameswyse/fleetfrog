@@ -1,7 +1,7 @@
 import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Mount, UiSchema, type View } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 import {
   ArrowLeft,
   Box,
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  CircleArrowUp,
   CircleCheck,
   CircleStop,
   ClipboardList,
@@ -30,11 +31,17 @@ import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { cleanupCandidates, cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
+import { ServiceSelection, serviceProblem } from "@fleetfrog/protocol/domain/serviceUpdate";
 
 import { toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
+import { ContainerCleanup } from "./ContainerCleanup.ts";
+import { ContainerControls, Control, Request, controlResult } from "./ContainerControls.ts";
+import { ContainerLogs } from "./ContainerLogs.ts";
+import { ImageUpdates } from "./ImageUpdates.ts";
 import {
   Inventories,
   groupedResources,
@@ -46,9 +53,23 @@ import {
   statuses,
   type Host,
 } from "./inventory.ts";
+import { ChangeService, ReviewService } from "./ServiceUpdate.ts";
 
-const Message = UiSchema.TaggedEnum({ Searched: { q: Schema.String }, Filtered: {}, More: {} });
+const actionResult = { subject: Schema.String, ...controlResult };
+
+const Message = UiSchema.TaggedEnum({
+  Searched: { q: Schema.String },
+  Filtered: {},
+  UpdatesFiltered: {},
+  More: {},
+  ChangingService: { selection: ServiceSelection, subject: Schema.String },
+  Submitted: { request: Request, subject: Schema.String },
+  ServiceFinished: actionResult,
+  Finished: actionResult,
+  Dismissed: {},
+});
 type H = Html.H<typeof Message.Type>;
+const resultRef = Html.ref("Container action result", "div");
 const inputRef = Html.ref("Container search", "input");
 const icons = { containers: Box, images: Layers, volumes: HardDrive, networks: Network };
 const link = "inline-flex min-h-8 items-center gap-1.5 text-accent-text hover:underline";
@@ -164,7 +185,64 @@ function hostNote(h: H, host: Host, view: "list" | "detail") {
   );
 }
 
-function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
+function controls(h: H, host: Host, c: NonNullable<Resource["container"]>) {
+  if (c.replacement) {
+    return h.p.class("text-ink-muted").children(
+      {
+        previous: "Update failed. Check the shared data before restoring this version.",
+        failed: "Update failed. Open the previous container to review recovery.",
+        updating: "Service update in progress.",
+        blocked: "Check the service update on the machine.",
+      }[c.replacement],
+    );
+  }
+
+  if (host.protectedIds.has(c.id)) {
+    return h.p
+      .class("text-ink-muted")
+      .children("FleetFrog needs this container. Manage it on the machine.");
+  }
+
+  if (host.controls) {
+    return ContainerControls(h, {
+      key: JSON.stringify([host.id, c.id]),
+      props: {
+        machine: host.id,
+        machineName: host.name,
+        project: null,
+        members: [c],
+        pending: h.isRunning(Control, { machine: host.id, container: c.id }),
+      },
+      onEmit: {
+        Submitted: ({ request }) =>
+          Message.Submitted({ request, subject: c.name + " on " + host.name }),
+      },
+    });
+  }
+
+  return host.supportsControl
+    ? h.p
+        .class("text-ink-muted wrap-anywhere")
+        .children(
+          "To control containers, read logs and check for image updates on ",
+          host.name,
+          ", run ",
+          h.code.class("select-all").children("fleetfrog agent allow container-control"),
+          ".",
+        )
+    : h.p
+        .class("text-ink-muted")
+        .children("Update the agent to control containers, read logs and check images.");
+}
+
+function detail(
+  h: H,
+  host: Host,
+  kind: ResourceKind,
+  item: Resource,
+  admin: boolean,
+  logsHref: string,
+) {
   const c = item.container;
   const created = c?.created ?? item.created;
 
@@ -187,6 +265,16 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
     ["ID", item.id],
   ];
 
+  const updating =
+    c &&
+    admin &&
+    host.controls &&
+    host.updatesServices &&
+    !host.protectedIds.has(c.id) &&
+    (c.replacement === "previous" ||
+      (!c.replacement && c.update?.status === "available" && !c.update.managedBy));
+
+  const reason = c && updating ? serviceProblem(c, host.inventory?.containers ?? []) : null;
   const links = related(host, kind, item);
 
   return h.div.class("space-y-4 p-4").children(
@@ -195,6 +283,52 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
       .children(Icon(h, icons[kind], "mt-1 size-5"), item.name),
     host.status !== "Ready" && hostNote(h, host, "detail"),
     state(h, host, item),
+    c && admin && host.status === "Ready" && controls(h, host, c),
+    c &&
+      admin &&
+      host.readsLogs &&
+      h.div
+        .class("flex items-center gap-5 border-b border-line")
+        .children(
+          h.span
+            .class("border-b-2 border-accent py-2 font-semibold text-accent-text")
+            .attr("aria-current", "page")
+            .children("Details"),
+          h.a.class("py-2 hover:underline").attr("href", logsHref).children("Logs"),
+        ),
+    c &&
+      admin &&
+      !c.replacement &&
+      host.checksUpdates &&
+      ImageUpdates(h, {
+        key: host.id,
+        props: {
+          machine: host.id,
+          name: host.name,
+          update: c.update ?? null,
+          checking: host.inventory?.checkingUpdates === true,
+        },
+      }),
+    c &&
+      updating &&
+      (reason
+        ? h.p.class("text-ink-muted").children(reason)
+        : ReviewService(h, {
+            key: JSON.stringify([host.id, c.id, c.replacement]),
+            props: {
+              machine: host.id,
+              id: c.id,
+              restore: c.replacement === "previous",
+              pending: h.isRunning(ChangeService, { machine: host.id }),
+            },
+            onEmit: {
+              Submitted: ({ selection }) =>
+                Message.ChangingService({
+                  selection,
+                  subject: selection.request.review.name + " on " + host.name,
+                }),
+            },
+          })),
     h.dl
       .class("divide-y divide-line rounded-xl border border-line px-3")
       .children(
@@ -224,7 +358,7 @@ function detail(h: H, host: Host, kind: ResourceKind, item: Resource) {
   );
 }
 
-function summary(h: H, hosts: Host[], kind: ResourceKind) {
+function summary(h: H, hosts: Host[], kind: ResourceKind, admin: boolean) {
   const ready = hosts.filter((host) => host.status === "Ready");
 
   const issues = ready.flatMap(
@@ -245,25 +379,43 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
         ),
       h.div.class("max-h-[45dvh] overflow-y-auto py-1").children(
         hosts.map((host) =>
-          h.a
+          h.div
             .key(host.id)
-            .class(row)
-            .attr("href", href({ search: { machine: host.id, kind } }))
+            .class("flex items-center pe-3")
             .children(
-              h.span.class(
-                "size-2 shrink-0 rounded-full",
-                host.online ? "bg-clean" : "bg-ink-muted",
-              ),
-              h.span
-                .class("min-w-0 font-medium")
-                .children(machineCell(h, host, "summary-" + host.id)),
-              h.span
-                .class("ms-auto shrink-0 text-xs text-ink-muted")
+              h.a
+                .class(row + " min-w-0 flex-1")
+                .attr("href", href({ search: { machine: host.id, kind } }))
                 .children(
-                  host.status === "Ready"
-                    ? `${host.inventory?.containers.length ?? 0} containers`
-                    : statuses[host.status],
+                  h.span.class(
+                    "size-2 shrink-0 rounded-full",
+                    host.online ? "bg-clean" : "bg-ink-muted",
+                  ),
+                  h.span
+                    .class("min-w-0 font-medium")
+                    .children(machineCell(h, host, "summary-" + host.id)),
+                  h.span
+                    .class("ms-auto shrink-0 text-xs text-ink-muted")
+                    .children(
+                      host.status === "Ready"
+                        ? `${host.inventory?.containers.length ?? 0} containers`
+                        : statuses[host.status],
+                    ),
                 ),
+              admin &&
+                host.cleans &&
+                h.a
+                  .class(link + " min-h-11 shrink-0")
+                  .attrs({
+                    href: href({ search: { cleanup: host.id } }),
+                    "aria-label":
+                      "Clean up " +
+                      cleanupMachineName(
+                        host.machine,
+                        hosts.map((m) => m.machine),
+                      ),
+                  })
+                  .children("Clean up"),
             ),
         ),
       ),
@@ -333,8 +485,14 @@ function summary(h: H, hosts: Host[], kind: ResourceKind) {
 
 export const ContainersPage = Html.component({
   name: "ContainersPage",
-  props: Schema.Struct({ route: AppRoute.subset(["Containers"]) }),
-  model: Schema.Struct({ q: Schema.String, problems: Schema.Boolean, limit: Schema.Int }),
+  props: Schema.Struct({ route: AppRoute.subset(["Containers"]), admin: Schema.Boolean }),
+  model: Schema.Struct({
+    q: Schema.String,
+    problems: Schema.Boolean,
+    updates: Schema.Boolean,
+    limit: Schema.Int,
+    result: Schema.NullOr(Schema.Struct(actionResult)),
+  }),
   message: Message,
   queries: {
     fleet: fleetQuery,
@@ -343,13 +501,39 @@ export const ContainersPage = Html.component({
   },
 })
   .make({
-    init: () => ({ q: "", problems: false, limit: 100 }),
+    init: () => ({ q: "", problems: false, updates: false, limit: 100, result: null }),
     update: {
       Searched: ($, { q }) => $.evolve({ q, limit: 100 }),
-      Filtered: ($) => $.evolve({ problems: !$.model.problems, limit: 100 }),
+      Filtered: ($) => $.evolve({ problems: !$.model.problems, updates: false, limit: 100 }),
+      UpdatesFiltered: ($) => $.evolve({ updates: !$.model.updates, problems: false, limit: 100 }),
       More: ($) => $.evolve({ limit: $.model.limit + 100 }),
+      ChangingService: ($, { selection, subject }) =>
+        $.evolve({ result: null }).run(
+          Command.map(ChangeService.make(selection), (result) =>
+            Message.ServiceFinished({
+              subject,
+              status: result.changed.length
+                ? selection.request.action === "restore"
+                  ? "Restored the previous version."
+                  : "Updated the service."
+                : "",
+              problem: result.problem,
+            }),
+          ),
+        ),
+      Submitted: ($, { request, subject }) =>
+        $.run(
+          Command.map(Control.make(request), (result) => Message.Finished({ subject, ...result })),
+        ),
+      ServiceFinished: ($, { subject, status, problem: failure }) =>
+        $.evolve({ result: { subject, status, problem: failure } }).run(
+          HtmlCommand.focus(resultRef, () => Component.noop),
+        ),
+      Finished: ($, { subject, status, problem: failure }) =>
+        $.evolve({ result: { subject, status, problem: failure } }),
+      Dismissed: ($) => $.evolve({ result: null }),
     },
-    view: (h, { q, problems, limit }) => {
+    view: (h, { q, problems, updates, limit, result: outcome }) => {
       const fleet = currentFleet(h.queries.fleet);
 
       if (!fleet || !AsyncResult.isSuccess(h.queries.inventories)) {
@@ -369,11 +553,52 @@ export const ContainersPage = Html.component({
       const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
       const { hosts, shown, empty } = inventoryView(all, machine);
 
+      const cleanup = h.props.route.search.cleanup;
+      const target = cleanup && h.props.admin && all.find((host) => host.id === cleanup);
+
+      if (target) {
+        return ContainerCleanup(h, {
+          key: target.id,
+          props: {
+            machine: target.id,
+            name: cleanupMachineName(target.machine, fleet.machines),
+            available: target.cleans,
+            items: target.cleans && target.inventory ? cleanupCandidates(target.inventory) : [],
+          },
+        });
+      }
+
+      const notice =
+        h.props.admin &&
+        outcome &&
+        h.div
+          .ref(resultRef)
+          .attr("tabindex", "-1")
+          .class(
+            "flex scroll-mt-20 items-start gap-3 rounded-lg border border-line bg-surface px-3 py-2 outline-none",
+          )
+          .children(
+            h.div
+              .attr("role", "status")
+              .class("min-w-0 flex-1 wrap-anywhere")
+              .children(
+                h.p.class("font-semibold").children(outcome.subject),
+                outcome.status && h.p.children(outcome.status),
+                outcome.problem && h.p.class("text-danger").children(outcome.problem),
+              ),
+            h.button
+              .class(toolClass(false))
+              .attrs({ type: "button", "aria-label": "Dismiss result", title: "Dismiss result" })
+              .on("click", Message.Dismissed())
+              .children(Icon(h, X)),
+          );
+
       if (empty) {
         return h.div
           .class("space-y-3 px-3 py-3 text-sm sm:px-6")
           .children(
             h.h1.class("sr-only").children("Containers"),
+            notice,
             h.div
               .class("rounded-lg border border-line bg-surface px-4 py-3")
               .children(
@@ -384,13 +609,15 @@ export const ContainersPage = Html.component({
           );
       }
 
-      const selected = shown.find((host) => host.id === on);
+      const logs = kind === "containers" && h.props.admin ? h.props.route.search.logs : undefined;
+      const selected = (logs && !machine ? hosts : shown).find((host) => host.id === on);
 
       const current = selected?.inventory
         ? resources(selected.inventory, kind).find((r) => r.id === item)
         : undefined;
 
       const groups = groupedResources(shown, kind, q, {
+        updatesOnly: kind === "containers" && updates,
         problemsOnly: kind === "containers" && problems,
       });
 
@@ -398,11 +625,25 @@ export const ContainersPage = Html.component({
       const total = groups.reduce((n, g) => n + g.items.length, 0);
       const panel = Boolean(showSummary) || Boolean(item);
 
-      const filtering = problems || Boolean(q.trim());
+      const filtering = (kind === "containers" && (problems || updates)) || Boolean(q.trim());
 
       const focus = shown[0];
 
       const note = machine && focus && focus.status !== "Ready" ? hostNote(h, focus, "list") : null;
+
+      const full = logs === "full";
+
+      const logsHref = (mode: "panel" | "full", id = item) =>
+        href({ search: { ...base, kind, ...(on && { on }), ...(id && { item: id }), logs: mode } });
+
+      const viewing = logs && item && selected?.allowed && (!selected.online || selected.readsLogs);
+
+      const sidePanel = () =>
+        item
+          ? current && selected
+            ? detail(h, selected, kind, current, h.props.admin, logsHref("panel"))
+            : h.p.class("p-4").children("No longer listed.")
+          : summary(h, hosts, kind, h.props.admin);
 
       let remaining = limit;
 
@@ -411,48 +652,70 @@ export const ContainersPage = Html.component({
         .onMount(focusSelection({ item: item ?? null }))
         .children(
           h.div
-            .class("min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-6", panel && "max-lg:hidden")
+            .class(
+              "min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-6",
+              full ? "hidden" : panel && "max-lg:hidden",
+            )
             .children(
               h.h1.class("sr-only").children("Containers"),
-              h.div.class("flex flex-wrap items-center gap-2").children(
-                ViewSwitch(h, {
-                  label: "Docker resources",
-                  views: ResourceKind.literals.map((k) => ({
-                    label: labels[k],
-                    href: href({ search: { ...base, kind: k } }),
-                    isShown: k === kind,
-                  })),
-                }),
-                h.div.class("min-w-28 flex-1").children(
-                  overviewSearch(h, {
-                    inputRef,
-                    label: "Search " + kind,
-                    value: q,
-                    shortcut: false,
-                    onSearch: (value) => Message.Searched({ q: value }),
-                    onClear: Message.Searched({ q: "" }),
+              h.div
+                .class(
+                  "flex flex-wrap items-center gap-1 sm:gap-2 [&_button]:scroll-mt-20 [&_a]:scroll-mt-20 [&_input]:scroll-mt-20",
+                )
+                .children(
+                  ViewSwitch(h, {
+                    label: "Docker resources",
+                    views: ResourceKind.literals.map((k) => ({
+                      label: labels[k],
+                      href: href({ search: { ...base, kind: k } }),
+                      isShown: k === kind,
+                    })),
                   }),
-                ),
-                kind === "containers" &&
-                  h.button
-                    .class(toolClass(problems))
+                  h.div.class("min-w-24 flex-1").children(
+                    overviewSearch(h, {
+                      inputRef,
+                      label: "Search " + kind,
+                      value: q,
+                      shortcut: false,
+                      onSearch: (value) => Message.Searched({ q: value }),
+                      onClear: Message.Searched({ q: "" }),
+                    }),
+                  ),
+                  kind === "containers" &&
+                    (updates || shown.some((host) => host.checksUpdates)) &&
+                    h.button
+                      .class(toolClass(updates))
+                      .attrs({
+                        type: "button",
+                        "aria-pressed": updates ? "true" : "false",
+                        "aria-label": "Updates only",
+                        title: "Updates only",
+                      })
+                      .on("click", Message.UpdatesFiltered())
+                      .children(
+                        Icon(h, CircleArrowUp),
+                        h.span.class("max-sm:text-xs").children("Updates"),
+                      ),
+                  kind === "containers" &&
+                    h.button
+                      .class(toolClass(problems))
+                      .attrs({
+                        type: "button",
+                        "aria-pressed": problems ? "true" : "false",
+                        "aria-label": "Problems only",
+                        title: "Problems only",
+                      })
+                      .on("click", Message.Filtered())
+                      .children(Icon(h, TriangleAlert), problems && "Problems only"),
+                  h.a
+                    .class(toolClass(false) + " lg:hidden")
                     .attrs({
-                      type: "button",
-                      "aria-pressed": problems ? "true" : "false",
-                      "aria-label": "Problems only",
-                      title: "Problems only",
+                      href: href({ search: { ...base, kind, summary: true } }),
+                      "aria-label": "Summary",
+                      title: "Summary",
                     })
-                    .on("click", Message.Filtered())
-                    .children(Icon(h, TriangleAlert), problems && "Problems only"),
-                h.a
-                  .class(toolClass(false) + " lg:hidden")
-                  .attrs({
-                    href: href({ search: { ...base, kind, summary: true } }),
-                    "aria-label": "Summary",
-                    title: "Summary",
-                  })
-                  .children(Icon(h, ClipboardList)),
-              ),
+                    .children(Icon(h, ClipboardList), "Summary"),
+                ),
               machine &&
                 h.a
                   .attr("href", href({ search: { kind } }))
@@ -460,7 +723,18 @@ export const ContainersPage = Html.component({
                     "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
                   )
                   .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
+              h.props.admin &&
+                machine &&
+                focus?.cleans &&
+                h.a
+                  .class(link + " ms-3 min-h-11")
+                  .attrs({
+                    href: href({ search: { cleanup: machine } }),
+                    "aria-label": "Clean up " + cleanupMachineName(focus.machine, fleet.machines),
+                  })
+                  .children("Clean up"),
               note,
+              h.div.class("contents").children(!panel && notice),
               total > 0 &&
                 h.div.class("overflow-hidden rounded-lg border border-line bg-surface").children(
                   h.div
@@ -490,89 +764,157 @@ export const ContainersPage = Html.component({
                     const groupKey = JSON.stringify([host.id, project]);
                     remaining -= page.length;
 
-                    return h.details
-                      .key(groupKey)
-                      .attr("open", "")
-                      .class("group border-t border-line")
-                      .children(
-                        h.summary
-                          .class(
-                            "section-heading flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold",
-                          )
-                          .children(
-                            Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
-                            kind === "containers"
-                              ? [
-                                  Icon(h, Layers),
-                                  h.span.class("truncate").children(project ?? "Standalone"),
-                                ]
-                              : machineCell(h, host, groupKey),
-                            h.span.class(badge).children(String(items.length)),
-                            group.problems > 0 &&
-                              h.span
-                                .class("flex items-center gap-1 text-xs text-danger")
-                                .children(Icon(h, TriangleAlert), String(group.problems)),
-                            !machine &&
-                              kind === "containers" &&
-                              h.span
-                                .class("ms-auto min-w-0 text-xs font-medium")
-                                .children(machineCell(h, host, groupKey)),
-                          ),
-                        page.map((r) => {
-                          const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
+                    const [first, ...others] = host.projects.get(project) ?? [];
 
-                          return h.a
-                            .key(r.id)
-                            .attrs({
-                              "aria-current": on === host.id && item === r.id ? "true" : undefined,
-                            })
-                            .attr(
-                              "href",
-                              href({ search: { ...base, kind, on: host.id, item: r.id } }),
-                            )
-                            .class(
-                              "flex min-h-13 scroll-mt-20 items-center gap-2 border-t border-line px-3 py-2 hover:bg-fill md:gap-4 md:px-4",
-                              on === host.id && item === r.id && "bg-accent-soft",
-                            )
-                            .children(
-                              h.span
-                                .class("flex min-w-0 flex-1 items-center gap-2")
-                                .children(
-                                  Icon(h, icons[kind], "text-ink-muted"),
+                    const actions =
+                      h.props.admin &&
+                      host.controls &&
+                      project &&
+                      first &&
+                      ![first, ...others].some((c) => c.replacement) &&
+                      !host.protectedIds.has(first.id)
+                        ? ContainerControls(h, {
+                            key: "control-" + groupKey,
+                            props: {
+                              machine: host.id,
+                              machineName: host.name,
+                              project,
+                              members: [first, ...others],
+                              pending: h.isRunning(Control, {
+                                machine: host.id,
+                                composeProject: project,
+                              }),
+                            },
+                            onEmit: {
+                              Submitted: ({ request }) =>
+                                Message.Submitted({
+                                  request,
+                                  subject: project + " on " + host.name,
+                                }),
+                            },
+                          })
+                        : null;
+
+                    return h.div
+                      .key(groupKey)
+                      .class("relative")
+                      .children(
+                        h.details
+                          .attr("open", "")
+                          .class("group border-t border-line")
+                          .children(
+                            h.summary
+                              .class(
+                                "section-heading flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold md:gap-2",
+                                actions && "pe-11",
+                              )
+                              .children(
+                                Icon(h, ChevronDown, "group-[:not([open])]:-rotate-90"),
+                                kind === "containers"
+                                  ? [
+                                      Icon(h, Layers, "max-md:hidden"),
+                                      h.span.class("truncate").children(project ?? "Standalone"),
+                                    ]
+                                  : machineCell(h, host, groupKey),
+                                h.span.class(badge).children(String(items.length)),
+                                group.updates > 0 &&
                                   h.span
-                                    .class("min-w-0")
+                                    .class(
+                                      "inline-flex shrink-0 items-center gap-1 text-xs text-accent-text",
+                                    )
                                     .children(
-                                      h.span.class("block truncate font-medium").children(r.name),
+                                      Icon(h, CircleArrowUp, "size-3.5"),
+                                      String(group.updates),
+                                      h.span
+                                        .class("sr-only")
+                                        .children(group.updates === 1 ? " update" : " updates"),
+                                    ),
+                                group.problems > 0 &&
+                                  h.span
+                                    .class("flex items-center gap-1 text-xs text-danger")
+                                    .children(Icon(h, TriangleAlert), String(group.problems)),
+                                !machine &&
+                                  kind === "containers" &&
+                                  h.span
+                                    .class("ms-auto min-w-0 text-xs font-medium")
+                                    .children(machineCell(h, host, groupKey)),
+                              ),
+                            page.map((r) => {
+                              const info = r.container?.image ?? r.driver ?? fileSize(r.size ?? 0);
+
+                              return h.a
+                                .key(r.id)
+                                .attrs({
+                                  "aria-current":
+                                    on === host.id && item === r.id ? "true" : undefined,
+                                })
+                                .attr(
+                                  "href",
+                                  href({ search: { ...base, kind, on: host.id, item: r.id } }),
+                                )
+                                .class(
+                                  "flex min-h-13 scroll-mt-20 items-center gap-2 border-t border-line px-3 py-2 hover:bg-fill md:gap-4 md:px-4",
+                                  on === host.id && item === r.id && "bg-accent-soft",
+                                )
+                                .children(
+                                  h.span.class("flex min-w-0 flex-1 items-center gap-2").children(
+                                    r.container?.update?.status === "available"
+                                      ? h.span
+                                          .class("text-accent-text")
+                                          .attr("title", "Update available")
+                                          .children(Icon(h, CircleArrowUp))
+                                      : Icon(h, icons[kind], "text-ink-muted"),
+                                    h.span.class("min-w-0").children(
+                                      h.span
+                                        .class("block truncate font-medium")
+                                        .children(
+                                          r.name,
+                                          r.container?.update?.status === "available" &&
+                                            h.span.class("sr-only").children(" Update available"),
+                                        ),
+                                      r.container?.replacement &&
+                                        h.span
+                                          .class("block text-xs font-medium text-ink-muted")
+                                          .children(
+                                            {
+                                              previous: "Update failed · Previous version",
+                                              failed: "Update failed · New version",
+                                              updating: "Updating service",
+                                              blocked: "Check service on machine",
+                                            }[r.container.replacement],
+                                          ),
                                       h.span
                                         .class("block truncate text-xs text-ink-muted md:hidden")
                                         .children(info),
                                     ),
-                                ),
-                              h.span
-                                .class(
-                                  "w-2/5 truncate font-mono text-[0.8125rem] text-ink-muted max-md:hidden",
-                                )
-                                .children(info),
-                              r.container &&
-                                h.span
-                                  .class(
-                                    "hidden w-20 truncate font-mono text-[0.8125rem] text-ink-muted xl:block",
-                                  )
-                                  .children(
-                                    r.container.ports
-                                      .map((port) => port.split(" ")[0])
-                                      .join(", ") || "-",
                                   ),
-                              h.span
-                                .class("flex shrink-0 items-center justify-end gap-2 md:w-32")
-                                .children(
-                                  r.container
-                                    ? state(h, host, r)
-                                    : String(r.containers.length || "Unused"),
-                                  Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
-                                ),
-                            );
-                        }),
+                                  h.span
+                                    .class(
+                                      "w-2/5 truncate font-mono text-[0.8125rem] text-ink-muted max-md:hidden",
+                                    )
+                                    .children(info),
+                                  r.container &&
+                                    h.span
+                                      .class(
+                                        "hidden w-20 truncate font-mono text-[0.8125rem] text-ink-muted xl:block",
+                                      )
+                                      .children(
+                                        r.container.ports
+                                          .map((port) => port.split(" ")[0])
+                                          .join(", ") || "-",
+                                      ),
+                                  h.span
+                                    .class("flex shrink-0 items-center justify-end gap-2 md:w-32")
+                                    .children(
+                                      r.container
+                                        ? state(h, host, r)
+                                        : String(r.containers.length || "Unused"),
+                                      Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
+                                    ),
+                                );
+                            }),
+                          ),
+                        actions,
                       );
                   }),
                 ),
@@ -598,6 +940,8 @@ export const ContainersPage = Html.component({
             .class(
               "min-w-0 max-lg:min-h-[calc(100dvh-var(--app-header-height))] border-line bg-surface lg:sticky lg:top-(--app-header-height) lg:h-[calc(100dvh-var(--app-header-height))] lg:w-1/3 lg:min-w-84 lg:overflow-auto lg:border-s",
               !panel && "max-lg:hidden",
+              viewing && "flex h-[calc(100dvh-var(--app-header-height))] flex-col",
+              full && "lg:!w-full lg:!border-s-0",
             )
             .children(
               h.div
@@ -619,13 +963,44 @@ export const ContainersPage = Html.component({
                       })
                       .children(Icon(h, X)),
                 ),
-              item
-                ? current && selected
-                  ? detail(h, selected, kind, current)
-                  : h.p.class("p-4").children("No longer listed.")
-                : summary(h, hosts, kind),
+              h.div.class("contents").children(panel && notice),
+              viewing && item
+                ? h.div.class("flex min-h-0 flex-1 flex-col gap-2 p-4 pb-1").children(
+                    h.h2
+                      .class("flex items-center gap-2 text-lg font-semibold wrap-anywhere")
+                      .children(Icon(h, Box), current?.name ?? "Container logs"),
+                    h.div
+                      .class("flex flex-wrap items-center gap-2 text-ink-muted")
+                      .children(selected.name, current && state(h, selected, current)),
+                    !full &&
+                      current?.container &&
+                      selected.status === "Ready" &&
+                      h.div
+                        .class("[@media(max-height:620px)]:hidden")
+                        .children(controls(h, selected, current.container)),
+                    ContainerLogs(h, {
+                      key: JSON.stringify([selected.id, item]),
+                      props: {
+                        machine: selected.id,
+                        container: item,
+                        name: current?.name ?? "",
+                        available: Boolean(current),
+                        online: selected.online,
+                        full,
+                        details: href({ search: { ...base, kind, on: selected.id, item } }),
+                        expand: logsHref(full ? "panel" : "full"),
+                        replacements: current
+                          ? []
+                          : (selected.inventory?.containers ?? []).map((c) => ({
+                              name: c.name,
+                              href: logsHref(logs, c.id),
+                            })),
+                      },
+                    }),
+                  )
+                : sidePanel(),
             ),
         );
     },
   })
-  .pipe(Component.provide([Inventories.layer, Now.layer]));
+  .pipe(Component.provide([Inventories.layer, Now.layer, Control.layer, ChangeService.layer]));

@@ -22,15 +22,25 @@ pub enum Tier {
     Update,
     Sessions,
     Containers,
+    #[serde(rename = "container-control")]
+    ContainerControl,
+    #[serde(rename = "container-cleanup")]
+    ContainerCleanup,
+    Send,
+    Receive,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 5] = [
+    pub const ALL: [Tier; 9] = [
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
         Tier::Sessions,
         Tier::Containers,
+        Tier::ContainerControl,
+        Tier::ContainerCleanup,
+        Tier::Send,
+        Tier::Receive,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -40,6 +50,10 @@ impl Tier {
             Tier::Update => "update",
             Tier::Sessions => "sessions",
             Tier::Containers => "containers",
+            Tier::ContainerControl => "container-control",
+            Tier::ContainerCleanup => "container-cleanup",
+            Tier::Send => "send",
+            Tier::Receive => "receive",
         }
     }
 
@@ -53,8 +67,16 @@ impl Tier {
             (Tier::Update, false) => "Agent updates were",
             (Tier::Sessions, true) => "Session collection is",
             (Tier::Sessions, false) => "Session collection was",
+            (Tier::ContainerCleanup, true) => "Container clean-up is",
+            (Tier::ContainerCleanup, false) => "Container clean-up was",
+            (Tier::ContainerControl, true) => "Container control is",
+            (Tier::ContainerControl, false) => "Container control was",
             (Tier::Containers, true) => "Container collection is",
             (Tier::Containers, false) => "Container collection was",
+            (Tier::Send, true) => "Sending files is",
+            (Tier::Send, false) => "Sending files was",
+            (Tier::Receive, true) => "Receiving files is",
+            (Tier::Receive, false) => "Receiving files was",
         }
     }
 
@@ -64,7 +86,11 @@ impl Tier {
     pub fn allowed_by_default(self) -> bool {
         match self {
             Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
-            Tier::Containers => false,
+            Tier::Containers
+            | Tier::ContainerControl
+            | Tier::ContainerCleanup
+            | Tier::Send
+            | Tier::Receive => false,
         }
     }
 
@@ -140,6 +166,14 @@ pub enum ActionRequest {
     DropStashes {
         path: String,
         stashes: Vec<StashAtCommit>,
+    },
+    ShareArchive {
+        path: String,
+        fingerprint: String,
+    },
+    RestoreArchive {
+        path: String,
+        record: Box<crate::actions::shared::Record>,
     },
     Archive {
         path: String,
@@ -287,6 +321,9 @@ pub enum ActionResult {
         branches: Count,
         skipped: Vec<SkippedBranch>,
     },
+    SharedArchived {
+        record: Box<crate::actions::shared::Record>,
+    },
     Archived {
         path: String,
         worktrees: Vec<MovedFolder>,
@@ -369,6 +406,11 @@ pub struct AgentCapabilities {
     pub refreshes_limits: bool,
     pub reports_live_usage: bool,
     pub reports_containers: bool,
+    pub controls_containers: bool,
+    pub cleans_containers: bool,
+    pub reads_container_logs: bool,
+    pub checks_container_updates: bool,
+    pub updates_services: bool,
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
@@ -377,6 +419,8 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    #[serde(default)]
+    pub shared_archive: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar_visible: Option<bool>,
 }
@@ -711,6 +755,8 @@ pub struct UnpushedBranch {
 #[serde(rename_all = "camelCase")]
 pub struct Inspection {
     pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cache_deletion_fingerprint: String,
     pub size_bytes: Count,
     pub remote: RemoteCheck,
     pub unpushed_branches: Vec<UnpushedBranch>,
@@ -797,9 +843,19 @@ pub struct WorktreeNames {
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag")]
 pub enum InspectionResult {
-    Inspected { inspection: Inspection },
-    WorktreeInspected { inspection: WorktreeInspection },
-    Failed { message: String },
+    SharedArchive {
+        share: String,
+        review: Option<crate::actions::shared::Review>,
+    },
+    Inspected {
+        inspection: Inspection,
+    },
+    WorktreeInspected {
+        inspection: WorktreeInspection,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 // Folders.
@@ -1159,6 +1215,30 @@ pub enum HubCommand {
     CancelAction {
         run_id: String,
     },
+    CheckContainerUpdates {},
+    UpdateService {
+        request_id: String,
+        request: crate::containers::service::Request,
+    },
+    ReadContainerLogs {
+        request_id: String,
+        window: crate::containers::logs::Window,
+    },
+    CancelContainerLogs {
+        request_id: String,
+    },
+    CleanContainers {
+        request_id: String,
+        items: Vec<crate::containers::cleanup::Item>,
+    },
+    ControlContainers {
+        request_id: String,
+        change: crate::containers::control::Change,
+    },
+    Transfer {
+        request_id: String,
+        request: crate::transfer::Request,
+    },
     CreateFolder {
         request_id: String,
         path: String,
@@ -1170,6 +1250,8 @@ pub enum HubCommand {
         worktree: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         local_only: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shared_archive: Option<bool>,
     },
     MeasureDiskUse {
         request_id: String,
@@ -1663,9 +1745,17 @@ pub enum AgentRequest {
     Advertise {
         capabilities: AgentCapabilities,
     },
+    RegisterArchive {
+        run_id: String,
+        record: Box<crate::actions::shared::Record>,
+    },
     ReportAction {
         run_id: String,
         update: ActionUpdate,
+    },
+    ReportTransfer {
+        request_id: String,
+        reply: crate::transfer::Reply,
     },
     ReportFolder {
         request_id: String,
@@ -1676,6 +1766,14 @@ pub enum AgentRequest {
         ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
+    },
+    ReportContainerLogs {
+        request_id: String,
+        page: crate::containers::logs::Page,
+    },
+    ReportContainerControl {
+        request_id: String,
+        result: crate::containers::control::Outcome,
     },
     ReportContainers {
         reading: crate::containers::Reading,

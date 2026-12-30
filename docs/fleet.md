@@ -8,11 +8,11 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
-Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see how many machines count towards the totals. FleetFrog remembers your choice. Filters don't change the totals. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
+Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see how many machines count towards the totals. FleetFrog remembers your choice. The totals follow your search and filters. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
 
 If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone.
 
-Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Sessions and Usage.
+Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Projects, Sessions and Usage.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 
@@ -22,7 +22,7 @@ In the list beside an open machine, your browser remembers which groups you coll
 
 Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to reorder your groups.
 
-In **View options › Groups**, you can change several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+Use **View options › Groups** to create a group or edit several groups together. To reorder them by touch, tap a group's move handle, then the handle at its new position. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
@@ -101,9 +101,25 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Run `fleetfrog agent allow containers` on each machine you want to include. The agent needs access to the local Docker socket. On a Mac it can use Docker Desktop or OrbStack. Remote Docker contexts are skipped.
 
-Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It only reads the Compose project and service from labels.
+Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It uses Compose labels to identify projects, services, one-off jobs and dependencies.
 
-Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
+To let admins read logs and start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
+
+With collection and control enabled, Docker checks daily for updates with the registry each image was pulled from. Automatic checks are spread through the day because Docker Hub counts them as pulls. You can also check a machine from any container's details. A manual check reuses results less than ten minutes old. Checks never pull images or restart containers. FleetFrog skips local builds, images pinned by digest and tags whose origin Docker can't confirm. It can't check images that require registry sign-in.
+
+With control you can also update a Compose service that has one running container. FleetFrog uses Docker's current settings and leaves the Compose file alone. Review pulls the image without stopping the service. Docker can't tell whether you set a value that matches an image default. Check the listed settings before updating, because they will follow the new defaults.
+
+If Compose copies configuration files or secrets into the container, update the service with Compose. FleetFrog asks you to confirm the loss of files that predate the last start or that it cannot check. It also lists up to ten files written since startup outside mounts and temporary folders. If a new upload arrives before the service stops, review the update again. Writing more to an existing log does not require another review.
+
+Back up the service's data first. The replacement uses the same mounts. Files stored only in the container disappear when Docker removes it. If the update stops before the new version starts, FleetFrog can bring back the previous version. Once the new version might have written to shared data, FleetFrog keeps both containers stopped if startup fails. Check the data and any database migrations before restoring the previous version. Restoring the container won't undo those writes. If FleetFrog moved the image tag and it still points to the failed version, restoring also puts the tag back on the original image.
+
+If FleetFrog loses contact with the machine during an action, Docker may still finish it. Check the containers before trying again.
+
+Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. If a machine disconnects, the page keeps the lines you were reading and resumes live output when it reconnects. Paused logs stay paused. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
+
+To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control. Open **Containers**, choose **Clean up** beside the machine and review what to delete. Clean-up skips images with more than one tag. Images can share layers, so Docker may free less space than the total shown. Removing a container keeps its volumes. Deleting a volume permanently erases its data. Review each volume separately.
+
+Run `fleetfrog agent deny container-cleanup` to turn off deletion and `fleetfrog agent deny container-control` to turn off control, logs and image checks. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 
 ## See cloud sandboxes
 
@@ -123,7 +139,7 @@ FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins s
 
 With [Actions access](repos.md#show-pull-requests-from-github), admins can follow running jobs in **CI runners**. Fleet checks recently pushed repos and repos with active runs first. It checks other repos in turn, so it can miss short scheduled or manually started jobs. Add a custom runner label and its price in **Settings › Prices** to include jobs outside GitHub's default runner group. Fleet counts Boat runners once.
 
-With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open.
+With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open. For runner costs by repo and day, see [Usage](usage.md#github-actions).
 
 ## Watch your Tailscale network
 
@@ -135,17 +151,63 @@ Each machine's page then shows its Tailscale address, name and version. The sett
 
 FleetFrog recognises a machine by the device its agent reports, not by name, so update the machine's agent first. If a machine leaves your network, remove its device on Tailscale too.
 
+## Send files between machines
+
+Update the agent on both machines. Choose a dedicated folder that contains only files you're happy to send. In this example, the first machine shares an existing Builds folder and can receive files too.
+
+```sh
+fleetfrog agent files --send ~/Builds --receive
+```
+
+Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+
+```sh
+fleetfrog agent files --join --receive
+```
+
+Receiving creates **FleetFrog Inbox** in your home folder. Give a different existing folder after `--receive` to use it instead. Only allow folders where you trust the other machines to put files. Avoid folders where programs run files automatically.
+
+Sign in as an administrator, open **Fleet**, choose the sending machine and select **Files**. You can send files and folders or approve a client's replacements. Replacing a file is permanent. A review lasts ten minutes. [The CLI](cli.md#send-files) and [MCP](mcp.md#send-files) can also start transfers.
+
+- You can send up to 20,000 files and folders at once, with up to 2 MiB of path names. A folder must contain files. Empty folders are omitted.
+- Folder transfers leave out hidden items, links, FleetFrog settings and recognised keys and sign-in files. Check the review for the count and the first 100 paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
+- Both machines accept `.key` presentations in ZIP format. Keep other private material outside shared folders because the agents can't recognise every secret. Choose a different destination if the disk can't safely save or replace files.
+- Files retain their modification time and whether they're executable. Only the receiving account gets access to new files.
+- If the connection drops when you select **Send**, the dashboard checks whether the transfer started. If the review returns, select **Send** again.
+- If the connection drops during a transfer, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
+
+To add another allowed folder or withdraw access, run these commands on the machine itself. Removing a folder leaves it shared if a parent folder still allows the same direction. The command tells you which parent to remove. Omit the path after `deny` to turn off that direction for every folder.
+
+```sh
+fleetfrog agent allow send ~/Exports
+fleetfrog agent allow receive ~/Incoming
+fleetfrog agent deny send ~/Exports
+fleetfrog agent deny receive
+```
+
+### Who can read the files
+
+The agents use mutual TLS 1.3 for end-to-end encryption. When a machine joins, it makes its own key and uses the group code to sign a certificate for its FleetFrog machine ID. It keeps that machine's key and the group's public certificate, then discards the code. Both agents check the other's certificate against the group and the expected machine ID.
+
+The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another member or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a member an attacker controls.
+
+Anyone with the code, including someone controlling a machine while you join it, can impersonate any member. If you lose a machine or the code, run `fleetfrog agent files --new` on a trusted machine and join the others again with the new code. Existing folder permissions stay in place.
+
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory is off by default. The other permissions start on.
+You decide what the hub can ask each computer's agent to do. Docker inventory, container control, container clean-up and both file transfer permissions are off by default.
 
-| Permission   | What it allows                                                                   |
-| ------------ | -------------------------------------------------------------------------------- |
-| `git`        | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`    | Archive, move to the trash and delete                                            |
-| `update`     | Update the agent to the hub's version                                            |
-| `containers` | Read the local Docker inventory                                                  |
-| `sessions`   | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission          | What it allows                                                                   |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `git`               | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`           | Archive, move to the trash and delete                                            |
+| `update`            | Update the agent to the hub's version                                            |
+| `containers`        | Read the local Docker inventory                                                  |
+| `container-control` | Control containers, read logs and update services. Requires `containers`.        |
+| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.    |
+| `send`              | Send files from locally allowed folders to a machine in the transfer group       |
+| `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
+| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

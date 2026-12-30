@@ -44,7 +44,7 @@ export function approvalCard<M, R>(
               .children(
                 "Signed in as ",
                 h.span.attr("data-personal", "").children(account),
-                expiry !== null && ` · Expires ${expiry}`,
+                expiry !== null && h.span.class("block").children(`Request expires ${expiry}`),
               ),
         ),
     );

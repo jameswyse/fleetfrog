@@ -24,6 +24,7 @@ import { projectId, snapshot } from "../projects/testProjects.ts";
 import { backFrom } from "../sessions/sessionOrigin.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
+import { ReadActionsUsage } from "./readActionsUsage.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
@@ -49,6 +50,7 @@ const counts = {
   reasoning: null,
   cost: 12.5,
   cacheSaving: 40,
+  cacheHitRate: 90 / 95,
   unpriced: 0,
 };
 
@@ -93,7 +95,7 @@ const RoutedUsage = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(UsageRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
+  view: (h, route) => UsageView(h, { props: { owner: "tester", route, admin: true } }),
 });
 
 const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
@@ -110,6 +112,9 @@ const openRoute = Effect.fnUntraced(function* (
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
   directory: Snapshot | null = orchard,
   hub?: Stream.Stream<HubState>,
+  actions: Layer.Layer<Layer.Success<typeof ReadActionsUsage.layer>> = ReadActionsUsage.toLayer(
+    () => Effect.succeed({ today: "2026-04-01", result: null }),
+  ),
 ) {
   const preferences = yield* testPreferences;
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -117,6 +122,7 @@ const openRoute = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       usage,
+      actions,
       LiveProjects.toLayer(() =>
         (directory === null ? Stream.empty : Stream.make(directory)).pipe(
           Stream.concat(Stream.never),
@@ -178,6 +184,98 @@ const openFilter = Effect.fnUntraced(function* (
 });
 
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
+
+const openActions = (actions?: Layer.Layer<Layer.Success<typeof ReadActionsUsage.layer>>) =>
+  openRoute(
+    AppRoute.Usage({ search: { source: "actions", range: "today" } }),
+    ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+    orchard,
+    undefined,
+    actions,
+  );
+
+test(
+  "changing the Actions period hides the previous report until the new one arrives",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const today = "2026-04-01";
+
+      const { play } = yield* openActions(
+        ReadActionsUsage.toLayer(({ range }) => {
+          if (!range) {
+            return Effect.succeed({ today, result: "Available" as const });
+          }
+
+          if (range !== "today") {
+            return Effect.never;
+          }
+
+          return Effect.succeed({
+            today,
+            result: {
+              from: today,
+              to: today,
+              minutes: 0,
+              grossAmount: 0,
+              discountAmount: 0,
+              netAmount: 0,
+              partial: false,
+              repositories: [],
+              days: [],
+            },
+          });
+        }),
+      );
+
+      const empty = Locator.text("No runner minutes in this period.");
+      yield* play.expect(empty).toExist();
+      yield* play.click(button("7d, Last 7 days"));
+      yield* play.expect(Locator.text("Loading runner costs…")).toExist();
+      assert.equal(play.root.query(empty), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an Actions link shows an error without disclosing billing or showing agent costs during an outage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openActions(
+        ReadActionsUsage.toLayer(() =>
+          Effect.succeed({ today: "2026-04-01", result: "Unavailable" as const }),
+        ),
+      );
+
+      yield* play
+        .expect(
+          Locator.and(
+            HtmlLocator.role("alert"),
+            Locator.text("Unable to load usage. Try again later."),
+          ),
+        )
+        .toExist();
+      assert.equal(
+        play.root.query(HtmlLocator.role("region", { name: "Usage overview" })),
+        undefined,
+      );
+      assert.equal(play.root.query(Locator.text("GitHub Actions")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link to Actions without billing access only shows coding agent usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openActions();
+
+      yield* play.expect(HtmlLocator.role("region", { name: "Usage overview" })).toExist();
+      assert.equal(play.root.query(Locator.text("GitHub Actions")), undefined);
+      assert.equal(play.root.query(Locator.text("Coding agents")), undefined);
+      assert.equal(play.root.query(Locator.text("Runner cost")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "waiting for project usage only shows a loader inside the tab",
@@ -525,7 +623,14 @@ test(
       yield* play.keydown(savings, "Home");
       yield* play.click(savings);
       yield* play.click(button("Apply"));
-      assert.deepEqual(extras(), ["Cache savings", "Input", "Cache read", "Cache write", "Output"]);
+      assert.deepEqual(extras(), [
+        "Cache savings",
+        "Input",
+        "Cache read",
+        "Cache write",
+        "Output",
+        "Cache hit rate",
+      ]);
 
       yield* play.click(button("View options"));
       yield* play.click(button("Reset columns"));
@@ -536,11 +641,20 @@ test(
         "Cache write",
         "Output",
         "Reasoning",
+        "Cache hit rate",
         "Cache savings",
       ]);
       assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), {
         usage: {
-          columns: ["input", "cacheRead", "cacheWrite", "output", "reasoning", "cacheSaving"],
+          columns: [
+            "input",
+            "cacheRead",
+            "cacheWrite",
+            "output",
+            "reasoning",
+            "cacheHitRate",
+            "cacheSaving",
+          ],
           columnOrder: [],
         },
       });
@@ -571,7 +685,15 @@ test(
       const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
       const checkbox = (name: string) => HtmlLocator.role("checkbox", { name });
-      const others = ["Input", "Cache read", "Cache write", "Output", "Cache savings"];
+
+      const others = [
+        "Input",
+        "Cache read",
+        "Cache write",
+        "Output",
+        "Cache hit rate",
+        "Cache savings",
+      ];
 
       for (const name of [...others, "Reasoning"]) {
         yield* play.expect(column(name)).toExist();
@@ -584,7 +706,7 @@ test(
       yield* play.expect(column("Reasoning")).toBeAbsent();
       assert.deepEqual(yield* Queue.take(saves), {
         usage: {
-          columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"],
+          columns: ["input", "cacheRead", "cacheWrite", "output", "cacheHitRate", "cacheSaving"],
         },
       });
 
@@ -614,7 +736,10 @@ test(
       const [file] = yield* TestFiles.downloads;
       assert(file);
       assert.equal(file.name, "usage-by-provider-2026-03-30-to-2026-04-01.csv");
-      assert.match(yield* HtmlFiles.readAsText(file), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
+      assert.match(
+        yield* HtmlFiles.readAsText(file),
+        /^"Codex",2,5,90,0,5,,100,0,12\.5,40,94\.73684210526315\r$/mu,
+      );
     }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestFiles.layer))),
   ),
 );
@@ -783,6 +908,39 @@ test(
 
       yield* release;
       yield* play.expect(outdated).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the cache hit rate stays the same for cost and tokens, and sorts missing reads below zero",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          groups: [
+            { ...counts, id: null, cacheHitRate: null, cost: 10 },
+            { ...counts, id: projectId, cacheHitRate: 0, cost: 2.5 },
+          ],
+        }),
+      );
+
+      const overview = HtmlLocator.role("region", { name: "Usage overview" });
+      const rate = Locator.text(percent.format(90 / 95)).pipe(Locator.inside(overview));
+      yield* play.expect(rate).toExist();
+      yield* play.click(button("Cache hit rate"));
+      assert.deepEqual(yield* Queue.take(saves), {
+        usage: { sort: { by: "cacheHitRate", descending: true } },
+      });
+      assert.deepEqual(play.root.all(button(/^Show only/)).map(Locator.textOf), [
+        "Orchard",
+        "No project",
+      ]);
+      yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0) })).toExist();
+      yield* play.click(showTokens);
+      yield* play.expect(rate).toExist();
+      yield* play.expect(Locator.text("Read from cache")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -986,6 +1144,7 @@ test(
       yield* play.change(grouping, "type");
       assert.deepEqual(yield* Queue.take(saves), { usage: { by: "type", sort: null } });
       yield* play.expect(column("Type")).toExist();
+      yield* play.expect(column("Cache hit rate")).toBeAbsent();
       yield* play.expect(column("Input")).toBeAbsent();
       yield* play.expect(button("Show only Input")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1063,6 +1222,7 @@ test(
       );
 
       yield* play.expect(button("Show only swift")).toExist();
+      yield* play.expect(column("Cache hit rate")).toExist();
       assert.deepEqual(reads, [{ by: "model", scope: { range: "month", project: projectId } }]);
       yield* play.expect(HtmlLocator.role("option", { name: "Project" })).toBeAbsent();
       yield* play.click(button("Filters"));

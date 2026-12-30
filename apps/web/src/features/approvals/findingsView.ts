@@ -8,10 +8,12 @@ import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLab
 import { plural } from "#/ui/plural.ts";
 import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 
+import { cleanupDetails, cleanupSize } from "../containers/cleanupDetails.ts";
+import { serviceDetails } from "../containers/ServiceUpdate.ts";
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
 import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
-import { copyLoss, trashLoss, worktreeLoss } from "./removalView.ts";
+import { copyLoss, groups, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
 import { settingDetails } from "./settingDetails.ts";
 
@@ -194,6 +196,14 @@ function details<M>(
               ),
             ),
           ]),
+        findings.updateTexts &&
+          scrollingList(h, "Updates to delete", revision, [
+            h.ul.children(
+              findings.updateTexts.map((text) =>
+                listRow(h, { name: h.bdi.children(text), note: "Update" }),
+              ),
+            ),
+          ]),
         findings.previous !== null &&
           h.p.children(
             h.bdi.children("“" + findings.previous + "”"),
@@ -260,6 +270,12 @@ function details<M>(
           ),
         ),
       ];
+    case "Trash":
+      return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
+    case "UpdateService":
+      return [serviceDetails(h, findings.review, findings.action)];
+    case "CleanContainers":
+      return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
       return copyLoss(h, findings, revision);
     case "RemoveWorktree":
@@ -312,6 +328,16 @@ export function whereItIs<M>(
   { machines, projects }: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = reviewLink(h, phase);
+
+  if (findings._tag === "UpdateService") {
+    return [];
+  }
+
+  if (findings._tag === "CleanContainers") {
+    const size = cleanupSize(findings.items);
+
+    return size ? [["Space", size]] : [];
+  }
 
   if (findings._tag === "ChangeSettings") {
     return [];
@@ -430,7 +456,7 @@ export function whereItIs<M>(
     return [...folder, ["Size", formatBytes(findings.sizeBytes)]];
   }
 
-  if (findings._tag === "RemoveWorktree") {
+  if (findings._tag === "RemoveWorktree" || findings._tag === "Trash") {
     return folder;
   }
 

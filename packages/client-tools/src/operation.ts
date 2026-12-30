@@ -75,9 +75,10 @@ export function requestResult<
     A,
     E | EditRejection | StorageUnavailable | ProjectsUnavailable | RpcClientError.RpcClientError
   >,
+  timeoutMs = 15000,
 ) {
   return call.pipe(
-    Effect.timeout("15 seconds"),
+    Effect.timeout(timeoutMs),
     Effect.mapError((error) => {
       switch (error._tag) {
         case "ActionChanged":
@@ -95,6 +96,7 @@ export function requestResult<
         case "LibraryFull":
         case "LibraryItemArchived":
         case "LibraryItemMissing":
+        case "LibraryOnlyVersion":
         case "LibraryReplacementRefused":
         case "LibraryUnavailable":
         case "LibraryVersionMissing":

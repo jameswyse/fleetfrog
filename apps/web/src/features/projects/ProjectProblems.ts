@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
+import { Ellipsis } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
@@ -15,9 +16,13 @@ import {
   type MenuSections,
   OpenContextMenu,
   type MenuArea,
+  type MenuAction,
 } from "#/ui/ContextMenu.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
+import { Menu } from "#/ui/Menu.ts";
+import { actionButton } from "#/ui/MenuItem.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -40,6 +45,7 @@ import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
 import { ProblemDetails } from "./ProblemDetails.ts";
 import { ProblemForm } from "./ProblemForm.ts";
+import { ProblemUpdates } from "./ProblemUpdates.ts";
 import { recordActions } from "./recordActions.ts";
 import { recordChoices } from "./recordChoices.ts";
 import { describeLoadFailure } from "./recordFields.ts";
@@ -52,7 +58,9 @@ import type { ProjectRoute } from "./projectSelection.ts";
 
 const heading = Html.ref("Problems", "h3");
 const addButton = Html.ref("Add problem", "button");
+const problemRowRef = Html.ref("Problem", "li");
 const editButton = Html.ref("Edit problem", "button");
+const moreButton = Html.ref("More problem actions", "button");
 const firstAction = Html.ref("First problem action", "button");
 const problemChange = notice("problem-change");
 
@@ -64,9 +72,9 @@ const Message = UiSchema.TaggedEnum({
   ChangedList: {},
   Refreshed: {},
   ChangedMenu: { change: ContextMenuChange },
+  More: { problem: Schema.NullOr(ProjectProblem.fields.problemId) },
   LostFocus: {},
   OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
-  ClosedForm: {},
   Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
   RequestedMerge: { problemId: ProjectProblem.fields.problemId },
   ChoseDestination: { into: ProjectProblem.fields.problemId },
@@ -77,13 +85,18 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const deletionDetails = (problem: ProjectProblem) =>
-  Object.fromEntries(
+const updateVersions = (problem: ProjectProblem) =>
+  (problem.updates ?? []).map(({ updateId, version }) => ({ updateId, version }));
+
+const deletionDetails = (problem: ProjectProblem) => ({
+  updates: updateVersions(problem),
+  details: Object.fromEntries(
     [problem, ...(problem.merged ?? [])].map(({ problemId, title, description, workaround }) => [
       problemId,
       { title, description, workaround },
     ]),
-  );
+  ),
+});
 
 const closedAs = { fixed: "Fixed", dismissed: "Not worth fixing" } as const;
 export const lists = { open: "Open", ...closedAs } satisfies Record<List, string>;
@@ -103,11 +116,13 @@ const showList = (route: ProjectRoute, list: List) =>
   ).pipe(Command.asNoop);
 
 interface RowState extends RecorderNames {
+  readonly owner: string;
   readonly project: typeof ProjectId.Type;
   readonly saving: boolean;
   readonly amongClosed: boolean;
   readonly chosen: boolean;
   readonly canMerge: boolean;
+  readonly more: boolean;
 }
 
 function problemChanges({ status, closing }: ProjectProblem, amongClosed: boolean) {
@@ -136,6 +151,7 @@ function problemActions(
   const buttons = problemChanges(problem, amongClosed).map(({ label, change: next }, index) => {
     const button = Button(h, {
       size: "compact",
+      className: "@max-lg:min-h-11 @max-lg:px-2 @max-[20rem]:px-1 @max-[20rem]:whitespace-normal",
       disabled: saving || next === null,
       focusableWhenDisabled: true,
       ...(next && { onPress: Message.Submitted({ problemId, change: next }) }),
@@ -191,6 +207,33 @@ function lastReported(h: Html.H<Message>, key: string, reportedAt: string) {
   return at && RelativeTime(h, { key, props: { at } });
 }
 
+function manageProblem(
+  h: Html.H<Message>,
+  problem: ProjectProblem,
+  canMerge: boolean,
+  disabled: boolean,
+): ReadonlyArray<MenuAction<Message>> {
+  const actions = recordActions(h, {
+    edit: Message.OpenedForm({ editing: problem }),
+    remove: Message.RequestedDeletion({ problem }),
+    disabled,
+  });
+
+  return canMerge
+    ? [
+        {
+          kind: "action",
+          label: "Merge into…",
+          icon: icon(h, "merge"),
+          disabled,
+          opensDialog: true,
+          onPick: Message.RequestedMerge({ problemId: problem.problemId }),
+        },
+        ...actions,
+      ]
+    : actions;
+}
+
 function problemRow(
   h: Html.H<Message>,
   problem: ProjectProblem,
@@ -210,6 +253,7 @@ function problemRow(
     );
 
   return h.li
+    .ref(problemRowRef.at(problemId))
     .key(problemId)
     .attrs({ tabindex: "-1", "aria-current": chosen ? "true" : undefined })
     .class(chosenRow)
@@ -297,44 +341,68 @@ function problemRow(
                 cameBack && h.span.class("text-changes").children("Came back after a fix"),
               ),
           ),
-          h.div
-            .class(
-              "flex min-h-9 flex-wrap items-center justify-end gap-2 @max-4xl:mt-1 @max-lg:-me-2.5 @max-lg:gap-1.5 @max-[22rem]:me-0 @max-[22rem]:justify-start @lg:col-start-2 @4xl:col-start-3 @4xl:row-start-1 @4xl:-my-2 @4xl:self-start",
-            )
-            .children(
-              problemActions(h, problem, state),
-              h.span
-                .key("manage")
-                .class("flex")
-                .children(
-                  state.canMerge &&
+          ProblemUpdates(h, {
+            key: problemId,
+            props: {
+              owner: state.owner,
+              projectId: project,
+              problem: problemId,
+              title,
+              updates: problem.updates ?? [],
+              expanded: chosen,
+              row: true,
+            },
+            slots: {
+              actions: problemActions(h, problem, state),
+              manage: [
+                Menu(h, {
+                  key: "more-" + problemId,
+                  label: "More actions for " + title,
+                  open: state.more,
+                  triggerRef: moreButton.at(problemId),
+                  onOpenChange: (open) => Message.More({ problem: open ? problemId : null }),
+                  triggerClass: subtle + " size-11 @lg:hidden",
+                  trigger: [Icon(h, Ellipsis, "size-4")],
+                  content: state.more
+                    ? manageProblem(h, problem, state.canMerge, saving).map((entry) =>
+                        actionButton(h, entry).key(entry.label),
+                      )
+                    : [],
+                }),
+                h.span
+                  .key("manage")
+                  .class("hidden @lg:flex")
+                  .children(
+                    state.canMerge &&
+                      h.button
+                        .key("merge")
+                        .class(subtle)
+                        .attrs({
+                          "aria-label": `Merge ${title}`,
+                          title: "Merge into another problem",
+                        })
+                        .disabled(saving)
+                        .on("click", Message.RequestedMerge({ problemId }))
+                        .children(icon(h, "merge")),
                     h.button
-                      .key("merge")
+                      .key("edit")
+                      .ref(editButton.at(problemId))
                       .class(subtle)
-                      .attrs({
-                        "aria-label": `Merge ${title}`,
-                        title: "Merge into another problem",
-                      })
+                      .attrs({ "aria-label": `Edit ${title}`, title: "Edit problem" })
                       .disabled(saving)
-                      .on("click", Message.RequestedMerge({ problemId }))
-                      .children(icon(h, "merge")),
-                  h.button
-                    .key("edit")
-                    .ref(editButton.at(problemId))
-                    .class(subtle)
-                    .attrs({ "aria-label": `Edit ${title}`, title: "Edit problem" })
-                    .disabled(saving)
-                    .on("click", Message.OpenedForm({ editing: problem }))
-                    .children(icon(h, "edit")),
-                  h.button
-                    .key("delete")
-                    .class(subtle + " hover:text-danger")
-                    .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
-                    .disabled(saving)
-                    .on("click", Message.RequestedDeletion({ problem }))
-                    .children(icon(h, "trash")),
-                ),
-            ),
+                      .on("click", Message.OpenedForm({ editing: problem }))
+                      .children(icon(h, "edit")),
+                    h.button
+                      .key("delete")
+                      .class(subtle + " hover:text-danger")
+                      .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
+                      .disabled(saving)
+                      .on("click", Message.RequestedDeletion({ problem }))
+                      .children(icon(h, "trash")),
+                  ),
+              ],
+            },
+          }),
         ),
     );
 }
@@ -420,8 +488,11 @@ export const ProjectProblems = Html.component({
   }),
   model: Schema.Struct({
     menu: Schema.NullOr(OpenContextMenu),
+    more: Schema.NullOr(ProjectProblem.fields.problemId),
     announcement: Schema.String,
-    form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
+    form: Schema.NullOr(
+      Schema.Struct({ editing: Schema.NullOr(ProjectProblem), fromContextMenu: Schema.Boolean }),
+    ),
     placed: Schema.Array(Schema.Struct({ problemId: ProjectProblem.fields.problemId, list: List })),
     deleting: Schema.NullOr(ProjectProblem),
     merging: Schema.NullOr(ProjectProblem.fields.problemId),
@@ -442,6 +513,7 @@ export const ProjectProblems = Html.component({
   .make({
     init: () => ({
       menu: null,
+      more: null,
       announcement: "",
       form: null,
       placed: [],
@@ -456,7 +528,7 @@ export const ProjectProblems = Html.component({
         : Message.ChangedList(),
     update: {
       ChoseList: ($, { list }) => $.run(showList($.props.route, list)),
-      ChangedList: ($) => $.evolve({ placed: [], menu: null }),
+      ChangedList: ($) => $.evolve({ placed: [], menu: null, more: null }),
       Refreshed: ($) => {
         const { menu, deleting } = $.model;
         const problems = loadedValue($.queries.problems);
@@ -465,7 +537,7 @@ export const ProjectProblems = Html.component({
           const current = problems?.find(({ problemId }) => problemId === deleting.problemId);
 
           if (!current || !Equal.equals(deletionDetails(current), deletionDetails(deleting))) {
-            return $.evolve({ deleting: null }).run(
+            return $.evolve({ deleting: null, more: null }).run(
               HtmlCommand.focus(heading, () => Component.noop),
             );
           }
@@ -475,21 +547,28 @@ export const ProjectProblems = Html.component({
           ? $.evolve({ menu: null })
           : $.model;
       },
+      More: ($, { problem }) =>
+        $.model.form || $.model.merging || $.model.deleting ? $.model : $.evolve({ more: problem }),
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       LostFocus: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
       OpenedForm: ($, { editing }) =>
-        $.evolve({ menu: null, form: { editing }, announcement: "" }).send(
-          ToastProvider,
-          problemChange.cleared,
-        ),
-      ClosedForm: ($) => $.evolve({ form: null }),
+        $.evolve({
+          menu: null,
+          form: { editing, fromContextMenu: $.model.menu !== null },
+          announcement: "",
+        }).send(ToastProvider, problemChange.cleared),
       Saved: ($, { problemId, announcement: said }) => {
         const added = $.model.form?.editing === null;
 
-        const saved = $.evolve({ form: null, announcement: said }).run(
-          HtmlCommand.focus(added ? addButton : editButton.at(problemId), ({ found }) =>
-            found ? Component.noop : Message.LostFocus(),
-          ),
+        const target = added ? addButton : ($.model.more ? moreButton : editButton).at(problemId);
+
+        const onFocus = ({ found }: { found: boolean }) =>
+          found ? Component.noop : Message.LostFocus();
+
+        const saved = $.evolve({ form: null, more: null, announcement: said }).run(
+          $.model.form?.fromContextMenu
+            ? HtmlCommand.focus(problemRowRef.at(problemId), onFocus)
+            : HtmlCommand.focus(target, onFocus),
         );
 
         return added ? saved.run(showList($.props.route, "open")) : saved;
@@ -502,7 +581,17 @@ export const ProjectProblems = Html.component({
       ChoseDestination: ($, { into }) => $.evolve({ into }),
       RequestedDeletion: ($, { problem }) =>
         $.evolve({ menu: null, deleting: problem }).send(ToastProvider, problemChange.cleared),
-      Cancelled: ($) => $.evolve({ deleting: null, merging: null }),
+      Cancelled: ($) => {
+        const closed = $.evolve({ deleting: null, merging: null, form: null, more: null });
+
+        return $.model.more
+          ? closed.run(
+              HtmlCommand.focus(moreButton.at($.model.more), ({ found }) =>
+                found ? Component.noop : Message.LostFocus(),
+              ),
+            )
+          : closed;
+      },
       Submitted: ($, { problemId, change: next }) => {
         const { owner, projectId } = $.props;
         const { placed } = $.model;
@@ -541,7 +630,7 @@ export const ProjectProblems = Html.component({
         const focusId = finished._tag === "Merge" && error === null ? finished.into : problemId;
 
         const closed = settled
-          .evolve({ deleting: null, merging: null })
+          .evolve({ deleting: null, merging: null, more: null })
           .run(
             finished._tag === "Delete"
               ? HtmlCommand.focus(heading, () => Component.noop)
@@ -615,23 +704,7 @@ export const ProjectProblems = Html.component({
                     },
                   ],
             ),
-            problems.length > 1
-              ? [
-                  {
-                    kind: "action",
-                    label: "Merge into…",
-                    icon: icon(h, "merge"),
-                    disabled: saving(target),
-                    opensDialog: true,
-                    onPick: Message.RequestedMerge({ problemId: target.problemId }),
-                  },
-                ]
-              : [],
-            recordActions(h, {
-              edit: Message.OpenedForm({ editing: target }),
-              remove: Message.RequestedDeletion({ problem: target }),
-              disabled: saving(target),
-            }),
+            manageProblem(h, target, problems.length > 1, saving(target)),
           ]
         : [];
 
@@ -679,11 +752,17 @@ export const ProjectProblems = Html.component({
                             icons: loadedValue(h.queries.icons) ?? [],
                             machines,
                             clients,
+                            owner: h.props.owner,
                             project: h.props.route.params.projectId,
                             saving: saving(problem),
                             amongClosed: list !== "open",
                             chosen: problem === chosen,
                             canMerge: problems.length > 1,
+                            more:
+                              model.more === problem.problemId &&
+                              !model.form &&
+                              !model.deleting &&
+                              !model.merging,
                           },
                           area,
                         ),
@@ -712,7 +791,7 @@ export const ProjectProblems = Html.component({
                       ({ problemId }) => problemId === model.form?.editing?.problemId,
                     ) ?? null),
             },
-            onEmit: { Closed: () => Message.ClosedForm(), Saved: Message.Saved },
+            onEmit: { Closed: () => Message.Cancelled(), Saved: Message.Saved },
           }),
         duplicate && mergeDialog(h, duplicate, problems, destination, saving(duplicate)),
         selected &&
@@ -742,6 +821,18 @@ export const ProjectProblems = Html.component({
                   : h.p.children(
                       "This permanently deletes the problem and all its reports. Collected sessions stay intact.",
                     ),
+                selected.updates?.length
+                  ? [
+                      h.p.class("font-medium").children("Updates to delete"),
+                      h.ul
+                        .class("list-disc ps-5 wrap-anywhere")
+                        .children(
+                          selected.updates.map(({ updateId, text }) =>
+                            h.li.key(updateId).children(h.bdi.children(text)),
+                          ),
+                        ),
+                    ]
+                  : null,
                 h.div.class("flex flex-wrap justify-end gap-3").children(
                   Button(h, { disabled: deleting, onPress: Message.Cancelled() }).children(
                     "Cancel",
@@ -752,6 +843,7 @@ export const ProjectProblems = Html.component({
                     onPress: Message.Submitted({
                       problemId: selected.problemId,
                       change: Change.Delete({
+                        updates: updateVersions(selected),
                         merged: selected.merged?.map((item) => item.problemId) ?? [],
                       }),
                     }),

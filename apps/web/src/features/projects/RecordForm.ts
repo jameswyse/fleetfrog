@@ -270,14 +270,14 @@ export const RecordForm = Html.component({
 
       const kinds = h.fieldset
         .key("kind")
-        .class("grid grid-cols-2 gap-2")
+        .class("grid grid-cols-2 gap-2 max-xs:grid-cols-1")
         .children(
           h.legend.class("sr-only").children("Kind"),
           Kind.literals.map((option) =>
             h.label
               .key(option)
               .class(
-                "flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-line bg-surface font-medium focus-within:outline-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent-text",
+                "flex min-h-10 max-md:min-h-11 cursor-pointer items-center justify-center rounded-md border border-line bg-surface font-medium focus-within:outline-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent-text",
               )
               .children(
                 h.input
@@ -294,7 +294,7 @@ export const RecordForm = Html.component({
       const itemPicker = h.label.class("block min-w-0 font-medium").children(
         "Library item (optional)",
         Select(h, {
-          className: "mt-1 font-normal",
+          className: "mt-1 font-normal max-md:[&_select]:min-h-11",
           element: h.select
             .attr("name", "library")
             .value(model.library?.item ?? "")
@@ -324,7 +324,7 @@ export const RecordForm = Html.component({
           .children(
             "Version",
             Select(h, {
-              className: "mt-1 font-normal",
+              className: "mt-1 font-normal max-md:[&_select]:min-h-11",
               element: h.select
                 .attr("name", "version")
                 .value(String(library.version))

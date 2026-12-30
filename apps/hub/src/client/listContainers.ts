@@ -39,12 +39,14 @@ export const listContainers = Effect.fn("Containers.list")(function* (
     .toSorted((a, b) => a.id.localeCompare(b.id))
     .map((m) => {
       const snapshot = byId.get(m.id);
+      const state = inventoryStatus(m, snapshot, now);
 
       return {
         machineId: m.id,
         name: machineLabel(m),
-        status: inventoryStatus(m, snapshot, now),
+        status: state,
         sampledAt: snapshot?.sampledAt ?? null,
+        ...(state === "Ready" && snapshot?.inventory?.checkingUpdates && { checkingUpdates: true }),
       };
     });
 
@@ -65,7 +67,9 @@ export const listContainers = Effect.fn("Containers.list")(function* (
     return resources(inventory, kind)
       .filter(
         (item) =>
-          (status === undefined || item.status === status) &&
+          (status === "update"
+            ? item.container?.update?.status === "available"
+            : status === undefined || item.status === status) &&
           (!project || item.containers.some((id) => project.has(id))),
       )
       .map((item) => ({ ...item, machineId }));

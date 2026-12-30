@@ -58,22 +58,27 @@ export function PanelHeader<M, R = never>(
   return h.div
     .class(
       page
-        ? "mb-4 border-b border-line px-4 pt-4 sm:px-6"
-        : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+        ? "mb-4 border-b border-line px-4 pt-4 sm:px-6 max-md:pt-1 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11"
+        : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 max-xs:px-3 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
     )
     .children(
       h.div
-        .class("flex items-center gap-2 max-xs:flex-wrap")
+        .class("flex items-center gap-2 max-xs:flex-wrap", page && "max-md:items-start")
         .children(
           h.div
-            .class("min-w-0 flex-1 max-xs:basis-full")
+            .class(
+              "min-w-0 flex-1",
+              actions === undefined ? "max-xs:flex-auto" : "max-xs:basis-full",
+            )
             .children(
               (focusKey === undefined
                 ? heading
                 : heading.key(focusKey).onMount(focusPanel({ target: "Heading" }))
               ).children(title),
               subtitle !== undefined &&
-                h.div.class("mt-0.5 truncate text-sm text-ink-muted").children(subtitle),
+                h.div
+                  .class("mt-0.5 text-sm text-ink-muted", page ? "md:truncate" : "truncate")
+                  .children(subtitle),
             ),
           actions,
           onClose !== undefined &&
@@ -81,10 +86,10 @@ export function PanelHeader<M, R = never>(
               .attrs({ type: "button", "aria-label": "Close" })
               .on("click", onClose)
               .class(
-                "-me-2 grid size-10 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-11",
+                "-me-2 grid size-10 max-md:size-11 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-11",
               )
               .children(Icon(h, X)),
         ),
-      tabs !== undefined && h.div.class("mt-2").children(tabs),
+      tabs !== undefined && h.div.class("mt-2", page && "max-md:mt-0").children(tabs),
     );
 }

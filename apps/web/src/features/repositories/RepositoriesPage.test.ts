@@ -9,6 +9,7 @@ import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin } from "#/rpc/testDashboard.ts";
 import { ClosePanel } from "#/ui/closePanel.ts";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { watchShown } from "#/ui/watchShown.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import {
@@ -33,6 +34,9 @@ import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 import { testLayoutDashboard } from "./testLayoutDashboard.ts";
+
+const summaryFit = Locator.attr("data-grid-fit", "summary");
+const rowFit = Locator.attr("data-grid-fit", "rows");
 
 const route = AppRoute.RepositoryGrid({
   search: {
@@ -113,6 +117,32 @@ test("clearing search or filters replaces just that search parameter, closing dr
   });
 });
 
+test("toggling Summary saves the opposite of the layout that fits", () => {
+  const grid = () =>
+    HtmlScene.start(RepositoriesPage, {
+      route: AppRoute.RepositoryGrid({ search: {} }),
+    })
+      .loaded("preferences", defaultPreferences)
+      .loaded("hub", live)
+      .loaded("layout", defaultRepositoryLayout)
+      .loaded("session", { ...session, _tag: "Open" })
+      .mounted(narrowMark, false);
+
+  const wide = grid()
+    .mounted(rowFit, watchOverflow, false)
+    .mounted(summaryFit, watchOverflow, false);
+
+  wide.childEmit(RepositoryToolbar, "toolbar", { _tag: "ToggledSummary" });
+  assert.deepEqual(wide.pending[0]?.command.args, { open: false });
+
+  const crowded = grid()
+    .mounted(rowFit, watchOverflow, false)
+    .mounted(summaryFit, watchOverflow, true);
+
+  crowded.childEmit(RepositoryToolbar, "toolbar", { _tag: "ToggledSummary" });
+  assert.deepEqual(crowded.pending[0]?.command.args, { open: true });
+});
+
 test("on a narrow screen the summary opens over the grid, and a repository opened from it closes back to it", () => {
   const grid = AppRoute.RepositoryGrid({ search: { q: "shop" } });
   const summary = AppRoute.RepositoryGrid({ search: { q: "shop", summary: true } });
@@ -122,11 +152,13 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .mounted(rowFit, watchOverflow, false)
+    .mounted(summaryFit, watchOverflow, false)
     .mounted(narrowMark, true);
 
   const covered = () => scene.query(Locator.attr("data-repository-open", "fullscreen"));
 
-  scene.childEmit(RepositoryToolbar, "toolbar", { _tag: "OpenedSummary" });
+  scene.childEmit(RepositoryToolbar, "toolbar", { _tag: "ToggledSummary" });
   assert.match(scene.pending[0]?.command.args, { patch: { summary: true }, history: "push" });
   scene.keepPending(Router.PatchSearch);
   assert(!covered());
@@ -160,6 +192,8 @@ test("returning from a full-screen checkout restores the previous cell on histor
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .mounted(rowFit, watchOverflow, false)
+    .mounted(summaryFit, watchOverflow, false)
     .mounted(narrowMark, true)
     .props({ route: AppRoute.RepositoryGrid({ search: { repo: repository.key } }) })
     .props({ route })
@@ -187,6 +221,8 @@ test("closing a repository returns to the summary section it was opened from, or
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .mounted(rowFit, watchOverflow, false)
+    .mounted(summaryFit, watchOverflow, false)
     .mounted(narrowMark, false)
     .childEmit(RepositoryPanel, "panel", {
       _tag: "Selected",
@@ -228,6 +264,8 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { ...session, _tag: "Open" })
+      .mounted(rowFit, watchOverflow, false)
+      .mounted(summaryFit, watchOverflow, false)
       .mounted(narrowMark, false);
 
   const searched = start().childEmit(RepositoryToolbar, "toolbar", {
@@ -381,6 +419,8 @@ test("panel selection pushes a new target while tabs and working trees replace t
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { _tag: "Open", ...session })
+      .mounted(rowFit, watchOverflow, false)
+      .mounted(summaryFit, watchOverflow, false)
       .mounted(narrowMark, false)
       .expectMount(EscapeSelection({}));
 
@@ -447,6 +487,14 @@ test(
 
       for (const { hub, viewer, count } of [
         { hub: withArchive, viewer: signedIn("admin"), count: 1 },
+        {
+          hub: {
+            ...live,
+            snapshot: { ...live.snapshot, fleet: { ...fleet, sharedArchiveCount: 2 } },
+          },
+          viewer: signedIn("admin"),
+          count: 1,
+        },
         { hub: withArchive, viewer: signedIn("user"), count: 0 },
         { hub: live, viewer: signedIn("admin"), count: 0 },
       ]) {

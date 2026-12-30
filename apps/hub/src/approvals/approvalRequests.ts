@@ -6,6 +6,8 @@ import { SqlClient } from "effect/sql";
 import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
+import { ContainerOutcome } from "@fleetfrog/protocol/domain/containerControl";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { Role } from "@fleetfrog/protocol/domain/user";
 
@@ -14,12 +16,17 @@ import { currentOrigin } from "../client/currentOrigin.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { cleanupReport } from "./cleanupReport.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import type { ServiceSelection } from "@fleetfrog/protocol/domain/serviceUpdate";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
+
+export const canSeeApproval = (role: Role, action: ApprovalAction) =>
+  role === "admin" || (action !== "CleanContainers" && action !== "UpdateService");
 
 const answerWithin = "24 hours";
 const keptAfterwards = "7 days";
@@ -36,6 +43,7 @@ const RequestRow = Schema.Struct({
   name: Schema.String,
   machine: Schema.NullOr(Schema.String),
   input_json: Schema.fromJsonString(Schema.Unknown),
+  cleanup_result: Schema.NullOr(Schema.fromJsonString(ContainerOutcome)),
   reason: Schema.NullOr(Schema.String),
   seen_json: Schema.NullOr(Names),
   requested_at: Schema.DateTimeUtcFromDate,
@@ -75,6 +83,8 @@ const decodeStates = Schema.decodeUnknownEffect(
       action: ApprovalAction,
       name: Schema.String,
       machine: Schema.NullOr(Schema.String),
+      selection: Schema.NullOr(Schema.fromJsonString(CleanupSelection)),
+      cleanup_result: RequestRow.fields.cleanup_result,
       state: Schema.Literals([
         "Waiting",
         "Running",
@@ -109,7 +119,7 @@ export const forgetOldRequests = Effect.gen(function* () {
 const deletions: Partial<Record<ApprovalAction, string>> = {
   ClearRebuildable: "everything in the listed build folders",
   DeleteProject: "the project, including its records, problems and links",
-  DeleteRecord: "the record, including all reports if it is a problem",
+  DeleteRecord: "the record, including all reports and updates if it is a problem",
   DeleteSession: "the session, its copies and their subagents from the hub",
   DeleteLibraryVersion: "the selected Library version and its files",
   DeleteLibraryItem: "the Library item and every version of it",
@@ -123,6 +133,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly name: string;
     readonly machine?: string;
     readonly input:
+      | ((CleanupSelection | ServiceSelection) & { readonly reason?: never })
       | { readonly reason?: string }
       | { readonly change: RequestedSetting; readonly reason?: never }
       | { readonly session: string; readonly reason?: never };
@@ -225,7 +236,13 @@ const deletion = Effect.gen(function* () {
     ? [...projects.value.removing.values()].filter((id) => id !== null)
     : [];
 
-  return sql`case when r.action='DeleteProject' then
+  return sql`case when r.action='UpdateService' then
+    case when r.cleanup_result is null and r.decided_at>now()-interval '12 minutes' then 'Running'
+      when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='CleanContainers' then
+    case when r.cleanup_result is null and r.decided_at>now()-interval '2 minutes' then 'Running'
+      when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='DeleteProject' then
     (select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
       where p.owner=r.owner and p.project_id=r.target)
     when r.action='ChangeSettings' and r.target like 'DeleteUser/%' then
@@ -235,6 +252,8 @@ const deletion = Effect.gen(function* () {
 
 export const listRequests = Effect.fn("Approvals.list")(function* (
   { owner, id: client }: Grant,
+  canReadCleanup: boolean,
+  canUpdateService: boolean,
   target?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -242,9 +261,11 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
 
   const found =
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
+      case when r.action='CleanContainers' and r.decision='Approved' then r.input_json end as selection,
+      r.cleanup_result,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action='DeleteProject' or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
+        when r.action in ('DeleteProject','CleanContainers','UpdateService') or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -254,7 +275,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
         bool_and(status='Succeeded') as succeeded
       from action_runs where batch_id=r.batch_id
     ) runs on true
-    where r.owner=${owner} and r.client=${client} ${target === undefined ? sql`` : sql`and r.id=${target}`}
+    where r.owner=${owner} and r.client=${client} and (${canReadCleanup} or r.action<>'CleanContainers') and (${canUpdateService} or r.action<>'UpdateService') ${target === undefined ? sql`` : sql`and r.id=${target}`}
     order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
 
   if (target !== undefined && !found.length) {
@@ -262,17 +283,29 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
   }
 
   return {
-    current: found.map((request) => ({
-      requestId: request.id,
-      action: request.action,
-      name: request.name,
-      ...(request.machine !== null && { machine: request.machine }),
-      state: request.state,
-      ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
-      requestedAt: DateTime.formatIso(request.requested_at),
-      expiresAt: DateTime.formatIso(request.expires_at),
-      ...(request.batch_id !== null && { batchId: request.batch_id }),
-    })),
+    current: found.map((request) => {
+      const cleanup =
+        request.selection && request.state !== "Running"
+          ? cleanupReport(request.selection, request.cleanup_result)
+          : null;
+
+      return {
+        requestId: request.id,
+        action: request.action,
+        name: request.name,
+        ...(request.machine !== null && { machine: request.machine }),
+        state: cleanup?.unknown.length
+          ? "Unknown"
+          : cleanup?.deleted.length && cleanup.problem !== null
+            ? "Partial"
+            : request.state,
+        ...(cleanup && { cleanup }),
+        ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
+        requestedAt: DateTime.formatIso(request.requested_at),
+        expiresAt: DateTime.formatIso(request.expires_at),
+        ...(request.batch_id !== null && { batchId: request.batch_id }),
+      };
+    }),
     help: "Your requests for approval from the last 7 days. BackupRequested means the run was requested. Check the backups area for a new successful upload before relying on it. If one has a batchId, give it as target in the batch area for details. Ask again only if your person still wants it.",
   };
 });
@@ -284,7 +317,8 @@ export const findRequest = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
+  const [found] =
+    yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.cleanup_result,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,case when r.decision='Approved' then ${yield* deletion} end as deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read
@@ -292,6 +326,8 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteRecord' then g.access='edit'
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
+        when 'UpdateService' then g.containers_read and g.container_control and u.role='admin'
+        when 'CleanContainers' then g.containers_read and g.container_cleanup and u.role='admin'
         when 'EmptyTrashAutomatically' then g.settings_write
         when 'ChangeSettings' then case
           when r.input_json::json->'change'->>'_tag'='MoveSession' then g.access='edit' and g.history_read
@@ -301,8 +337,8 @@ export const findRequest = Effect.fnUntraced(function* (
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
     join users u on u.id=r.owner
     where r.id=${id} and r.owner=${owner} ${lock ? sql`for update of r for share of g,u` : sql``}`.pipe(
-    Effect.flatMap(decodeRequests),
-  );
+      Effect.flatMap(decodeRequests),
+    );
 
   return found;
 });

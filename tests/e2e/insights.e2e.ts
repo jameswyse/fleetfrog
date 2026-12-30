@@ -4,6 +4,53 @@ import { expect } from "e2e";
 import { startDemoHub } from "../../tools/demo/demoHub.ts";
 import { openPage } from "./testFleet.ts";
 
+test("[deterministic] phone Insights keeps sessions and reports in reach with totals folded", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+  const totals = screen.getByRole("region", { name: "Activity totals" });
+  const toggle = totals.getByRole("button", { name: "More totals" });
+  const sessions = totals.getByRole("link", { name: /\d+ sessions?$/ });
+  const calls = totals.getByText("Tool calls", { exact: true });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(hub.url + "/insights?range=week");
+    await expect(sessions).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(calls).toBeHidden();
+    await toggle.click();
+    await expect(calls).toBeVisible();
+    await expect(sessions).toBeVisible();
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+    await expect
+      .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"))
+      .toBe(0);
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(`(() => {
+      const reports = document.querySelector('main nav[aria-label="Insights"]');
+      return reports.scrollWidth === reports.clientWidth;
+    })()`),
+      )
+      .toBe(true);
+    await toggle.press("Enter");
+    await expect(calls).toBeHidden();
+    await browser.evaluate('document.documentElement.style.fontSize = "100%"');
+    await browser.setViewport({ width: 640, height: 844 });
+    await expect(toggle).toBeHidden();
+    await expect(calls).toBeVisible();
+    await browser.setViewport({ width: 320, height: 844 });
+    await expect(calls).toBeHidden();
+    await sessions.click();
+    await expect(browser).toHaveURL(/\/sessions\?.*from=.*to=/);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] Insights leads from a provider's failures to the call in its session", async ({
   browser,
   screen,

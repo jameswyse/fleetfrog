@@ -15,6 +15,7 @@ import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts"
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import {
   UsageMeasure,
   UsageRange,
@@ -25,6 +26,7 @@ import {
 import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { inColumnOrder } from "../overview/columnOrder.ts";
+import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { FieldId } from "../overview/filters/filterFields.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
 import { preview, viewDraft } from "../overview/ViewDialog.ts";
@@ -33,6 +35,8 @@ import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
+import { ActionsPanel } from "./ActionsPanel.ts";
+import { ReadActionsUsage } from "./readActionsUsage.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
 import { usageCsv } from "./usageCsv.ts";
@@ -186,7 +190,11 @@ function filterPatch(name: typeof FilterName.Type, id: string | null | undefined
 
 export const UsageView = Html.component({
   name: "UsagePage",
-  props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
+  props: Schema.Struct({
+    route: UsageRoute,
+    owner: Schema.String,
+    admin: Schema.optionalKey(Schema.Boolean),
+  }),
   model: Schema.Struct({
     ...PhoneView.fields,
     viewing: viewDraft(ColumnArrangement),
@@ -217,6 +225,24 @@ export const UsageView = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
+    billing: {
+      query: ReadActionsUsage,
+      args: ({ props: { admin, owner, route } }) =>
+        admin && route._tag === "Usage" ? { owner } : undefined,
+    },
+    actions: {
+      dropPrevious: true,
+      query: ReadActionsUsage,
+      args: ({ props: { admin, owner, route } }) => {
+        if (!admin || route._tag !== "Usage" || route.search.source !== "actions") {
+          return undefined;
+        }
+
+        const days = chosenDays(route.search);
+
+        return { owner, range: route.search.range ?? defaultRange, ...(days && { days }) };
+      },
+    },
     usage: {
       query: ReadUsage,
       args: ({ props: { owner, route } }) => ({
@@ -387,21 +413,92 @@ export const UsageView = Html.component({
       ...Struct.pick(route.search, ["measure", "sort", "order"]),
     };
 
+    const billing = loadedValue(h.queries.billing);
+    const actions = h.queries.actions;
+    const requested = route._tag === "Usage" && route.search.source === "actions" && h.props.admin;
+    const result = AsyncResult.isSuccess(actions) ? actions.value.result : undefined;
+
+    const visible =
+      route._tag === "Usage" &&
+      h.props.admin &&
+      billing?.result === "Available" &&
+      (!requested || result !== null);
+
+    const showing = visible && requested;
+
+    const navigation = visible
+      ? ViewSwitch(h, {
+          label: "Usage view",
+          views: [
+            {
+              label: "Coding agents",
+              isShown: !showing,
+              href: AppRoute.Usage.href({ search: Struct.omit(route.search, ["source"]) }),
+            },
+            {
+              label: "GitHub Actions",
+              isShown: Boolean(showing),
+              href: AppRoute.Usage.href({ search: { ...route.search, source: "actions" } }),
+            },
+          ],
+        })
+      : undefined;
+
+    const picker = usagePeriodFilter<typeof Message.Type>({
+      range,
+      days: chosenDays(route.search),
+      today: showing ? billing.today : (loadedValue(h.queries.day)?.today ?? null),
+      onRange: (next) => Message.ChoseRange({ range: next }),
+      onDays: (days) => Message.ChoseDays(days),
+    });
+
     const page = h.div.class(project === null ? pageClass : "space-y-4 text-sm").children(
       (project === null ? h.h1 : h.h3)
         .ref(headingRef)
         .attrs({ tabindex: "-1", autofocus: project === null ? "" : undefined })
         .class("sr-only")
         .children("Usage"),
-      UsageToolbar(h, {
-        summary: period && `${plural(period.total.sessions, "session")} · ${describeDates(period)}`,
-        period: usagePeriodFilter<typeof Message.Type>({
-          range,
-          days: chosenDays(route.search),
-          today: loadedValue(h.queries.day)?.today ?? null,
-          onRange: (next) => Message.ChoseRange({ range: next }),
-          onDays: (days) => Message.ChoseDays(days),
+      phone && navigation ? navigation : null,
+    );
+
+    if (requested && AsyncResult.isInitial(h.queries.billing)) {
+      return page.children(pageLoadingMark(h, "Hub"));
+    }
+
+    if (requested && billing?.result === "Unavailable" && result !== null) {
+      return page.children(
+        h.p.attr("role", "alert").children("Unable to load usage. Try again later."),
+      );
+    }
+
+    if (showing && navigation) {
+      const report = Predicate.isObject(result) ? result : null;
+
+      return page.children(
+        FilterBar(h, {
+          key: "actions",
+          shown: true,
+          ...(!phone && { navigation }),
+          period: picker,
+          filters: [],
+          search: null,
+          actions: [],
+          status: { text: null, hint: null, note: null, searching: false },
+          onClear: Message.ClearedFilters({ refocus: false }),
         }),
+        report
+          ? ActionsPanel(h, { key: report.from + report.to, props: { report } })
+          : AsyncResult.isFailure(actions) || result === "Unavailable"
+            ? h.p.attr("role", "alert").children("Unable to load runner costs. Try again later.")
+            : PanelLoading(h, "Loading runner costs…"),
+      );
+    }
+
+    const agents = page.children(
+      UsageToolbar(h, {
+        navigation: phone ? undefined : navigation,
+        summary: period && `${plural(period.total.sessions, "session")} · ${describeDates(period)}`,
+        period: picker,
         outdated: usage.waiting && !isCurrent,
         filters: usageFilters({
           withinProject: project !== null,
@@ -449,7 +546,7 @@ export const UsageView = Html.component({
     );
 
     if (AsyncResult.isFailure(usage) && period === null) {
-      return page.children(
+      return agents.children(
         h.div.class("flex flex-col items-center gap-3 py-16 text-ink-muted").children(
           h.p.attr("role", "alert").children("Unable to load usage."),
           Button(h, {
@@ -464,10 +561,12 @@ export const UsageView = Html.component({
 
     if (period === null || projectsLoading) {
       if (project !== null) {
-        return page.children(paneLoadingMark(h, "Hub"));
+        return agents.children(paneLoadingMark(h, "Hub"));
       }
 
-      return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h, "Hub"));
+      return agents.children(
+        refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h, "Hub"),
+      );
     }
 
     const simple = phone && !(viewing?.preview ? (viewing.details ?? details) : details);
@@ -488,7 +587,7 @@ export const UsageView = Html.component({
       .class("space-y-4 transition-opacity aria-busy:opacity-50");
 
     if (totalTokens(total) === 0) {
-      return page.children(
+      return agents.children(
         report.children(
           h.div
             .class("mx-auto flex max-w-md flex-col items-center gap-3 py-20 text-center")
@@ -517,7 +616,7 @@ export const UsageView = Html.component({
       );
     }
 
-    return page.children(
+    return agents.children(
       report.children(
         UsagePanel(h, {
           props: { simple, period, measure, names, colors },
@@ -561,5 +660,11 @@ export const UsageView = Html.component({
 });
 
 export const UsagePage = UsageView.pipe(
-  Component.provide([ReadUsage.layer, LiveProjects.layer, Today.layer, SavePreference.layer]),
+  Component.provide([
+    ReadActionsUsage.layer,
+    ReadUsage.layer,
+    LiveProjects.layer,
+    Today.layer,
+    SavePreference.layer,
+  ]),
 );

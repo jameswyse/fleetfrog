@@ -59,16 +59,18 @@ function projectHeader(
   const edit = Message.Opened({ page: detailsPage(snapshot, project) });
 
   return h.div
-    .class("-mx-4 border-b border-line bg-surface px-4 pt-4 sm:-mx-8 sm:px-8 sm:pt-5")
+    .class(
+      "-mx-4 border-b border-line bg-surface px-4 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-2 max-md:py-2 sm:-mx-8 sm:px-8 md:pt-5",
+    )
     .children(
       h.div
         .class(
-          "flex min-h-14 items-center gap-x-3 pb-2.5 max-xs:flex-wrap max-xs:gap-y-2 sm:gap-x-4",
+          "flex min-w-0 items-center gap-x-3 max-md:flex-1 max-md:basis-40 md:min-h-14 md:pb-2.5 sm:gap-x-4 max-xs:gap-x-1",
         )
         .children(
           h.button
             .class(
-              "grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
+              "relative grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
             )
             .attrs({
               type: "button",
@@ -84,12 +86,15 @@ function projectHeader(
                 fallback: "project",
                 className: "size-6.5",
               }),
+              h.span
+                .class("absolute -end-1 -bottom-1 rounded-full bg-surface p-0.5 md:hidden")
+                .children(glyph(h, "edit")),
             ),
-          h.div.class("min-w-0 flex-1 max-xs:basis-full").children(
+          h.div.class("min-w-0 flex-1").children(
             group &&
               h.div
                 .attr("data-color", group.color ?? "none")
-                .class("flex items-center gap-1.5 text-xs font-medium text-ink-muted")
+                .class("flex items-center gap-1.5 text-xs font-medium text-ink-muted wrap-anywhere")
                 .children(groupIcon(h, group, "size-3.5"), group.name),
             h.h2
               .class(
@@ -101,11 +106,11 @@ function projectHeader(
               .children(name),
           ),
           h.button
-            .class(action + " shrink-0 border border-line bg-surface text-ink")
+            .class(action + " max-md:hidden shrink-0 border border-line bg-surface text-ink")
             .attrs({ type: "button" })
             .disabled(blocked)
             .on("click", edit)
-            .children(glyph(h, "edit"), h.span.class("max-sm:sr-only").children("Edit project")),
+            .children(glyph(h, "edit"), "Edit project"),
         ),
       ProjectTabBar(h, {
         key: "tabs",

@@ -208,7 +208,15 @@ function pageWithHead(
                     draft: request.draft,
                     author: null,
                     authorId: undefined,
-                    reviewers: [],
+                    requestedUserIds: [],
+                    reviewers: {
+                      approved: [],
+                      changesRequested: [],
+                      awaitingReview: [],
+                      partial: false,
+                    },
+                    comments: null,
+                    canConfirmMerge: true,
                     path: renamedTo ?? path,
                     branch: "main",
                     sha: "tip",
@@ -236,6 +244,22 @@ function pageWithHead(
     { demo: false, allowed },
   );
 }
+
+test("a transfer names only the old repo, within the caller's scope and filters", () => {
+  const fleet = buildFleet(
+    testFleet([
+      testMachine(laptop),
+      [{ ...copy([pull(1, "other/pump")], -5), githubTransferred: true }],
+    ]),
+  );
+
+  const page = pageFromAgents(fleet);
+  assert.deepEqual(page.rows, []);
+  assert.deepEqual(page.transferred, [path]);
+  assert.equal(pageFromAgents(fleet, new Set()).transferred, undefined);
+  assert.equal(pageFromAgents(fleet, undefined, desktop).transferred, undefined);
+  assert.equal(pageWithHead(fleet, { selected: [] }).transferred, undefined);
+});
 
 test("the newest draft flag wins when a checkout reveals a pull request outside the hub's own list", () => {
   for (const restrictedDraft of [true, false]) {
@@ -701,8 +725,8 @@ test("only a current clean GitHub merge state with no outstanding review is read
 
   assert.equal(pullRequestStatus(ready), "ready");
   assert.equal(pullRequestStatus({ ...ready, reviewDecision: null, checks: null }), "ready");
-  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: null }), "unknown");
-  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "UNKNOWN" }), "unknown");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: null }), "approved");
+  assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "UNKNOWN" }), "approved");
   assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "DIRTY" }), "conflicts");
   assert.equal(pullRequestStatus({ ...ready, mergeStateStatus: "BLOCKED" }), "blocked");
   assert.equal(

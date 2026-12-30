@@ -7,6 +7,7 @@ import { SessionSource } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
+import { StorageAllowance } from "../domain/user.ts";
 import { Id } from "../projects/projectFields.ts";
 import { Checksum, FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
 import { PageEntries } from "./pageStorage.ts";
@@ -368,6 +369,11 @@ export type FilesUnavailable = typeof FilesUnavailable.Type;
 export const LibraryStatus = Schema.Struct({
   unavailable: Schema.NullOr(FilesUnavailable),
   ...LibrarySettings.fields,
+});
+
+export const LibraryStorageUsage = Schema.Struct({
+  used: Count,
+  storageAllowanceBytes: StorageAllowance,
 });
 
 export const LibraryUsage = Schema.Struct({

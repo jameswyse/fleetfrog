@@ -5,25 +5,27 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 
-import { countDrafts, discardDrafts } from "../library/editing/drafts.ts";
+import { discardDrafts, DraftEntry, draftsOf } from "../library/editing/drafts.ts";
 
 export const DraftAnswer = Schema.Literals(["Keep", "Discard"]);
 
+const Drafts = Schema.Array(DraftEntry);
+
 export const DraftQuestion = Schema.Struct({
-  count: Schema.Int,
+  drafts: Drafts,
   answer: Schema.NullOr(DraftAnswer),
   failed: Schema.Boolean,
 });
 
 export const SignOutOutcome = UiSchema.TaggedEnum({
   SignedOut: {},
-  FoundDrafts: { count: Schema.Int },
-  KeptDrafts: { count: Schema.Int },
+  FoundDrafts: { drafts: Drafts },
+  KeptDrafts: { drafts: Drafts },
   Unconfirmed: {},
 });
 
 export class SignOut extends Command.Service<SignOut>()("web/SignOut", {
-  args: { owner: Schema.String, answer: Schema.NullOr(DraftAnswer), known: Schema.Int },
+  args: { owner: Schema.String, answer: Schema.NullOr(DraftAnswer), known: Drafts },
   success: SignOutOutcome,
 }) {
   static readonly layer = this.toLayer(
@@ -32,14 +34,24 @@ export class SignOut extends Command.Service<SignOut>()("web/SignOut", {
       (session) =>
         ({ owner, answer, known }) =>
           Effect.gen(function* () {
-            const count = countDrafts(owner);
+            const drafts = draftsOf(owner);
+            const shown = new Map(known.map(({ key, value }) => [key, value]));
 
-            if (answer !== "Keep" && count > known) {
-              return SignOutOutcome.FoundDrafts({ count });
+            if (answer !== "Keep" && drafts.some(({ key, value }) => shown.get(key) !== value)) {
+              return SignOutOutcome.FoundDrafts({ drafts });
             }
 
-            if (answer === "Discard" && !discardDrafts(owner)) {
-              return SignOutOutcome.KeptDrafts({ count: countDrafts(owner) });
+            if (answer === "Discard") {
+              const discarded = discardDrafts(drafts);
+              const remaining = draftsOf(owner);
+
+              if (!discarded) {
+                return SignOutOutcome.KeptDrafts({ drafts: remaining });
+              }
+
+              if (remaining.length > 0) {
+                return SignOutOutcome.FoundDrafts({ drafts: remaining });
+              }
             }
 
             return yield* session.signOut.pipe(
@@ -61,7 +73,7 @@ type Tone = "primary" | "secondary" | "danger";
 
 export function draftQuestion<M>(
   h: Html.H<M>,
-  { count, answer, failed }: typeof DraftQuestion.Type,
+  { drafts, answer, failed }: typeof DraftQuestion.Type,
   options: {
     readonly className: string;
     readonly onAnswer: (answer: typeof DraftAnswer.Type) => M;
@@ -79,6 +91,7 @@ export function draftQuestion<M>(
       onPress: options.onAnswer(value),
     }).children(answer === value ? "Signing out…" : label);
 
+  const count = drafts.length;
   const one = count === 1;
 
   const [news, rest, ...choices] = failed

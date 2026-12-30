@@ -25,6 +25,8 @@ import {
   type ActionRun,
   type TargetedRun,
 } from "@fleetfrog/protocol/domain/activity";
+import { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
+import { ServiceSelection } from "@fleetfrog/protocol/domain/serviceUpdate";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
 
@@ -35,11 +37,13 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { tailnetIdentity } from "../auth/tailnetIdentity.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { stillHasFleetAccess } from "../client/clientGrants.ts";
 import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { purgeSession } from "../history/manageHistory.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
+import { ContainerControls, refused } from "../machines/containerControl.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { manageRecord } from "../projects/projectRecords.ts";
@@ -47,16 +51,25 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
 import { approvalInspections } from "./approvalInspections.ts";
-import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
+import {
+  canSeeApproval,
+  findRequest,
+  forgetOldRequests,
+  lockRequests,
+  saveDecision,
+} from "./approvalRequests.ts";
+import { cleanupReport } from "./cleanupReport.ts";
 import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
 import { buildClearance } from "./reviewBuildFiles.ts";
+import { reviewContainerCleanup } from "./reviewContainerCleanup.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
 import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
 import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
 import { findProject, findRecord } from "./reviewProjectDeletion.ts";
+import { reviewServiceUpdate } from "./reviewServiceUpdate.ts";
 import { findSession } from "./reviewSessionDeletion.ts";
 import { decodeRequestedSetting, rejectSetting, reviewSettings } from "./reviewSettings.ts";
 import { findTrash, TrashDeletion } from "./reviewTrash.ts";
@@ -73,6 +86,11 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { RequestRow } from "./approvalRequests.ts";
 
 const decodeDiscard = Schema.decodeUnknownEffect(gitInputs.Discard.input);
+
+const decodeTrashState = Schema.decodeUnknownEffect(
+  Schema.Struct({ trashedAt: Schema.optionalKey(Schema.String) }),
+);
+
 const decodePersonal = Schema.decodeUnknownEffect(PersonalDeletion);
 const decodeRemoval = Schema.decodeUnknownEffect(FolderRemoval);
 const decodeTrash = Schema.decodeUnknownEffect(TrashDeletion);
@@ -119,6 +137,7 @@ export const approvals = Effect.gen(function* () {
   const settingReview = yield* reviewSettings;
   const prepare = yield* prepareSetting;
   const remove = yield* removeMachine;
+  const { cleanup, services } = yield* ContainerControls;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
     Effect.repeat(Schedule.spaced(cleanupInterval)),
@@ -129,7 +148,7 @@ export const approvals = Effect.gen(function* () {
     fleet: Fleet,
     { id, action, input_json: input }: RequestRow,
   ) {
-    return action === "DeleteCopy" || action === "RemoveWorktree"
+    return action === "DeleteCopy" || action === "Trash" || action === "RemoveWorktree"
       ? findFolderRemoval(fleet, action, yield* decodeRemoval(input), (scan) =>
           inspections.latest(id, scan),
         )
@@ -164,7 +183,7 @@ export const approvals = Effect.gen(function* () {
 
   const checkFolder = Effect.fnUntraced(function* (
     request: RequestRow | undefined,
-    opened: boolean,
+    opened: boolean | "confirm",
   ) {
     if (
       !request ||
@@ -173,6 +192,7 @@ export const approvals = Effect.gen(function* () {
       !request.permitted ||
       request.role !== "admin" ||
       (request.action !== "DeleteCopy" &&
+        request.action !== "Trash" &&
         request.action !== "RemoveWorktree" &&
         request.action !== "ClearRebuildable")
     ) {
@@ -182,7 +202,13 @@ export const approvals = Effect.gen(function* () {
     const fleet = yield* feed.git(request.role);
 
     if (request.action === "ClearRebuildable") {
-      return yield* builds.review(fleet, request.id, request.input_json, inspections, opened);
+      return yield* builds.review(
+        fleet,
+        request.id,
+        request.input_json,
+        inspections,
+        opened === true,
+      );
     }
 
     const check = removalCheck(fleet, yield* decodeRemoval(request.input_json));
@@ -207,6 +233,14 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow,
     lock?: "forDecision",
   ) {
+    if (request.action === "CleanContainers") {
+      return yield* reviewContainerCleanup(request, cleanup);
+    }
+
+    if (request.action === "UpdateService") {
+      return yield* reviewServiceUpdate(request, services);
+    }
+
     if (request.action === "ChangeSettings") {
       const { change } = yield* decodeRequestedSetting(request.input_json);
 
@@ -278,6 +312,10 @@ export const approvals = Effect.gen(function* () {
               ? manageRecord("delete", {
                   projectId: found.facts.projectId,
                   recordId,
+                  updates: found.facts.updates.map(({ updateId, version }) => ({
+                    updateId,
+                    version,
+                  })),
                   merged: found.facts.merged.map(({ id }) => id),
                 })
               : null,
@@ -298,9 +336,10 @@ export const approvals = Effect.gen(function* () {
 
         case "DeleteLibraryVersion": {
           const { item, version } = change.input;
+          const { trashedAt } = yield* decodeTrashState(request.input_json);
 
           return {
-            ...(yield* findLibraryVersion(owner, item, version, lock)),
+            ...(yield* findLibraryVersion(owner, item, version, trashedAt, lock)),
             apply: eraseItem({ item, version }),
           };
         }
@@ -313,7 +352,7 @@ export const approvals = Effect.gen(function* () {
           }
 
           return {
-            ...(yield* findLibraryItem(owner, item)),
+            ...(yield* findLibraryItem(owner, item, yield* decodeTrashState(request.input_json))),
             apply: eraseItem({ item, version: null }),
           };
         }
@@ -348,7 +387,7 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow | undefined,
     reviewed?: Effect.Success<ReturnType<typeof review>>,
   ) {
-    if (!request) {
+    if (!request || !canSeeApproval(request.role, request.action)) {
       return missing;
     }
 
@@ -407,6 +446,35 @@ export const approvals = Effect.gen(function* () {
         return Approval.cases.Running.make({ ...approved, batchId });
       }
 
+      if (request.action === "CleanContainers") {
+        const selection = yield* Schema.decodeUnknownEffect(CleanupSelection)(request.input_json);
+        const report = cleanupReport(selection, request.cleanup_result);
+
+        return Approval.cases.Finished.make({
+          ...approved,
+          batchId,
+          outcome: report.problem === null ? null : { _tag: "Failed", message: report.problem },
+          cleanup: report,
+          done: report.deleted.length,
+          kept: report.notDeleted.length,
+        });
+      }
+
+      if (request.action === "UpdateService") {
+        const problem =
+          request.cleanup_result === null
+            ? "FleetFrog couldn't confirm the service update. Check the containers."
+            : request.cleanup_result.problem;
+
+        return Approval.cases.Finished.make({
+          ...approved,
+          batchId,
+          outcome: problem ? { _tag: "Failed", message: problem } : null,
+          done: problem ? 0 : 1,
+          kept: 0,
+        });
+      }
+
       const failed = request.deletion === "Failed";
 
       return Approval.cases.Finished.make({
@@ -438,11 +506,7 @@ export const approvals = Effect.gen(function* () {
   });
 
   const stillGranted = (owner: UserId, request: RequestRow) =>
-    sql`select 1 from project_grants g join users u on u.id=g.owner
-      where g.owner=${owner} and g.id=${request.client} and g.fleet_actions
-        and g.project_ids is null and u.role=${request.role} for share of g,u`.pipe(
-      Effect.map((clients) => clients.length > 0),
-    );
+    stillHasFleetAccess(sql, owner, request.client, request.role);
 
   const startDiscard = Effect.fnUntraced(function* (owner: UserId, request: RequestRow) {
     const input = yield* decodeDiscard(request.input_json);
@@ -627,6 +691,26 @@ export const approvals = Effect.gen(function* () {
 
               yield* saveDecision(owner, reviewed, "Approved", { batchId, revision });
 
+              if (request.action === "UpdateService") {
+                return {
+                  _tag: "ApprovedService" as const,
+                  selection: yield* Schema.decodeUnknownEffect(ServiceSelection)(
+                    request.input_json,
+                  ),
+                  client: request.client,
+                };
+              }
+
+              if (request.action === "CleanContainers") {
+                return {
+                  _tag: "ApprovedCleanup" as const,
+                  selection: yield* Schema.decodeUnknownEffect(CleanupSelection)(
+                    request.input_json,
+                  ),
+                  client: request.client,
+                };
+              }
+
               if (current.findings?._tag === "ChangeSettings") {
                 const { change } = current.findings;
 
@@ -660,7 +744,17 @@ export const approvals = Effect.gen(function* () {
         )
         .pipe(Effect.scoped);
 
-      if (answer) {
+      if (answer?._tag === "ApprovedCleanup" || answer?._tag === "ApprovedService") {
+        const approved = yield* findRequest(owner, id);
+
+        const result = approved?.permitted
+          ? answer._tag === "ApprovedService"
+            ? yield* services.run(answer.selection, owner, answer.client)
+            : yield* cleanup.run(answer.selection, owner, answer.client)
+          : refused("The client no longer has permission to change these containers.");
+
+        yield* sql`update approval_requests set cleanup_result=${JSON.stringify(result)} where id=${id} and owner=${owner}`;
+      } else if (answer) {
         return answer;
       }
 
@@ -673,6 +767,11 @@ export const approvals = Effect.gen(function* () {
         const { id, revision } = input;
         const caller = yield* requireOwner;
         const pending = yield* findRequest(caller.owner, id);
+
+        if (pending?.action === "Trash") {
+          yield* caller.write;
+          yield* checkFolder(pending, "confirm");
+        }
 
         const prepareChange = Effect.gen(function* () {
           if (pending?.action !== "ChangeSettings") {
@@ -704,6 +803,10 @@ export const approvals = Effect.gen(function* () {
           revision,
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
+              case "UpdateService":
+              case "CleanContainers":
+                return null;
+
               case "ChangeSettings": {
                 if (!prepared) {
                   return yield* rejectSetting("Review the current settings and try again.");
@@ -746,6 +849,7 @@ export const approvals = Effect.gen(function* () {
 
               case "ClearRebuildable":
                 return yield* startBuilds(owner, request, "builds" in found ? found.builds : []);
+              case "Trash":
               case "DeleteCopy":
               case "RemoveWorktree":
               case "EmptyTrash":

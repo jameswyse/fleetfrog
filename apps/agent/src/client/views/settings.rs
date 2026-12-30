@@ -829,6 +829,10 @@ pub fn review(
                 "discard" => {
                     "Ask to discard these changes? Nothing changes until you approve it.".into()
                 }
+                "switch" if change["stashChanges"] == true => format!(
+                    "Stash tracked changes and switch this copy to {}?",
+                    change["branch"].as_str().unwrap_or_default()
+                ),
                 _ => format!(
                     "Switch this copy to {}?",
                     change["branch"].as_str().unwrap_or_default()
@@ -867,7 +871,8 @@ pub fn review(
             cleanup::place_question(&mut page, &chosen_copies(current, change), area)
         }
         "clear-build-files" => cleanup::build_question(&mut page, current, change),
-        "trash" => cleanup::trash_question(&mut page, current),
+        "share-archive" | "restore-archive" => cleanup::shared(&mut page, current, Some(change)),
+        "trash" => cleanup::trash_question(&mut page, current, change),
         "delete-copy" => cleanup::delete_copy_question(&mut page, current),
         "restore" => cleanup::restore_question(&mut page, current, change),
         "empty-trash" => cleanup::deletion_question(&mut page, current, change),
@@ -896,7 +901,7 @@ pub fn review(
         && let Some(item) = actions::library_question(current)
     {
         page.title(format!(
-            "Ask to permanently delete {item}? Nothing is deleted until you approve it."
+            "Ask to permanently delete {item}? This request needs your approval."
         ));
         return page.finish();
     }

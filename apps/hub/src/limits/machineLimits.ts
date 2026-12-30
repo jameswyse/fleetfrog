@@ -184,7 +184,7 @@ export const recordLimits = Effect.fnUntraced(
     const now = yield* DateTime.now;
 
     const permitted = yield* Effect.filter(LimitTool.literals, (tool) =>
-      lockCollectionOwner(machine, tool).pipe(Effect.map((owner) => owner !== null)),
+      lockCollectionOwner(machine, tool, "limits").pipe(Effect.map((owner) => owner !== null)),
     );
 
     const machines = yield* sql`select id as machine,owner,uncollected_tools as uncollected,

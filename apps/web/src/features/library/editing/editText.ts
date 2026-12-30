@@ -87,8 +87,8 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               ),
             );
 
-            const draftKey = newDraftKey(place);
             const found = leaving === null ? findDraft(place) : null;
+            const draftKey = newDraftKey(place, found?.entry);
 
             if (found !== null && found.text !== saved?.text) {
               const { entry, text, form, sha256: startedFrom, version } = found;
@@ -123,7 +123,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             if (leaving) {
               dropDraft(leaving);
             } else if (found) {
-              dropDraft({ draftKey: found.entry.key });
+              dropDraft({ draftKey, resumed: found.entry }, found.text);
             }
 
             return Opening.Opened({
@@ -245,7 +245,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
 
                 return resolved === saved ? null : resolved;
               }),
-              { keptDraft, whenSaved: Effect.sync(() => dropDraft(base)) },
+              { keptDraft, whenSaved: Effect.sync(() => dropDraft(base, text)) },
             );
 
             return SaveOutcome.Saved({ version });

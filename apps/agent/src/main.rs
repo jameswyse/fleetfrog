@@ -62,6 +62,7 @@ mod tailscale;
 #[cfg(test)]
 mod test_support;
 mod time;
+mod transfer;
 mod update;
 
 use std::io::{IsTerminal, Write};
@@ -80,15 +81,32 @@ fn random_suffix() -> String {
     aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut bytes)
         .expect("the system has randomness");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    hex(&bytes).collect()
+}
+
+fn hex(bytes: &[u8]) -> impl Iterator<Item = char> {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+    bytes.iter().flat_map(|byte| {
+        [
+            DIGITS[usize::from(byte >> 4)].into(),
+            DIGITS[usize::from(byte & 15)].into(),
+        ]
+    })
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes);
+    hex(digest.as_ref()).collect()
+}
+
+#[test]
+fn sha256_keeps_leading_zeroes_and_lowercase_digits() {
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(hex(&[0, 1, 15, 16, 255]).collect::<String>(), "00010f10ff");
 }
 
 /// Explains an expected failure on standard error and marks the process as failed.
@@ -115,10 +133,10 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions or containers.",
+            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions or containers.")
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.")
         }),
     }
 }
@@ -233,6 +251,7 @@ fn run() -> ExitCode {
         update::Recovery::default()
     });
     let runtime = runtime();
+    transfer::recover();
     let stopped = runtime.block_on(async {
         let stopping = process::Cancel::new();
         let signals = {
@@ -262,6 +281,7 @@ fn run() -> ExitCode {
         stopped
     });
 
+    transfer::shutdown();
     runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
 
     match stopped {
@@ -462,6 +482,44 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
     };
 
     match (tier, arguments.get(1..).unwrap_or_default()) {
+        (Tier::Send | Tier::Receive, rest) if allow || !rest.is_empty() => {
+            let folder = match rest {
+                [] => None,
+                [path] => match full_path(path) {
+                    Ok(path) => Some(path),
+                    Err(code) => return code,
+                },
+                _ => return usage_error("Choose one folder at a time."),
+            };
+            match transfer::access::change(tier, folder.as_deref(), allow) {
+                Err(e) => return report_failure(&e),
+                Ok(transfer::access::Change::Covered(parent)) => {
+                    let command = format!(
+                        "fleetfrog agent deny {} {}",
+                        tier.as_str(),
+                        client::shell_word(&parent)
+                    );
+                    if json {
+                        let _ = client::output_line(
+                            json!({"folder":folder,"allowed":true,"parent":parent,"command":command}),
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                    return report_failure(&format!(
+                        "The folder is still shared through {}. To stop sharing that parent folder, run `{command}`.",
+                        client::clean(&parent)
+                    ));
+                }
+                Ok(transfer::access::Change::Removed) => {
+                    if json {
+                        return client::output_line(json!({"folder":folder,"allowed":false}));
+                    }
+                    println!("Removed the folder from the {} list.", tier.as_str());
+                    return ExitCode::SUCCESS;
+                }
+                Ok(transfer::access::Change::SetTier) => {}
+            }
+        }
         (_, []) => {}
         (Tier::Sessions, [folder]) if !folder.starts_with('-') => {
             return match full_path(folder) {
@@ -812,6 +870,23 @@ fn main() -> ExitCode {
             match rest.first().map(String::as_str) {
                 Some("run") if !json && args.is_empty() => run(),
                 Some("pair") => pair(args, structured),
+                Some("files") => match transfer::access::setup(args) {
+                    Err(e) => report_failure(&e),
+                    Ok(answer) if structured => client::output_line(answer),
+                    Ok(answer) => {
+                        if let Some(code) = answer["code"].as_str() {
+                            println!(
+                                "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
+                            );
+                        }
+                        for key in ["send", "receive"] {
+                            for path in answer[key].as_array().into_iter().flatten() {
+                                println!("{key}  {}", path.as_str().unwrap_or_default());
+                            }
+                        }
+                        ExitCode::SUCCESS
+                    }
+                },
                 Some("allow" | "deny") => set_tier(args, rest[0] == "allow", structured),
                 #[cfg(target_os = "macos")]
                 Some("menu-bar") => show_menu_bar(args, structured),

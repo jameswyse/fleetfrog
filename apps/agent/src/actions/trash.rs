@@ -3,7 +3,9 @@
 use aws_lc_rs::rand::SecureRandom;
 
 use crate::git::{self, CheckoutLocation};
-use crate::inspect::{Fetch, checkout_contents, inspect_checkout, unsaved_files_digest};
+use crate::inspect::{
+    Fetch, cache_deletion_fingerprint, checkout_contents, inspect_checkout, unsaved_files_digest,
+};
 use crate::paths;
 use crate::process::{GitAction, GitError, disk_usage, run_git_action};
 use crate::protocol::{
@@ -26,7 +28,7 @@ pub fn random_uuid() -> String {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex: String = crate::hex(&bytes).collect();
 
     format!(
         "{}-{}-{}-{}-{}",
@@ -49,13 +51,23 @@ async fn size_of(folder: &str) -> u64 {
 
 /// Deletes cache folders inside `folder`, returning the bytes they took up and any that couldn't
 /// be deleted. A symbolic link is removed itself, never what it points at.
-async fn remove_caches(folder: &str, caches: &[String]) -> (u64, Vec<String>) {
+async fn remove_caches(
+    folder: &str,
+    caches: &[String],
+    approved_sizes: Option<&[u64]>,
+) -> (u64, Vec<String>) {
     let inside: Vec<String> = caches
         .iter()
         .filter(|entry| paths::is_within(&paths::resolve(folder, entry), folder))
         .cloned()
         .collect();
     let sizes = disk_usage(folder, &inside).await;
+    if approved_sizes.is_some_and(|approved| approved != sizes || inside != caches) {
+        return (
+            0,
+            vec!["The cache folders changed after approval.".to_owned()],
+        );
+    }
     let mut freed = 0;
     let mut problems = Vec::new();
 
@@ -107,11 +119,24 @@ pub async fn trash_checkout(
     let size_bytes = size_of(&location.path).await;
     let status = git::read_git_status(location).await?;
     let contents = checkout_contents(location, &status.worktrees).await?;
-    if !fingerprint.starts_with(&contents.fingerprint) {
-        return Ok(skipped(SkipReason::ChangedSinceInspection));
-    }
+    let approved_sizes = if remove_cache_folders && fingerprint.starts_with("caches:") {
+        let sizes = disk_usage(&location.path, &contents.ignored.caches).await;
+        if fingerprint != cache_deletion_fingerprint(&contents.fingerprint, &sizes) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+        Some(sizes)
+    } else {
+        if !fingerprint.starts_with(&contents.fingerprint) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+        None
+    };
 
     let id = random_uuid();
+    let index = trash;
+    let disk = store::trash_for(index, &location.path, &id)
+        .map_err(|e| GitError::Failed(e.to_string()))?;
+    let trash = disk.as_str();
     let mut count = 0;
     let planned = match plan_checkout_move(
         &location.path,
@@ -147,8 +172,8 @@ pub async fn trash_checkout(
         worktrees: trashed_worktrees(&planned.separate),
     };
 
-    if let Err(message) = store::write_trash_item(trash, &item) {
-        return Ok(failed(message));
+    if let Err(message) = store::write_indexed_trash(index, trash, &item, None) {
+        return Ok(failed(message.to_string()));
     }
 
     match perform_checkout_move(&planned, context).await {
@@ -159,13 +184,14 @@ pub async fn trash_checkout(
         }
         Err(outcome) => {
             store::forget_trash_item(trash, &id);
+            store::forget_disk(index, &id);
             return Ok(outcome);
         }
     }
     let trashed = &planned.main.to;
     let caches = &contents.ignored.caches;
     let (freed_bytes, problems) = if remove_cache_folders && !caches.is_empty() {
-        remove_caches(trashed, caches).await
+        remove_caches(trashed, caches, approved_sizes.as_deref()).await
     } else {
         (0, Vec::new())
     };
@@ -177,13 +203,13 @@ pub async fn trash_checkout(
     }
 
     // The record is already saved, so a failure here only leaves it out of date.
-    let _ = store::write_trash_item(
-        trash,
-        &TrashedCheckout {
-            size_bytes: size_of(trashed).await,
-            ..item
-        },
-    );
+    let updated = TrashedCheckout {
+        size_bytes: size_of(trashed).await,
+        ..item
+    };
+    if store::write_trash_item(trash, &updated).is_ok() && trash != index {
+        let _ = store::update_index(index, trash, &updated);
+    }
 
     Ok(succeeded(ActionResult::Trashed { freed_bytes }))
 }
@@ -326,6 +352,8 @@ struct CheckoutInTrash {
 }
 
 async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTrash>, GitError> {
+    let disk = store::trash_disk(trash, id).map_err(|e| GitError::Failed(e.to_string()))?;
+    let trash = disk.as_str();
     let root = paths::resolve_existing(trash)
         .map_err(|error| GitError::Failed(format!("Check the trash folder at {trash}. {error}")))?;
     let Some(mut item) = store::read_trash_item(&root, id) else {
@@ -401,7 +429,12 @@ pub async fn restore_checkout(
         Err(outcome) => return Ok(outcome),
         Ok(moved) => moved,
     };
+    let _ = std::fs::remove_file(paths::join(
+        &store::item_directory(&trashed.root, id),
+        "verifying",
+    ));
     store::forget_trash_item(&trashed.root, id);
+    store::forget_disk(trash, id);
     if let Some(problem) = moved.problem {
         return Ok(problem);
     }
@@ -467,6 +500,7 @@ async fn purge_problem(
 
 /// Deletes a trashed checkout for good.
 pub async fn purge_checkout(
+    home: &str,
     trash: &str,
     id: &str,
     context: &Context<'_>,
@@ -476,6 +510,16 @@ pub async fn purge_checkout(
     };
 
     let item = &trashed.item;
+    if !std::fs::symlink_metadata(paths::join(
+        &store::item_directory(&trashed.root, id),
+        "verifying",
+    ))
+    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(failed(
+            "The archive check was interrupted. Restore this copy before archiving it again.",
+        ));
+    }
     let checked_checkout = if let Some(worktrees) = &trashed.worktrees {
         if let Some(problem) = purge_problem(&trashed, worktrees, id).await? {
             return Ok(problem);
@@ -485,10 +529,21 @@ pub async fn purge_checkout(
         None
     };
 
+    if let Some(record) =
+        store::archived_copy(&trashed.root, id).map_err(|e| GitError::Failed(e.to_string()))?
+    {
+        let original = checked_checkout.map(str::to_owned);
+        if let Err(message) =
+            super::shared::check_before_purge(home.to_owned(), record, original).await
+        {
+            return Ok(failed(message));
+        }
+    }
     if let Err(problem) = store::remove_trash_item(&trashed.root, id, checked_checkout).await {
         return Ok(failed(problem));
     }
 
+    store::forget_disk(trash, id);
     context
         .output
         .write(&format!("Deleted {} from the trash\n", item.original_path));

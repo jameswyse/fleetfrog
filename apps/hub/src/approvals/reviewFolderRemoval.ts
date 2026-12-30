@@ -3,6 +3,7 @@ import { Schema, Struct } from "effect";
 import { homeRelative } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { maximumReportedItems } from "@fleetfrog/protocol/domain/reported";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { findInspected, outdatedAgent } from "../client/checkoutInspections.ts";
@@ -37,6 +38,7 @@ export const FolderRemoval = Schema.Struct({
   repositoryKey: RepositoryKey,
   pairedAt: Schema.DateTimeUtcFromMillis,
   fingerprint: Schema.String,
+  cacheDeletionFingerprint: Schema.optionalKey(Schema.String),
   changes: Schema.optionalKey(Schema.Literals(["Stash", "Discard"])),
 });
 type FolderRemoval = typeof FolderRemoval.Type;
@@ -88,9 +90,9 @@ const changesIn = ({ names }: WorktreeInspection) => [
   ...named("NewFile", names?.untracked),
 ];
 
-function cachesIn({ caches }: Inspection | WorktreeInspection) {
+function cachesIn({ caches }: Inspection | WorktreeInspection, limit = mostCaches) {
   const largest = caches.toSorted((left, right) => right.sizeBytes - left.sizeBytes);
-  const [found] = group("Cache", sized(largest.slice(0, mostCaches)), caches.length);
+  const [found] = group("Cache", sized(largest.slice(0, limit)), caches.length);
 
   return found ?? null;
 }
@@ -119,7 +121,7 @@ export function deletionProblem({ names, deletionProblem: problem, linkedWorktre
 
 function folderTitle(
   fleet: Fleet,
-  action: "DeleteCopy" | "RemoveWorktree",
+  action: "DeleteCopy" | "Trash" | "RemoveWorktree",
   { machineId, path, repositoryKey }: Pick<FolderRemoval, "machineId" | "path" | "repositoryKey">,
 ) {
   const machine = fleet.machines.find(({ id }) => id === machineId);
@@ -129,21 +131,23 @@ function folderTitle(
   );
 
   return {
-    title: (action === "DeleteCopy" && repository?.label) || (path.split("/").at(-1) ?? path),
+    title: (action !== "RemoveWorktree" && repository?.label) || (path.split("/").at(-1) ?? path),
     machine: machine && machineLabel(machine),
   };
 }
 
 export function removalRequest(
   fleet: Fleet,
-  action: "DeleteCopy" | "RemoveWorktree",
+  action: "DeleteCopy" | "Trash" | "RemoveWorktree",
   { copy: { machineId, path }, clonePath, repositoryKey, pairedAt }: HeldInspection,
   inspection: Inspection | WorktreeInspection,
   changes?: FolderRemoval["changes"],
 ) {
   const groups =
     "sizeBytes" in inspection
-      ? lostWithCopy(inspection)
+      ? action === "Trash"
+        ? group("Cache", sized(inspection.caches))
+        : lostWithCopy(inspection)
       : [...changesIn(inspection), ...ignoredIn(inspection)];
 
   const { title, machine } = folderTitle(fleet, action, { machineId, path, repositoryKey });
@@ -160,6 +164,10 @@ export function removalRequest(
         repositoryKey,
         pairedAt,
         fingerprint: inspection.fingerprint,
+        ...(action === "Trash" &&
+          "cacheDeletionFingerprint" in inspection && {
+            cacheDeletionFingerprint: inspection.cacheDeletionFingerprint,
+          }),
         ...(changes && { changes }),
       }),
     ),
@@ -205,7 +213,7 @@ export function removalCheck(fleet: Fleet, removal: FolderRemoval) {
 
 export function findFolderRemoval(
   fleet: Fleet,
-  action: "DeleteCopy" | "RemoveWorktree",
+  action: "DeleteCopy" | "Trash" | "RemoveWorktree",
   removal: FolderRemoval,
   latest: (scan: string) => {
     readonly result: InspectionResult | null;
@@ -253,10 +261,71 @@ export function findFolderRemoval(
     machine: showUnseen(current.machine),
     repositoryKey,
     path: showUnseen(homeRelative(path, machine.info.homeDirectory) ?? path),
-    changedSinceAsked: inspection.fingerprint !== removal.fingerprint,
+    changedSinceAsked:
+      inspection.fingerprint !== removal.fingerprint ||
+      (removal.cacheDeletionFingerprint !== undefined &&
+        result._tag === "Inspected" &&
+        result.inspection.cacheDeletionFingerprint !== removal.cacheDeletionFingerprint),
   };
 
-  const caches = cachesIn(inspection);
+  const caches = cachesIn(inspection, action === "Trash" ? maximumReportedItems : mostCaches);
+
+  if (result._tag === "Inspected" && action === "Trash") {
+    if (!caches) {
+      return { ...nothing, problem: "There are no longer any caches to delete." };
+    }
+
+    if (caches.total === maximumReportedItems) {
+      return {
+        ...nothing,
+        problem:
+          "The list of cache folders may be incomplete. Move the copy to the Trash with its caches instead.",
+      };
+    }
+
+    const { fingerprint, cacheDeletionFingerprint, linkedWorktrees } = result.inspection;
+
+    if (!cacheDeletionFingerprint?.startsWith("caches:")) {
+      return {
+        ...nothing,
+        problem: "Update the machine's agent and inspect the copy again before deleting caches.",
+      };
+    }
+
+    const { emptyTrashDays } = fleet.automation;
+
+    return {
+      ...nothing,
+      facts: [
+        where,
+        fingerprint,
+        cacheDeletionFingerprint,
+        caches,
+        linkedWorktrees,
+        emptyTrashDays,
+      ],
+      checking,
+      problem: null,
+      runs: [
+        {
+          machineId,
+          request: {
+            _tag: "Trash",
+            path,
+            fingerprint: cacheDeletionFingerprint,
+            removeCaches: true,
+          },
+        },
+      ] satisfies ReadonlyArray<TargetedRun>,
+      describe: (seen: ReadonlySet<string>): ApprovalFindings => ({
+        _tag: "Trash",
+        ...where,
+        caches: shown(caches, seen),
+        linkedWorktrees,
+        emptyTrashDays,
+      }),
+    };
+  }
 
   if (result._tag === "Inspected" && action === "DeleteCopy") {
     const { fingerprint } = result.inspection;

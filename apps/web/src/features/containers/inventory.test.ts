@@ -1,7 +1,9 @@
 import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
+import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { resources, type ContainerSnapshot } from "@fleetfrog/protocol/domain/containers";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { at, machine, offline } from "../fleet/testFleet.ts";
 import { groupedResources, inventoryView, machineInventory, related } from "./inventory.ts";
@@ -19,6 +21,20 @@ const online = {
     },
   },
 } as const;
+
+test("clean-up reviews distinguish machines with the same name", () => {
+  const a = {
+    ...machine,
+    customName: "Studio",
+    id: MachineId.make("aaaa1000-0000-4000-8000-000000000000"),
+  };
+
+  const b = { ...a, id: MachineId.make("aaaa2000-0000-4000-8000-000000000000") };
+
+  assert.equal(cleanupMachineName(a, [a]), "Studio");
+  assert.equal(cleanupMachineName(a, [a, b]), "Studio (aaaa1)");
+  assert.equal(cleanupMachineName(b, [a, b]), "Studio (aaaa2)");
+});
 
 const worker = {
   id: "worker",
@@ -156,4 +172,58 @@ test("standalone problems come first and a stopped service still uses its volume
     related(host, "volumes", volume).map(({ row }) => row.id),
     ["worker"],
   );
+});
+
+test("the updates filter counts only available services in each Compose project", () => {
+  const inventory = snapshot.inventory;
+  assert(inventory);
+
+  const host = machineInventory(
+    {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: {
+          ...online.connection.capabilities,
+          checksContainerUpdates: true,
+          allowedTiers: ["containers", "container-control"],
+        },
+      },
+    },
+    {
+      ...snapshot,
+      inventory: {
+        ...inventory,
+        containers: [
+          { ...worker, update: { status: "available", checkedAt: at, managedBy: "Watchtower" } },
+          {
+            ...worker,
+            id: "current",
+            update: { status: "current", checkedAt: at, managedBy: null },
+          },
+          {
+            ...worker,
+            id: "private",
+            update: { status: "signIn", checkedAt: at, managedBy: null },
+          },
+        ],
+      },
+    },
+    at,
+  );
+
+  assert(host.checksUpdates);
+
+  const groups = groupedResources([host], "containers", "", {
+    problemsOnly: false,
+    updatesOnly: true,
+  });
+
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]?.updates, 1);
+  assert.deepEqual(
+    groups[0]?.items.map((item) => item.id),
+    ["worker"],
+  );
+  assert.equal(machineInventory(online, snapshot, at).checksUpdates, false);
 });

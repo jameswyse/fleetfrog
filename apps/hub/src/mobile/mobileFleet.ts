@@ -12,6 +12,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
 import { Alerts } from "../alerts/alerts.ts";
+import { canSeeApproval } from "../approvals/approvalRequests.ts";
 import { shownClient, showUnseen } from "../approvals/untrustedText.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -93,7 +94,10 @@ const actions = {
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete Library version",
   DeleteCopy: "Delete copy",
+  Trash: "Move to Trash and delete caches",
   ClearRebuildable: "Clear build files",
+  CleanContainers: "Delete Docker resources",
+  UpdateService: "Change service",
   RemoveWorktree: "Remove worktree",
   EmptyTrash: "Empty the Trash",
   EmptyTrashAutomatically: "Empty the Trash automatically",
@@ -200,15 +204,17 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
     alerts: active
       .filter((a) => !a.dismissed)
       .map(({ id, title, detail, machineId }) => ({ id, title, detail, machineId })),
-    requests: waiting.map(({ requestedAt, ...row }) => ({
-      id: row.id,
-      action: row.action === "ChangeSettings" ? showUnseen(row.name) : actions[row.action],
-      name: showUnseen(row.name),
-      title: row.title && showUnseen(row.title),
-      client: shownClient(row.client),
-      machine: row.machine && showUnseen(row.machine),
-      reason: row.reason && showUnseen(row.reason),
-      requestedAt: DateTime.formatIso(requestedAt),
-    })),
+    requests: waiting
+      .filter((row) => canSeeApproval(role, row.action))
+      .map(({ requestedAt, ...row }) => ({
+        id: row.id,
+        action: row.action === "ChangeSettings" ? showUnseen(row.name) : actions[row.action],
+        name: showUnseen(row.name),
+        title: row.title && showUnseen(row.title),
+        client: shownClient(row.client),
+        machine: row.machine && showUnseen(row.machine),
+        reason: row.reason && showUnseen(row.reason),
+        requestedAt: DateTime.formatIso(requestedAt),
+      })),
   };
 });

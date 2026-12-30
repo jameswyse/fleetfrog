@@ -127,7 +127,7 @@ export const CopyState = Schema.Literals([
 export const CopyAge = Schema.Literals(["7", "30", "90"]);
 export const CopySort = Schema.Literals(["oldest", "rebuildable", "repo"]);
 
-export const MachineTab = Schema.Literals(["repos", "disk", "settings"]);
+export const MachineTab = Schema.Literals(["repos", "disk", "files", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
 export const insightNames = {
@@ -200,10 +200,12 @@ export const AppRoute = Route.union({
   Home: Route.make("/"),
   Containers: Route.make("/containers", {
     search: {
+      cleanup: Schema.optionalKey(MachineId),
       machine: Schema.optionalKey(MachineId),
       kind: Schema.optionalKey(ResourceKind),
       on: Schema.optionalKey(MachineId),
       item: Schema.optionalKey(Schema.String),
+      logs: Schema.optionalKey(Schema.Literals(["panel", "full"])),
       summary: Schema.optionalKey(Schema.Literal(true)),
     },
   }),
@@ -337,7 +339,11 @@ export const AppRoute = Route.union({
   }),
   Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
-    search: { ...usageOptions, ...reportFilters },
+    search: {
+      ...usageOptions,
+      ...reportFilters,
+      source: Schema.optionalKey(Schema.Literal("actions")),
+    },
   }),
   Limits: Route.make("/limits"),
   Alerts: Route.make("/alerts", {
@@ -389,6 +395,7 @@ export const AppRoute = Route.union({
     params: { machineId: MachineId },
     search: {
       tab: Schema.optionalKey(MachineTab),
+      transfer: Schema.optionalKey(Schema.String.check(Schema.isUUID())),
       compare,
       metric: Schema.optionalKey(ChartedMetric),
       range: Schema.optionalKey(ReadingRange),

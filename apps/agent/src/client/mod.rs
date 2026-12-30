@@ -4,7 +4,7 @@ mod fallback;
 pub mod help;
 mod library;
 mod page;
-pub(crate) use page::clean;
+pub(crate) use page::{clean, shell_word};
 mod retry;
 mod select;
 mod settings;
@@ -398,6 +398,9 @@ async fn execute(
         }
         answer => answer?,
     };
+    if name.starts_with("files-") && result["_tag"] == "Failed" {
+        return Err(result.to_string());
+    }
     if name == "repos-show"
         && result["repositories"] == json!([])
         && result["unfinishedElsewhere"].is_null()

@@ -348,21 +348,28 @@ pub fn read_operation(git_directory: &Path) -> Option<Operation> {
 }
 
 struct FilesInGit {
+    shallow: Option<Vec<u8>>,
     last_fetched_at: Option<Utc>,
     operation: Option<Operation>,
     worktree_owner: Option<String>,
 }
 
-fn read_files_in_git(location: &CheckoutLocation) -> FilesInGit {
+fn read_files_in_git(location: &CheckoutLocation) -> Result<FilesInGit, Silent> {
     let common = Path::new(&location.common_directory);
     let worktree_owner = (location.worktree == Worktree::Main
         && !matches!(common.join("worktrees").try_exists(), Ok(false)))
     .then(|| location.common_directory.clone());
-    FilesInGit {
+    let shallow = common.join("shallow");
+    Ok(FilesInGit {
+        shallow: if answered(std::fs::metadata(&shallow))?.is_some_and(|file| file.is_file()) {
+            answered(std::fs::read(shallow))?
+        } else {
+            None
+        },
         last_fetched_at: read_last_fetch(&location.common_directory),
         operation: read_operation(Path::new(&location.git_directory)),
         worktree_owner,
-    }
+    })
 }
 
 /// Every worktree's Git directory: the common one and each linked worktree's.
@@ -445,29 +452,41 @@ async fn read_commit(directory: &str, sha: &str) -> Result<Commit, CommandFailed
     })
 }
 
-/// Counts of commits in no remote-tracking branch, by tip, for each repository. They only change
-/// when the remote-tracking branches do, so status passes reuse them.
-/// By common directory: the remote-tracking refs the counts were made against, and the counts by tip.
-type LocalCommitCounts = HashMap<String, (String, HashMap<String, Count>)>;
+#[derive(Clone, Default, PartialEq)]
+struct CountBasis {
+    remotes: String,
+    shallow: Option<Vec<u8>>,
+}
+
+type LocalCommitCounts = HashMap<String, (CountBasis, HashMap<String, Count>)>;
 
 static LOCAL_COMMITS: LazyLock<Mutex<LocalCommitCounts>> = LazyLock::new(Default::default);
 
 async fn count_local_commits(
     location: &CheckoutLocation,
-    remotes: &str,
+    basis: &CountBasis,
     sha: &str,
 ) -> Result<Count, CommandFailed> {
     {
         let mut cache = LOCAL_COMMITS.lock().unwrap();
         let entry = cache.entry(location.common_directory.clone()).or_default();
 
-        if entry.0 != remotes {
-            *entry = (remotes.to_string(), HashMap::new());
+        if entry.0 != *basis {
+            *entry = (basis.clone(), HashMap::new());
         }
 
         if let Some(count) = entry.1.get(sha) {
             return Ok(*count);
         }
+    }
+
+    if basis
+        .remotes
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .any(|(_, tip)| tip == sha)
+    {
+        return Ok(0);
     }
 
     let output = run_shared_git(
@@ -480,7 +499,7 @@ async fn count_local_commits(
 
     if let Some(entry) = cache
         .get_mut(&location.common_directory)
-        .filter(|entry| entry.0 == remotes)
+        .filter(|entry| entry.0 == *basis)
     {
         entry.1.insert(sha.to_string(), count);
     }
@@ -528,9 +547,10 @@ async fn run_shared_git(
 async fn read_branch_tips(
     location: &CheckoutLocation,
     branches: Vec<ParsedBranch>,
-    refs: &ParsedRefs,
+    default_ref: Option<&str>,
+    basis: &CountBasis,
 ) -> Result<Vec<LocalBranch>, CommandFailed> {
-    let merged: HashSet<String> = match &refs.default_ref {
+    let merged: HashSet<String> = match default_ref {
         None => HashSet::new(),
         Some(default_ref) => {
             let merged_flag = format!("--merged={default_ref}");
@@ -551,7 +571,6 @@ async fn read_branch_tips(
             .collect()
         }
     };
-    let remotes = refs.remote_refs.join("\n");
     let mut seen = HashSet::new();
     let tips: Vec<String> = branches
         .iter()
@@ -559,14 +578,10 @@ async fn read_branch_tips(
         .filter(|sha| seen.insert(sha.clone()))
         .collect();
     let local_commits: HashMap<String, Count> = stream::iter(tips)
-        .map(|sha| {
-            let remotes = &remotes;
-
-            async move {
-                count_local_commits(location, remotes, &sha)
-                    .await
-                    .map(|count| (sha, count))
-            }
+        .map(|sha| async move {
+            count_local_commits(location, basis, &sha)
+                .await
+                .map(|count| (sha, count))
         })
         .buffered(4)
         .try_collect()
@@ -887,6 +902,7 @@ impl RepositoryRefs {
 
 async fn read_repository_refs(
     location: &CheckoutLocation,
+    shallow: Option<Vec<u8>>,
 ) -> Result<RepositoryRefs, CommandFailed> {
     let format = format!("--format={REF_FORMAT}");
     let mut args = vec!["for-each-ref", format.as_str()];
@@ -899,12 +915,16 @@ async fn read_repository_refs(
 
     branches.truncate(LIST_LIMIT);
 
+    let basis = CountBasis {
+        remotes: refs.remote_refs.join("\n"),
+        shallow,
+    };
     Ok(RepositoryRefs {
         worktrees: OnceCell::new(),
         stashes: OnceCell::new(),
         detached_heads: Mutex::default(),
         tips,
-        branches: read_branch_tips(location, branches, &refs).await?,
+        branches: read_branch_tips(location, branches, refs.default_ref.as_deref(), &basis).await?,
         refs,
     })
 }
@@ -1024,11 +1044,11 @@ async fn read_status_from_git(
         silent_drives::ask(&location.common_directory.clone(), move || {
             read_files_in_git(&location)
         })
-        .await?
+        .await??
     };
     let (status, shared) = tokio::try_join!(
         working_files(&location.path),
-        repository.get_or_try_init(|| read_repository_refs(location)),
+        repository.get_or_try_init(|| read_repository_refs(location, files.shallow)),
     )?;
     let worktrees = if let Some(common) = &files.worktree_owner
         && !matches!(check, LinkCheck::Skip)

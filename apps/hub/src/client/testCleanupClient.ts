@@ -55,6 +55,7 @@ export const cleanupClient = Effect.gen(function* () {
     measuresDiskUse: true,
     checksCleanup: true,
     clearsRebuildable: true,
+    sharedArchive: true,
   });
 
   const { hub, machineId, setRoots, next } = client;

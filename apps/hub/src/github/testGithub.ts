@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
 const Asked = Schema.fromJsonString(
   Schema.Struct({
@@ -15,6 +15,12 @@ interface TestPullRequest {
   readonly review?: boolean;
   readonly sha?: string;
   readonly checks?: string;
+  readonly checksSha?: string;
+  readonly comments?: number;
+  readonly reviews?: ReadonlyArray<{ readonly login: string; readonly state: string }>;
+  readonly team?: string | null;
+  readonly moreReviews?: boolean;
+  readonly updatedAt?: string;
 }
 
 interface TestRepository {
@@ -22,7 +28,7 @@ interface TestRepository {
   readonly id?: string;
   readonly listError?: boolean;
   readonly fieldError?: boolean;
-  readonly commitError?: "node" | "nodes";
+  readonly checkError?: "commit" | "rollup";
   readonly permission?: "READ" | "WRITE" | "ADMIN";
   readonly private?: boolean;
   readonly open: ReadonlyArray<TestPullRequest>;
@@ -37,7 +43,7 @@ const answerFor = (
     canonical,
     id,
     fieldError,
-    commitError,
+    checkError,
   }: TestRepository,
   after: number,
   first: number,
@@ -55,7 +61,21 @@ const answerFor = (
       .slice(after, after + first)
       .map(
         (
-          { number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" },
+          {
+            number,
+            branch,
+            fork,
+            mine = false,
+            review,
+            sha = "tip",
+            checks = "SUCCESS",
+            checksSha,
+            comments,
+            reviews,
+            team,
+            moreReviews,
+            updatedAt,
+          },
           index,
         ) => ({
           author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
@@ -65,7 +85,7 @@ const answerFor = (
           additions: 120,
           deletions: 35,
           createdAt: "2026-01-01T10:00:00Z",
-          updatedAt: "2026-01-02T10:00:00Z",
+          updatedAt: updatedAt ?? "2026-01-02T10:00:00Z",
           headRepository: {
             nameWithOwner: fork
               ? (canonical ?? path).replace(/^[^/]+/u, fork)
@@ -75,18 +95,26 @@ const answerFor = (
             ? null
             : {
                 pageInfo: { hasNextPage: false },
-                nodes: review ? [{ requestedReviewer: { id: "gardener-id" } }] : [],
+                nodes: [
+                  ...(review
+                    ? [{ requestedReviewer: { id: "gardener-id", login: "gardener" } }]
+                    : []),
+                  ...(team ? [{ requestedReviewer: { combinedSlug: team } }] : []),
+                  ...(team === null ? [{ requestedReviewer: null }] : []),
+                ],
               },
-          commits: {
-            nodes:
-              index === 0 && commitError === "nodes"
-                ? null
-                : [
-                    index === 0 && commitError
-                      ? null
-                      : { commit: { oid: sha, statusCheckRollup: { state: checks } } },
-                  ],
+          totalCommentsCount: comments ?? 0,
+          latestOpinionatedReviews: {
+            pageInfo: { hasNextPage: moreReviews ?? false },
+            nodes: (reviews ?? []).map(({ login, state }) => ({ author: { login }, state })),
           },
+          statusCheckRollup:
+            index === 0 && checkError === "rollup"
+              ? null
+              : {
+                  state: checks,
+                  commit: index === 0 && checkError === "commit" ? null : { oid: checksSha ?? sha },
+                },
           number,
           title: `Pull request ${number}`,
           url: `https://github.com/${canonical ?? path}/pull/${number}`,
@@ -122,7 +150,10 @@ export function testGithub(
 
   const usage = new Map<
     string,
-    ReadonlyArray<unknown> | Promise<ReadonlyArray<unknown>> | Response
+    | ReadonlyArray<unknown>
+    | Promise<ReadonlyArray<unknown>>
+    | Response
+    | ((url: URL) => ReadonlyArray<unknown> | Response)
   >();
 
   const allowance = { limit: 5000, remaining: 4999 };
@@ -167,7 +198,8 @@ export function testGithub(
 
     if (request.url.includes("/settings/billing/usage?")) {
       billingRequests.push(request.url);
-      const usageItems = tokenOwner && (await usage.get(tokenOwner));
+      const source = tokenOwner && (await usage.get(tokenOwner));
+      const usageItems = Predicate.isFunction(source) ? source(new URL(request.url)) : source;
 
       if (usageItems instanceof Response) {
         return usageItems;
@@ -222,7 +254,7 @@ export function testGithub(
     };
 
     const missing = asked.flatMap((path, index) => {
-      if (readable(path)?.commitError) {
+      if (readable(path)?.open[0]?.team === null) {
         return [
           {
             type: "FORBIDDEN",
@@ -231,9 +263,28 @@ export function testGithub(
               "pullRequests",
               "nodes",
               0,
-              "commits",
+              "reviewRequests",
               "nodes",
-              ...(readable(path)?.commitError === "nodes" ? [] : [0]),
+              0,
+              "requestedReviewer",
+              "combinedSlug",
+            ],
+            message: "Unavailable",
+          },
+        ];
+      }
+
+      if (readable(path)?.checkError) {
+        return [
+          {
+            type: "FORBIDDEN",
+            path: [
+              `repository${index}`,
+              "pullRequests",
+              "nodes",
+              0,
+              "statusCheckRollup",
+              ...(readable(path)?.checkError === "commit" ? ["commit"] : []),
             ],
             message: "Unavailable",
           },

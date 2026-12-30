@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Fiber, Option, Predicate, Stream } from "effect";
+import { DateTime, Effect, Fiber, Option, Predicate, Schema, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { fleetClient as setup } from "./testFleetClient.ts";
+import { fleetClientFor, fleetClient as setup } from "./testFleetClient.ts";
 import { connect, reply } from "./testMcpClient.ts";
 
 test(
@@ -85,11 +85,109 @@ test(
         runs: [{ id: runId, state: { outcome: { _tag: "Cancelled" } } }],
       });
       assert(!JSON.stringify(finished).includes("private command output"));
+      assert(!JSON.stringify(finished.current).includes("Workshop"));
       const stopped = yield* Effect.flip(grant.client("Act", cancel));
       assert(stopped._tag === "InvalidAction" && stopped.reason.includes("finished"));
       const activity = reply(yield* call("actions-list", { area: "activity" }));
       assert(JSON.stringify(activity.current).includes("CancellationRequested"));
       assert(!JSON.stringify(activity.current).includes("ClientConnected"));
+      assert(!JSON.stringify(activity.current).includes("Workshop"));
+    }),
+  ),
+);
+
+test(
+  "only clients with every permission can filter the full audit log",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner } = yield* fleetClientFor("admin");
+      const grant = yield* hub.grant(owner, "read");
+      const { call } = yield* connect(grant.env);
+      const area = "activity";
+      const clients = { area, kinds: ["Clients" as const] };
+
+      const access = (
+        revision: number,
+        historyRead: boolean,
+        settingsWrite: boolean,
+        fleetActions = true,
+      ) =>
+        hub.rpc(owner, {
+          _tag: "Update",
+          id: grant.id,
+          revision,
+          label: "Audit client",
+          projects: "all",
+          fleetActions,
+          historyRead,
+          settingsWrite,
+        });
+
+      const limited = Effect.gen(function* () {
+        for (const kind of ["Clients", "Sessions", "Projects"] as const) {
+          assert.match(
+            yield* Effect.flip(grant.client("Actions", { area, kinds: [kind], limit: 1 })),
+            { _tag: "InvalidAction", reason: /Only Git and machine entries/ },
+          );
+        }
+
+        const page = reply(yield* call("actions-list", { area, limit: 1 }));
+        assert.match(page.current, { partial: true, entries: [], hasMore: false });
+        assert(!JSON.stringify(page).includes("Audit client"));
+      });
+
+      assert.equal((yield* access(1, true, false)).outcome, "Success");
+      yield* limited;
+      assert.equal((yield* access(2, true, true)).outcome, "Success");
+      yield* hub.sql`update hub_events set at='2026-09-01T12:00:00.000Z'`;
+      const all = reply(yield* call("actions-list", clients));
+
+      const readPage = Schema.decodeUnknownEffect(
+        Schema.Struct({
+          entries: Schema.Array(Schema.Json),
+          next: Schema.optionalKey(Schema.String),
+          partial: Schema.Boolean,
+        }),
+      );
+
+      const expected = yield* readPage(all.current);
+      assert(expected.entries.length > 1);
+      let before: string | undefined;
+
+      for (const entry of expected.entries) {
+        const page = yield* readPage(
+          reply(yield* call("actions-list", { ...clients, limit: 1, ...(before && { before }) }))
+            .current,
+        );
+
+        assert.equal(page.partial, false);
+        assert.deepEqual(page.entries, [entry]);
+        before = page.next;
+      }
+
+      assert.equal(before, undefined);
+      assert(JSON.stringify(all.current).includes("ClientConnected"));
+      assert.match(
+        reply(yield* call("actions-list", { ...clients, before: "2000-01-01T00:00:00.000Z" }))
+          .current,
+        { entries: [] },
+      );
+      const { sql } = hub;
+
+      const [, revoked] = yield* overlapWrites(
+        sql`lock table action_batches in access exclusive mode`,
+        Effect.flip(grant.client("Actions", { area })),
+        sql`update project_grants set history_read=false where id=${grant.id}`,
+      ).pipe(Effect.provide(hub.database));
+
+      assert.equal(revoked._tag, "Denied");
+
+      yield* limited;
+      assert.equal((yield* access(3, true, true, false)).outcome, "Success");
+      assert.match(yield* Effect.flip(grant.client("Actions", { area })), { _tag: "Denied" });
+      assert.equal((yield* access(4, true, true)).outcome, "Success");
+      yield* hub.sql`update users set role='user' where id=(select owner from project_grants where id=${grant.id})`;
+      yield* limited;
     }),
   ),
 );

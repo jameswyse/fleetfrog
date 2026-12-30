@@ -8,7 +8,9 @@ import type { Html } from "effect/ui/html";
 function projectMark<M>(h: Html.H<M>) {
   return h.div
     .attr("aria-hidden", "true")
-    .class("relative mx-auto flex h-24 w-48 items-center justify-center text-accent-text")
+    .class(
+      "relative mx-auto flex h-24 w-48 max-w-full items-center justify-center text-accent-text",
+    )
     .children(
       h.span.class("absolute inset-x-4 border-t-2 border-dashed border-accent/35"),
       h.span
@@ -37,7 +39,7 @@ export function firstProject<M>(
     onChooseRepositories,
   }: { blocked: boolean; onCreate: M; onChooseRepositories: M | null },
 ) {
-  return h.div.class("mx-auto max-w-md text-center").children(
+  return h.div.class("mx-auto w-full max-w-md text-center").children(
     projectMark(h),
     h.h2.class("mt-4 text-2xl font-semibold tracking-tight").children("No projects yet"),
     h.div.class("mt-6 flex flex-wrap justify-center gap-3").children(

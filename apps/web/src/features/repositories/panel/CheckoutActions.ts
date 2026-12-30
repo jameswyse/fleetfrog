@@ -28,6 +28,7 @@ import { actionStart, batchResults, StartBatch, startBatch } from "../../actions
 import { StashDialog } from "../../actions/StashDialog.ts";
 import { planArchive } from "../../archive/archiveAvailability.ts";
 import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
+import { usesSharedArchive } from "../../archive/SharedArchive.ts";
 import { SwitchBranchMenu } from "../../branches/SwitchBranchMenu.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
@@ -45,6 +46,7 @@ const Props = Schema.Struct({
   machine: Machine,
   checkout: Checkout,
   receivedAt: Schema.DateTimeUtc,
+  phone: Schema.optionalKey(Schema.Boolean),
 });
 
 const Kind = Schema.Literals(["stash", "discard", "archive", "trash"]);
@@ -186,7 +188,9 @@ export const CheckoutActions = Html.component({
         const closed = $.evolve({ dialog: null });
 
         return $.model.dialog === "stash" ||
-          ($.model.dialog === "trash" && $.props.checkout.worktree._tag === "Linked")
+          ($.model.dialog === "trash" &&
+            $.props.checkout.worktree._tag === "Linked" &&
+            !$.props.phone)
           ? closed
           : closed.run(HtmlCommand.focus(trigger, () => Component.noop));
       },
@@ -250,8 +254,14 @@ export const CheckoutActions = Html.component({
             }
           : planArchive({ machine, checkout: main });
 
+      const archiveProblem =
+        archive._tag === "Blocked" && !(main && usesSharedArchive(machine)) ? archive.reason : null;
+
       const trashBlocked = machineBlocker(machine, linked === null ? "Trash" : "RemoveWorktree");
       const busy = active !== undefined || pending;
+      const remove = linked !== null && canRun(h.queries.session, "RemoveWorktree");
+      const trash = canRun(h.queries.session, "Trash");
+      const removeInMenu = h.props.phone && remove && trash;
       const open = (kind: typeof Kind.Type) => CheckoutMessage.RequestedDialog({ kind });
 
       const reason = (text: string | null) =>
@@ -259,7 +269,7 @@ export const CheckoutActions = Html.component({
 
       return h.section
         .attr("aria-labelledby", "checkout-actions")
-        .class("flex flex-col gap-2")
+        .class("@container/checkout flex flex-col gap-2")
         .children(
           h.h3.attr("id", "checkout-actions").class("sr-only").children("Actions"),
           h.div.class("flex items-start gap-1.5").children(
@@ -272,12 +282,14 @@ export const CheckoutActions = Html.component({
                 .children(
                   Button(h, {
                     size: "compact",
+                    className: "max-md:px-1.5",
                     disabled: busy || fetchBlocked !== null,
                     focusableWhenDisabled: pending,
                     onPress: CheckoutMessage.RequestedAction({ action: "Fetch" }),
                   }).children("Fetch"),
                   Button(h, {
                     size: "compact",
+                    className: "max-md:px-1.5",
                     disabled: busy || pullBlocked !== null,
                     focusableWhenDisabled: pending,
                     onPress: CheckoutMessage.RequestedAction({ action: "Pull" }),
@@ -285,6 +297,7 @@ export const CheckoutActions = Html.component({
                   hasChanges &&
                     Button(h, {
                       size: "compact",
+                      className: "max-md:px-1.5",
                       disabled: busy || stashBlocked !== null,
                       onPress: open("stash"),
                     }).children("Stash"),
@@ -297,11 +310,12 @@ export const CheckoutActions = Html.component({
                         Started: () => undefined,
                       },
                     }),
-                  linked !== null &&
-                    canRun(h.queries.session, "RemoveWorktree") &&
+                  remove &&
+                    !removeInMenu &&
                     Button(h, {
                       tone: "quiet",
                       size: "compact",
+                      className: "max-md:px-1.5",
                       disabled: trashBlocked !== null || busy,
                       onPress: open("trash"),
                     }).children("Remove worktree…"),
@@ -320,6 +334,7 @@ export const CheckoutActions = Html.component({
                     Button(h, {
                       tone: "quiet",
                       size: "compact",
+                      className: "max-md:px-1.5",
                       disabled: cancelling,
                       focusableWhenDisabled: true,
                       onPress: CheckoutMessage.RequestedCancel({ runId: active.id }),
@@ -329,7 +344,7 @@ export const CheckoutActions = Html.component({
                       .children(cancelling ? "Cancelling…" : "Cancel"),
                 ),
             ),
-            canRun(h.queries.session, "Trash") &&
+            trash &&
               Menu(h, {
                 key: "more",
                 label: "More actions for this checkout",
@@ -338,29 +353,32 @@ export const CheckoutActions = Html.component({
                 onOpenChange: (value) => CheckoutMessage.ChangedMenu({ open: value }),
                 trigger: [Icon(h, Ellipsis, "size-4")],
                 triggerClass:
-                  "grid size-8 place-items-center rounded-md text-ink-muted hover:bg-surface hover:text-ink",
+                  "grid size-8 max-md:size-11 place-items-center rounded-md text-ink-muted hover:bg-surface hover:text-ink",
                 content: [
                   hasChanges &&
                     MenuItem(h, Undo2, "Discard changes…", open("discard"), {
                       disabled: discardBlocked !== null || busy,
-                    }),
+                    }).class("max-md:min-h-11"),
                   hasChanges && reason(discardBlocked),
                   MenuItem(h, Archive, "Archive…", open("archive"), {
-                    disabled: archive._tag === "Blocked" || busy,
-                  }),
-                  archive._tag === "Blocked" && reason(archive.reason),
-                  linked === null &&
-                    MenuItem(h, Trash2, "Move to the trash…", open("trash"), {
-                      disabled: trashBlocked !== null || busy,
-                    }),
+                    disabled: archiveProblem !== null || busy,
+                  }).class("max-md:min-h-11"),
+                  reason(archiveProblem),
+                  (linked === null || removeInMenu) &&
+                    MenuItem(
+                      h,
+                      Trash2,
+                      linked === null ? "Move to the trash…" : "Remove worktree…",
+                      open("trash"),
+                      {
+                        disabled: trashBlocked !== null || busy,
+                      },
+                    ).class("max-md:min-h-11"),
                   linked === null && reason(trashBlocked),
                 ],
               }),
           ),
-          linked !== null &&
-            trashBlocked !== fetchBlocked &&
-            canRun(h.queries.session, "RemoveWorktree") &&
-            reason(trashBlocked),
+          remove && trashBlocked !== fetchBlocked && reason(trashBlocked),
           (fetchBlocked ?? pullBlocked) !== null &&
             h.p
               .class("text-xs text-ink-muted")

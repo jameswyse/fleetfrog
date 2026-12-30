@@ -10,7 +10,6 @@ import {
   CurrentCaller,
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
@@ -98,7 +97,10 @@ const authenticateBrowser = Effect.fn(
   "Projects.authorize",
   diagnostic("step"),
 )(function* (headers: Headers.Headers) {
-  const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+  const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>().pipe(
+    Effect.map(Context.pick(SqlClient.SqlClient, DashboardSessions, HubConfig)),
+  );
+
   const { owner, role, sessionHash } = yield* signedIn(headers);
 
   const check = (intent?: "write") =>
@@ -147,10 +149,19 @@ export const authenticateClient = Effect.fn(
   const useDue = sql`(last_used_at is null or last_used_at < now() - ${usesRecordedEvery}::interval)`;
 
   const lookup = Effect.fnUntraced(function* (
-    operation: "projects" | "history" | "settings" | "fleet" | "containers",
+    operation:
+      | "projects"
+      | "history"
+      | "settings"
+      | "fleet"
+      | "containers"
+      | "containerControl"
+      | "containerCleanup",
   ) {
     const permission = {
       projects: sql``,
+      containerControl: sql`and containers_read and container_control and project_ids is null and users.role='admin'`,
+      containerCleanup: sql`and containers_read and container_cleanup and project_ids is null and users.role='admin'`,
       containers: sql`and containers_read and project_ids is null and users.role='admin'`,
       history: sql`and history_read`,
       settings: sql`and settings_write and project_ids is null`,
@@ -158,7 +169,10 @@ export const authenticateClient = Effect.fn(
     }[operation];
 
     const lock =
-      operation === "settings" || operation === "fleet"
+      operation === "settings" ||
+      operation === "fleet" ||
+      operation === "containerControl" ||
+      operation === "containerCleanup"
         ? sql`for share of project_grants, users`
         : sql`for share of project_grants`;
 
@@ -202,7 +216,16 @@ export const authenticateClient = Effect.fn(
     yield* sql.afterCommit(notices.publish(owner, ["clients"]));
   }
 
-  const check = (operation: "projects" | "history" | "settings" | "fleet" | "containers") =>
+  const check = (
+    operation:
+      | "projects"
+      | "history"
+      | "settings"
+      | "fleet"
+      | "containers"
+      | "containerControl"
+      | "containerCleanup",
+  ) =>
     lookup(operation).pipe(
       Effect.filterOrFail(
         (grant) => grant.owner === owner && grant.role === role,
@@ -222,6 +245,8 @@ export const authenticateClient = Effect.fn(
     projects: check("projects"),
     history: check("history"),
     settings: check("settings").pipe(Effect.asVoid),
+    containerControl: check("containerControl").pipe(Effect.asVoid),
+    containerCleanup: check("containerCleanup").pipe(Effect.asVoid),
     containers: check("containers").pipe(Effect.asVoid),
     fleetActions: check("fleet").pipe(Effect.asVoid),
   };
@@ -251,18 +276,14 @@ const clientAuthentication = (
     Effect.gen(function* () {
       const context = yield* Effect.context<
         SqlClient.SqlClient | DashboardSessions | HubConfig | ChangeNotices
-      >();
+      >().pipe(
+        Effect.map(Context.pick(SqlClient.SqlClient, DashboardSessions, HubConfig, ChangeNotices)),
+      );
 
       const notices = yield* ChangeNotices;
 
-      return (effect, { headers, rpc, remoteParentSpan }) => {
-        const history = Context.get(rpc.annotations, RequestTrace) === "history";
-
-        return Effect.gen(function* () {
-          if (history) {
-            yield* Effect.annotateCurrentSpan("history.read", rpc._tag);
-          }
-
+      return (effect, { headers, rpc }) =>
+        Effect.gen(function* () {
           const caller = yield* identify(headers).pipe(Effect.provideContext(context), rpcStorage);
 
           return yield* Effect.provideService(effect, CurrentCaller, caller).pipe(
@@ -275,14 +296,8 @@ const clientAuthentication = (
               error instanceof Denied || error instanceof Conflict ? error._tag : "Unavailable",
             ),
           ),
-          Effect.withSpan(history ? "History.request" : "Projects.operation", {
-            ...diagnostic(history ? "historyRequest" : "step"),
-            parent: remoteParentSpan,
-            kind: "server",
-          }),
           Effect.annotateLogs({ rpc: rpc._tag }),
         );
-      };
     }),
   );
 

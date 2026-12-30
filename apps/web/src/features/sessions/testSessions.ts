@@ -30,6 +30,7 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
+import type { FileRequest, FileResult } from "@fleetfrog/protocol/domain/fileTransfer";
 import type {
   ConversationEntry,
   EventMoves,
@@ -45,6 +46,7 @@ import type { LibraryCounts, LibraryListing } from "@fleetfrog/protocol/library/
 import type {
   ProblemClosing,
   ProblemReport,
+  PostProblemUpdate,
   ProjectProblem,
   ProjectRecord,
   DashboardRecordInput,
@@ -337,6 +339,7 @@ export const noLibrary = {
   LibraryItem: unexpected,
   LibraryNeighbours: unexpected,
   LibraryStatus: unexpected,
+  LibrarySpace: unexpected,
   ReadLibraryFile: unexpected,
   SavePageStorage: unexpected,
   DownloadFromLibrary: unexpected,
@@ -360,6 +363,7 @@ const isMatched = ({ session }: ListedSession) =>
 
 export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
+  transfer?: (request: FileRequest) => FileResult,
 ) {
   const records: ProjectRecord[] = [];
   const problems: ProjectProblem[] = [];
@@ -474,7 +478,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
   const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).of({
+      CheckDockerUpdates: () => Effect.fail(new Denied()),
+      ReadDockerLogs: () => Effect.fail(new Denied()),
+      ReadActionsUsage: () => Effect.fail(new Denied()),
+      TransferFiles: answer("TransferFiles", ({ request }: { request: FileRequest }) =>
+        transfer ? Effect.succeed(transfer(request)) : Effect.fail(new Denied()),
+      ),
       ReadContainers: () => Effect.fail(new Denied()),
+      ControlDocker: () => Effect.fail(new Denied()),
+      RequestServiceUpdate: () => Effect.fail(new Denied()),
+      RequestDockerCleanup: () => Effect.fail(new Denied()),
       Actions: () => Effect.fail(new Denied()),
       Act: () => Effect.fail(new Denied()),
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),
@@ -529,6 +542,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
             problems: problems.filter(({ status }) => status === "open").length,
           },
         ]),
+      PostProblemUpdate: answer(
+        "PostProblemUpdate",
+        ({ projectId, commandId }: PostProblemUpdate) =>
+          Effect.succeed({
+            projectId,
+            commandId,
+            recordId: crypto.randomUUID(),
+            status: "Recorded" as const,
+          }),
+      ),
+      EditProblemUpdate: answer("EditProblemUpdate", Effect.succeed),
+      DeleteProblemUpdate: answer("DeleteProblemUpdate", Effect.succeed),
       ReportProblem: answer(
         "ReportProblem",
         Effect.fnUntraced(function* (report: ProblemReport) {

@@ -417,9 +417,20 @@ test(
     repositories.set("orchard/pump", {
       id: "pump",
       open: [
-        { number: 3, branch: "other" },
-        { number: 2, branch: "mine", mine: true },
-        { number: 1, branch: "review", review: true },
+        { number: 3, branch: "other", moreReviews: true },
+        { number: 2, branch: "mine", mine: true, comments: 15 },
+        {
+          number: 1,
+          branch: "review",
+          review: true,
+          team: "orchard/api",
+          comments: 6,
+          reviews: [
+            { login: "gardener", state: "APPROVED" },
+            { login: "reed", state: "APPROVED" },
+            { login: "moss", state: "CHANGES_REQUESTED" },
+          ],
+        },
       ],
     });
 
@@ -520,6 +531,19 @@ test(
       assert.deepEqual<unknown>(reply(result), result.structuredContent);
       assert(pulls.latestReadAt !== null);
       assert.equal(pulls.total, 3);
+      assert.match(pulls.rows[0], {
+        comments: 6,
+        reviewers: {
+          approved: ["reed"],
+          changesRequested: ["moss"],
+          awaitingReview: ["gardener", "orchard/api"],
+          partial: false,
+        },
+      });
+      assert.equal(pulls.rows[2]?.reviewers?.partial, true);
+      assert.match(reply(yield* call("repos-pulls", { sort: "comments", direction: "desc" })), {
+        rows: [{ number: 2 }, { number: 1 }, { number: 3 }],
+      });
       assert.deepEqual(pulls.rows[1], linked.rows[1]);
       assert.deepEqual(
         pulls.rows.map((row) => [row.number, row.copies.map((copy) => copy.machine)]),
@@ -574,7 +598,9 @@ test(
     repositories.delete("orchard/pump");
 
     return Effect.gen(function* () {
-      const { machineId, checkouts, feed, admin, dashboard } = yield* setUp;
+      const { machineId, checkouts, feed, admin, user, grant, dashboard } = yield* setUp.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+      );
 
       const pull = {
         number: 2,
@@ -614,10 +640,9 @@ test(
         [null, null],
       );
 
-      yield* dashboard.ConnectGithub(
-        { owner: GithubOwner.make("orchard"), token },
-        { headers: admin },
-      );
+      yield* dashboard
+        .ConnectGithub({ owner: GithubOwner.make("orchard"), token }, { headers: admin })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
 
       const status = yield* dashboard.WatchGithub(undefined, { headers: admin }).pipe(
         Stream.filter((reading) => Boolean(reading?.checkedAt)),
@@ -627,12 +652,19 @@ test(
 
       assert.deepEqual(status?.moves, [{ path: "orchard/pump", renamedTo: null }]);
       assert.deepEqual(status?.owners[0]?.unreadable, ["orchard/well"]);
+      const { env } = yield* grant(user.cookie, "read");
+      const { call } = yield* connectMcp(env);
+      assert.match(reply(yield* call("repos-pulls")), {
+        transferred: ["orchard/pump"],
+        transferHint:
+          /git remote set-url origin <new-url>.*After FleetFrog rescans, use Edit repo in each linked project/,
+      });
       const after = yield* feed.current("user", true);
       assert.deepEqual(
         after.repositories.find((repo) => repo.name === "well")?.checkouts[0]?.checkout.github,
         newerOnGithub("orchard/well", checkedAt).github,
       );
-    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+    });
   }),
 );
 

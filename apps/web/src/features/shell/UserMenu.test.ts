@@ -13,7 +13,7 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { countDrafts, keepDraft, newDraftKey } from "../library/editing/drafts.ts";
+import { draftsOf, keepDraft, newDraftKey } from "../library/editing/drafts.ts";
 import { rememberDrafts } from "../library/editing/testDrafts.ts";
 import { itemId } from "../library/testLibrary.ts";
 import { PreferencesService } from "../preferences/PreferencesService.ts";
@@ -222,14 +222,20 @@ test(
 );
 
 const button = (name: string) => HtmlLocator.role("button", { name });
+const countDrafts = (owner: string) => draftsOf(owner).length;
 const someoneElse = "another-account";
 
-const writeDraft = (owner: string, item: number) =>
-  keepDraft(newDraftKey({ owner, item: itemId(item), path: "report.md" }), {
+const writeDraft = (owner: string, item: number) => {
+  const key = newDraftKey({ owner, item: itemId(item), path: "report.md" });
+
+  keepDraft(key, {
     text: "Not saved yet\n",
     form: { marked: false, newline: "\n" },
     sha256: "0",
   });
+
+  return key;
+};
 
 const askToSignOut = Effect.gen(function* () {
   const { user } = yield* currentUser;
@@ -349,6 +355,110 @@ test(
       yield* TestHost.settle;
       assert.equal(countDrafts(id), 0);
       assert.equal(signOuts, 1);
+    }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+  }),
+);
+
+test(
+  "retrying a failed discard removes the remaining draft before signing out",
+  testEffect(() => {
+    let signOuts = 0;
+
+    return Effect.gen(function* () {
+      const kept = yield* rememberDrafts;
+      writeDraft(signedIn.user.id, 1);
+      const play = yield* askToSignOut;
+      const write = kept.set.bind(kept);
+
+      kept.set = () => {
+        throw new Error("The storage is read-only.");
+      };
+
+      yield* play.click(button("Discard and sign out"));
+      yield* play.expect(Locator.text("Couldn't discard your draft.")).toExist();
+      assert.equal(signOuts, 0);
+      kept.set = write;
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      assert.equal(signOuts, 1);
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+  }),
+);
+
+for (const change of ["replaced", "edited"]) {
+  test(
+    `a draft ${change} while the question is open needs a fresh answer`,
+    testEffect(() => {
+      let signOuts = 0;
+
+      return Effect.gen(function* () {
+        const kept = yield* rememberDrafts;
+        const { id } = signedIn.user;
+        const editor = writeDraft(id, 1);
+        const play = yield* askToSignOut;
+        const question = Locator.text("You have an unsaved Library draft.");
+        yield* play.expect(question).toExist();
+        const [original] = draftsOf(id);
+        assert(original);
+
+        if (change === "replaced") {
+          kept.delete(original.key);
+          writeDraft(id, 2);
+        } else {
+          keepDraft(editor, {
+            text: "A later edit",
+            form: { marked: false, newline: "\n" },
+            sha256: "0",
+          });
+        }
+
+        const current = draftsOf(id);
+        yield* play.click(button("Discard and sign out"));
+        yield* TestHost.settle;
+        assert.equal(signOuts, 0);
+        assert.deepEqual(draftsOf(id), current);
+        yield* play.expect(question).toExist();
+
+        yield* play.click(button("Discard and sign out"));
+        yield* TestHost.settle;
+        assert.equal(signOuts, 1);
+        assert.equal(countDrafts(id), 0);
+      }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
+    }),
+  );
+}
+
+test(
+  "a write between checking a draft and discarding it survives and needs confirmation",
+  testEffect(() => {
+    let signOuts = 0;
+
+    return Effect.gen(function* () {
+      const kept = yield* rememberDrafts;
+      const { id } = signedIn.user;
+      const key = newDraftKey({ owner: id, item: itemId(1), path: "report.md" });
+
+      const write = (text: string) =>
+        keepDraft(key, { text, form: { marked: false, newline: "\n" }, sha256: "0" });
+
+      write("First");
+      const play = yield* askToSignOut;
+      const set = kept.set.bind(kept);
+
+      kept.set = (draft, value) => {
+        kept.set = set;
+        write("Later");
+
+        return set(draft, value);
+      };
+
+      yield* play.click(button("Discard and sign out"));
+      yield* TestHost.settle;
+      assert.equal(signOuts, 0);
+      assert.equal(kept.size, 1);
+      assert(draftsOf(id)[0]?.value.includes("Later"));
+      yield* play.expect(Locator.text("You have an unsaved Library draft.")).toExist();
     }).pipe(Effect.provide(menuServices(sessions(() => Effect.sync(() => signOuts++)))));
   }),
 );

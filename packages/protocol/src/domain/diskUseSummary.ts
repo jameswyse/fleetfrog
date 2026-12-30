@@ -30,7 +30,7 @@ export interface MeasuredCopy {
 }
 
 export function measuredCopies(
-  { checkouts }: DiskUse,
+  { checkouts }: Pick<DiskUse, "checkouts">,
   { repositories }: Pick<Fleet, "repositories">,
   machineId: MachineId,
 ): ReadonlyArray<MeasuredCopy> {

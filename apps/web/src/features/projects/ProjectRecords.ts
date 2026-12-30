@@ -1,7 +1,7 @@
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { FileText } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -21,10 +21,12 @@ import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { revealSelected } from "#/ui/revealSelected.ts";
 import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { versionLabel } from "../library/libraryLabels.ts";
 import { withInlineCode } from "../markdown/withInlineCode.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { addTo } from "./addTo.ts";
@@ -37,6 +39,7 @@ import { recordActions } from "./recordActions.ts";
 import { recordChoices } from "./recordChoices.ts";
 import { describeLoadFailure } from "./recordFields.ts";
 import { RecordForm } from "./RecordForm.ts";
+import { recordKind } from "./recordKind.ts";
 import { recordOrigin } from "./recordOrigin.ts";
 import { ReadRecords, recordsOf } from "./recordQueries.ts";
 import { recordVersions } from "./recordVersions.ts";
@@ -45,7 +48,7 @@ import type { ProjectRoute } from "./projectSelection.ts";
 
 const heading = Html.ref("Records", "h3");
 const addButton = Html.ref("Add record", "button");
-const editButton = Html.ref("Edit record", "button");
+const recordButton = Html.ref("Record", "button");
 
 const Kind = ProjectRecord.fields.kind;
 type Kind = typeof Kind.Type;
@@ -71,9 +74,10 @@ const showKind = (route: ProjectRoute, kind: Kind | null) =>
   ).pipe(Command.asNoop);
 
 const Message = UiSchema.TaggedEnum({
+  Resized: { phone: Schema.Boolean },
   ChoseKind: { kind: Schema.NullOr(Kind) },
   ChangedMenu: { change: ContextMenuChange },
-  ToggledEarlier: { recordId: Schema.NullOr(RecordTarget.fields.recordId) },
+  ToggledRecord: { recordId: Schema.NullOr(RecordTarget.fields.recordId) },
   OpenedForm: { editing: Schema.NullOr(ProjectRecord) },
   ClosedForm: {},
   Saved: { recordId: RecordTarget.fields.recordId, announcement: Schema.String },
@@ -92,6 +96,7 @@ export const ProjectRecords = Html.component({
     route: AppRoute.subset(["Project"]),
   }),
   model: Schema.Struct({
+    phone: Schema.Boolean,
     menu: Schema.NullOr(OpenContextMenu),
     announcement: Schema.String,
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectRecord) })),
@@ -100,7 +105,11 @@ export const ProjectRecords = Html.component({
   }),
   message: Message,
   queries: {
-    icons: { query: MachineIcons, args: () => ({}) },
+    icons: {
+      query: MachineIcons,
+      args: ({ props: { route }, model: { phone } }) =>
+        phone && route.search.record === undefined ? undefined : {},
+    },
     records: {
       query: ReadRecords,
       args: ({ props: { owner, projectId } }) => ({ owner, projectId }),
@@ -109,7 +118,11 @@ export const ProjectRecords = Html.component({
   },
 })
   .make({
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
+    ],
     init: () => ({
+      phone: false,
       menu: null,
       announcement: "",
       form: null,
@@ -117,9 +130,10 @@ export const ProjectRecords = Html.component({
       error: null,
     }),
     update: {
+      Resized: ($, { phone }) => $.evolve({ phone }),
       ChoseKind: ($, { kind }) => $.run(showKind($.props.route, kind)),
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
-      ToggledEarlier: ($, { recordId }) =>
+      ToggledRecord: ($, { recordId }) =>
         $.run(
           Router.patchSearch(
             AppRoute,
@@ -135,7 +149,7 @@ export const ProjectRecords = Html.component({
         const added = $.model.form?.editing === null;
 
         const saved = $.evolve({ form: null, announcement }).run(
-          HtmlCommand.focus(added ? addButton : editButton.at(recordId), ({ found }) =>
+          HtmlCommand.focus(added ? addButton : recordButton.at(recordId), ({ found }) =>
             found ? Component.noop : Message.LostRow(),
           ),
         );
@@ -163,8 +177,9 @@ export const ProjectRecords = Html.component({
           HtmlCommand.focus(heading, () => Component.noop),
         ),
     },
-    view: (h, { menu, form, deleting, error, announcement }) => {
+    view: (h, { phone, menu, form, deleting, error, announcement }) => {
       const query = h.queries.records;
+
       const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
       const records = loading ? [] : (loadedValue(query) ?? []);
       const clients = clientNames(h.queries.clients);
@@ -182,8 +197,8 @@ export const ProjectRecords = Html.component({
 
       const restore = selected?.replacedBy === null && earlierThan(selected)[0];
 
-      const says = ({ title, explanation, library }: ProjectRecord, className: string) => [
-        h.p.attr("dir", "auto").class(className).children(withInlineCode(h, title)),
+      const says = ({ title, explanation, library }: ProjectRecord, className: string | null) => [
+        className && h.p.attr("dir", "auto").class(className).children(withInlineCode(h, title)),
         explanation &&
           h.p
             .attr("dir", "auto")
@@ -199,7 +214,7 @@ export const ProjectRecords = Html.component({
               }),
             )
             .class(
-              "mt-1 flex w-fit max-w-full items-center gap-1.5 leading-6 text-accent-text hover:underline",
+              "mt-1 flex w-fit max-w-full items-center gap-1.5 leading-6 max-md:min-h-11 text-accent-text hover:underline",
             )
             .children(
               Icon(h, FileText, "size-4 shrink-0"),
@@ -226,7 +241,7 @@ export const ProjectRecords = Html.component({
       };
 
       const details = h.div.class(
-        "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
+        "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted max-md:[&>a]:min-h-11 max-md:[&>a]:content-center",
       );
 
       const confirmed = h.span
@@ -243,9 +258,12 @@ export const ProjectRecords = Html.component({
 
       const row = (record: ProjectRecord, area: MenuArea<typeof Message.Type>) => {
         const { recordId, title, kind, confirmedAt } = record;
-        const earlier = earlierThan(record);
-        const versions = plural(earlier.length, "earlier version");
         const open = chosen?.recordId === recordId;
+        const showDetails = !phone || open;
+        const earlier = showDetails ? earlierThan(record) : [];
+        const versions = plural(earlier.length, "earlier version");
+        const toggle = Message.ToggledRecord({ recordId: open ? null : recordId });
+        const status = recordKind(record);
 
         return h.li
           .key(recordId)
@@ -257,55 +275,85 @@ export const ProjectRecords = Html.component({
                 "grid items-center gap-x-4 gap-y-1 px-4 py-3 @lg:px-5 @3xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
               )
               .children(
-                h.span
-                  .class("self-start text-ink-muted @max-3xl:col-start-1 @max-3xl:row-start-1")
-                  .children(kind === "result" ? "Result" : "Decision"),
-                h.div.class("min-w-0 wrap-anywhere max-xs:wrap-break-word").children(
-                  says(record, "font-semibold"),
-                  details.children(
-                    origin(record),
-                    earlier.length > 0 &&
-                      h.button
-                        .class("min-h-6 text-accent-text hover:underline")
-                        .attrs({
-                          "aria-expanded": open ? "true" : "false",
-                          "aria-label": `${versions} of ${title}`,
-                        })
-                        .on("click", Message.ToggledEarlier({ recordId: open ? null : recordId }))
-                        .children(versions),
-                  ),
-                ),
-                h.div
-                  .class(
-                    "flex min-h-9 items-center gap-2 self-start text-ink-muted @max-3xl:-me-2.5 @max-3xl:justify-between @3xl:-my-2" +
-                      (kind === "decision"
-                        ? " @max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:-my-2 @max-3xl:justify-self-end"
-                        : ""),
-                  )
-                  .children(
-                    kind === "result" &&
-                      (confirmedAt
-                        ? confirmed
-                        : h.span.class("inline-flex items-center gap-3").children(
-                            "Claimed",
-                            Button(h, {
-                              disabled: pending,
-                              onPress: Message.Submitted({ recordId, operation: "ConfirmRecord" }),
-                            })
-                              .attr("aria-label", `Confirm ${title}`)
-                              .children("Confirm"),
-                          )),
-                    h.span.class("ml-auto flex").children(
-                      h.button
-                        .ref(editButton.at(recordId))
-                        .class(subtle)
-                        .attrs({ "aria-label": `Edit ${title}`, title: "Edit" })
-                        .disabled(pending)
-                        .on("click", Message.OpenedForm({ editing: record }))
-                        .children(icon(h, "edit")),
-                      deleteButton(record),
+                phone
+                  ? (open ? h.button.onMount(revealSelected()) : h.button)
+                      .ref(recordButton.at(recordId))
+                      .attr("aria-expanded", open ? "true" : "false")
+                      .class(
+                        "flex min-h-11 min-w-0 scroll-mt-20 items-center justify-between gap-3 text-start",
+                      )
+                      .on("click", toggle)
+                      .children(
+                        h.span.class("min-w-0 wrap-anywhere").children(
+                          h.span
+                            .attr("dir", "auto")
+                            .class("font-semibold", open ? "block" : "line-clamp-2")
+                            .children(withInlineCode(h, title)),
+                          h.span
+                            .class(
+                              "mt-1 flex items-center gap-1.5 text-[0.8125rem] " +
+                                (status.tone || "text-ink-muted"),
+                            )
+                            .children(Icon(h, status.icon, "size-3.5 shrink-0"), status.label),
+                        ),
+                        icon(h, open ? "up" : "down"),
+                      )
+                  : h.span
+                      .class("self-start text-ink-muted @max-3xl:col-start-1 @max-3xl:row-start-1")
+                      .children(kind === "result" ? "Result" : "Decision"),
+                showDetails &&
+                  h.div.class("min-w-0 wrap-anywhere max-xs:wrap-break-word").children(
+                    says(record, phone ? null : "font-semibold"),
+                    details.children(
+                      origin(record),
+                      phone && earlier.length > 0 && versions,
+                      !phone &&
+                        earlier.length > 0 &&
+                        h.button
+                          .class("min-h-6 text-accent-text hover:underline")
+                          .attrs({
+                            "aria-expanded": open ? "true" : "false",
+                            "aria-label": `${versions} of ${title}`,
+                          })
+                          .on("click", toggle)
+                          .children(versions),
                     ),
                   ),
+                showDetails &&
+                  h.div
+                    .class(
+                      "flex min-h-9 max-md:flex-wrap items-center gap-2 self-start text-ink-muted @max-3xl:-me-2.5 @max-3xl:justify-between @3xl:-my-2" +
+                        (!phone && kind === "decision"
+                          ? " @max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:-my-2 @max-3xl:justify-self-end"
+                          : ""),
+                    )
+                    .children(
+                      kind === "result" &&
+                        (confirmedAt
+                          ? !phone && confirmed
+                          : h.span.class("inline-flex items-center gap-3").children(
+                              !phone && "Claimed",
+                              Button(h, {
+                                className: "max-md:min-h-11",
+                                disabled: pending,
+                                onPress: Message.Submitted({
+                                  recordId,
+                                  operation: "ConfirmRecord",
+                                }),
+                              })
+                                .attr("aria-label", `Confirm ${title}`)
+                                .children("Confirm"),
+                            )),
+                      h.span.class("ml-auto flex").children(
+                        (phone ? h.button : h.button.ref(recordButton.at(recordId)))
+                          .class(subtle)
+                          .attrs({ "aria-label": `Edit ${title}`, title: "Edit" })
+                          .disabled(pending)
+                          .on("click", Message.OpenedForm({ editing: record }))
+                          .children(icon(h, "edit")),
+                        deleteButton(record),
+                      ),
+                    ),
               ),
             open &&
               earlier.length > 0 &&
@@ -441,7 +489,7 @@ export const ProjectRecords = Html.component({
                   h.p
                     .class("wrap-anywhere")
                     .children(`This puts "${restore.title}" back in force.`),
-                h.div.class("flex justify-end gap-3").children(
+                h.div.class("flex flex-wrap justify-end gap-3 max-md:[&>button]:min-h-11").children(
                   Button(h, { disabled: pending, onPress: Message.Cancelled() }).children("Cancel"),
                   Button(h, {
                     disabled: pending,

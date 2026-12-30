@@ -417,6 +417,12 @@ pub fn change_policy(allow: &[Tier], deny: &[Tier]) -> Result<PolicyChange, Conf
         audit_defaults(&untouched, &saved);
     }
 
+    if !allowed_tiers.contains(&Tier::Containers)
+        || !allowed_tiers.contains(&Tier::ContainerControl)
+    {
+        crate::containers::updates::clear();
+    }
+
     if changed {
         audit::write(AuditEntry::PolicyChanged { allowed_tiers });
     }
@@ -445,7 +451,15 @@ mod tests {
         );
         assert_eq!(
             read.defaulted,
-            vec![Tier::Update, Tier::Sessions, Tier::Containers]
+            vec![
+                Tier::Update,
+                Tier::Sessions,
+                Tier::Containers,
+                Tier::ContainerControl,
+                Tier::ContainerCleanup,
+                Tier::Send,
+                Tier::Receive
+            ]
         );
         assert!(read.incomplete);
     }
@@ -453,7 +467,7 @@ mod tests {
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","containers","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -475,7 +489,11 @@ mod tests {
                 Tier::Cleanup,
                 Tier::Update,
                 Tier::Sessions,
-                Tier::Containers
+                Tier::Containers,
+                Tier::ContainerControl,
+                Tier::ContainerCleanup,
+                Tier::Send,
+                Tier::Receive
             ]
         );
         assert!(read.incomplete);
@@ -497,9 +515,45 @@ mod tests {
         ] {
             let read = read(file);
             assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
-            assert_eq!(read.defaulted, vec![Tier::Containers]);
+            assert_eq!(
+                read.defaulted,
+                vec![
+                    Tier::Containers,
+                    Tier::ContainerControl,
+                    Tier::ContainerCleanup,
+                    Tier::Send,
+                    Tier::Receive
+                ]
+            );
             assert!(read.incomplete);
         }
+    }
+
+    #[test]
+    fn control_does_not_grant_deletion_on_upgrade() {
+        let read = read(
+            r#"{"allowedTiers":["containers","container-control"],"deniedTiers":["git","cleanup","update","sessions","send","receive"]}"#,
+        );
+        assert_eq!(read.defaulted, vec![Tier::ContainerCleanup]);
+        assert!(!read.policy.allows(Tier::ContainerCleanup));
+    }
+
+    #[test]
+    fn inventory_access_does_not_grant_control_on_upgrade() {
+        let read = read(
+            r#"{"allowedTiers":["containers"],"deniedTiers":["git","cleanup","update","sessions"]}"#,
+        );
+        assert_eq!(
+            read.defaulted,
+            vec![
+                Tier::ContainerControl,
+                Tier::ContainerCleanup,
+                Tier::Send,
+                Tier::Receive
+            ]
+        );
+        assert_eq!(read.policy.allowed_tiers, vec![Tier::Containers]);
+        assert!(read.incomplete);
     }
 
     #[test]

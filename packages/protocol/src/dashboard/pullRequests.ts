@@ -2,12 +2,16 @@ import { Schema } from "effect";
 
 import { PullRequest } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
+import { GithubPath } from "../domain/github.ts";
 import { MachineId } from "../domain/machine.ts";
+import { PullRequestSort } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { FolderSession, LocalWorkQuery } from "./localWork.ts";
 
 export const PullRequestQuery = Schema.Struct({
   ...LocalWorkQuery.fields,
+  sort: Schema.optionalKey(PullRequestSort),
+  groupByRepo: Schema.optionalKey(Schema.Boolean),
   filter: Schema.Literals(["personal", "all"]),
 });
 export type PullRequestQuery = typeof PullRequestQuery.Type;
@@ -43,6 +47,14 @@ export const PullRequestStatus = Schema.Literals([
 ]);
 export type PullRequestStatus = typeof PullRequestStatus.Type;
 
+export const PullRequestReviewers = Schema.Struct({
+  approved: Schema.Array(Schema.String),
+  changesRequested: Schema.Array(Schema.String),
+  awaitingReview: Schema.Array(Schema.String),
+  partial: Schema.Boolean,
+});
+export type PullRequestReviewers = typeof PullRequestReviewers.Type;
+
 export const PullRequestRow = Schema.Struct({
   ...PullRequest.fields,
   repository: RepositoryKey,
@@ -50,6 +62,8 @@ export const PullRequestRow = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   section: Schema.Literals(["review", "opened", "other"]),
   checks: Schema.NullOr(Schema.String),
+  reviewers: Schema.NullOr(PullRequestReviewers),
+  comments: Schema.NullOr(Count),
   status: PullRequestStatus,
   reviewDecision: Schema.NullOr(Schema.String),
   mergeStateStatus: Schema.NullOr(Schema.String),
@@ -65,6 +79,7 @@ export type PullRequestRow = typeof PullRequestRow.Type;
 
 export const PullRequestPage = Schema.Struct({
   rows: Schema.Array(PullRequestRow),
+  transferred: Schema.optionalKey(Schema.Array(GithubPath)),
   total: Count,
   personal: Count,
   identified: Schema.Boolean,

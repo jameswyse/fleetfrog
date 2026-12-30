@@ -18,8 +18,9 @@ import { SqlClient } from "effect/sql";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { InstallationFailure } from "../installation/installationFailure.ts";
-import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { supervise } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { archiveOf, progressAfter, reasonFor } from "./backupArchive.ts";
 import { BackupEncryption } from "./backupEncryption.ts";
@@ -99,13 +100,15 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
         yield* audit.record({ _tag: "FolderBackupFailed", reason }, null);
       }).pipe(store.record);
 
-    yield* discard;
+    yield* Effect.gen(function* () {
+      yield* discard;
 
-    for (const run of yield* history) {
-      if (!run.endedAt) {
-        yield* fail(run.key, "The folder backup was interrupted.");
+      for (const run of yield* history) {
+        if (!run.endedAt) {
+          yield* fail(run.key, "The folder backup was interrupted.");
+        }
       }
-    }
+    }).pipe(Effect.withSpan("FolderBackups.recover", diagnostic("job")));
 
     const save = Effect.fnUntraced(function* (key: string) {
       const folder = yield* drive.connect(identity);
@@ -261,6 +264,7 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
       }
     }).pipe(
       Effect.scoped,
+      Effect.withSpan("FolderBackups.backUp", diagnostic("job")),
       Effect.catchTag("BucketFailure", ({ message }) =>
         Effect.logWarning("Couldn’t check older folder backups.", message),
       ),
@@ -270,7 +274,7 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
 
     return yield* Effect.forever(
       Effect.gen(function* () {
-        const runs = yield* history;
+        const runs = yield* history.pipe(Effect.withSpan("FolderBackups.check", diagnostic("job")));
         const status = progressAfter(runs);
         const time = yield* DateTime.now;
         const next = nextBackup(policy, runs, time);
@@ -335,7 +339,7 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
 
       yield* Effect.raceFirst(
         changed,
-        outliveFailures(follow(settings, recipient), "Backing up to the mounted folder").pipe(
+        supervise(follow(settings, recipient), "Backing up to the mounted folder").pipe(
           Effect.andThen(Effect.sleep("1 minute")),
         ),
       );

@@ -149,7 +149,19 @@ import { gpuReadings } from "./0149_gpuReadings.ts";
 import { containers } from "./0150_containers.ts";
 import { problemDescriptions } from "./0151_problemDescriptions.ts";
 import { machineFleetStats } from "./0152_machineFleetStats.ts";
-import { connectedDevices } from "./0158_connectedDevices.ts";
+import { problemUpdates } from "./0153_problemUpdates.ts";
+import { actionsUsage } from "./0154_actionsUsage.ts";
+import { containerControl } from "./0155_containerControl.ts";
+import { sharedArchives } from "./0156_sharedArchives.ts";
+import { fileTransfers } from "./0157_fileTransfers.ts";
+import { containerLogs } from "./0159_containerLogs.ts";
+import { trashCaches } from "./0160_trashCaches.ts";
+import { containerCleanup } from "./0161_containerCleanup.ts";
+import { serviceUpdates } from "./0162_serviceUpdates.ts";
+import { pullRequestColumns } from "./0163_pullRequestColumns.ts";
+import { cacheHitRate } from "./0164_cacheHitRate.ts";
+import { receiptIndex } from "./0165_receiptIndex.ts";
+import { connectedDevices } from "./0169_connectedDevices.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -303,5 +315,17 @@ export const migrations = {
   "0150_containers": containers,
   "0151_problemDescriptions": problemDescriptions,
   "0152_machineFleetStats": machineFleetStats,
-  "0158_connectedDevices": connectedDevices,
+  "0153_problemUpdates": problemUpdates,
+  "0154_actionsUsage": actionsUsage,
+  "0155_containerControl": containerControl,
+  "0156_sharedArchives": sharedArchives,
+  "0157_fileTransfers": fileTransfers,
+  "0159_containerLogs": containerLogs,
+  "0160_trashCaches": trashCaches,
+  "0161_containerCleanup": containerCleanup,
+  "0162_serviceUpdates": serviceUpdates,
+  "0163_pullRequestColumns": pullRequestColumns,
+  "0164_cacheHitRate": cacheHitRate,
+  "0165_receiptIndex": receiptIndex,
+  "0169_connectedDevices": connectedDevices,
 };

@@ -215,7 +215,7 @@ export class Alerts extends Context.Service<
 
       const past = Effect.fn("Alerts.past")(function* (
         { role, signedIn }: AlertReader,
-        { conditions, machines, including, limit }: PastAlertsQuery,
+        { conditions, machines, including, limit, before }: PastAlertsQuery,
       ) {
         if (role !== "admin") {
           return { alerts: [], hasMore: false };
@@ -223,6 +223,12 @@ export class Alerts extends Context.Service<
 
         const matching = sql.and([
           sql`ended_at is not null`,
+          ...(before === undefined
+            ? []
+            : [
+                sql`exists (select 1 from alerts boundary where boundary.id=${before}
+            and (alerts.ended_at < boundary.ended_at or (alerts.ended_at = boundary.ended_at and alerts.id > boundary.id)))`,
+              ]),
           ...(signedIn ? [] : [sql.in("condition", visibleConditions({ signedIn }))]),
           ...(conditions.length > 0 ? [sql.in("condition", conditions)] : []),
           ...(machines.length > 0 ? [sql.in("machine_id", machines)] : []),

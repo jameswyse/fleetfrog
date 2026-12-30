@@ -1,4 +1,4 @@
-import { DateTime, Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
+import { Cache, DateTime, Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
@@ -35,6 +35,7 @@ import { readUsage } from "../usage/readUsage.ts";
 import { mobileBlocks, mobileTitle } from "./mobileMarkdown.ts";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
+import type { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 
 function history<A, E>(
   read: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient | CurrentCaller>,
@@ -54,14 +55,14 @@ const usageQuery = HttpServerRequest.schemaSearchParams(
   Schema.Struct({ timeZone: Schema.optionalKey(TimeZoneName) }),
 );
 
-export const usage = Effect.gen(function* () {
+export const usage = Effect.fnUntraced(function* (zones: Effect.Success<typeof databaseTimeZones>) {
   const input = yield* usageQuery.pipe(Effect.option);
 
   if (Option.isNone(input)) {
     return null;
   }
 
-  const timeZone = input.value.timeZone ?? "UTC";
+  const timeZone = yield* Cache.get(zones, input.value.timeZone ?? "UTC");
   const now = DateTime.setZone(yield* DateTime.now, DateTime.zoneMakeNamedUnsafe(timeZone));
   const day = (days: number) => DateTime.formatIsoDate(DateTime.subtract(now, { days }));
 
@@ -233,16 +234,9 @@ export const conversation = Effect.gen(function* () {
       }
 
       const from = senders.get(entry.ordinal);
-      const original = Array.from(entry.text).slice(0, windowSize).join("");
-
-      const prompt = entry.kind === "user" ? withoutSetup(entry.text) : "";
-
-      const text =
-        prompt && (from || prompt !== entry.text.trim())
-          ? Array.from(from ? readAppPrompt(prompt).text : prompt)
-              .slice(0, windowSize)
-              .join("") || original
-          : original;
+      const prompt = entry.kind === "user" ? readAppPrompt(withoutSetup(entry.text)).text : "";
+      const characters = Array.from(prompt && prompt !== entry.text.trim() ? prompt : entry.text);
+      const text = characters.slice(0, windowSize).join("");
 
       const fallback = entry.kind === "user" && parentTool ? { senderTool: parentTool } : {};
 
@@ -260,9 +254,9 @@ export const conversation = Effect.gen(function* () {
           ordinal: entry.ordinal,
           speaker: entry.kind,
           ...sender,
-          text: original,
+          text,
           ...mobileBlocks(text),
-          truncated: entry.length > windowSize,
+          truncated: characters.length > windowSize || entry.length > Array.from(entry.text).length,
         },
       ];
     }),
@@ -321,10 +315,10 @@ export const problems = Effect.gen(function* () {
   });
 
   return {
-    records: records.map(({ recordId, kind, title, explanation, recordedAt }) => ({
+    records: records.map(({ recordId, kind, title, explanation, recordedAt, confirmedAt }) => ({
       recordedAt,
       id: recordId,
-      kind,
+      kind: kind === "result" && confirmedAt === null ? "claimed" : kind,
       title,
       explanation: explanation ?? null,
       ...mobileBlocks(explanation ?? ""),
@@ -395,8 +389,11 @@ export const pullRequests = Effect.gen(function* () {
     SqlClient.SqlClient.use((sql) => withPullRequestSessions(sql, reader, page)),
   );
 
+  const order = { review: 0, opened: 1, other: 2 };
+  const rows = linked.rows.toSorted((a, b) => order[a.section] - order[b.section]);
+
   return {
-    rows: linked.rows.map(
+    rows: rows.map(
       ({
         label,
         number,
@@ -450,6 +447,7 @@ export const pullRequests = Effect.gen(function* () {
     total: page.total,
     partial:
       !page.connected ||
+      Boolean(page.transferred?.length) ||
       page.limited ||
       page.stale > 0 ||
       page.failed ||

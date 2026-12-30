@@ -21,6 +21,7 @@ import {
 import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
 import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
+import { phoneWidth } from "../../overview/phoneDetails.ts";
 import { WorkingTreesTab } from "./WorkingTreesTab.ts";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -57,6 +58,44 @@ const session = {
 } as const;
 
 const runs = { active: [], activeBatches: [], latest: [] };
+
+test("the checkout shows unfetched GitHub commits only on the matching upstream", () => {
+  const show = (name: string, remoteSha: string, behind = 0) => {
+    const copy = checkoutWith({
+      ...mainGit,
+      head: {
+        _tag: "Branch",
+        name,
+        upstream: { name: `origin/${name}`, ahead: 0, behind, gone: false },
+      },
+    });
+
+    assert(copy.github);
+
+    const entry = {
+      machineId: machine.id,
+      checkout: { ...copy, github: { ...copy.github, remoteSha } },
+    };
+
+    return HtmlScene.start(WorkingTreesTab, {
+      ...props,
+      repository: { ...repository, checkouts: [entry] },
+    })
+      .loaded("session", session)
+      .loaded("runs", runs)
+      .expectMount(currentFolder);
+  };
+
+  const notice = Locator.text("New commits on GitHub, not fetched yet");
+  const moved = show("main", "new-sha");
+  assert(moved.query(notice));
+  moved.mediaQuery(phoneWidth, true);
+  assert(moved.query(notice));
+  assert.equal(moved.query(Locator.text("Up to date")), undefined);
+  assert(show("main", "new-sha", 2).query(Locator.text("2 to pull")));
+  assert(show("main", "main-sha").query(Locator.text("up to date")));
+  assert(show("feature", "new-sha").query(Locator.text("up to date")));
+});
 
 test("the changes total explains how many files are untracked", () => {
   const dirty = checkoutWith({
@@ -137,7 +176,7 @@ test("selecting a folder keeps one detail visible and opens its group", () => {
   assert.equal(scene.get(button(/^feature/)).attrs?.["aria-current"], "true");
 });
 
-test("clean-up keeps the chosen worktree but withdraws its merge evidence after a fresh scan", () => {
+function mergedWorktree() {
   const feature = checkoutWith(
     {
       ...mainGit,
@@ -148,7 +187,7 @@ test("clean-up keeps the chosen worktree but withdraws its merge evidence after 
     featureCheckout.worktree,
   );
 
-  const initial = withFeature({
+  return withFeature({
     ...feature,
     github: {
       defaultBranch: "main",
@@ -166,6 +205,32 @@ test("clean-up keeps the chosen worktree but withdraws its merge evidence after 
       checkedAt: machine.pairedAt,
     },
   });
+}
+
+test("a phone shows the merged pull request for a worktree without an upstream", () => {
+  const scene = HtmlScene.start(WorkingTreesTab, {
+    ...mergedWorktree(),
+    selectedPath: featureCheckout.path,
+  })
+    .loaded("session", session)
+    .loaded("runs", runs)
+    .expectMount(
+      revealCurrent({
+        current: featureCheckout.path,
+        loaded: true,
+        listed: true,
+        searching: false,
+      }),
+    )
+    .mediaQuery(phoneWidth, true);
+
+  const folder = Locator.attr("aria-label", "Selected folder");
+  assert(scene.query(Locator.inside(folder, Locator.text("Merged #12"))));
+  assert.equal(scene.query(Locator.inside(folder, Locator.text("No upstream"))), undefined);
+});
+
+test("clean-up keeps the chosen worktree but withdraws its merge evidence after a fresh scan", () => {
+  const initial = mergedWorktree();
 
   const scene = HtmlScene.start(WorkingTreesTab, initial)
     .loaded("session", session)
@@ -173,7 +238,7 @@ test("clean-up keeps the chosen worktree but withdraws its merge evidence after 
     .expectMount(currentFolder);
 
   const target = [
-    { path: feature.path, mainPath: checkout.path, branch: "feature", sha: "merged" },
+    { path: featureCheckout.path, mainPath: checkout.path, branch: "feature", sha: "merged" },
   ];
 
   scene.loaded("session", {

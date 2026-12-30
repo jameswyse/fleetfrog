@@ -4,6 +4,8 @@ Open **Repos** before switching machines. **Local work** shows edits, commits to
 
 **Local work** lists the newest work first. FleetFrog checks the modification times of paths Git reports without searching inside untracked folders. When edit times are unavailable, it uses the last commit. Stashes appear together under the newest stash's date. Older agents report undated stashes, which sort last.
 
+On a phone, press and hold a row and choose **Open last session in folder**. To see session previews in the list, turn on **More details** in **View options**. This applies only to this browser at phone widths. Tap the row to open the checkout, then **Details** for the upstream branch, pull request title, last commit and folder path.
+
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
@@ -29,13 +31,17 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 Choose **Hide** to leave a repo out of your **Local work** and **Grid** lists and their counts. Its files, pins and groups stay where they are. Search and **Clean up** still find it, and other people and agents still see it. To bring it back, filter the grid by **Hidden** and choose **Unhide**.
 
-Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one.
+Choose **Summary** to check when each machine last scanned its repos and which copies need attention. On a wide screen, **Summary** opens beside the grid if all the machines fit. Show or hide it to remember your choice in this browser.
+
+Press **Escape** to close a repo's menu. Use the arrow keys to move between cells and **Enter** to open one. **Home** jumps to the repo name and **End** to the last visible machine.
 
 To select text in a repo name or group heading, hold **Alt** while you drag across it.
 
 ## Show pull requests from GitHub
 
-**Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
+**Pull requests** shows your pull requests and direct review requests, including those without a local branch. It starts with the most recently updated repo and sorts its pull requests newest first. Turn off **Group by repo** to compare updates across repos. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
+
+A blank **Checks** cell means GitHub returned no checks or FleetFrog couldn't verify them for the current commit. GitHub [limits what fine-grained tokens can read](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens) on private repos. Open the pull request on GitHub to check the results.
 
 **Ready to merge** means GitHub last reported a clean merge with no outstanding required review. The session beside a machine is the latest one you can read in that folder. It can predate a branch switch.
 
@@ -45,21 +51,23 @@ Where the GitHub CLI is signed in, a machine finds the pull requests for the bra
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) with read access to pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works. Admins get an [alert](alerts.md) 14 days before a token expires.
 
-After a rename under the same owner, FleetFrog follows GitHub's redirect. Run the command from **Settings › GitHub** in each listed folder before someone reuses the old name. If a repo changes owners, check its new address on GitHub and update the remote before FleetFrog reads it again.
+After a rename under the same owner, FleetFrog follows GitHub's redirect. Run the command from **Settings › GitHub** in each listed folder before someone reuses the old name. If a repo changes owners, FleetFrog stops showing its pull requests. On **Pull requests**, expand the notice, check the new owner on GitHub and paste the clone URL. Run the command in each clone to update `origin`. After FleetFrog scans the repo again, open each linked project, choose **Edit repo** and select the new GitHub path.
 
 If you don't want to connect an owner, ignore it there and the hub stops checking its repos.
 
 To see running jobs in [Fleet](fleet.md#see-cloud-sandboxes), add read access to **Actions**. Billing access is separate.
 
-To include [GitHub Actions costs](fleet.md#see-cloud-sandboxes), give the token read access to **Plan** for a personal account or **Administration** for an organisation you administer. Organisation access also covers other settings. You can leave billing access off and still see pull requests.
+To see GitHub Actions costs on [Fleet](fleet.md#see-cloud-sandboxes) and by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Administration** for an organisation you administer. Organisation access also covers other settings. You can leave billing access off and still see pull requests.
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
-Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
+Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads up to 20 outstanding requests and the latest approval or request for changes from up to 20 reviewers per pull request. A team counts as one request. Asking someone again moves them to awaiting review. For a partial list, open the pull request on GitHub to see everyone. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
-Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, including review and merge status, changed lines and local copies. Session details require history access. Pages start at 0.
+Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list, including reviewers, comment counts, merge status, changed lines and local copies. Session details require history access. Pages start at 0. To list the most discussed pull requests across repos, use `fleetfrog repos pulls --sort comments --direction desc --group-by-repo false`. In MCP, set `sort` to `comments`, `direction` to `desc` and `groupByRepo` to `false`.
 
 ## Fetch, pull and clone
+
+If GitHub has new commits that the machine hasn't fetched, choose **Fetch** to update the commit counts without changing your files.
 
 In a machine's working trees, use **Pull working trees** to review a pull for every copy of the repo on that machine. The review lists paths that would be skipped and why.
 
@@ -78,6 +86,8 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 
 In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. Each machine has up to an hour to finish its scan. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
+To change which machines you measure, go back to **Measure**. This clears the folder selections and stops any scans still running.
+
 **Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
 Searches and filters keep your selections. Review every path before confirming, including folders the filters hid. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.
@@ -90,7 +100,7 @@ Each machine checks again before it removes anything and skips busy or changed f
 
 On Linux, if Clean up says `/var/lib/snapd/hostfs` is mounted, close any running Snap apps and try again.
 
-To review merged worktrees for removal, filter **Local work** by **Merged worktrees**.
+To review merged worktrees for removal, filter **Local work** by **Merged worktrees**. On a phone, open the worktree and choose **Remove worktree** from its actions menu.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 
@@ -100,11 +110,27 @@ Finish or abort a paused Git operation before removing a worktree. If only that 
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
-To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View options** on a smaller screen.
+To keep a copy on the same disk but hide it, move it to the machine's **Archive folder**. You can move it back from **Archived** in the toolbar or under **View options**.
 
 If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
 
 To protect a branch from **Tidy branches**, add its name in **Settings › Cleanup**.
+
+## Share an archive across machines
+
+Use a private shared folder outside your repo folders. Anyone with access can read the Git history, local files and secrets saved there. Only give write access to machines you trust. Keep a separate backup of the share and back up the hub, which holds the catalogue and checksums.
+
+1. On the share, create a plain text file named `.fleetfrog-archive` containing one UUID. You can generate it with `uuidgen`. Keep that file with the archive and save the UUID separately. A replacement share needs the same UUID.
+2. On each machine, mount the same folder at `~/FleetFrog Archive` for the user running the agent. You can also make that path a symbolic link to the mount. Use a stable mount path that reconnects after a restart. Each agent needs access to files created by the others. Use the same private SMB account or map the users to one identity on NFS. Enable synchronous writes on the server and disable client caching where the mount allows it.
+3. Restart the agent and allow **Clean up** on each machine. The hub needs no mount.
+
+Choose **Archive** on a main copy and review what will be saved. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
+
+The share needs room for the files and a separate Git bundle. For every 1 GB you keep, allow about 3 GB of free space on the original disk to save the archive and 2 GB on the destination disk to restore it. FleetFrog reads both files back and checks them, then moves the entire original to Trash on its own disk. You only recover that space when you empty Trash. Even automatic cleanup checks the archive again before deleting the original. If the share is offline or damaged, the copy stays in Trash.
+
+To restore, open **Archived**, choose a machine with the share mounted and pick a new folder directly inside one of its repo folders. A path starting with `~/` uses the home folder on the destination machine. Try a restore on another machine before emptying Trash. Existing folders are never replaced. If the destination can't hold two names that differ only by case, restore on a case-sensitive disk.
+
+If you lose the share after emptying Trash, recover it from backup. The hub has no copy of the files. Each completed folder on the share has an `archive.json` record, a `files.tar` containing the working files and Git directory, and a `history.bundle` for Git recovery. A folder without the record is incomplete. If an agent stopped during a save, check these folders and hidden `.fleetfrog-<uuid>` staging folders next to the original before removing them.
 
 ## See what happened
 

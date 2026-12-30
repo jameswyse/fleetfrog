@@ -20,6 +20,7 @@ const amounts = {
   "Tokens with no price": ({ unpriced }) => unpriced,
   "Estimated cost (USD)": ({ cost }) => cost,
   "Cache savings (USD)": ({ cacheSaving }) => cacheSaving,
+  "Cache hit rate (%)": ({ cacheHitRate }) => (cacheHitRate === null ? null : cacheHitRate * 100),
 } satisfies Record<string, (total: UsageTotal) => number | null>;
 
 const byteOrderMark = "\uFEFF";

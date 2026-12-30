@@ -10,6 +10,11 @@ const AGENT: &[(&str, &str, &str)] = &[
         "<pairing-string> [--insecure] [--allow <tier>]...",
         "Connect this machine to a hub",
     ),
+    (
+        "files",
+        "[--join | --new] [--send folder] [--receive [folder]]",
+        "Set up encrypted file transfers or show the folders allowed here",
+    ),
     ("run", "", "Run the agent in this terminal"),
     ("install", "", "Start the agent whenever you log in"),
     ("uninstall", "", "Stop and remove the background service"),
@@ -155,6 +160,9 @@ fn placeholder(command: &Command, field: &Field) -> String {
         ("boolean", _) => String::new(),
         ("integer", _) => " <number>".into(),
         ("json", _) => " <json>".into(),
+        (_, "to") if matches!(command.name.as_str(), "files-review" | "files-send") => {
+            " <machine>".into()
+        }
         (_, "from" | "to" | "activeFrom" | "activeTo") => " <date>".into(),
         ("ids", _) => " <list>".into(),
         (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
@@ -176,6 +184,17 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
     match (command.name.as_str(), field.key.as_str()) {
         (_, "project") if field.generate => "Choose the new project's ID",
         (_, "project") => "Name or ID",
+        ("files-list" | "files-send" | "files-review", "machine") => {
+            "Source machine name or ID (defaults to this machine)"
+        }
+        ("files-review" | "files-send", "to") => "Receiving machine name or ID",
+        ("files-list" | "files-send" | "files-review", "folder") => {
+            "Allowed folder to list or send from"
+        }
+        ("files-review" | "files-send", "destination") => {
+            "Receiving folder (defaults to the first allowed folder)"
+        }
+        ("files-list", "receive") => "List receiving folders instead",
         (_, "machine") => "Name or ID",
         ("projects-find", "path") => "Folder to look up, as a full path",
         ("library-show", "path") => "Which file to read",
@@ -206,9 +225,22 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("library-search" | "library-list" | "sessions-list" | "insights-failures", "text") => {
             "Words to look for"
         }
+        ("actions-list", "before") => "Audit log page token or inclusive ISO timestamp",
+        ("actions-list", "kinds") => "Comma-separated audit categories",
+        ("actions-list", "userIds") => "Comma-separated user IDs",
+        ("actions-list", "machineIds") => "Comma-separated machine IDs",
+        ("actions-list", "repositoryKeys") => "Comma-separated repo keys",
+        ("actions-list", "outcomes") => "Comma-separated run outcomes",
         (_, "before" | "after") => "Continue from an earlier page",
+        ("problems-list", "problem") => "Show all updates for this problem",
+        ("problems-edit-update" | "problems-delete-update", "version") => {
+            "Current update version from problems --json"
+        }
         ("problems-list", "status") => "Show only problems with this status",
         ("problems-list", "search") => "Search project names, titles, descriptions and workarounds",
+        ("repos-pulls", "sort") => "Sort by column, updated by default",
+        ("repos-pulls", "direction") => "Sort in ascending or descending order",
+        ("repos-pulls", "groupByRepo") => "Keep each repo together (default true)",
         ("problems-list", "sort") => "Order by report count or last report",
         ("problems-report", "problem") => "Report this known problem again, by title or ID",
         ("problems-report", "title") => "New problem only. Name the symptom in up to 80 characters",
@@ -236,9 +268,16 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         (_, "library") => "Saved item it's about, as {\"item\":\"<id>\",\"version\":1}",
         (_, "confirmed") => "Find items with a confirmed result",
         (_, "archived") => "Look through archived items instead",
+        ("alerts-list", "conditions") => "Comma-separated alert conditions",
         (_, "past") => "Include alerts that have ended",
         (_, "pinned") => "Pin it, or unpin with --pinned=false",
         (_, "limit") => "How many to show",
+        ("library-storage", "all") => "Show hub totals (requires admin settings access)",
+        ("library-storage", "missing") => "List missing files in your Library",
+        ("library-cancel", "save") => "ID of the upload to cancel",
+        ("library-restore", "trash") => "Restore an item from the Trash",
+        ("library-restore", "version") => "Restore only this version from the Trash",
+        ("library-trash", "version") => "Move only this version to the Trash",
         (_, "version") => "Which version (default the latest)",
         (_, "revision" | "expectedVersion") => "Stop if it has changed since this version",
         (_, "commandId" | "linkId" | "save") if field.generate => {
@@ -252,7 +291,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("sessions-list", "projects") => {
             "Comma-separated project IDs, including null for unassigned"
         }
-        ("sessions-list", "machines") => "Comma-separated machine IDs",
+        ("sessions-list" | "alerts-list", "machines") => "Comma-separated machine IDs",
         ("sessions-list", "agents") => "Comma-separated agent names",
         (_, "activeFrom" | "activeTo") => "Day of activity, as YYYY-MM-DD",
         ("sessions-list", "lastCommand") => {
@@ -265,8 +304,18 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("insights-show", "section") => "Show a dashboard report instead of grouped counts",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
-        ("containers-list", "composeProject") => "Compose project name",
-        ("containers-list", "status") => "Container state, unhealthy, used or unused",
+        ("containers-logs", "lines") => "Number of recent lines, from 1 to 500 (default 100)",
+        ("containers-logs", "since") => "Show lines after this ISO 8601 timestamp",
+        ("containers-update", "restore") => "Request recovery using the previous container ID",
+        ("containers-control" | "containers-logs" | "containers-update", "container") => {
+            "Full container ID from containers list"
+        }
+        ("containers-cleanup", "ids") => {
+            "Comma-separated IDs from containers list, or one volume name"
+        }
+        ("containers-control", "action") => "Action to run",
+        ("containers-list" | "containers-control", "composeProject") => "Compose project name",
+        ("containers-list", "status") => "Container state, unhealthy, update, used or unused",
         ("containers-list", "offset") => "Start at this result offset",
         (_, "offset") => "Where to start in a long entry",
         (_, "prompt") => "Show the steps of this prompt",
@@ -315,17 +364,21 @@ fn detail(page: &mut Page, command: &Command) {
         None,
     );
     let hint = match command.name.as_str() {
+        "files-review" | "files-send" => {
+            "Give names relative to the first allowed folder, or choose one with --folder. Use fleetfrog files list to see them."
+        }
         "projects-find" => "Give one clue, or none to look up the current folder.",
         "projects-show" => "Leave out the project to use the one for this folder.",
         "repos-show" => "Leave out the repo to use the one in this folder.",
         "problems-report" => "Leave out --project to use the one for this folder.",
+        "problems-update" => {
+            "Only post what the next agent can act on. Never post progress logs. Use problems report for a repeat."
+        }
         "problems-fix" => "Give the problem's title or ID.",
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."
         }
-        "library-edit" => {
-            "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
-        }
+        "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
         "library-save" => {
             "Give --title for a new item, or --item for a new version of one. For web pages, run fleetfrog guide to check the script setting and what works in the dashboard."
         }
@@ -431,7 +484,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers\n\nOnly the sessions tier takes a folder with allow or deny.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive\n\nUse a folder with sessions, send or receive. Set up transfers with fleetfrog agent files.\n");
                     }
                     if name == "pair" {
                         text.push_str(

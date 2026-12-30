@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Stream } from "effect";
+import { Cache, Effect, Option, Ref, Schema, Stream } from "effect";
 
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 import {
@@ -15,7 +15,7 @@ import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { blockedAction } from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
-import type { DiskMeasurement, DiskUse } from "@fleetfrog/protocol/domain/diskUse";
+import type { CopyScan, DiskMeasurement, DiskUse } from "@fleetfrog/protocol/domain/diskUse";
 import type { MeasuredCopy } from "@fleetfrog/protocol/domain/diskUseSummary";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -25,7 +25,7 @@ const largestCopies = 10;
 
 export const MeasureDiskUse = Schema.Struct({
   machineId: MachineId,
-  change: Schema.Literals(["Start", "Stop"]),
+  change: Schema.Literals(["Start", "Stop", "Copies"]),
 });
 
 function measuringProblem(machine: Machine) {
@@ -86,6 +86,16 @@ function diskUseSummary(use: DiskUse, copies: ReadonlyArray<MeasuredCopy>) {
 export const diskUseActions = Effect.gen(function* () {
   const feed = yield* FleetFeed;
   const diskUse = yield* DiskUseMeasurements;
+  const scope = yield* Effect.scope;
+
+  const scans = yield* Cache.make<string, Ref.Ref<CopyScan | null>>({
+    capacity: 64,
+    timeToLive: "2 hours",
+    lookup: () => Ref.make<CopyScan | null>(null),
+  });
+
+  const scanKey = (machine: Machine, latest: DiskUse | null) =>
+    revisionOf("copies", [machine.id, machine.pairedAt, latest?.measuredAt]);
 
   const stateOf = (machineId: MachineId) =>
     diskUse.watch(machineId).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
@@ -110,18 +120,50 @@ export const diskUseActions = Effect.gen(function* () {
         latest: latest && diskUseSummary(latest, measuredCopies(latest, fleet, machine.id)),
       },
       revision: revisionFor(machine, measurement),
-      help: "Give machineId and change. Start measures what fills the machine's main disk and can take several minutes. Stop ends it and keeps the last result. A size marked incomplete is at least that much. disk-use-copies lists the other copies.",
+      help: "Give machineId and change. Start measures the main disk. Stop keeps the last result. Copies measures just repo copies. Check disk-use-copies for the result. The last full disk report stays. Incomplete sizes are lower bounds.",
     };
   });
 
   const readCopies = Effect.fnUntraced(function* (fleet: Fleet, machine: Machine) {
     const { latest } = yield* stateOf(machine.id);
-    const copies = latest ? measuredCopies(latest, fleet, machine.id) : [];
+    const pending = yield* Cache.getOption(scans, scanKey(machine, latest));
+    const scan = Option.isSome(pending) ? yield* Ref.get(pending.value) : undefined;
+
+    if (scan === null) {
+      return {
+        current: {
+          machineId: machine.id,
+          state: "Measuring",
+          copies: [],
+          total: 0,
+          measuredAt: null,
+        },
+        help: "Check disk-use-copies again when the measurement finishes.",
+      };
+    }
+
+    if (scan?._tag === "Failed") {
+      return {
+        current: {
+          machineId: machine.id,
+          state: "Failed",
+          message: scan.message,
+          copies: [],
+          total: 0,
+          measuredAt: null,
+        },
+        help: "Start another measurement in disk-use.",
+      };
+    }
+
+    const use = scan ?? latest;
+    const copies = use ? measuredCopies(use, fleet, machine.id) : [];
 
     return {
       current: {
         machineId: machine.id,
-        measuredAt: latest?.measuredAt.toJSON() ?? null,
+        measuredAt: use?.measuredAt.toJSON() ?? null,
+        ...(use && "incomplete" in use && { incomplete: use.incomplete }),
         total: copies.length,
         copies: copies.map(describeCopy),
       },
@@ -135,9 +177,9 @@ export const diskUseActions = Effect.gen(function* () {
     revision: string,
   ) {
     yield* caller.fleetActions;
-    const { machines } = yield* feed.current(caller.role, true);
-    const machine = machines.find(({ id }) => id === machineId);
-    const { measurement } = yield* stateOf(machineId);
+    const fleet = yield* feed.current(caller.role, true);
+    const machine = fleet.machines.find(({ id }) => id === machineId);
+    const { measurement, latest } = yield* stateOf(machineId);
 
     if (!machine || revisionFor(machine, measurement) !== revision) {
       return yield* new ActionChanged();
@@ -163,6 +205,22 @@ export const diskUseActions = Effect.gen(function* () {
       return yield* blockedAction(problem);
     }
 
+    if (change === "Copies") {
+      const result = yield* Ref.make<CopyScan | null>(null);
+      yield* Cache.set(scans, scanKey(machine, latest), result);
+      yield* diskUse.measureCopies(machineId).pipe(
+        Effect.flatMap((scan) => Ref.set(result, scan)),
+        Effect.interruptible,
+        Effect.forkIn(scope, { startImmediately: true }),
+      );
+
+      return {
+        result: { state: "MeasuringCopies" },
+        help: "Check disk-use-copies for the result. The last full disk report stays.",
+      };
+    }
+
+    yield* Cache.invalidate(scans, scanKey(machine, latest));
     yield* diskUse.measure(machineId);
 
     return {

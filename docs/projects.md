@@ -18,13 +18,15 @@ Open **Projects** and choose **Create project**. To start with several at once, 
 
 Then open the project and add its repos, services and folders. You can also organise projects into groups.
 
+On a phone, choose **View options › More details** to see machines, repo totals and costs in the project list. Your browser remembers this choice for Projects. Inside a project, tap the current section name to switch sections. Tap **Project list** to search for another project.
+
 The first services in Resources appear on the project overview. Drag a service by its handle to move it. With the keyboard, focus the handle, press Enter, use the arrow keys and press Enter again to drop it. Escape cancels the move.
 
 In the list beside an open project, your browser remembers which groups you collapse. Opening a project reveals its group.
 
 Right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups. This works in the list of projects and in the one beside an open project.
 
-Use **View options › Groups** to edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
+Use **View options › Groups** to create a group or edit several groups together. On a touchscreen, tap a group's move handle, then tap the handle at its new position. Deleting a group keeps its projects. You can undo the deletion until you choose **Apply**.
 
 ## How sessions join a project
 
@@ -32,7 +34,7 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 
 ## Work in a project
 
-In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
+In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. On a phone, open **Actions** to fetch or pull. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
 
@@ -47,7 +49,7 @@ Either can link to a version in the [Library](library.md), which shows it on tha
 
 You can add records yourself, here or [from a message in a session](sessions.md#read-a-session), and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
 
-When something changes, a new record replaces the old one. The earlier versions stay available.
+When something changes, a new record replaces the old one. The earlier versions stay available. On a phone, tap a record to see its source and earlier versions, confirm a result or edit the record.
 
 ## Problems
 
@@ -61,7 +63,9 @@ Name the symptom in a short title (up to 80 characters). Use the optional descri
 
 Each problem shows how often it's been reported. Agents can mark an open problem as fixed. If it's reported again after that, it reopens. Editors can correct a title, description or workaround without adding another report. They need your approval to mark a problem as **not worth fixing** or reopen it manually.
 
-When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Reports made after the merge stay with the problem you kept.
+Add an update when you have something the next person can act on, such as a proposed fix to test. An update can have up to 500 characters. It leaves the report count and status alone. You can edit or delete updates you wrote. Each connected client can change only its own updates.
+
+When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Updates appear together in the order they were posted. If you separate the problems, each gets its original updates back. New reports and updates made after the merge stay with the problem you kept.
 
 ## How agents use projects
 

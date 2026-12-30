@@ -47,7 +47,7 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
 });
 
-const pageClass = `${clearsAppHeader} w-full px-4 py-5 text-sm max-xs:px-2 sm:px-8 sm:py-6`;
+const pageClass = `limits-page ${clearsAppHeader} w-full px-4 py-5 text-sm max-xs:px-2 sm:px-8 sm:py-6`;
 
 function NoLimits<M>(h: Html.H<M>) {
   return h.div

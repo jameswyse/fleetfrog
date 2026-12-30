@@ -17,6 +17,8 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 
 Press `Ctrl K`, or `⌘K` on a Mac, to find a machine, project, repo, session, Library item, setting or problem by name.
 
+You can find a setting by another name. For example, searching for `Celsius` finds **Show temperatures in Fahrenheit**.
+
 If a page is taking a while, you can leave it open. It keeps loading even after **Reload** appears. Save any edits before reloading.
 
 ## Running the hub

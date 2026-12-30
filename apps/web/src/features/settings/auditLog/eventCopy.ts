@@ -82,6 +82,9 @@ const projectChanges = {
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
   ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemUpdatePosted: (project) => `Posted a problem update in the project ${project}`,
+  ProblemUpdateEdited: (project) => `Edited a problem update in the project ${project}`,
+  ProblemUpdateDeleted: (project) => `Deleted a problem update in the project ${project}`,
   ProblemsMerged: (project) => `Merged duplicate problems in the project ${project}`,
   ProblemSeparated: (project) => `Separated a merged problem in the project ${project}`,
   ProblemEdited: (project) => `Edited a problem in the project ${project}`,
@@ -91,6 +94,10 @@ const projectChanges = {
   ProblemDeleted: (project) => `Deleted a problem from the project ${project}`,
 } satisfies Record<ProjectChange, (project: string) => string>;
 
+function lowercaseFirst(text: string) {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 const askedToDo = {
   DeleteProject: (name) => `permanently delete the project “${name}”`,
   DeleteRecord: (name) => `permanently delete the record “${name}”`,
@@ -99,10 +106,13 @@ const askedToDo = {
   Discard: (name) => `discard changes in ${name}`,
   DeleteLibraryItem: (name) => `permanently delete “${name}”`,
   ClearRebuildable: () => "permanently clear build files",
+  Trash: (name) => `move ${name} to the Trash and delete its caches`,
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
+  UpdateService: (name) => `change the service ${name}`,
+  CleanContainers: (name) => `delete ${name}`,
   EmptyTrash: (name) => `permanently delete ${name}`,
-  ChangeSettings: (name) => name.charAt(0).toLowerCase() + name.slice(1),
+  ChangeSettings: lowercaseFirst,
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
   RemoveMachine: (name) => `remove ${name} from FleetFrog`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
@@ -202,6 +212,8 @@ function describeClientChange({
   sessionAccess,
   settingsAccess,
   containersAccess,
+  containerControlAccess,
+  containerCleanupAccess,
   fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
@@ -219,6 +231,22 @@ function describeClientChange({
       sessionAccess
         ? `Allowed ${client} to read sessions`
         : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  if (containerControlAccess !== undefined) {
+    changes.push((client) =>
+      containerControlAccess
+        ? `Allowed ${client} to control containers and read logs`
+        : `Stopped ${client} from controlling containers`,
+    );
+  }
+
+  if (containerCleanupAccess !== undefined) {
+    changes.push((client) =>
+      containerCleanupAccess
+        ? `Allowed ${client} to request Docker clean-up`
+        : `Stopped ${client} from requesting Docker clean-up`,
     );
   }
 
@@ -254,7 +282,7 @@ function describeClientChange({
 
   return list.format([
     first(name ?? "a client"),
-    ...rest.map((change) => change("it").toLowerCase()),
+    ...rest.map((change) => lowercaseFirst(change("it"))),
   ]);
 }
 
@@ -269,6 +297,19 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     CancellationRequested: ({ runId }) =>
       runId ? "Asked to cancel a run" : "Asked to cancel the rest of a batch",
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
+    ContainerLogsOpened: ({ machineName, container }) =>
+      "Opened logs for " + container + " on " + machineName,
+    ServiceUpdateRequested: ({ machineName, target, restore }) =>
+      "Requested " +
+      (restore ? "restoration" : "an update") +
+      " of " +
+      target +
+      " on " +
+      machineName,
+    ContainerCleanupRequested: ({ machineName, targets }) =>
+      "Requested deletion of " + targets.join(", ") + " on " + machineName,
+    ContainerControlRequested: ({ machineName, action, target }) =>
+      `Requested to ${action} ${target} on ${machineName}`,
     MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
     MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
     DiscoveryRootsChanged: ({ machineName, roots }) =>
@@ -319,6 +360,19 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       links.length === 0
         ? `Removed every link on ${machineName}`
         : `Set the links on ${machineName} to ${links.map((link) => `${link.name} (${link.address})`).join(", ")}`,
+    FileTransfer: ({ state, from, to, source, destination, names, bytes, files, replacements }) => {
+      const action = {
+        Started: "Started sending",
+        Sent: "Sent",
+        Failed: "Failed to send",
+        Cancelled: "Cancelled sending",
+      }[state];
+
+      const more = files > names.length ? ` and ${files - names.length} more` : "";
+      const replaced = replacements > 0 ? `, ${replacements} marked for replacement` : "";
+
+      return `${action} ${names.join(", ")}${more} (${formatBytes(bytes)}${replaced}) from ${from} ${source} to ${to} ${destination}`;
+    },
     RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
     AgentUpdateStarted: ({ machineName, version: target }) =>
       `Started updating ${machineName} to ${target}`,

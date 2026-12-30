@@ -228,7 +228,9 @@ test("a checkout outside the measured disk is listed separately from failures", 
   assert(scene.query(Locator.text("2 skipped")));
   assert(!scene.query(button("Try again")));
   assert(!scene.query(Locator.text("0 folders")));
-  assert(scene.query(button("Back to Measure")));
+  assert(
+    scene.query(Locator.inside(Locator.attr("aria-label", "Clean up"), button("Back to Measure"))),
+  );
 });
 
 const chooseBuilds = Effect.gen(function* () {

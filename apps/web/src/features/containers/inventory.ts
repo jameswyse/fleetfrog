@@ -3,6 +3,7 @@ import { Query } from "effect/ui";
 
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
+import { protectedContainers } from "@fleetfrog/protocol/domain/containerControl";
 import {
   ContainerSnapshot,
   inventoryStatus,
@@ -81,8 +82,37 @@ export function machineInventory(
   const status = inventoryStatus(machine, snapshot, now);
   const inventory = status === "Disabled" || status === "Update" ? null : snapshot?.inventory;
 
+  const capabilities =
+    machine.connection._tag === "Online" ? machine.connection.capabilities : null;
+
+  const protectedIds = protectedContainers(inventory?.containers ?? []);
+
+  const projects = Map.groupBy(
+    inventory?.containers.filter((c) => !c.oneOff) ?? [],
+    (c) => c.project,
+  );
+
   return {
     machine,
+    projects,
+    protectedIds,
+    cleans:
+      status === "Ready" &&
+      capabilities?.cleansContainers === true &&
+      capabilities.allowedTiers.includes("container-cleanup"),
+    controls:
+      status === "Ready" &&
+      capabilities?.controlsContainers === true &&
+      capabilities.allowedTiers.includes("container-control"),
+    updatesServices: capabilities?.updatesServices === true,
+    checksUpdates:
+      status === "Ready" &&
+      capabilities?.checksContainerUpdates === true &&
+      capabilities.allowedTiers.includes("container-control"),
+    readsLogs:
+      capabilities?.readsContainerLogs === true &&
+      capabilities.allowedTiers.includes("container-control"),
+    supportsControl: capabilities?.controlsContainers === true,
     allowed:
       status === "Offline"
         ? snapshot !== undefined && snapshot.status !== "Disabled"
@@ -118,7 +148,7 @@ export function groupedResources(
   hosts: Host[],
   kind: ResourceKind,
   search: string,
-  { problemsOnly }: { problemsOnly: boolean },
+  { problemsOnly, updatesOnly }: { problemsOnly: boolean; updatesOnly?: boolean },
 ) {
   const q = search.trim().toLowerCase();
 
@@ -129,6 +159,7 @@ export function groupedResources(
 
     const rows = resources(host.inventory, kind).filter(
       (r) =>
+        (!updatesOnly || r.container?.update?.status === "available") &&
         (!problemsOnly || (host.status === "Ready" && problem(r.status))) &&
         (!q ||
           [
@@ -153,6 +184,7 @@ export function groupedResources(
         host,
         project,
         items,
+        updates: items.filter((item) => item.container?.update?.status === "available").length,
         problems: host.status === "Ready" ? items.filter((item) => problem(item.status)).length : 0,
       }),
     );

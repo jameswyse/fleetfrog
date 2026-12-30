@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { Predicate, Schema, SchemaAST, String } from "effect";
 
 import {
+  activityFields,
   fleetAreas,
   deletionAreas,
   fleetCommands,
@@ -34,13 +35,27 @@ const usage = {
   ],
   "projects-remove-reference": ["Remove a reference", ["project", "linkId"]],
   "problems-list": ["List problems by project, status, search text or report count", ["project"]],
+  "problems-update": ["Post a short update the next agent can act on", ["problem", "text"]],
+  "problems-edit-update": ["Correct your own problem update", ["updateId", "text"]],
+  "problems-delete-update": ["Delete your own problem update", ["updateId"]],
   "problems-report": ["Report a problem and how you worked around it", ["title"]],
   "problems-merge": ["Merge an open problem into another by ID", ["problem", "into"]],
   "problems-fix": ["Mark a problem as fixed", ["problem"]],
   "repos-list": ["List repos across your machines", []],
   "repos-pulls": ["List open pull requests", []],
   "repos-local": ["Find uncommitted or unpushed work", []],
+  "containers-logs": ["Read recent container logs", []],
+  "containers-update": ["Ask to update or restore one Compose service", []],
+  "containers-cleanup": ["Ask to delete stopped containers or unused Docker resources", []],
+  "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
+  "containers-check-updates": ["Check Docker images for updates", ["machine"]],
   "containers-list": ["List Docker containers, images, volumes or networks", []],
+  "files-list": ["List files or receiving folders on a machine", ["machine"]],
+  "files-review": ["Review files and replacements without sending", ["files"]],
+  "files-send": ["Send files or folders to another machine", ["files"]],
+  "files-confirm": ["Send a reviewed selection", ["id"]],
+  "files-status": ["Check transfer progress", ["id"]],
+  "files-cancel": ["Cancel a file transfer", ["id"]],
   "machines-list": ["Compare machines and their latest readings", []],
   "alerts-list": ["List what needs attention, such as full disks and failed backups", []],
   "sessions-list": ["Find sessions by date, text or edited file", []],
@@ -49,6 +64,7 @@ const usage = {
   "sessions-outline": ["Show prompts, saves, copies, edits or totals", ["session"]],
   "sessions-timeline": ["Show prompts, steps and costs", ["session"]],
   "usage-show": ["Show tokens and cost by day, model or agent", []],
+  "usage-actions": ["Show GitHub Actions runner minutes and cost by repo and UTC day", []],
   "limits-show": ["Show the latest plan limits and usage", []],
   "limits-refresh": ["Ask online machines to read plan limits again", []],
   "insights-show": ["Compare periods, inspect skills or count failed calls and repeated work", []],
@@ -59,7 +75,11 @@ const usage = {
   "library-download": ["Download files to a folder", ["item"]],
   "library-edit": ["Rename a folder or edit an item", ["item"]],
   "library-archive": ["Archive an item", ["item"]],
-  "library-restore": ["Restore an archived item", ["item"]],
+  "library-trashed": ["List items and versions in the Trash", []],
+  "library-trash": ["Move an item or version to the Trash for 30 days", ["item"]],
+  "library-restore": ["Restore an archived or trashed item or version", ["item"]],
+  "library-cancel": ["Cancel your unfinished upload", ["save"]],
+  "library-storage": ["Show storage use and known missing files", []],
   "actions-list": ["List available settings and read their current values", ["area"]],
   "actions-run": ["Review and apply a settings change", ["area"]],
   guide: ["Read the guide for coding agents", []],
@@ -76,7 +96,21 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   const { minimum, maximum } = Schema.toJsonSchemaDocument(field).schema;
 
   const kind = () => {
-    if (["linkIds", "projects", "machines", "agents"].includes(key)) {
+    if (
+      [
+        "ids",
+        "linkIds",
+        "projects",
+        "machines",
+        "agents",
+        "conditions",
+        "kinds",
+        "machineIds",
+        "repositoryKeys",
+        "outcomes",
+        "userIds",
+      ].includes(key)
+    ) {
       return "ids";
     }
 
@@ -118,7 +152,10 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
   const fields = Object.entries(visible)
     .filter(
       ([key]) =>
-        key !== "complete" && key !== "cleanOnly" && (name !== "actions-run" || key !== "action"),
+        !(name === "actions-run" && key in activityFields) &&
+        key !== "complete" &&
+        key !== "cleanOnly" &&
+        (name !== "actions-run" || key !== "action"),
     )
     .map(([key, field]) => flag(key, field, newIds));
 
@@ -132,7 +169,11 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
 
   if (name === "actions-list" || name === "actions-run") {
     return [
-      { ...command, fleetAreas: actionAreas },
+      {
+        ...command,
+        fleetAreas: actionAreas,
+        fields: fields.filter(({ key }) => !(key in activityFields)),
+      },
       {
         ...command,
         name,

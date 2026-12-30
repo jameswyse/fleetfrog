@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { diagnostic } from "../../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { SearchIndexer } from "../searchIndexer.ts";
 import { finishReplacement } from "./finishReplacement.ts";
@@ -53,7 +53,7 @@ export class TranscriptReplacer extends Context.Service<
           }
         },
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
         Effect.withSpan("TranscriptReplacer.finish", diagnostic("history")),
       );

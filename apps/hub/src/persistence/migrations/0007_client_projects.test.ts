@@ -48,6 +48,8 @@ test(
           historyRead: true,
           settingsWrite: false,
           containersRead: false,
+          containerControl: false,
+          containerCleanup: false,
           fleetActions: false,
           signedIn: null,
           lastUsedAt: null,

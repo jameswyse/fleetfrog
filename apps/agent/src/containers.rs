@@ -7,13 +7,19 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::config::load_policy;
 use crate::hub::rpc::HubClient;
 use crate::process::run_tool;
 use crate::protocol::{AgentRequest, Tier};
+
+pub mod cleanup;
+pub mod control;
+pub mod logs;
+pub mod service;
+pub mod updates;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
 const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
@@ -24,10 +30,26 @@ pub fn allowed() -> bool {
 
 #[derive(Deserialize, Default)]
 struct Compose {
+    #[serde(rename = "io.fleetfrog.image-tag")]
+    source: Option<String>,
+    #[serde(rename = "io.fleetfrog.replacement")]
+    replacement: Option<String>,
+    #[serde(rename = "io.fleetfrog.previous-id")]
+    previous_id: Option<String>,
+    #[serde(rename = "com.getarcaneapp.arcane.updater")]
+    arcane: Option<String>,
+    #[serde(rename = "com.centurylinklabs.watchtower.enable")]
+    watchtower: Option<String>,
+    #[serde(rename = "com.centurylinklabs.watchtower.monitor-only")]
+    monitor_only: Option<String>,
     #[serde(rename = "com.docker.compose.project")]
     project: Option<String>,
     #[serde(rename = "com.docker.compose.service")]
     service: Option<String>,
+    #[serde(rename = "com.docker.compose.oneoff")]
+    one_off: Option<String>,
+    #[serde(rename = "com.docker.compose.depends_on")]
+    depends_on: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +80,7 @@ struct PublishedPort {
 struct Summary {
     id: String,
     names: Vec<String>,
+    command: Option<String>,
     image: String,
     #[serde(rename = "ImageID")]
     image_id: String,
@@ -73,10 +96,24 @@ struct Summary {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Container {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update: Option<updates::Check>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<service::State>,
+    #[serde(skip)]
+    manager: Option<String>,
+    #[serde(skip)]
+    previous_id: Option<String>,
     id: String,
     name: String,
     image: String,
     image_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    protected: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    one_off: bool,
+    #[serde(skip)]
+    dependencies: Vec<String>,
     created: u64,
     state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,13 +161,43 @@ impl From<Summary> for Container {
         volumes.sort();
         volumes.dedup();
         Self {
+            update: None,
+            replacement: labels.replacement.as_deref().and_then(|token| {
+                row.names
+                    .first()
+                    .is_some_and(|name| name.ends_with(&format!("-new-{token}")))
+                    .then_some(service::State::Blocked)
+            }),
+            manager: updates::manager(&labels),
+            previous_id: labels.previous_id.clone(),
+            one_off: labels
+                .one_off
+                .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+            dependencies: labels
+                .depends_on
+                .iter()
+                .flat_map(|value| value.split(','))
+                .filter_map(|entry| entry.split(':').next())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            protected: row.command.as_deref().is_some_and(|command| {
+                command.contains("fleetfrog-hub")
+                    || command.contains("fleetfrog agent")
+                    || (command.contains("dist/main.mjs")
+                        && labels.service.as_deref() == Some("hub"))
+            }),
             name: row
                 .names
                 .first()
                 .map(|s| s.trim_start_matches('/').to_owned())
                 .unwrap_or_else(|| row.id.clone()),
             id: row.id,
-            image: row.image,
+            image: if row.image == row.image_id && labels.replacement.is_some() {
+                labels.source.unwrap_or(row.image)
+            } else {
+                row.image
+            },
             image_id: row.image_id,
             created: row.created,
             exit_code: row
@@ -174,6 +241,13 @@ struct VolumeList {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Volume {
+    #[serde(
+        alias = "CreatedAt",
+        rename = "createdAt",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    created_at: Option<String>,
     #[serde(alias = "Name")]
     name: String,
     #[serde(alias = "Driver")]
@@ -192,6 +266,12 @@ struct Network {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Inventory {
+    #[serde(
+        default,
+        rename = "checkingUpdates",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    checking_updates: bool,
     containers: Vec<Container>,
     images: Vec<Image>,
     volumes: Vec<Volume>,
@@ -266,7 +346,26 @@ pub async fn socket() -> Result<String, Reading> {
         .ok_or(Reading::Remote)
 }
 
-async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result<T, Reading> {
+async fn request(socket: &str, method: &str, path: &str) -> Result<crate::http::Response, Reading> {
+    let stream = open(socket, method, path).await?;
+    crate::http::read_response(stream)
+        .await
+        .map_err(|_| Reading::Unavailable)
+}
+
+async fn open(socket: &str, method: &str, path: &str) -> Result<BufReader<UnixStream>, Reading> {
+    open_with_body(socket, method, path, &[]).await
+}
+
+async fn open_with_body(
+    socket: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Result<BufReader<UnixStream>, Reading> {
+    if !path.starts_with('/') || path.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+        return Err(Reading::Unavailable);
+    }
     let mut stream = UnixStream::connect(socket).await.map_err(|e| {
         if e.kind() == ErrorKind::PermissionDenied {
             Reading::Denied
@@ -274,16 +373,27 @@ async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result
             Reading::Unavailable
         }
     })?;
+    let content_type = if body.is_empty() {
+        ""
+    } else {
+        "Content-Type: application/json\r\n"
+    };
     stream
         .write_all(
-            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{content_type}Content-Length: {}\r\nConnection: close\r\n\r\n",body.len())
                 .as_bytes(),
         )
         .await
         .map_err(|_| Reading::Unavailable)?;
-    let response = crate::http::read_response(BufReader::new(stream))
+    stream
+        .write_all(body)
         .await
         .map_err(|_| Reading::Unavailable)?;
+    Ok(BufReader::new(stream))
+}
+
+async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result<T, Reading> {
+    let response = request(socket, "GET", path).await?;
     match response.status {
         200 => serde_json::from_slice(&response.body).map_err(|_| Reading::Unavailable),
         401 | 403 => Err(Reading::Denied),
@@ -291,13 +401,20 @@ async fn get<T: serde::de::DeserializeOwned>(socket: &str, path: &str) -> Result
     }
 }
 
-async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
+async fn list(socket: &str) -> Result<Vec<Container>, Reading> {
     let mut containers: Vec<_> = get::<Vec<Summary>>(socket, "/containers/json?all=1")
         .await?
         .into_iter()
         .map(Container::from)
         .collect();
     containers.sort_by(|a, b| a.id.cmp(&b.id));
+    control::mark_protected(&mut containers);
+    service::mark(&mut containers);
+    Ok(containers)
+}
+
+async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
+    let containers = list(socket).await?;
     if previous.is_some_and(|p| p.containers == containers) {
         return Ok(None);
     }
@@ -307,10 +424,17 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
         get::<Vec<Network>>(socket, "/networks")
     )?;
     let mut volumes = volumes.volumes.unwrap_or_default();
+    let now = crate::time::Utc::now();
+    for volume in &mut volumes {
+        if !cleanup::stable_creation_time(volume, now) {
+            volume.created_at = None;
+        }
+    }
     images.sort_by(|a, b| a.id.cmp(&b.id));
     volumes.sort_by(|a, b| a.name.cmp(&b.name));
     networks.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Some(Inventory {
+        checking_updates: false,
         containers,
         images,
         volumes,
@@ -318,13 +442,49 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
     }))
 }
 
-pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option<bool>>) {
+impl Inventory {
+    fn clear_updates(&mut self) {
+        self.checking_updates = false;
+        for container in &mut self.containers {
+            container.update = None;
+        }
+    }
+}
+
+impl Reading {
+    fn bounded(mut self, limit: usize) -> Self {
+        let fits =
+            |reading: &Self| serde_json::to_vec(reading).is_ok_and(|data| data.len() <= limit);
+        if !fits(&self) {
+            if let Self::Ready { inventory } = &mut self {
+                inventory.clear_updates();
+            }
+            if !fits(&self) {
+                return Self::TooLarge;
+            }
+        }
+        self
+    }
+}
+
+pub async fn report(
+    client: Arc<HubClient>,
+    mut watching: watch::Receiver<Option<bool>>,
+    mut refreshes: mpsc::Receiver<oneshot::Sender<()>>,
+    check: Arc<tokio::sync::Notify>,
+) {
+    let mut checks = updates::Checks::start();
+    let mut jobs = tokio::task::JoinSet::new();
     let mut previous = None;
     let mut full = Instant::now();
     let mut next = full;
+    let mut requested = false;
     loop {
         let active = *watching.borrow_and_update();
         let Some(visible) = active.filter(|_| allowed()) else {
+            requested = false;
+            jobs = tokio::task::JoinSet::new();
+            checks = updates::Checks::start();
             previous = None;
             full = Instant::now();
             next = full;
@@ -334,36 +494,58 @@ pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option
             continue;
         };
         let due = if visible { next.min(full) } else { full };
-        tokio::select! {
-            ()=tokio::time::sleep_until(due)=>{},
+        let mut completed = false;
+        let refresh = tokio::select! {
+            result=jobs.join_next(), if !jobs.is_empty()=>{
+                completed = true;
+                if let Some(Ok(updated)) = result {
+                    checks = updated;
+                }
+                full=Instant::now();
+                None
+            },
+            ()=check.notified(), if jobs.is_empty()=>{requested=true; full=Instant::now(); None},
+            ()=tokio::time::sleep_until(due)=>None,
+            request=refreshes.recv()=>match request {Some(done)=>Some(done),None=>return},
             changed=watching.changed()=>{
                 if changed.is_err(){return}
+                next=Instant::now();
                 continue;
             },
-        }
+        };
         if !allowed() {
             continue;
         }
-        let cached = if Instant::now() < full {
+        let cached = if refresh.is_none() && Instant::now() < full {
             previous.as_ref()
         } else {
             None
         };
         let result = tokio::time::timeout(Duration::from_secs(20), async {
-            read(&socket().await?, cached).await
+            let path = socket().await?;
+            read(&path, cached)
+                .await
+                .map(|inventory| inventory.map(|i| (path, i)))
         })
         .await
         .unwrap_or(Err(Reading::Unavailable));
         next = Instant::now() + VISIBLE_INTERVAL;
         let reading = match result {
-            Ok(Some(inventory)) => Some(Reading::Ready { inventory }),
+            Ok(Some((path, mut inventory))) => {
+                checks.prepare(
+                    path,
+                    &mut inventory,
+                    std::mem::take(&mut requested),
+                    completed,
+                    &mut jobs,
+                );
+                Some(Reading::Ready { inventory })
+            }
             Ok(None) => None,
             Err(problem) => Some(problem),
         };
-        if let Some(mut reading) = reading.filter(|_| allowed()) {
-            if !serde_json::to_vec(&reading).is_ok_and(|data| data.len() <= 2_000_000) {
-                reading = Reading::TooLarge;
-            }
+        if let Some(reading) = reading.filter(|_| allowed()) {
+            let reading = reading.bounded(2_000_000);
             previous = None;
             full = Instant::now() + FULL_INTERVAL;
             if client
@@ -372,10 +554,14 @@ pub async fn report(client: Arc<HubClient>, mut watching: watch::Receiver<Option
                 })
                 .await
                 .is_ok()
-                && let Reading::Ready { inventory } = reading
+                && let Reading::Ready { mut inventory } = reading
             {
+                inventory.clear_updates();
                 previous = Some(inventory);
             }
+        }
+        if let Some(done) = refresh {
+            let _ = done.send(());
         }
     }
 }
