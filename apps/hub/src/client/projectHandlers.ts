@@ -177,7 +177,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
         Effect.gen(function* () {
           const { owner } = yield* CurrentCaller;
 
-          return agentGuide(yield* preferences.get(owner));
+          return agentGuide(yield* preferences.get(owner), yield* transfers.folders);
         }).pipe(rpcStorage),
       Record: (input) => addRecord(input),
       ReadRecords: (input) => readRecords(input),

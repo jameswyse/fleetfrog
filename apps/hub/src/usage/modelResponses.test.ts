@@ -124,6 +124,41 @@ test("Claude's blocks for one response count once at their highest", () => {
   ]);
 });
 
+test("a sidechain replay with a different or absent request never bills the parent again", () => {
+  const parent = claude("shared", { uncached: 10, output: 5 });
+
+  for (const request of ["replayed", null]) {
+    const replay = claude("shared", { uncached: 100, output: 5 }, { request, background: true });
+
+    for (const rows of [
+      [parent, replay],
+      [replay, parent],
+    ]) {
+      const { responses } = modelResponses(rows);
+      assert.equal(responses.length, 1);
+      assert.match(responses, [{ input: 10, output: 5 }]);
+    }
+  }
+});
+
+test("separate requests from a gateway reusing a Claude message ID keep their own input", () => {
+  const parent = claude("shared", { uncached: 10, output: 5 });
+  const other = claude("shared", { uncached: 11, output: 3 }, { request: "another" });
+
+  const child = claude(
+    "shared",
+    { uncached: 12, output: 7 },
+    { request: "child", background: true },
+  );
+
+  const replay = { ...parent, request: "copy", background: true } as const;
+  const { responses } = modelResponses([child, parent, other, replay]);
+  assert.deepEqual(
+    responses.map(({ input }) => input),
+    [12, 10, 11],
+  );
+});
+
 test("session totals report what they couldn't use instead of guessing", () => {
   assert.deepEqual(
     sessionTokens([claude("message-1", { uncached: 10, cached: 6, cacheWrite: 2 })]),
@@ -322,4 +357,91 @@ test("an inherited running total confirms a named report at the start of a resum
     output: 1,
     unresolved: 0,
   });
+});
+
+test("a completed stream ignores older sidechain snapshots and unrelated cache counts", () => {
+  const row = (second: number, output: number, cached: number, sidechain = false) =>
+    claude(
+      "shared",
+      { uncached: 10, output, cached, ...(sidechain && { sidechain: true }) },
+      { at: `2026-06-03T10:00:0${second}Z` },
+    );
+
+  const reports = [
+    row(0, 888, 10, true),
+    row(1, 1, 10),
+    row(2, 200, 888, true),
+    row(3, 41, 10, true),
+  ];
+
+  for (const order of [reports, reports.toReversed()]) {
+    assert.match(modelResponses(order).responses, [{ input: 10, cacheRead: 10, output: 41 }]);
+  }
+});
+
+test("a gateway can reuse a message ID without a request in later replies and other sessions", () => {
+  const reply = (at: string) =>
+    claude("shared", { uncached: 10, output: 1, startedAt: at }, { request: null, at });
+
+  const one = reply("2026-06-03T10:00:00Z");
+  const two = reply("2026-06-04T10:00:00Z");
+
+  const original = modelResponses([one, one, two], undefined, {
+    session: "one",
+    parent: undefined,
+  });
+
+  const other = modelResponses([one], undefined, { session: "two", parent: undefined });
+  assert.equal(original.responses.length, 2);
+  assert.notEqual(original.responses[0]?.key, other.responses[0]?.key);
+});
+
+test("progress identifies a requestless copy when the time and prompt agree", () => {
+  const one = claude("shared", { uncached: 10, output: 1 }, { request: null });
+  const progress = { ...one, request: "request", background: true } as const;
+  const finished = claude("shared", { uncached: 10, output: 41 }, { request: "request" });
+
+  for (const rows of [
+    [one, progress],
+    [progress, one],
+  ]) {
+    assert.deepEqual(
+      modelResponses(rows).responses.map((r) => r.key),
+      modelResponses([finished]).responses.map((r) => r.key),
+    );
+  }
+});
+
+test("growing output in consecutive requestless blocks counts the prompt once", () => {
+  const block = (at: string, output: number) =>
+    claude(
+      "shared",
+      { uncached: 10, output, startedAt: "2026-06-03T10:00:00Z" },
+      { request: null, at },
+    );
+
+  const { responses } = modelResponses([
+    block("2026-06-03T10:00:00Z", 1),
+    block("2026-06-03T10:00:01Z", 5),
+  ]);
+
+  assert.equal(responses.length, 1);
+  assert.match(responses, [{ input: 10, output: 5 }]);
+});
+
+test("a requestless child keeps its own reply when a gateway reuses the message ID", () => {
+  const reply = (at: string, input: number) =>
+    claude("shared", { uncached: input, output: 5, startedAt: at }, { request: null, at });
+
+  const first = reply("2026-06-03T10:00:00Z", 10);
+  const next = reply("2026-06-03T10:00:01Z", 40);
+
+  for (const background of [false, true]) {
+    const parent = [background ? { ...first, background: true as const } : first];
+    const { responses } = modelResponses([first, next], undefined, { session: "one", parent });
+    assert.deepEqual(
+      responses.map((r) => r.input),
+      [10, 40],
+    );
+  }
 });

@@ -128,23 +128,11 @@ fn rebuildable(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return false;
     };
-    match name {
-        ".cache" => path.join("CACHEDIR.TAG").is_file(),
-        "venv" | ".venv" => path.join("pyvenv.cfg").is_file(),
-        "target" => path.join(".rustc_info.json").is_file() || path.join("CACHEDIR.TAG").is_file(),
-        "build" | "dist" => path.parent().is_some_and(|root| {
-            [
-                "package.json",
-                "pyproject.toml",
-                "build.gradle",
-                "build.gradle.kts",
-                "CMakeLists.txt",
-            ]
-            .iter()
-            .any(|name| root.join(name).is_file())
-        }),
-        _ => crate::inspect::cache_folder_name(name).is_some(),
-    }
+    crate::inspect::rebuildable_folder(
+        name,
+        |file| path.join(file).is_file(),
+        |file| path.parent().is_some_and(|root| root.join(file).is_file()),
+    )
 }
 
 fn managed_tree(root: &Path) -> bool {

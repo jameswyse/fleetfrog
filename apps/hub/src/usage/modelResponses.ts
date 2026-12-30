@@ -1,3 +1,4 @@
+import { claudeKeys, type ClaudeRecording } from "./claudeResponses.ts";
 import { promptStep } from "./prices.ts";
 
 import type { Counts, Speed, TokenCounts, Usage } from "@fleetfrog/protocol/domain/history";
@@ -25,7 +26,7 @@ function highest(left: number | null, right: number | null) {
   return left === null || right === null ? (left ?? right) : Math.max(left, right);
 }
 
-function messageResponses(reports: readonly Usage[]) {
+function messageResponses(reports: readonly Usage[], recording?: ClaudeRecording) {
   const merged = new Map<
     string,
     {
@@ -36,8 +37,10 @@ function messageResponses(reports: readonly Usage[]) {
   >();
 
   const unusable: number[] = [];
+  const keys = reports[0]?.claude ? claudeKeys(reports, recording) : undefined;
 
-  for (const [index, { at, model, speed = null, request, claude, response }] of reports.entries()) {
+  for (const [index, usage] of reports.entries()) {
+    const { at, model, speed = null, request, claude, response } = usage;
     const counts = response ?? claude;
 
     if (!counts || (counts.message === null && request === null)) {
@@ -45,9 +48,11 @@ function messageResponses(reports: readonly Usage[]) {
       continue;
     }
 
-    const key = JSON.stringify(
-      response ? ["response", counts.message] : [counts.message, request, counts.advisor ?? null],
-    );
+    const key = response ? JSON.stringify(["response", counts.message]) : keys?.get(usage);
+
+    if (!key) {
+      continue;
+    }
 
     const prior = merged.get(key);
     const merges = prior?.reports ?? [];
@@ -410,9 +415,13 @@ export function peerBreakdown(copies: readonly Usage[][]): Breakdown {
     }) ?? false;
 }
 
-export function modelResponses(reports: readonly Usage[], explained?: Breakdown) {
+export function modelResponses(
+  reports: readonly Usage[],
+  explained?: Breakdown,
+  recording?: ClaudeRecording,
+) {
   return reports[0]?.claude || reports[0]?.response
-    ? messageResponses(reports)
+    ? messageResponses(reports, recording)
     : codexResponses(reports, explained);
 }
 
