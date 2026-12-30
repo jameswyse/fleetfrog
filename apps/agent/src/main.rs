@@ -490,7 +490,7 @@ fn share_sessions(folder: &str, json: bool) -> ExitCode {
             "{folder} isn't a folder you chose. Run `fleetfrog status` to see them."
         )),
         Ok(Err(private_folders::NotShared::Inside(outer))) => report_failure(&format!(
-            "Sessions from {folder} still stay on this machine, because it's inside {outer}."
+            "Sessions from {folder} still stay on this machine because {outer} also excludes them."
         )),
         Ok(Ok(())) => {
             if json {

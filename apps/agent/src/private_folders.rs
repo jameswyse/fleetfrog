@@ -185,5 +185,15 @@ pub fn share(path: &str) -> Result<Result<(), NotShared>, ConfigUnavailable> {
         save(&folders)?;
     }
 
+    drop(_lock);
+    if shared.is_ok()
+        && let Some(outer) = folders.folders.iter().find(|other| {
+            paths::resolve_existing(&other.path)
+                .is_ok_and(|now| paths::is_within(&folder.resolved, &now))
+        })
+    {
+        return Ok(Err(NotShared::Inside(outer.path.clone())));
+    }
+
     Ok(shared)
 }
