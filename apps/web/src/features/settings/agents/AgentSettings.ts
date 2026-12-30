@@ -655,7 +655,7 @@ function command(h: H, text: string, key: string) {
 function folderEditor(h: H, model: Model, m: Machine) {
   const t = target(m);
   const folders = folderList(model, t);
-  const exclusion = model.path.trim();
+  const exclusion = model.path.trimStart();
 
   if (!folders) {
     return h.div
