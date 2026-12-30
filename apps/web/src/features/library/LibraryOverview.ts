@@ -54,7 +54,8 @@ import {
   DisplayOptions,
 } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
-import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
+import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
+import { editView, preview, viewDraft, type ViewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -123,6 +124,7 @@ const Events = UiSchema.TaggedEnum({
 
 const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
+  Resized: PhoneView.fields,
   RequestedSearch: {},
   ClearedSearch: {},
   Filtered: { patch: LibraryPatch },
@@ -185,6 +187,22 @@ function withLayout(view: LibraryView, layout: Layout): LibraryView {
     : { ...view, layout: "grid", smallTiles: layout === "small" };
 }
 
+const withOrder = (saved: LibraryView, { sort, sections }: LibraryView) => ({
+  ...saved,
+  sort,
+  sections,
+});
+
+function listingView(
+  saved: LibraryView,
+  { phone, details, viewing }: typeof PhoneView.Type & { viewing: ViewDraft<LibraryView> },
+) {
+  const view = preview(viewing) ?? saved;
+  const simple = phone && !(viewing?.preview ? (viewing.details ?? details) : details);
+
+  return { simple, view: simple ? withLayout(withOrder(saved, view), "compact") : view };
+}
+
 export const LibraryOverview = Html.component({
   name: "LibraryOverview",
   props: Schema.Struct({
@@ -195,6 +213,7 @@ export const LibraryOverview = Html.component({
     project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
+    ...PhoneView.fields,
     viewing: viewDraft(LibraryView),
     actions: Schema.NullOr(OpenContextMenu),
     refused: Schema.Boolean,
@@ -245,7 +264,9 @@ export const LibraryOverview = Html.component({
   },
   children: ({ props, queries, model }) => {
     const { owner, overview, project } = props;
-    const opened = loadedValue(queries.preferences)?.openLibraryProjects ?? [];
+    const preferences = loadedValue(queries.preferences);
+    const opened = preferences?.openLibraryProjects ?? [];
+    const display = listingView(preferences?.library ?? defaultLibraryView, model);
 
     const groups = projectGroups(
       foundRows(
@@ -271,7 +292,7 @@ export const LibraryOverview = Html.component({
           count: open.get(key)?.items ?? 0,
           folders: open.get(key)?.folders ?? [],
           drag: model.drag,
-          preview: preview(model.viewing) ?? null,
+          ...display,
         }),
         onEmit: ({ request }) => Message.Requested({ request }),
       }),
@@ -280,6 +301,8 @@ export const LibraryOverview = Html.component({
 })
   .make({
     init: () => ({
+      phone: false,
+      details: false,
       viewing: null,
       actions: null,
       refused: false,
@@ -304,6 +327,7 @@ export const LibraryOverview = Html.component({
         : Message.Refined();
     },
     update: {
+      Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
@@ -314,12 +338,22 @@ export const LibraryOverview = Html.component({
           .emit(narrowTo(noFilters))
           .run(focusSearch),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
-      ChangedView: ($, { view }) =>
-        $.evolve({ viewing: null }).run(
-          Command.map(saveView($.queries.preferences, "library", view), (state) =>
-            Message.FinishedSave({ state }),
-          ),
-        ),
+      ChangedView: ($, { view }) => {
+        const { viewing, details: current } = $.model;
+        const details = viewing?.details ?? current;
+
+        const next = $.evolve({ viewing: null, details }).run(
+          ...rememberDetails("library", { current, details }),
+        );
+
+        return Equal.equals(view, loadedValue($.queries.preferences)?.library ?? defaultLibraryView)
+          ? next
+          : next.run(
+              Command.map(saveView($.queries.preferences, "library", view), (state) =>
+                Message.FinishedSave({ state }),
+              ),
+            );
+      },
       ToggledGroup: ($, { opened, older }) =>
         $.evolve({ older: (current) => older || current }).run(
           Command.map(SavePreference.make({ patch: { openLibraryProjects: opened } }), (state) =>
@@ -384,24 +418,27 @@ export const LibraryOverview = Html.component({
       },
     },
     subscriptions: ({ props }) => [
+      watchPhoneView("library", Message.Resized),
       props.shown &&
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { viewing, actions, refused, refined, adding, older, ...rest }) => {
-      const { itemActions, dialog, drag } = rest;
+      const { itemActions, dialog, drag, phone, details } = rest;
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
       const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
       const loadedProjects = loadedPlaces(projects);
       const places = loadedProjects ?? noPlaces;
-      const view = preview(viewing) ?? loadedValue(preferences)?.library ?? defaultLibraryView;
+      const saved = loadedValue(preferences)?.library ?? defaultLibraryView;
+      const { view, simple } = listingView(saved, { phone, details, viewing });
       const heading = project === null ? "h2" : "h3";
       const typed = typedText(text);
       const grouped = isGrouped(settled(h.props, h.queries.typed));
       const showsProjects = !grouped && onlyProject(search, project) === undefined;
-      const editing = viewing?.view ?? view;
+      const editing = viewing?.view ?? saved;
+      const showLayout = !phone || (viewing?.details ?? details);
 
       const edit = (next: LibraryView) => Message.ToggledView({ draft: editView(viewing, next) });
 
@@ -480,7 +517,10 @@ export const LibraryOverview = Html.component({
       const unavailable = status?.unavailable ?? null;
       const available = unavailable === null;
 
-      const changeView = (next: LibraryView) => Message.ChangedView({ view: next });
+      const visibleOptions = (next: LibraryView) =>
+        !showLayout ? withOrder(saved, next) : phone ? { ...next, sidebar: saved.sidebar } : next;
+
+      const changeView = (next: LibraryView) => Message.ChangedView({ view: visibleOptions(next) });
 
       const addButton = h.button
         .attr("type", "button")
@@ -495,6 +535,7 @@ export const LibraryOverview = Html.component({
 
       const frame = {
         id: "library-section",
+        simple,
         heading: project === null ? "h3" : "h4",
       } as const;
 
@@ -591,7 +632,7 @@ export const LibraryOverview = Html.component({
                 .attrs({ type: "button", "aria-expanded": showsOlder ? "true" : "false" })
                 .on("click", Message.ToggledOlder({ older: !showsOlder }))
                 .class(
-                  "flex min-h-10.5 w-full items-center gap-2.5 rounded-xl border border-dashed border-line px-4 text-start text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
+                  "flex min-h-10.5 max-md:min-h-11 w-full items-center gap-2.5 rounded-xl border border-dashed border-line px-4 text-start text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
                 )
                 .children(
                   Icon(h, ChevronDown, "size-4 " + (showsOlder ? "" : "-rotate-90 rtl:rotate-90")),
@@ -652,7 +693,7 @@ export const LibraryOverview = Html.component({
                     view: shownView,
                     heading,
                     defaultSort: defaultLibraryView.sort,
-                    onSort: typed === "" ? (sort) => changeView({ ...view, sort }) : null,
+                    onSort: typed === "" ? (sort) => changeView({ ...saved, sort }) : null,
                   }),
                   h.div.class(drag === null ? sectionBody : unclippedBody).children(listed(area)),
                 )),
@@ -671,7 +712,10 @@ export const LibraryOverview = Html.component({
                         ? `No items match${within}.`
                         : `No items match "${typed}"${within}.`,
                     ),
-                  Button(h, { onPress: Message.ShowedAll() }).children("Show all items"),
+                  Button(h, {
+                    className: "max-md:min-h-11",
+                    onPress: Message.ShowedAll(),
+                  }).children("Show all items"),
                 )
             : h.div
                 .key("empty")
@@ -690,6 +734,7 @@ export const LibraryOverview = Html.component({
             .children(
               Button(h, {
                 tone: "quiet",
+                className: "max-md:min-h-11",
                 onPress: Message.Filtered({ patch: { archived: true } }),
               }).children(Icon(h, Archive), `Show ${plural(archived, "archived item")}`),
             ),
@@ -708,7 +753,7 @@ export const LibraryOverview = Html.component({
               h.a
                 .attr("href", libraryTrashHref)
                 .class(
-                  "inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
+                  "inline-flex min-h-9 max-md:min-h-11 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
                 )
                 .children(Icon(h, Trash2), "Trash"),
             ),
@@ -735,21 +780,24 @@ export const LibraryOverview = Html.component({
               label: "Layout",
               choices: layouts,
               value: layoutOf(view),
-              onChange: (layout) => changeView(withLayout(view, layout)),
+              onChange: (layout) => changeView(withLayout(saved, layout)),
             }),
             DisplayOptions(h, {
-              view,
-              defaultView: defaultLibraryView,
+              view: saved,
+              ...(phone && { phoneDetails: details }),
+              defaultView: visibleOptions(defaultLibraryView),
               columns: libraryTableColumns,
               columnTitle: "List columns",
               offers,
-              layout: menuChoice(h, {
-                legend: "Layout",
-                className: "md:hidden",
-                choices: layouts,
-                value: layoutOf(editing),
-                onChange: (layout) => edit(withLayout(editing, layout)),
-              }),
+              layout:
+                showLayout &&
+                menuChoice(h, {
+                  legend: "Layout",
+                  className: "md:hidden",
+                  choices: layouts,
+                  value: layoutOf(editing),
+                  onChange: (layout) => edit(withLayout(editing, layout)),
+                }),
               order: [
                 typed === "" &&
                   sortControl(h, {

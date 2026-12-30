@@ -33,6 +33,7 @@ interface SectionOptions<M> extends Omit<SectionFrame, "grid" | "smallTiles"> {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
+  readonly simple: boolean;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
   readonly typed: string;
@@ -81,7 +82,7 @@ function sectionsFrame<M, R = never>(
               "flex items-center gap-1 " +
                 (grid
                   ? "min-h-7 col-span-full pointer-coarse:min-h-10"
-                  : " border-b border-line bg-canvas/60 px-4 py-1.5 @min-[68rem]:px-6"),
+                  : " border-b border-line bg-canvas/60 px-4 py-1.5 max-md:has-[button]:py-0 max-xs:px-2 @min-[68rem]:px-6"),
             )
             .children(
               h[heading]
@@ -159,20 +160,21 @@ export function itemSections<M>(
   );
 }
 
-const waitingRows = { compact: "h-11", regular: "h-17" };
-
 export function waitingItems<M>(
   h: Html.H<M>,
   sections: ReturnType<typeof expectedSections>,
   {
     id,
     heading,
+    simple,
     view: { layout, compact, smallTiles },
-  }: Pick<SectionFrame, "id" | "heading"> & {
+  }: Pick<SectionOptions<M>, "id" | "heading" | "simple"> & {
     readonly view: Pick<LibraryView, "layout" | "compact" | "smallTiles">;
   },
 ) {
   const grid = layout === "grid";
+
+  const rowHeight = simple ? "h-14" : compact ? "h-11" : "h-17";
 
   const placeholder = (index: number) =>
     grid
@@ -180,9 +182,7 @@ export function waitingItems<M>(
           .key(String(index))
           .class("overflow-hidden rounded-xl border border-line")
           .children(h.div.class("aspect-5/3 bg-canvas"), h.div.class("h-17"))
-      : h.li
-          .key(String(index))
-          .class("border-line not-first:border-t " + waitingRows[compact ? "compact" : "regular"]);
+      : h.li.key(String(index)).class("border-line not-first:border-t " + rowHeight);
 
   return h.div
     .key("waiting")

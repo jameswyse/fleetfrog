@@ -16,7 +16,9 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open.
 
-Switch between a list and a grid in the toolbar. On a phone, choose the layout in **View options**. You can also change the order and group items by folder or date. In the list, you can choose which columns to show and drag them into another order. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly. Right-click a project in the panel to open the project itself, or hold it on a touchscreen.
+Switch between a list and a grid in the toolbar. You can also change the order and group items by folder or date. In the list, you can choose which columns to show and drag them into another order. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly. Right-click a project in the panel to open the project itself, or hold it on a touchscreen.
+
+On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch. Changes to the layout and columns apply on all your devices.
 
 Right-click an item to copy its link, download its main file, pin it, move it, archive it or move it to the trash. On a touchscreen, hold it instead. You can also drag an item to another project or folder.
 

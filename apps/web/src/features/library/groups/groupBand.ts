@@ -39,7 +39,7 @@ export function groupBand<M, R = never>(
   const name = [
     h.span
       .key("icon")
-      .class("group-mark")
+      .class("group-mark max-xs:hidden")
       .children(
         PickedIcon(h, { key, icon: place.icon, fallback: "project", className: "size-4.5" }),
       ),
@@ -51,11 +51,11 @@ export function groupBand<M, R = never>(
         .children(items.toLocaleString()),
   ];
 
-  const line = "flex min-h-9 w-full min-w-0 items-center gap-2.5 text-start ";
+  const line = "flex min-h-9 w-full min-w-0 items-center gap-2.5 text-start max-xs:gap-1.5 ";
 
   const band = h.div
     .key("band")
-    .class("relative " + (open ? titleHeading : folded))
+    .class("relative max-md:min-h-11 max-xs:px-2 " + (open ? titleHeading : folded))
     .children(
       h.h2
         .attr("id", id)

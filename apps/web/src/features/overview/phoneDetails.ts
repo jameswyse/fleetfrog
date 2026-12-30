@@ -10,6 +10,7 @@ const PhonePage = Schema.Literals([
   "fleet",
   "projects",
   "sessions",
+  "library",
   "usage",
   "pullRequests",
   "localWork",
