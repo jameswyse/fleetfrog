@@ -112,7 +112,7 @@ A session can also prove its thread by sending a message. The hub compares the l
 
 [`history_thread_evidence`](../../apps/hub/src/history/threadEvidence.ts) holds the calls, thread names and message hashes. When a session arrives, changes or disappears, the hub checks the affected senders again. It gathers every copy of the messages those sessions sent, including copies outside the batch. A failure recorded on any copy rules out that call. The same checks determine the first successful send and which session started a thread.
 
-One match can identify the starter of other sessions that name the same thread. When a message is the only evidence, the view shows the T3 title and link only to readers with access to all projects. `historyReader` sets `fleetfrog.history_owner` for that transaction. Without it the view falls back to the session's own title. The hub links them only when all of these hold:
+One match can identify the starter of other sessions that name the same thread. The hub looks up the candidates once per thread in a batch, then checks each session's start time separately. When a message is the only evidence, the view shows the T3 title and link only to readers with access to all projects. `historyReader` sets `fleetfrog.history_owner` for that transaction. Without it the view falls back to the session's own title. The hub links them only when all of these hold:
 
 - Both sessions belong to the same owner.
 - The starter responded strictly earlier than the new session began, which rules out loops.
