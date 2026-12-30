@@ -529,6 +529,29 @@ async fn a_local_exclusion_keeps_the_path_of_a_disconnected_drive_and_warns() {
 }
 
 #[tokio::test]
+async fn allowing_the_new_target_reports_the_link_that_still_excludes_it() {
+    let world = World::new().await;
+    let link = world.text_path("current");
+    let original = world.text_path("original");
+    let other = world.text_path("other");
+    fs::create_dir(&original).unwrap();
+    fs::create_dir(&other).unwrap();
+    symlink(&original, &link).unwrap();
+    run(&world, &["agent", "deny", "sessions", &link]).await;
+    fs::remove_file(&link).unwrap();
+    symlink(&other, &link).unwrap();
+    run(&world, &["agent", "deny", "sessions", &link]).await;
+    let output = world
+        .command(&["agent", "allow", "sessions", &other, "--json"])
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stderr).unwrap().contains(&link));
+}
+
+#[tokio::test]
 async fn excluding_a_retargeted_link_keeps_both_destinations_private() {
     let mut world = World::new().await;
     let link = world.text_path("current");
