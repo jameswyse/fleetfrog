@@ -207,7 +207,7 @@ impl Checkpoint {
 
     pub fn parser_version(&self) -> u32 {
         match self.transcript {
-            Transcript::Zcode(_) | Transcript::Antigravity(_) => 4,
+            Transcript::Zcode(_) | Transcript::Antigravity(_) | Transcript::ClaudeCode(_) => 4,
             _ => 3,
         }
     }

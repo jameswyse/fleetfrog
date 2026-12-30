@@ -1498,6 +1498,30 @@ test(
 );
 
 test(
+  "a later completed Claude response replaces the earlier progress count",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, claude, position, reader } = hub;
+
+      for (const [at, output] of [
+        ["2026-06-03T10:00:00Z", 1],
+        ["2026-06-03T10:00:02Z", 41],
+      ] as const) {
+        yield* history.append(machineId, {
+          ...claude,
+          session: NativeSessionId.make(randomUUID()),
+          position,
+          target: 2,
+          pieces: [header, response("one", at, output)],
+        });
+        assert.match(yield* readTokens(hub, reader.client), [{ input: 10, output }]);
+      }
+    }),
+  ),
+);
+
+test(
   "an unfinished copy with the same time never replaces the finished response",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -2378,6 +2402,98 @@ for (const scenario of ["mutual replays", "purged source", "late ID"] as const) 
 
         assert.equal(purge.outcome, "Success");
         assert.match(yield* readTokens(hub, reader.client), [{ input: 70, output: 7 }]);
+      }),
+    ),
+  );
+}
+
+for (const childFirst of [true, false]) {
+  test(
+    `a side question replay counts only in its parent when the ${childFirst ? "child" : "parent"} arrives first`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, machineId, claude, position, reader } = hub;
+        const at = "2026-06-03T10:00:00Z";
+        const session = NativeSessionId.make(claude.session);
+
+        for (const child of [childFirst, !childFirst]) {
+          const replay = response("original", at, 5).replace("request-original", "replay");
+
+          const pieces = child
+            ? [header, replay, response("own", at, 3)]
+            : [header, response("original", at, 5)];
+
+          yield* history.append(machineId, {
+            ...claude,
+            ...(child && { subagent: "abc123", origin: { ...origin, parent: session } }),
+            position,
+            target: pieces.length,
+            pieces,
+          });
+          yield* hub.usageCounter.countStale;
+        }
+
+        assert.match(yield* readTokens(hub, reader.client), [{ input: 20, output: 8 }]);
+      }),
+    ),
+  );
+}
+
+for (const childFirst of [true, false]) {
+  test(
+    `Claude keeps completed replies when the ${childFirst ? "subagent file" : "progress report"} arrives first`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, machineId, claude, position, reader } = hub;
+        const session = NativeSessionId.make(claude.session);
+
+        const report = (
+          message: string,
+          request: string | null,
+          input: number,
+          output: number,
+          progress = false,
+        ) =>
+          line({
+            ...common,
+            kind: "usage",
+            model: "heron",
+            request,
+            at: output === 5 ? "2026-06-03T10:00:02Z" : "2026-06-03T10:00:01Z",
+            ...(progress && { background: true }),
+            claude: { message, uncached: input, cached: 0, cacheWrite: 0, output, reasoning: null },
+            last: null,
+            total: null,
+          });
+
+        for (const child of [childFirst, !childFirst]) {
+          const pieces = child
+            ? [
+                header,
+                report("original", "copy", 10, 3),
+                report("progress", null, 10, 5),
+                report("growing", "request", 40, 5),
+              ]
+            : [
+                header,
+                report("original", null, 10, 3),
+                report("progress", null, 10, 1, true),
+                report("growing", "request", 10, 1, true),
+              ];
+
+          yield* history.append(machineId, {
+            ...claude,
+            ...(child && { subagent: "abc123", origin: { ...origin, parent: session } }),
+            position,
+            target: pieces.length,
+            pieces,
+          });
+          yield* hub.usageCounter.countStale;
+        }
+
+        assert.match(yield* readTokens(hub, reader.client), [{ input: 60, output: 13 }]);
       }),
     ),
   );

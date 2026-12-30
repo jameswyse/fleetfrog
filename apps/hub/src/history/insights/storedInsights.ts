@@ -24,8 +24,8 @@ const Part = Schema.Literals(["overview", "turns", "tools", "skills", "filters"]
 type Part = typeof Part.Type;
 
 const reportVersions: Record<Part, string> = {
-  overview: "overview:1",
-  turns: "turns:1",
+  overview: "overview:2",
+  turns: "turns:2",
   tools: "tools:2",
   skills: "skills:2",
   filters: "filters:2",

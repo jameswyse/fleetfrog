@@ -503,3 +503,24 @@ test(
     }).pipe(Effect.provideService(CurrentCaller, caller), Effect.provide(TestDatabase)),
   ),
 );
+
+test(
+  "stored overview and turn estimates expire when Claude usage changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const input = yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`insert into insight_reports(owner,zone,preset,part,day,version,report,last_opened)
+        values (${owner},'UTC','today','overview',${input.to},'overview:1','{"overview":{"cost":15}}',now()),
+          (${owner},'UTC','today','turns',${input.to},'turns:1','{"turns":[{"cost":15}]}',now()),
+          (${owner},'UTC','today','skills',${input.to},'skills:2','{"skills":[]}',now())`;
+      assert.deepEqual(yield* sql.withTransaction(readStoredInsights(input, undefined)), {
+        skills: [],
+      });
+      assert.deepEqual(
+        yield* sql`select part from insight_reports where report is null order by part`,
+        [{ part: "overview" }, { part: "turns" }],
+      );
+    }).pipe(Effect.provideService(CurrentCaller, caller), Effect.provide(TestDatabase)),
+  ),
+);

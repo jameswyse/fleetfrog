@@ -329,6 +329,43 @@ async fn nothing_about_a_private_folders_sessions_reaches_the_hub() {
 }
 
 #[tokio::test]
+async fn a_private_folder_in_claude_progress_keeps_the_session_here() {
+    let mut world = World::new().await;
+    let private = world.text_path("clients/acme");
+    let shared = world.text_path("work");
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&shared).unwrap();
+    let id = numbered(1);
+    world.write(
+        &claude_path(&id),
+        lines(&[
+            claude_row(&id, &shared, "Private request"),
+            json!({"type":"progress","data":{"type":"agent_progress","message":{
+            "type":"assistant","cwd":private,"message":{"role":"assistant","id":"private-report",
+                "usage":{"input_tokens":5,"output_tokens":3}}}}}),
+        ]),
+        2,
+    );
+    world.write(
+        &claude_path(PUBLIC),
+        lines(&[claude_row(PUBLIC, &shared, "What is shared?")]),
+        1,
+    );
+    run(&world, &["agent", "deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until_collected(&[key("claude-code", PUBLIC, None)])
+        .await;
+    world
+        .until("only the shared session is counted", |state| {
+            state.counts[1]["found"] == 1
+        })
+        .await;
+    never_received(&world, &id);
+    never_received(&world, "private-report");
+}
+
+#[tokio::test]
 async fn a_name_given_after_a_session_moves_into_a_private_folder_stays_here() {
     let mut world = World::with_a_dashboard_open().await;
     let private = world.text_path("clients/acme");

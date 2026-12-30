@@ -70,6 +70,8 @@ const ResponseCounts = Schema.Struct({
   output: Schema.NullOr(Count),
   reasoning: Schema.NullOr(Count),
   advisor: Schema.optionalKey(Count),
+  sidechain: Schema.optionalKey(Schema.Literal(true)),
+  startedAt: Schema.optionalKey(text.check(Schema.isMaxLength(64))),
 });
 
 export const Usage = Schema.Struct({
