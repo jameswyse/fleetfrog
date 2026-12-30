@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -11,6 +11,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { AuditLog, decodeLabels, nameOf } from "../../activity/auditLog.ts";
 import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { hashGrant } from "../clientGrants.ts";
+import { matchingMachine, tokenChallenge } from "./cliMachine.ts";
 import { accessCondition, issueTokens, type RefreshExchange, rotateTokens } from "./oauthTokens.ts";
 import { answer, checkSignIn } from "./reviewSignIn.ts";
 
@@ -120,7 +121,7 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
   const sql = yield* SqlClient.SqlClient;
   const audit = yield* AuditLog;
   const codeHash = hashGrant(exchange.code);
-  const challenge = createHash("sha256").update(exchange.code_verifier).digest("base64url");
+  const challenge = tokenChallenge(exchange.code_verifier);
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -156,7 +157,7 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
           resource,signed_in_through,signed_in_at,cli_machine)
         values (${id},${owner},${signIn.access},${signIn.label},
           ${signIn.history_read},${signIn.settings_write},${signIn.fleet_actions},${resource},${new URL(signIn.redirect_uri).host},now(),
-          (select id from machines where encode(sha256(convert_to(${challenge}||id,'UTF8')),'base64')=${exchange.fleetfrog_machine_hint ?? null}))`;
+          (${matchingMachine(sql, challenge, exchange.fleetfrog_machine_hint)}))`;
       yield* audit.recordForOwner({
         owner,
         by: { grant: null },

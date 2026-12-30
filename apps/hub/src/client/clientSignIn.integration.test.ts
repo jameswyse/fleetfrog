@@ -831,3 +831,93 @@ test(
     }),
   ),
 );
+
+test(
+  "renewal fills in a missing CLI machine once, for this sign-in and owner only",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* installationWithMachine;
+      const { approved, redeem, grants, connected, signIn, database } = yield* setupWith(hub);
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      const { exchange } = yield* approved({ access: "edit" });
+      const { body } = yield* redeem(exchange);
+      const [client] = yield* grants;
+      assert(client);
+      yield* connected({}, yield* signIn("other"));
+      const other = randomUUID();
+      yield* sql`update machines set custom_name='Workshop',
+        info_json=jsonb_set(info_json::jsonb,'{hostname}','"desktop.example.test"')::text`;
+      yield* sql`insert into machines(id,token_hash,info_json,discovery_roots_json,paired_at)
+        values(${other},${other},'{"hostname":"another.local"}','[]',now())`;
+      yield* sql`insert into projects(owner,project_id,saved)
+        select owner,'plans','{}' from project_grants`;
+      yield* sql`insert into library_items(owner,title,last_version)
+        select owner,id,1 from project_grants`;
+      yield* sql`insert into library_versions(save_id,item_id,number,expected,request,kind,lead,saved_at,saved_by)
+        select gen_random_uuid(),id,1,0,'','document',0,now(),${client.id} from library_items`;
+      yield* sql`insert into library_archives(item_id,archived_by,reported_origin)
+        select id,${client.id},'{"app":"Codex","machine":null}' from library_items`;
+      yield* sql`insert into project_records(owner,project_id,command_id,series,recorded_by,kind,title,recorded_at,reported_origin)
+        select owner,'plans',gen_random_uuid(),gen_random_uuid(),${client.id},'decision',v.title,v.at,v.origin
+        from project_grants cross join (values
+          ('saved',clock_timestamp(),null::jsonb),
+          ('earlier',now()-interval '1 day',null),
+          ('known',clock_timestamp(),jsonb_build_object('app','Executor','machine',${other}::text))
+        ) v(title,at,origin)`;
+
+      const renew = (token: string, machine: string) => {
+        const challenge = createHash("sha256").update(token).digest("base64url");
+
+        return redeem({
+          grant_type: "refresh_token",
+          refresh_token: token,
+          fleetfrog_machine_hint: createHash("sha256")
+            .update(challenge + machine)
+            .digest("base64"),
+        });
+      };
+
+      const unknown = yield* renew(text(body.refresh_token), randomUUID());
+      assert.equal(unknown.status, 200);
+      const machines = sql`select id,cli_machine from project_grants where cli_machine is not null`;
+      assert.deepEqual(yield* machines, []);
+
+      const refresh = text(unknown.body.refresh_token);
+      const first = yield* redeem({ grant_type: "refresh_token", refresh_token: refresh });
+      assert.equal(first.status, 200);
+      assert.deepEqual(yield* machines, []);
+
+      const retry = yield* renew(refresh, hub.machineId);
+      assert.equal(retry.status, 200);
+      assert(retry.body.refresh_token === first.body.refresh_token);
+      assert.deepEqual(yield* machines, [{ id: client.id, cli_machine: hub.machineId }]);
+
+      const saves = sql`select v.reported_origin as version,a.reported_origin as archive
+        from library_items i join library_versions v on i.id=v.item_id
+        join library_archives a on i.id=a.item_id order by (i.title=${client.id}) desc`;
+
+      const records = sql`select title,reported_origin from project_records
+        where reported_origin is not null order by title`;
+
+      const origin = { app: "FleetFrog CLI", machine: hub.machineId };
+      const known = { title: "known", reported_origin: { app: "Executor", machine: other } };
+
+      const expected = [
+        { version: origin, archive: { app: "Codex", machine: hub.machineId } },
+        { version: null, archive: { app: "Codex", machine: null } },
+      ];
+
+      assert.deepEqual(yield* saves, expected);
+      assert.deepEqual(yield* records, [known, known, { title: "saved", reported_origin: origin }]);
+
+      yield* sql`insert into project_records(owner,project_id,command_id,series,recorded_by,kind,title)
+        select owner,'plans',gen_random_uuid(),gen_random_uuid(),${client.id},'decision','Unattributed'
+        from project_grants where id=${client.id}`;
+      const moved = yield* renew(text(first.body.refresh_token), other);
+      assert.equal(moved.status, 200);
+      assert.deepEqual(yield* machines, [{ id: client.id, cli_machine: other }]);
+      assert.deepEqual(yield* saves, expected);
+      assert.deepEqual(yield* records, [known, known, { title: "saved", reported_origin: origin }]);
+    }),
+  ),
+);

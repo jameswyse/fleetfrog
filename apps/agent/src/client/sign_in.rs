@@ -126,6 +126,23 @@ fn form(fields: &[(&str, &str)]) -> String {
         .finish()
 }
 
+fn token_challenge(secret: &str) -> String {
+    URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, secret.as_bytes()))
+}
+
+fn token_form(fields: &[(&str, &str)], challenge: &str) -> String {
+    let mut body = form_urlencoded::Serializer::new(String::new());
+    body.extend_pairs(fields.iter().copied());
+    if let Ok(Some(pairing)) = config::load_agent_config() {
+        let hint = STANDARD.encode(digest::digest(
+            &digest::SHA256,
+            format!("{challenge}{}", pairing.machine_id).as_bytes(),
+        ));
+        body.append_pair("fleetfrog_machine_hint", &hint);
+    }
+    body.finish()
+}
+
 async fn post(hub: &str, endpoint: &str, kind: &str, body: &str) -> Result<Value, String> {
     let url = Url::parse(&format!("{hub}/oauth/{endpoint}")).map_err(|_| FAILED)?;
     let reply = send(&url, "POST", &[("Content-Type", kind)], body.as_bytes()).await?;
@@ -224,12 +241,15 @@ pub(super) async fn access_token(account: &Account) -> Result<Option<String>, St
     if !due(&refresh) {
         return Ok(Some(current.token));
     }
-    let fields = form(&[
-        ("grant_type", "refresh_token"),
-        ("client_id", &refresh.client_id),
-        ("resource", &format!("{}/mcp", account.hub)),
-        ("refresh_token", &refresh.token),
-    ]);
+    let fields = token_form(
+        &[
+            ("grant_type", "refresh_token"),
+            ("client_id", &refresh.client_id),
+            ("resource", &format!("{}/mcp", account.hub)),
+            ("refresh_token", &refresh.token),
+        ],
+        &token_challenge(&refresh.token),
+    );
     let url = Url::parse(&format!("{}/oauth/token", current.hub)).map_err(|_| FAILED)?;
     let headers = [("Content-Type", FORM)];
     let renew = || send(&url, "POST", &headers, fields.as_bytes());
@@ -306,7 +326,7 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
     .await?;
     let id = client["client_id"].as_str().ok_or(FAILED)?;
     let verifier = nonce();
-    let challenge = URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, verifier.as_bytes()));
+    let challenge = token_challenge(&verifier);
     let state = nonce();
     let resource = format!("{hub}/mcp");
     let mut link = Url::parse(&format!("{hub}/oauth/authorize")).map_err(|_| FAILED)?;
@@ -348,24 +368,17 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
         }
         code.to_owned()
     };
-    let machine_hint = config::load_agent_config().ok().flatten().map(|pairing| {
-        STANDARD.encode(digest::digest(
-            &digest::SHA256,
-            format!("{challenge}{}", pairing.machine_id).as_bytes(),
-        ))
-    });
-    let mut fields: Vec<(&str, &str)> = vec![
-        ("grant_type", "authorization_code"),
-        ("code", &code),
-        ("client_id", id),
-        ("redirect_uri", &redirect),
-        ("code_verifier", &verifier),
-        ("resource", &resource),
-    ];
-    if let Some(hint) = &machine_hint {
-        fields.push(("fleetfrog_machine_hint", hint));
-    }
-    let fields = form(&fields);
+    let fields = token_form(
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("client_id", id),
+            ("redirect_uri", &redirect),
+            ("code_verifier", &verifier),
+            ("resource", &resource),
+        ],
+        &challenge,
+    );
     let unknown = "Could not confirm sign-in. Check Settings > Clients and revoke any new FleetFrog CLI grant before trying again.";
     let grant = post(&hub, "token", FORM, &fields)
         .await
