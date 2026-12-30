@@ -490,7 +490,7 @@ test("an agent reading identifies an unavailable branch in its own clone even if
   );
 });
 
-test("a newly discovered machine request updates the list age after an older empty hub reading", () => {
+test("a pull request the hub has never read updates the list age without an Actions result", () => {
   const fleet = buildFleet(testFleet([testMachine(laptop), [copy([pull(5)], -1)]]));
   const key = fleet.repositories[0]?.key;
   assert(key);
@@ -531,7 +531,7 @@ test("a newly discovered machine request updates the list age after an older emp
   );
 
   assert.equal(result.rows[0]?.stale, false);
-  assert.equal(result.rows[0]?.actions, "unavailable");
+  assert.equal(result.rows[0]?.actions, undefined);
   assert.deepEqual(result.latestReadAt, DateTime.add(now, { minutes: -1 }));
 });
 

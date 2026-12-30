@@ -522,12 +522,13 @@ export function pullRequestPage(
         draft: detail && at.epochMilliseconds > readAt.epochMilliseconds ? detail.draft : pr.draft,
         section,
         checks: detail?.checks ?? null,
-        ...((!detail || "checksUnavailable" in detail) && {
-          actions:
-            detail?.checksUnavailable === "denied"
-              ? actionsForHead(reading?.actions, detail.sha)
-              : ("unavailable" as const),
-        }),
+        ...(detail &&
+          "checksUnavailable" in detail && {
+            actions:
+              detail.checksUnavailable === "denied"
+                ? actionsForHead(reading?.actions, detail.sha)
+                : ("unavailable" as const),
+          }),
         stale: old(at),
         mergeStateStatus: current ? (detail?.mergeStateStatus ?? null) : null,
         reviewDecision: detail?.reviewDecision ?? null,
