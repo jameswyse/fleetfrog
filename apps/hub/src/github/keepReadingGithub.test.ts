@@ -2190,8 +2190,12 @@ test(
   "stalled Actions requests share one timeout and each repo gets a turn",
   testEffect(() =>
     Effect.gen(function* () {
-      const paths = ["orchard/tree", "orchard/seed", "orchard/grove"];
-      const { open, repositories, page, workflowRequests, workflows } = yield* setUp(paths);
+      const paths = ["orchard/apple", "orchard/seed", "orchard/grove"];
+
+      const { open, repositories, page, workflowRequests, workflows } = yield* setUp([
+        "orchard/apricot",
+        ...paths,
+      ]);
 
       for (const path of paths) {
         repositories.set(path, {
@@ -2202,6 +2206,12 @@ test(
         workflows.push(() => new Promise<Response>(() => {}));
       }
 
+      repositories.set("orchard/apricot", {
+        id: "orchard/apple",
+        canonical: "orchard/apple",
+        checkError: "rollup",
+        open: [{ number: 1, branch: "first" }],
+      });
       yield* open;
       yield* TestClock.adjust("21 seconds");
       assert.equal(workflowRequests.length, 1);
@@ -2257,7 +2267,7 @@ test(
 );
 
 test(
-  "several heads share a single page and only see their own runs",
+  "each head has its own workflow result and ETag even when older runs fill many pages",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp([
@@ -2267,41 +2277,63 @@ test(
       repositories.set("orchard/tree", {
         id: "tree",
         checkError: "all",
-        open: [
-          { number: 1, branch: "a", sha: "first" },
-          { number: 2, branch: "b", sha: "second" },
-        ],
+        open: ["red", "green", "empty", "green"].map((sha, index) => ({
+          number: index + 1,
+          branch: `branch-${index}`,
+          sha,
+        })),
       });
 
-      const run = {
+      const runs = Array.from({ length: 160 }, (_, index) => ({
         event: "push",
         workflow_id: 5,
-        run_number: 1,
+        run_number: 160 - index,
         run_attempt: 1,
         status: "completed",
+        head_sha: index === 0 ? "red" : index === 1 ? "green" : "older",
+        conclusion: index === 0 ? "failure" : "success",
+      }));
+
+      const answer = (request: Request) => {
+        const sha = new URL(request.url).searchParams.get("head_sha");
+        const matches = sha ? runs.filter((run) => run.head_sha === sha) : runs;
+
+        return Response.json(
+          { total_count: matches.length, workflow_runs: matches.slice(0, 100) },
+          { headers: { etag: `"${sha ?? "all"}"` } },
+        );
       };
 
-      workflows.push(
-        Response.json({
-          total_count: 2,
-          workflow_runs: [
-            { ...run, head_sha: "first", conclusion: "failure" },
-            { ...run, head_sha: "second", conclusion: "success", run_number: 2 },
-          ],
-        }),
-      );
+      workflows.push(answer, answer, answer);
       yield* open;
       yield* settled(1);
-      assert.deepEqual(workflowRequests, [
-        { url: "https://api.github.com/repos/orchard/tree/actions/runs?per_page=100", etag: null },
-      ]);
-      assert.deepEqual(
-        (yield* page).rows.map((row) => [row.number, row.actions, row.status]),
-        [
-          [2, "passed", "approved"],
-          [1, "failed", "approved"],
-        ],
+
+      const results = page.pipe(
+        Effect.map(({ rows }) => rows.map((row) => [row.number, row.actions, row.status])),
       );
+
+      const expected = [
+        [4, "passed", "approved"],
+        [3, "none", "approved"],
+        [2, "passed", "approved"],
+        [1, "failed", "approved"],
+      ];
+
+      assert.deepEqual<unknown>(yield* results, expected);
+      assert.equal(workflowRequests.length, 3);
+
+      workflows.push(...Array.from({ length: 3 }, () => new Response(null, { status: 304 })));
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(2);
+
+      assert.deepEqual<unknown>(yield* results, expected);
+      assert.equal(workflowRequests.length, 6);
+
+      for (const { url, etag } of workflowRequests.slice(3)) {
+        const sha = new URL(url).searchParams.get("head_sha");
+        assert(sha);
+        assert.equal(etag, '"' + sha + '"');
+      }
     }),
   ),
 );
@@ -2355,6 +2387,277 @@ test(
       yield* TestClock.adjust("2 minutes");
       yield* settled(4);
       assert.match((yield* page).rows[0], { actions: "passed", status: "approved" });
+    }),
+  ),
+);
+
+const privateHeads = (count: number) => ({
+  id: "tree",
+  checkError: "all" as const,
+  open: Array.from({ length: count }, (_, index) => ({
+    number: index + 1,
+    branch: `branch-${index}`,
+    sha: `head-${index}`,
+  })),
+});
+
+const noRuns = () => Response.json({ total_count: 0, workflow_runs: [] });
+
+test(
+  "a busy repo can finish its first Actions read within the budget with bounded concurrency",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, workflows, page, workflowRequests } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      const repo = privateHeads(24);
+      const run = Effect.runPromiseWith(yield* Effect.context());
+      let active = 0;
+      let peak = 0;
+
+      repositories.set("orchard/tree", repo);
+
+      const answer = async () => {
+        active++;
+        peak = Math.max(peak, active);
+        await run(Effect.sleep("1 second"));
+        active--;
+
+        return noRuns();
+      };
+
+      workflows.push(...repo.open.map(() => answer));
+
+      yield* open;
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(workflowRequests.length, repo.open.length);
+      assert.equal(peak, 3);
+      assert.equal(
+        (yield* page).rows.filter((row) => row.actions === "none").length,
+        repo.open.length,
+      );
+    }),
+  ),
+);
+
+test(
+  "a timeout preserves finished results and starts with the skipped heads next time",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, workflows, page, workflowRequests } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      const repo = privateHeads(8);
+      const stall = () => new Promise<Response>(() => {});
+
+      repositories.set("orchard/tree", repo);
+      workflows.push(noRuns, stall, stall, stall);
+      yield* open;
+      yield* TestClock.adjust("21 seconds");
+      assert.equal(workflowRequests.length, 4);
+      const first = new Set(workflowRequests.map(({ url }) => url));
+      assert.equal((yield* page).rows.filter((row) => row.actions === "none").length, 1);
+      assert.equal((yield* page).rows.filter((row) => row.actions === "unavailable").length, 7);
+
+      workflows.push(...repo.open.map(() => noRuns));
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(workflowRequests.length, 12);
+      assert(workflowRequests.slice(4, 8).every(({ url }) => !first.has(url)));
+      assert.equal((yield* page).rows.filter((row) => row.actions === "none").length, 8);
+    }),
+  ),
+);
+
+test(
+  "a slow owner cannot take every Actions pass from the other owners",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const owners = ["orchard", "meadow", "gardener"];
+      const paths = owners.map((owner) => owner + "/tree");
+
+      const { open, repositories, workflows, workflowRequests } = yield* setUp(
+        paths,
+        owners.map((owner) => connected(owner)),
+      );
+
+      for (const path of paths) {
+        repositories.set(path, { ...privateHeads(1), id: path });
+        workflows.push(() => new Promise<Response>(() => {}));
+      }
+
+      yield* open;
+      yield* TestClock.adjust("301 seconds");
+      assert.equal(workflowRequests.length, 3);
+      assert.equal(new Set(workflowRequests.map(({ url }) => url)).size, 3);
+    }),
+  ),
+);
+
+test(
+  "a permission denial covers every head of the repo and leaves other repos readable",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, workflows, page, workflowRequests, settled } = yield* setUp([
+        "orchard/api",
+        "orchard/tree",
+      ]);
+
+      repositories.set("orchard/api", { ...privateHeads(5), id: "api" });
+      repositories.set("orchard/tree", privateHeads(1));
+      workflows.push(
+        Response.json(
+          { message: "Resource not accessible by personal access token" },
+          { status: 403 },
+        ),
+        noRuns,
+      );
+      yield* open;
+      yield* settled(1);
+      assert.equal(workflowRequests.length, 2);
+      const rows = (yield* page).rows;
+      assert.equal(rows.filter((row) => row.actions === "needs-access").length, 5);
+      assert.equal(rows.find((row) => row.label === "orchard/tree")?.actions, "none");
+    }),
+  ),
+);
+
+test(
+  "a rejected token stops that token's workflow reads and a rate warning stops the pass",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, workflows, page, workflowRequests, settled } = yield* setUp(
+        ["orchard/api", "orchard/tree", "meadow/hive", "gardener/shed"],
+        [connected("orchard"), connected("meadow"), connected("gardener")],
+      );
+
+      for (const [path] of repositories) {
+        repositories.set(path, { ...privateHeads(4), id: path });
+      }
+
+      workflows.push(
+        new Response(null, { status: 401 }),
+        new Response(null, {
+          status: 200,
+          headers: { "x-ratelimit-remaining": "1", "x-ratelimit-limit": "5000" },
+        }),
+      );
+      yield* open;
+      yield* settled(2);
+      assert.equal(workflowRequests.length, 2);
+      assert(workflowRequests[1]?.url.includes("/meadow/"));
+      assert.equal((yield* page).limited, true);
+    }),
+  ),
+);
+
+test(
+  "heads interrupted on a slow refresh retain their ETags and get a result next time",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, workflows, page, workflowRequests, settled } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      const repo = privateHeads(7);
+      const run = Effect.runPromiseWith(yield* Effect.context());
+
+      const cached = () =>
+        Response.json({ total_count: 0, workflow_runs: [] }, { headers: { etag: '"saved"' } });
+
+      const slow = async () => {
+        await run(Effect.sleep("8 seconds"));
+
+        return new Response(null, { status: 304 });
+      };
+
+      repositories.set("orchard/tree", repo);
+      workflows.push(...repo.open.map(() => cached));
+      yield* open;
+      yield* settled(1);
+
+      workflows.push(...repo.open.map(() => slow));
+      yield* TestClock.adjust("141 seconds");
+
+      const interrupted = (yield* page).rows
+        .filter((row) => row.actions === "unavailable")
+        .map((row) => row.number);
+
+      assert.equal(interrupted.length, 3);
+
+      workflows.push(...repo.open.map(() => slow));
+      yield* TestClock.adjust("140 seconds");
+      const resumed = (yield* page).rows.filter((row) => interrupted.includes(row.number));
+      assert.deepEqual(
+        resumed.map((row) => row.actions),
+        ["none", "none", "none"],
+      );
+      assert(workflowRequests.slice(repo.open.length).every(({ etag }) => etag === '"saved"'));
+    }),
+  ),
+);
+
+test(
+  "a stalled head doesn't keep taking the first request even after skipped passes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = ["orchard/tree", "orchard/seed"];
+      const { open, repositories, workflows, page, workflowRequests } = yield* setUp(paths);
+
+      const answer = (request: Request) =>
+        new URL(request.url).searchParams.get("head_sha") === "head-0"
+          ? new Promise<Response>(() => {})
+          : noRuns();
+
+      for (const path of paths) {
+        repositories.set(path, { ...privateHeads(4), id: path });
+      }
+
+      workflows.push(...Array.from({ length: 18 }, () => answer));
+      yield* open;
+      yield* TestClock.adjust("301 seconds");
+      assert.equal((yield* page).rows.filter((row) => row.actions === "none").length, 3);
+      yield* TestClock.adjust("280 seconds");
+      assert.equal((yield* page).rows.filter((row) => row.actions === "none").length, 3);
+      assert.equal(workflowRequests.length, 14);
+    }),
+  ),
+);
+
+test(
+  "a slow repo finishes every head even when each pass skips some and interrupts others",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, workflows, page } = yield* setUp(["orchard/tree"]);
+      const repo = privateHeads(11);
+      const run = Effect.runPromiseWith(yield* Effect.context());
+
+      const slow = async () => {
+        await run(Effect.sleep("8 seconds"));
+
+        return noRuns();
+      };
+
+      repositories.set("orchard/tree", repo);
+      workflows.push(...Array.from({ length: 22 }, () => slow));
+      yield* open;
+      yield* TestClock.adjust("21 seconds");
+      const seen = new Set<number>();
+
+      for (const pass of [1, 2, 3]) {
+        if (pass > 1) {
+          yield* TestClock.adjust("140 seconds");
+        }
+
+        for (const row of (yield* page).rows) {
+          if (row.actions === "none") {
+            seen.add(row.number);
+          }
+        }
+      }
+
+      assert.equal(seen.size, repo.open.length);
     }),
   ),
 );

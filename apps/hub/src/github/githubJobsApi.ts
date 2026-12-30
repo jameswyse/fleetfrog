@@ -151,12 +151,12 @@ export type WorkflowRuns = typeof WorkflowRuns.Type;
 export const readWorkflowRuns = (
   token: string,
   path: string,
-  head: string | undefined,
+  head: string,
   previous?: Page<WorkflowRuns>,
 ) =>
   getPage(
     token,
-    `${path}/actions/runs?per_page=100${head ? "&head_sha=" + encodeURIComponent(head) : ""}`,
+    `${path}/actions/runs?per_page=100&head_sha=${encodeURIComponent(head)}`,
     WorkflowRuns,
     previous,
   );
