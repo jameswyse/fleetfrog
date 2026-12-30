@@ -386,6 +386,61 @@ test("[deterministic] a repo and the summary take focus when large text makes th
   await expect(screen.getByRole("heading", { name: "Summary" })).toBeFocused();
 });
 
+test("[deterministic] refreshing GitHub readings leaves the first pull request group in place", async ({
+  screen,
+  browser,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.addInitScript(`
+      globalThis.WebSocket = class extends WebSocket {
+        constructor(url) {
+          super(url);
+          this.addEventListener("message", ({ data, isTrusted }) => {
+            if (!isTrusted || !data.includes('"latestReadAt"')) return;
+            globalThis.showReading = (pending, stale) => {
+              const reading = data.replace('"pending":0', '"pending":' + pending)
+                .replace('"stale":0', '"stale":' + stale);
+              this.dispatchEvent(new MessageEvent("message", { data: reading }));
+            };
+          });
+        }
+      };
+    `);
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/repos/pull-requests`);
+
+    const first = screen
+      .getByRole("region", { name: "Pull requests", exact: true })
+      .getByRole("heading")
+      .first();
+
+    await expect(first).toBeVisible();
+    const top = async () => (await first.boundingBox())?.y;
+    const start = await top();
+    await expect(screen.getByText(/^Last read /)).toBeVisible();
+    await browser.evaluate("showReading(3, 0)");
+    await expect(screen.getByText("Reading 3 repos…")).toBeVisible();
+    expect(await top()).toBe(start);
+    await browser.evaluate("showReading(0, 2)");
+    await expect(screen.getByText("Old readings for 2 repos")).toBeVisible();
+    expect(await top()).toBe(start);
+
+    const quietFooter = await browser.evaluate<boolean>(`(() => {
+      const list = document.querySelector('[role="region"][aria-label="Pull requests"]');
+      const reading = [...document.querySelectorAll("main time")]
+        .find(time => time.parentElement.textContent.startsWith("Last read "));
+      return reading.getBoundingClientRect().top >= list.getBoundingClientRect().bottom &&
+        !reading.closest('[aria-live], [role="status"], [role="alert"]');
+    })()`);
+
+    expect(quietFooter).toBe(true);
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] compare a GitHub head with local work and return to the right copy", async ({
   screen,
   browser,
@@ -402,6 +457,12 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
     await expect(change).toContainText("Passed");
     await expect(change).toContainText("Ready to merge");
+    const warning = "Local commit differs from GitHub";
+    const title = change.getByRole("link", { name: /Run the hub with a demo fleet/ });
+    await expect(title).toContainText(warning);
+    await expect(
+      list.getByRole("link", { name: /Keep the grid's header in view/ }),
+    ).not.toContainText(warning);
 
     const reviewers = list.getByRole("button", {
       name: "Reviewers, 1 approved, 1 requested changes, 1 awaiting review",
@@ -421,7 +482,8 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await screen.getByRole("button", { name: "Apply" }).click();
     await expect(list.getByRole("link", { name: /Update the webhook guide/ })).toBeVisible();
     await expect(change).toContainText("#47 · jameswyse/fleetfrog · ");
-    await expect(change).toContainText("Local commit differs from GitHub");
+    await expect(title).not.toContainText(warning);
+    await expect(change.getByText(warning, { exact: true })).toHaveCount(1);
     await expect(change.getByRole("link", { name: /Last session in this folder/ })).toBeVisible();
     const copy = change.getByRole("link", { name: /^MacBook Pro/ }).first();
     await copy.click();

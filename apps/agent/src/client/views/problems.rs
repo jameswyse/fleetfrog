@@ -15,6 +15,8 @@ struct Problems {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
+    #[serde(flatten)]
+    attribution: super::Attribution,
     title: String,
     description: Option<String>,
     workaround: Option<String>,
@@ -41,16 +43,14 @@ struct Update {
     text: String,
     author: Option<String>,
     created_at: Utc,
-    source: Option<Source>,
-}
-
-#[derive(Deserialize)]
-struct Source {
-    session: String,
+    #[serde(flatten)]
+    attribution: super::Attribution,
 }
 
 #[derive(Deserialize)]
 struct Duplicate {
+    #[serde(flatten)]
+    attribution: super::Attribution,
     title: String,
     description: Option<String>,
     workaround: Option<String>,
@@ -62,8 +62,17 @@ struct Duplicate {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Closing {
+    #[serde(flatten)]
+    attribution: super::Attribution,
     note: Option<String>,
     closed_at: Option<Utc>,
+}
+
+fn closed_by(closing: Option<&Closing>) -> String {
+    match closing.map(|entry| entry.attribution.label()) {
+        Some(label) if !label.is_empty() => format!("Closed by {label}"),
+        _ => String::new(),
+    }
 }
 
 impl Problem {
@@ -85,7 +94,17 @@ pub fn brief(page: &mut Page, problem: &Problem) {
     } else {
         ""
     };
-    page.facts(4, &[&reports, &seen, back], None);
+    page.facts(
+        4,
+        &[
+            &reports,
+            &seen,
+            back,
+            &problem.attribution.label(),
+            &closed_by(problem.closing.as_ref()),
+        ],
+        None,
+    );
     if let Some(description) = &problem.description {
         page.prose(
             4,
@@ -117,7 +136,17 @@ fn full(page: &mut Page, problem: &Problem) {
         .as_deref()
         .map(|cost| format!("cost: {cost}"))
         .unwrap_or_default();
-    page.facts(4, &[&reports(problem), &seen, back, &cost], None);
+    page.facts(
+        4,
+        &[
+            &reports(problem),
+            &seen,
+            back,
+            &cost,
+            &problem.attribution.label(),
+        ],
+        None,
+    );
     if let Some(description) = &problem.description {
         page.prose(4, Tone::Plain, &format!("Description: {description}"), None);
     }
@@ -139,16 +168,21 @@ fn details(page: &mut Page, problem: &Problem) {
             .map_or_else(|| "Owner".into(), |id| format!("Client {id}"));
         let at = when(page, Some(update.created_at));
         let session = update
+            .attribution
             .source
             .as_ref()
-            .map(|source| source.session.as_str())
+            .and_then(|source| source.session.as_deref())
             .unwrap_or_default();
         let label = if problem.update_count > problem.updates.len() {
             format!("Latest of {} updates", problem.update_count)
         } else {
             "Update".into()
         };
-        page.facts(4, &[&label, &author, &at, session], None);
+        page.facts(
+            4,
+            &[&label, &author, &at, session, &update.attribution.label()],
+            None,
+        );
         page.prose(6, Tone::Plain, &one_line(&update.text), None);
     }
     for duplicate in &problem.merged {
@@ -162,6 +196,11 @@ fn details(page: &mut Page, problem: &Problem) {
             ),
             None,
         );
+        let label = duplicate.attribution.label();
+        let closed = closed_by(duplicate.closing.as_ref());
+        if !label.is_empty() || !closed.is_empty() {
+            page.facts(6, &[&label, &closed], None);
+        }
         if let Some(cost) = &duplicate.cost {
             page.prose(6, Tone::Quiet, &format!("Cost: {}", one_line(cost)), None);
         }
@@ -272,7 +311,16 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 let closing = problem.closing.as_ref();
                 let closed = when(page, closing.and_then(|closing| closing.closed_at));
                 let note = closing.and_then(|closing| closing.note.as_deref());
-                page.facts(4, &[&closed, &reports(problem)], None);
+                page.facts(
+                    4,
+                    &[
+                        &reports(problem),
+                        &problem.attribution.label(),
+                        &closed_by(closing),
+                        &closed,
+                    ],
+                    None,
+                );
                 if let Some(note) = note {
                     page.prose(4, Tone::Quiet, note, Some(2));
                 }

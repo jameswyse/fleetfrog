@@ -5,8 +5,43 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use support::World;
+
+#[tokio::test]
+async fn pairing_again_warns_before_the_new_hub_can_manage_permissions() {
+    let world = World::new().await;
+    assert!(
+        world
+            .command(&["agent", "allow", "management"])
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    let payload = URL_SAFE_NO_PAD.encode(
+        r#"{"agentUrl":"ws://another.example.invalid","code":"test","certificateFingerprint":null}"#,
+    );
+    let invite = format!("ffp1_{payload}");
+    for options in [&[][..], &["--json"][..]] {
+        let result = world
+            .command(&["agent", "pair", &invite])
+            .args(options)
+            .output()
+            .await
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        let (notice, _) = stderr.split_once("does not use TLS").unwrap();
+        assert!(notice.contains("Dashboard management stays on"), "{stderr}");
+        assert!(
+            notice.contains("fleetfrog agent deny management"),
+            "{stderr}"
+        );
+    }
+}
 
 #[tokio::test]
 async fn a_busy_policy_lock_does_not_withdraw_management_after_a_refused_change() {

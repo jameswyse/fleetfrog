@@ -85,6 +85,7 @@ const decodeSignIns = Schema.decodeUnknownEffect(
 
 export const CodeExchange = Schema.Struct({
   code: Schema.String,
+  fleetfrog_machine_hint: Schema.optionalKey(Schema.String),
   client_id: Schema.String,
   code_verifier: Schema.String.check(Schema.isPattern(/^[\w.~-]{43,128}$/)),
   redirect_uri: Schema.optionalKey(Schema.String),
@@ -152,9 +153,10 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
 
       yield* sql`update client_sign_ins set redeemed=true where code_hash=${codeHash}`;
       yield* sql`insert into project_grants (id,owner,access,label,history_read,settings_write,fleet_actions,
-          resource,signed_in_through,signed_in_at)
+          resource,signed_in_through,signed_in_at,cli_machine)
         values (${id},${owner},${signIn.access},${signIn.label},
-          ${signIn.history_read},${signIn.settings_write},${signIn.fleet_actions},${resource},${new URL(signIn.redirect_uri).host},now())`;
+          ${signIn.history_read},${signIn.settings_write},${signIn.fleet_actions},${resource},${new URL(signIn.redirect_uri).host},now(),
+          (select id from machines where encode(sha256(convert_to(${challenge}||id,'UTF8')),'base64')=${exchange.fleetfrog_machine_hint ?? null}))`;
       yield* audit.recordForOwner({
         owner,
         by: { grant: null },

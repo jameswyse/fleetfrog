@@ -36,7 +36,7 @@ FLEETFROG_TRACE_PORT=14318 pnpm dev:demo
 
 Open the dashboard URL printed by Vite. The other Vite URL serves the website. Open **Fleet**, select a machine, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record.
 
-Jaeger can mark a rename or project edit **Incomplete** when the caller passes a parent ID but only the hub exports spans. Check the hub operation and its children in the timeline.
+The hub starts a fresh trace for each RPC. A caller's trace ID, parent ID and sampling flag have no effect on what the hub exports. HTTP requests have separate spans named by method.
 
 The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:14318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter gives each attempt two seconds to finish, including the response body. After three failed retries it drops queued spans and pauses for a minute. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
 
@@ -60,8 +60,18 @@ Each request has its own name, such as `History.Search`, `History.Session` or `H
 
 Export is optional and retries can deliver the same span more than once. Count each span ID once per trace. The hub never uses these IDs for access or to decide what to import.
 
+## Find a slow database call
+
+Open Sessions in the dashboard and look for `History.Sessions`. Expand `sql.transaction` to see the statements in order. For background work, search for `SessionDescriber.describeUnread` or `UsageCounter.countStale`. A job can run several transactions in one pass.
+
+- Check `db.client.connection.wait_time_ms` on the transaction or statement. It measures the time from the start of the span to connection handoff, including statement preparation. The time is already part of the span.
+- Look for `SQL advisory lock` or `SQL LOCK settings`. Their duration includes the round trip to PostgreSQL. A long wait here points to contention. An ordinary query can also wait for a lock, but its duration alone can't tell you why it was slow.
+- Compare the remaining statements. For example, `SQL match thread senders` looks for sessions that exchanged messages. Some statements share a label. The hub exports fixed labels and leaves out query text, parameters and database names.
+
+A span appears only after the operation finishes. A long-running subscription can still be open when you see its database calls. The exporter can drop spans when the viewer falls behind.
+
 ## Add a hub operation
 
-- Declare the payload, result and expected errors in the shared RPC group. Let Effect RPC decode the request and propagate trace context. Keep access checks in the hub even when the dashboard hides a control.
-- Compose services in [HubServices](../../apps/hub/src/hubServices.ts). Use `Effect.gen` for the handler and a stable `Effect.fn("Service.operation")` name for each service call worth timing. [MachineStore.find](../../apps/hub/src/machines/machineStore.ts) keeps a missing machine distinct from a database failure. Use the existing RPC span for the handler.
-- [HubTracing](../../apps/hub/src/hubTracing.ts) selects spans for machine renames, project operations and history. Use fixed names and a closed list of permitted operations and outcomes. Keep request values out of names. Export IDs, timing, kind and status code only, alongside fixed service and SDK metadata. Exception messages and stacks can contain input even when attributes are empty. Check the serialised bytes for both success and failure.
+Declare an RPC in the shared group. [HubTracing](../../apps/hub/src/hubTracing.ts) recognises registered requests automatically. Use [repeatInBackground](../../apps/hub/src/persistence/repeatInBackground.ts) for a polling worker. Give it a fixed task name because the viewer shows that name. For a subscription, time the work on each update separately from the wait for the next one.
+
+Keep request values out of names. Allow only known fields and values through the exporter. Exceptions, event details, stacks and links can contain private data. Check the serialised bytes for both success and failure.

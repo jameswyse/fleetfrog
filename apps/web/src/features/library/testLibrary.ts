@@ -64,6 +64,7 @@ export function savedItem(
     Partial<Pick<TestItem, "project" | "excerpt" | "decisions" | "folder" | "pinned">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
+      readonly reportedOrigin?: NonNullable<Version["reportedOrigin"]>;
       readonly machine?: string;
       readonly result?: Omit<LibraryListing["results"][number], "filesMissing">;
     },
@@ -80,15 +81,17 @@ export function savedItem(
       Date.UTC(2026, 8, 1, 6) - index * 7_200_000 - (count - version) * 86_400_000,
     ).toISOString(),
     savedBy: byHand ? null : client,
-    source: byHand
-      ? null
-      : {
-          session: pumpSession,
-          title: "Which pump suits the orchard?",
-          tool: "codex",
-          machine,
-          from: 501,
-        },
+    ...(changes.reportedOrigin && { reportedOrigin: changes.reportedOrigin }),
+    source:
+      byHand || changes.reportedOrigin
+        ? null
+        : {
+            session: pumpSession,
+            title: "Which pump suits the orchard?",
+            tool: "codex",
+            machine,
+            from: 501,
+          },
     size,
     files: files.length,
     filesMissing: files.some(({ missing }) => missing),
@@ -309,7 +312,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     Effect.map(Effect.all([Ref.get(items), Ref.get(trashed), Ref.get(archives)]), (state) => {
       const [all, targets, archived] = state;
       const { text, from, to, projects, machines, kinds, folders, sort, sections } = filter;
-      const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
+
+      const machineOf = (item: LibraryListing) =>
+        item.source?.machine ?? item.reportedOrigin?.machine ?? null;
+
       const key = order[sort.by];
 
       return all
@@ -386,11 +392,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           sort: { by: "saved", descending: true },
         }),
         (found) =>
-          found.map(({ kind, project, folder, source, savedAt }) => ({
+          found.map(({ kind, project, folder, source, reportedOrigin, savedAt }) => ({
             kind,
             project,
             folder,
-            machine: source?.machine ?? null,
+            machine: source?.machine ?? reportedOrigin?.machine ?? null,
             items: 1,
             latest: savedAt,
           })),

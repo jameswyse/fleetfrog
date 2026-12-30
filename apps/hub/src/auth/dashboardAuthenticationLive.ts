@@ -30,7 +30,7 @@ const ViewerAuthenticationLive = Layer.effect(DashboardAuthentication)(
   Effect.gen(function* () {
     const sessions = yield* DashboardSessions;
 
-    return (effect, { headers, rpc, remoteParentSpan }) =>
+    return (effect, { headers, rpc }) =>
       Effect.gen(function* () {
         const viewer = yield* sessions.viewer(headers);
 
@@ -48,11 +48,7 @@ const ViewerAuthenticationLive = Layer.effect(DashboardAuthentication)(
         }
 
         return yield* Effect.provideService(effect, CurrentViewer, viewer);
-      }).pipe(
-        rpcStorage,
-        Effect.annotateLogs({ rpc: rpc._tag }),
-        traceRequest(rpc, remoteParentSpan),
-      );
+      }).pipe(rpcStorage, Effect.annotateLogs({ rpc: rpc._tag }), traceRequest(rpc));
   }),
 );
 

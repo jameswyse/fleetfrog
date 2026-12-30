@@ -6,7 +6,7 @@ import { SqlClient } from "effect/sql";
 import { HistoryTool, ToolOutcome } from "@fleetfrog/protocol/domain/history";
 
 import { ChangeNotices } from "../../dashboard/changeNotices.ts";
-import { diagnostic } from "../../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
 import { prepareSkills, saveSkills } from "../insights/prepareSkills.ts";
@@ -289,7 +289,7 @@ export class CallPreparer extends Context.Service<
       }).pipe(
         Effect.provideService(ChangeNotices, notices),
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
         Effect.withSpan("CallPreparer.prepareStale", diagnostic("history")),
       );

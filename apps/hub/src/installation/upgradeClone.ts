@@ -5,6 +5,7 @@ import { Effect, FileSystem, Predicate, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient, type SqlConnection } from "effect/sql";
 
+import { diagnostic } from "../hubTracing.ts";
 import { connection, dumpDatabase, dumpFile, publishFile, syncPath } from "./databaseBackup.ts";
 
 const marker = (directory: string) => path.join(directory, "clone");
@@ -36,10 +37,14 @@ export const discardClone = Effect.fnUntraced(function* (
   if (clone !== undefined) {
     const sql = yield* SqlClient.SqlClient;
     const fs = yield* FileSystem.FileSystem;
-    const reserved = session ?? (yield* sql.reserve);
-    yield* reserved.executeRaw(
-      ...sql`drop database if exists ${sql(clone)} with (force)`.compile(),
-    );
+
+    const reserved =
+      session ??
+      (yield* sql.reserve.pipe(Effect.withSpan("SQL reserve connection", diagnostic("step"))));
+
+    yield* reserved
+      .executeRaw(...sql`drop database if exists ${sql(clone)} with (force)`.compile())
+      .pipe(Effect.withSpan("SQL drop upgrade copy", diagnostic("step")));
     yield* fs.remove(marker(directory));
   }
 }, Effect.scoped);
@@ -103,14 +108,23 @@ export const cloneDatabase = Effect.fn("Installation.cloneDatabase")(function* (
 
 export const finishClone = Effect.fn("Installation.finishClone")(function* (directory: string) {
   const sql = yield* SqlClient.SqlClient;
-  const session = yield* sql.reserve;
+
+  const session = yield* sql.reserve.pipe(
+    Effect.withSpan("SQL reserve connection", diagnostic("step")),
+  );
+
   const key = ["finish upgrade copy"];
   yield* Effect.acquireRelease(
-    session.executeRaw("select pg_advisory_lock(hashtextextended($1, 0))", key),
+    session
+      .executeRaw("select pg_advisory_lock(hashtextextended($1, 0))", key)
+      .pipe(Effect.withSpan("SQL advisory lock", diagnostic("step"))),
     () =>
       session
         .executeRaw("select pg_advisory_unlock(hashtextextended($1, 0))", key)
-        .pipe(Effect.catch(Effect.logWarning)),
+        .pipe(
+          Effect.withSpan("SQL advisory unlock", diagnostic("step")),
+          Effect.catch(Effect.logWarning),
+        ),
     { interruptible: true },
   );
 
