@@ -995,8 +995,12 @@ export const AgentSettings = Html.component({
       Cancelled: ($) => $.evolve({ review: null, problem: "" }),
       Submitted: ($, { targets, operation }) =>
         $.evolve({ problem: "", notice: "" }).run(Save.make({ targets, operation })),
-      Saved: ($, { notice, problem }) =>
-        $.evolve({
+      Saved: ($, { notice, problem }) => {
+        if (problem && $.model.review?.operation._tag === "Exclude") {
+          return $.evolve({ problem, review: null });
+        }
+
+        return $.evolve({
           notice,
           problem,
           review: null,
@@ -1005,7 +1009,8 @@ export const AgentSettings = Html.component({
           showFolders: false,
           folders: [],
           path: "",
-        }),
+        });
+      },
       RequestedFolders: ($, { target: t }) =>
         $.evolve({ showFolders: true, folders: [], review: null, problem: "" }).run(
           ReadFolders.make({ targets: [t] }),

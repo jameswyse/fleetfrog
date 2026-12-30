@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -5,7 +6,7 @@ import path from "node:path";
 import { expect } from "e2e";
 import { Schema } from "effect";
 
-import { owner } from "../../tools/e2e/environment.ts";
+import { agentBinary, inheritedEnvironment, owner } from "../../tools/e2e/environment.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
@@ -300,6 +301,90 @@ const Automation = Schema.Struct({
 const Machines = Schema.Struct({
   current: Schema.Array(Schema.Struct({ machineId: Schema.String, name: Schema.String })),
 });
+
+const managed = createOwnerTest((directory) => {
+  execFileSync(agentBinary, ["agent", "allow", "management"], {
+    env: inheritedEnvironment(
+      {
+        FLEETFROG_INSTANCE: "dev",
+        FLEETFROG_CONFIG_DIR: path.join(directory, "agent-config"),
+      },
+      directory,
+    ),
+    stdio: "pipe",
+  });
+});
+
+managed(
+  "[deterministic] a missing session folder stays unconfirmed in Settings and after approval",
+  async ({ fleet, browser, screen }) => {
+    const client = await connectClient(fleet, browser, screen);
+
+    try {
+      const machines = Schema.decodeUnknownSync(Machines)(
+        await client.call("actions-list", { area: "remove-machine" }),
+      );
+
+      const machine = machines.current.find((entry) => entry.name === "E2E machine");
+
+      if (!machine) {
+        throw new Error("The test agent didn't connect.");
+      }
+
+      const { machineId } = machine;
+      const missing = path.join(fleet.directory, "missing");
+
+      const problem =
+        "Folder not found. Check the path. If the drive is disconnected, run fleetfrog agent deny sessions <folder> on the machine.";
+
+      const page = Schema.decodeUnknownSync(
+        Schema.Struct({
+          revision: Schema.String,
+          current: Schema.Struct({ agent: Schema.Struct({ revision: Schema.String }) }),
+        }),
+      )(await client.call("actions-list", { area: "machines", target: machineId }));
+
+      const receipt = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", {
+          action: "ChangeAgent",
+          revision: page.revision,
+          input: {
+            machineId,
+            revision: page.current.agent.revision,
+            operation: { _tag: "Exclude", path: missing },
+          },
+        }),
+      );
+
+      await browser.goto(receipt.result.link);
+      await button(screen, "Approve").click();
+      await expect(screen.getByText(problem)).toBeVisible();
+      await expect(
+        screen.getByRole("heading", { name: "Check agent settings on E2E machine" }),
+      ).toBeVisible();
+
+      await browser.goto(fleet.url + "/settings/agents?machine=" + machineId);
+      await button(screen, "Folders").click();
+      const input = screen.getByRole("textbox", { name: "Folder to exclude" });
+
+      const exclude = async (folder: string) => {
+        await input.fill(folder + " ");
+        await button(screen, "Exclude folder").click();
+        await button(screen, "Exclude folder").nth(1).click();
+      };
+
+      await exclude(missing);
+      await expect(screen.getByRole("alert")).toContainText("E2E machine · " + problem);
+      await expect(input).toHaveValue(missing + " ");
+
+      mkdirSync(missing);
+      await exclude(missing);
+      await expect(screen.getByText("Updated E2E machine.")).toBeVisible();
+    } finally {
+      await client.close();
+    }
+  },
+);
 
 testOwner(
   "[deterministic] a client can't change automatic emptying or remove a machine until its owner approves",

@@ -100,7 +100,9 @@ To leave out the sessions from one folder, such as a client's, run this on the c
 fleetfrog agent deny sessions ~/clients/acme
 ```
 
-Run `fleetfrog agent allow sessions ~/clients/acme` to collect them again, and `fleetfrog status` to see the folders you've chosen. If you [allow dashboard management](fleet.md#choose-what-the-hub-can-do), a signed-in admin can see and change the list under **Settings › Agents**. Removing an exclusion can send past and future sessions to the hub. Turn off management on the machine if you want to keep that choice local.
+Run `fleetfrog agent allow sessions ~/clients/acme` to collect them again, and `fleetfrog status` to see the folders you've chosen. If you [allow dashboard management](fleet.md#choose-what-the-hub-can-do), a signed-in admin can see and change the list under **Settings › Agents**. The dashboard and connected clients can only exclude folders the agent can find. For a disconnected drive, run `fleetfrog agent deny sessions <folder>` on the machine.
+
+Removing an exclusion can send past and future sessions to the hub. Turn off management on the machine if you want to keep that choice local.
 
 FleetFrog leaves out a session that ever worked in the folder, in a link to it or in one of its Git worktrees, along with the session's subagents and forks. Once you've chosen a folder, it also leaves out any session when it can't tell where the session ran.
 
