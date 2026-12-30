@@ -92,6 +92,8 @@ In **Settings › Clients**, choose **Edit** to change what a client can do or *
 
 An admin's client with **All projects** and **Allow repo and machine actions** can send files between [machines in a transfer group](fleet.md#send-files-between-machines). Use `machines-list` for machine IDs. Call `files-list` with `machine` to browse a source folder, or add `receive: true` to browse receiving folders.
 
+Use Git for repo code. Send temporary files such as screenshots, recordings, test data and packaged builds to an allowed receiving folder. Keep lasting work in the repo or Library. The guide lists the folders online agents report. Folder transfers include hidden and ignored files and skip `.git`, recognised build folders and links.
+
 Call `files-send` with `machine`, `to` and an array of relative names in `files`. Set `folder` and `destination` to change the default folders. For a preview, use `files-review` with the same arguments, then `files-confirm` with the returned `id`. Check `omitted` for the count and the first 100 excluded paths and reasons. Give the owner the approval link for any replacements. Check progress with `files-status` or stop with `files-cancel`, both by `id`.
 
 ## Approve a request

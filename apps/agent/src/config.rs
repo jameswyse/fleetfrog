@@ -27,13 +27,15 @@ pub struct ConfigUnavailable {
 }
 
 pub fn config_directory() -> String {
-    paths::env("FLEETFROG_CONFIG_DIR").unwrap_or_else(|| {
-        paths::join(
-            &paths::env("XDG_CONFIG_HOME")
-                .unwrap_or_else(|| paths::join(&paths::home(), ".config")),
-            &instance::named("fleetfrog"),
-        )
-    })
+    paths::env("FLEETFROG_CONFIG_DIR")
+        .map(|path| paths::normalize(&path))
+        .unwrap_or_else(|| {
+            paths::join(
+                &paths::env("XDG_CONFIG_HOME")
+                    .unwrap_or_else(|| paths::join(&paths::home(), ".config")),
+                &instance::named("fleetfrog"),
+            )
+        })
 }
 
 pub fn config_path() -> String {
