@@ -35,9 +35,10 @@ export const placeThreads = Effect.fnUntraced(function* (
         )
         order by e.named_at desc limit 1
       ) own on true
-      where h.owner=${owner} and (h.session=any(${sessions}::uuid[]) or exists(
-        select 1 from history_threads n
-        where n.owner=h.owner and n.session=h.session and n.thread=any(${threads}::text[])
+      where h.owner=${owner} and h.session=any(array(
+        select unnest(${sessions}::uuid[])
+        union all
+        select session from history_threads where owner=${owner} and thread=any(${threads}::text[])
       ))
     ) placed
     where t.owner=${owner} and t.session=placed.session

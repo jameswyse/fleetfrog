@@ -2804,3 +2804,15 @@ fn an_earlier_report_does_not_name_the_latest_reporter() {
     assert!(shown.contains("Executor on Workshop"), "{shown}");
     assert!(!shown.contains("Codex"));
 }
+
+#[test]
+fn shows_docker_image_usage_separately_from_individual_sizes() {
+    let result = json!({
+        "machines":[{"machineId":"m","name":"studio","status":"Ready","imageBytes":120000000}],
+        "items":[{"machineId":"m","name":"web","id":"c","status":"reserved","size":80000000}]
+    });
+    let shown = at(120, "containers-list", &result, json!({}));
+    assert!(shown.contains("120 MB across all images"), "{shown}");
+    assert!(shown.contains("80 MB"));
+    assert!(shown.contains("reserved"));
+}

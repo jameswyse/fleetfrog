@@ -91,6 +91,7 @@ test(
       const { call } = yield* connect(grant.env);
       assert.match(reply(yield* call("containers-list", { kind: "images", limit: 1 })), {
         kind: "images",
+        machines: [{ imageBytes: 1085000000 }],
         items: [{ name: "ghcr.io/lilypad/api:2.4" }],
         nextOffset: 1,
       });
