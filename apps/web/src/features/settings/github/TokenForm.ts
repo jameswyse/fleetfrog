@@ -15,7 +15,7 @@ export const githubPermissions = (owner: "personal" | "organisation" | "unknown"
   },
   {
     name: "actions",
-    label: "Show running GitHub Actions jobs for private repositories",
+    label: "Show GitHub Actions results and running jobs for private repositories",
     hint: "Adds read-only access to Actions.",
   },
 ];

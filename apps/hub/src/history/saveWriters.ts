@@ -39,10 +39,8 @@ interface Search {
   readonly saves: Statement.Fragment;
 }
 
-const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const marked = yield* sql`with saves as materialized (
+const matchingCalls = (sql: Sql, { owner, calls, saves }: Search) =>
+  sql`with saves as materialized (
       select ${writtenKey(sql, sql`s.id`)} as key,s.at,s.required_pattern,${withoutEscapes(sql, sql`s.text`)} as text
       from client_saves s where s.owner=${owner} and ${saves}
         and char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText}
@@ -51,16 +49,19 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
       from history_sessions h join history_events e using(owner,session)
       where h.owner=${owner} and e.kind='call' and e.ordinal<h.events and ${calls}
         and exists(select 1 from saves)
-    ), written as (
-      select c.session,c.ordinal,array_agg(s.key) as keys
-      from calls c join saves s on ${madeBetween(sql, sql`c.at`, sql`c.at`)}
-        and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0
-        and (s.required_pattern is null or c.body ~* s.required_pattern or c.tool ~* s.required_pattern)
-      group by c.session,c.ordinal
     )
-    update history_events e set record_receipts=array(
+    select c.session,c.ordinal,array_agg(s.key) as keys
+    from calls c join saves s on ${madeBetween(sql, sql`c.at`, sql`c.at`)}
+      and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0
+      and (s.required_pattern is null or c.body ~* s.required_pattern or c.tool ~* s.required_pattern)
+    group by c.session,c.ordinal`;
+
+const markWriters = Effect.fnUntraced(function* (owner: UserId, written: Statement.Fragment) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const marked = yield* sql`update history_events e set record_receipts=array(
       select distinct key from unnest(e.record_receipts||w.keys) key
-    ) from written w where e.owner=${owner} and e.session=w.session and e.ordinal=w.ordinal returning 1`;
+    ) from (${written}) w where e.owner=${owner} and e.session=w.session and e.ordinal=w.ordinal returning 1`;
 
   return marked.length > 0;
 });
@@ -76,16 +77,22 @@ export const markWritersIn = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  for (const { session, read } of sessions) {
-    const sessionTime = (column: "started_at" | "active_at") =>
-      sql`(select ${sql(column)} from history_sessions where owner=${owner} and session=${session})`;
+  const ids = sessions.map(({ session }) => session);
+  const offsets = sessions.map(({ read }) => read);
 
-    yield* markWriters({
-      owner,
-      calls: sql`e.session=${session} and e.ordinal>=${read}`,
-      saves: madeBetween(sql, sessionTime("started_at"), sessionTime("active_at")),
-    });
-  }
+  const matches = matchingCalls(sql, {
+    owner,
+    calls: sql`e.session=batch.session and e.ordinal>=batch.read`,
+    saves: madeBetween(sql, sql`recording.started_at`, sql`recording.active_at`),
+  });
+
+  yield* markWriters(
+    owner,
+    sql`select found.*
+      from unnest(${ids}::uuid[],${offsets}::integer[]) as batch(session,read)
+      join history_sessions recording on recording.owner=${owner} and recording.session=batch.session
+      cross join lateral (${matches}) found`,
+  );
 });
 
 const Unsearched = Schema.Struct({
@@ -104,11 +111,14 @@ const searchForWriter = Effect.fnUntraced(function* ({ owner, id, text }: typeof
 
   if (parts) {
     yield* lockHistory(owner);
-    foundWriter = yield* markWriters({
+
+    const matches = matchingCalls(sql, {
       owner,
       calls: sql.and(parts.map((part) => containsText(sql, part))),
       saves: sql`s.id=${id}`,
     });
+
+    foundWriter = yield* markWriters(owner, matches);
   }
 
   yield* sql`update project_records set writer_searched=true where record_id=${id}`;

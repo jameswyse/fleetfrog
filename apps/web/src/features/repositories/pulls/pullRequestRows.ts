@@ -1,4 +1,5 @@
 import { DateTime } from "effect";
+import { Html } from "effect/ui/html";
 import {
   CircleCheck,
   CircleX,
@@ -28,9 +29,8 @@ import { defaultPullRequestSort, pullRequestColumns } from "@fleetfrog/protocol/
 import { shownColumns } from "../../overview/columnOrder.ts";
 import { sortButton, overviewGroup, OverviewPlainRow } from "../../overview/OverviewTable.ts";
 import { localWorkFocus } from "../local/localWorkFocus.ts";
+import { ActionResult } from "./ActionResult.ts";
 import { Reviewers } from "./Reviewers.ts";
-
-import type { Html } from "effect/ui/html";
 
 import type {
   PullRequestCopy,
@@ -82,7 +82,7 @@ const widths = {
   status: 1.45,
   reviewers: 1.25,
   comments: 1.05,
-  checks: 0.88,
+  checks: 1.38,
   changes: 0.85,
   local: 2.25,
   updated: 0.7,
@@ -225,12 +225,49 @@ function localCopy<M>(
     );
 }
 
+export const pullTitle = Html.ref("Pull request on GitHub", "a");
+
+export function checksOwner(row: PullRequestRow) {
+  return row.label.split("/")[0] ?? row.label;
+}
+
+function checkResult<M>(
+  h: Html.H<M>,
+  row: PullRequestRow,
+  phone: boolean,
+  setup: (owner: string) => M | undefined,
+) {
+  const empty = () => (phone ? null : h.span.class("text-ink-muted").children("–"));
+
+  if (row.actions === "needs-access") {
+    const owner = checksOwner(row);
+    const message = setup(owner);
+
+    if (!message) {
+      return empty();
+    }
+
+    return h.button
+      .attrs({ type: "button", "aria-label": "Set up checks for " + owner })
+      .class("min-h-6 text-start text-accent-text hover:underline pointer-coarse:min-h-11")
+      .on("click", message)
+      .children(phone ? "Set up checks" : "Set up");
+  }
+
+  if (row.actions) {
+    return ActionResult(h, { key: row.url, props: { result: row.actions } });
+  }
+
+  return badge(h, checks(row.checks, phone ? "phone" : "column")) ?? empty();
+}
+
 function cell<M>(
   h: Html.H<M>,
   row: PullRequestRow,
   column: PullRequestColumn,
   machines: readonly Machine[],
   view: PullRequestsView,
+  setup: (owner: string) => M | undefined,
 ) {
   function age(at: PullRequestRow["createdAt"]) {
     return at ? RelativeTime(h, { key: row.url + column, props: { at, format: "age" } }) : "—";
@@ -244,7 +281,7 @@ function cell<M>(
     case "comments":
       return row.comments?.toLocaleString() ?? null;
     case "checks":
-      return badge(h, checks(row.checks, "column"));
+      return checkResult(h, row, false, setup);
     case "changes":
       return row.additions === null || row.deletions === null
         ? "—"
@@ -288,11 +325,13 @@ export function pullRequestRows<M>(
     simple,
     count,
     onSort,
+    setup,
   }: {
     snapshot: Snapshot | null;
     simple: boolean;
     count: number;
     onSort: (sort: PullRequestSort) => M;
+    setup: (owner: string) => M | undefined;
   },
 ) {
   const visible = shownColumns(columns, view);
@@ -310,6 +349,7 @@ export function pullRequestRows<M>(
   const identity = (row: PullRequestRow) =>
     h.div.class("col-span-6 min-w-0 @machines:col-span-1").children(
       h.a
+        .ref(pullTitle.at(row.url))
         .attrs({ href: row.url, target: "_blank", rel: "noreferrer" })
         .class("block hover:underline max-md:min-h-11")
         .children(
@@ -365,7 +405,7 @@ export function pullRequestRows<M>(
                       row.reviewers.awaitingReview.length >
                       0) &&
                   Reviewers(h, { key: row.url, props: row.reviewers }),
-                badge(h, checks(row.checks, "phone")),
+                checkResult(h, row, true, setup),
                 row.copies.map((copy) => {
                   const notice = copyNotice(copy);
                   const key = JSON.stringify([row.url, copy.machine, copy.path]);
@@ -396,7 +436,7 @@ export function pullRequestRows<M>(
                 h.span
                   .class("block text-ink-muted @machines:sr-only", column === "status" && "sr-only")
                   .children(label + " "),
-                cell(h, row, column, machines, view),
+                cell(h, row, column, machines, view, setup),
               ),
           ),
     });

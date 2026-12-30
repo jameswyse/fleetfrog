@@ -73,6 +73,7 @@ export const GithubOwnerStatus = Schema.Struct({
     Schema.Struct({
       login: Schema.String,
       rejected: Schema.Boolean,
+      needsActions: Schema.optionalKey(Schema.Literal(true)),
       expiresAt: Schema.NullOr(Schema.DateTimeUtc),
     }),
   ),
