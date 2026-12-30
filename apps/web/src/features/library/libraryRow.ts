@@ -21,7 +21,6 @@ import { foundTitle, matchId, matchNote } from "./foundText.ts";
 import { dragsAs } from "./libraryDrag.ts";
 import {
   archivedNote,
-  confirmedTick,
   decisionMark,
   decisionNote,
   latestDecision,
@@ -30,6 +29,7 @@ import {
   makerName,
   missingNote,
   pinnedMark,
+  resultMark,
   resultNote,
   versionLabel,
 } from "./libraryLabels.ts";
@@ -122,6 +122,7 @@ interface ItemRowOptions<M> {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
+  readonly simple: boolean;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
   readonly typed: string;
@@ -131,13 +132,31 @@ interface ItemRowOptions<M> {
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, icons, view, available, project, typed, menu: { area, drag } }: ItemRowOptions<M>,
+  {
+    places,
+    icons,
+    view,
+    simple,
+    available,
+    project,
+    typed,
+    menu: { area, drag },
+  }: ItemRowOptions<M>,
 ) {
   const { compact } = view;
-  const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
+  const results = latestResults(item);
+
+  const result =
+    results.find(({ confirmed }) => confirmed || !compact) ?? (simple ? results[0] : undefined);
+
   const decision = latestDecision(item);
   const saved = instant(item.savedAt);
   const maker = makerName(places, item);
+
+  const savedTime = saved !== null && [
+    h.span.class("sr-only").children("Saved "),
+    RelativeTime(h, { key: item.item, props: { at: saved } }),
+  ];
 
   const cell = (column: LibraryColumn, className: string) =>
     h.span.key(column).class("min-w-0 truncate " + columnWidths[column] + className);
@@ -148,7 +167,7 @@ export function libraryRow<M>(
     version: () =>
       cell("version", "tabular-nums" + (compact ? " flex items-center gap-1.5" : "")).children(
         versionLabel(item.version),
-        result && (compact ? confirmedTick : resultNote)(h, result),
+        result && (compact ? resultMark : resultNote)(h, result),
         decision && (compact ? decisionMark : decisionNote)(h, decision),
       ),
     machine: () =>
@@ -170,16 +189,39 @@ export function libraryRow<M>(
       ),
     files: () => cell("files", "text-ink-muted tabular-nums").children(plural(item.files, "file")),
     size: () => cell("size", "text-ink-muted tabular-nums").children(formatBytes(item.size)),
-    saved: () =>
-      cell("saved", "text-ink-muted tabular-nums").children(
-        saved !== null && [
-          h.span.class("sr-only").children("Saved "),
-          RelativeTime(h, { key: item.item, props: { at: saved } }),
-        ],
-      ),
+    saved: () => cell("saved", "text-ink-muted tabular-nums").children(savedTime),
   } satisfies Record<LibraryColumn, () => View.Content<M>>;
 
-  const shown = shownColumns(libraryTableColumns, view);
+  const shown = simple ? [] : shownColumns(libraryTableColumns, view);
+
+  const details = h.span.attr("id", "kind-" + item.item);
+
+  const summary = simple
+    ? details
+        .class("block text-[0.8125rem] leading-snug text-ink-muted")
+        .children(
+          h.span
+            .class("flex flex-wrap items-center gap-x-1.5 tabular-nums")
+            .children(
+              h.span.children(kinds[item.kind].name, " · ", versionLabel(item.version)),
+              result && resultMark(h, result),
+              decision && decisionMark(h, decision),
+              savedTime && h.span.class("ms-auto").children(savedTime),
+            ),
+          !view.hiddenColumns.includes("project") &&
+            ProjectLabel(h, item.item, projectOf(places, item.project)),
+          item.filesMissing && missingNote(h),
+          item.archived && archivedNote(h, item.archived),
+        )
+    : details
+        .class(
+          "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
+            (compact ? "@machines:shrink-0" : ""),
+        )
+        .children(
+          compact ? kinds[item.kind].name : kindLabel(item),
+          item.filesMissing && [" · ", missingNote(h)],
+        );
 
   return OverviewRow(h, {
     id: item.item,
@@ -199,11 +241,13 @@ export function libraryRow<M>(
       .class(
         overviewCell +
           nameWidth +
-          "col-span-6 flex items-center gap-3.5 max-xs:flex-col max-xs:items-start max-xs:gap-1.5",
+          (simple
+            ? "col-span-6 flex min-h-11 items-center gap-3 @max-[15rem]:flex-col @max-[15rem]:items-start @max-[15rem]:gap-1"
+            : "col-span-6 flex items-center gap-3.5 max-xs:flex-col max-xs:items-start max-xs:gap-1.5"),
       )
       .children(
         rowPicture(h, item, { available, compact }),
-        h.span.class("min-w-0").children(
+        h.span.class(simple ? "min-w-0 flex-1" : "min-w-0").children(
           h.span
             .class(compact ? "block @machines:flex @machines:items-baseline @machines:gap-2.5" : "")
             .children(
@@ -211,22 +255,15 @@ export function libraryRow<M>(
                 .attr("dir", "auto")
                 .class(
                   "leading-snug font-semibold text-ink group-hover:text-accent-text " +
-                    (compact
-                      ? "block truncate text-[0.9375rem]"
-                      : "line-clamp-2 text-base @machines:block @machines:truncate"),
+                    (simple
+                      ? "line-clamp-2 wrap-anywhere text-[0.9375rem] max-xs:line-clamp-4"
+                      : compact
+                        ? "block truncate text-[0.9375rem]"
+                        : "line-clamp-2 text-base @machines:block @machines:truncate"),
                 )
                 .children(item.pinned && pinnedMark(h), foundTitle(h, item, typed)),
-              h.span
-                .attr("id", "kind-" + item.item)
-                .class(
-                  "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
-                    (compact ? "@machines:shrink-0" : ""),
-                )
-                .children(
-                  compact ? kinds[item.kind].name : kindLabel(item),
-                  item.filesMissing && [" · ", missingNote(h)],
-                ),
-              item.archived && archivedNote(h, item.archived),
+              summary,
+              !simple && item.archived && archivedNote(h, item.archived),
             ),
           matchNote(h, item, typed),
         ),

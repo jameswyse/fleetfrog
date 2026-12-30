@@ -1,6 +1,6 @@
-import { Effect, Option, Queue, Ref, SubscriptionRef } from "effect";
+import { Effect, Layer, Option, Queue, Ref, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { HtmlLocator, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -11,6 +11,7 @@ import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TrackGroupDrag } from "../groups/groupDrag.ts";
+import { phoneWidth } from "../overview/phoneDetails.ts";
 import { orchard, studio, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
@@ -481,7 +482,16 @@ test(
       assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
       assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
       assert(!/result/i.test(Locator.textOf(play.root.get(link("Seed")))));
-    }).pipe(Effect.provide(TestHost.layer())),
+
+      yield* TestMediaQueries.set(phoneWidth, true);
+      yield* TestHost.settle;
+      assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
+      assert.contains(
+        Locator.textOf(play.root.get(link("Seed"))),
+        "Result, not confirmed: Seed works",
+      );
+      assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );
 
@@ -1298,6 +1308,98 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "the phone list can preview and restore the saved grid without writing a preference to the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+      const { play, preferences } = yield* openPage(AppRoute.Library());
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: { ...saved.library, layout: "grid" as const, smallTiles: true },
+      }));
+      yield* TestHost.settle;
+
+      const tile = Locator.text("2 files · v2", { exact: true });
+      const details = HtmlLocator.role("switch", { name: "More details" });
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(tile).toBeAbsent();
+      yield* play.click(button("View options"));
+      yield* play.expect(Locator.text("Small grid")).toBeAbsent();
+      yield* play.click(details);
+      yield* play.click(button("Preview"));
+      yield* TestHost.settle;
+      yield* play.expect(tile).toExist();
+      yield* play.click(button("Back to options"));
+      yield* play.click(button("Cancel"));
+      yield* TestHost.settle;
+      yield* play.expect(tile).toBeAbsent();
+
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(tile).toBeAbsent();
+      yield* TestMediaQueries.set(phoneWidth, false);
+      yield* TestHost.settle;
+      yield* play.expect(tile).toExist();
+      yield* TestMediaQueries.set(phoneWidth, true);
+      yield* TestHost.settle;
+      yield* play.click(button("View options"));
+      yield* play.click(details);
+      yield* play.click(button("Show all"));
+      yield* play.click(button("Hide all"));
+      yield* play.click(details);
+      yield* play.click(button("Preview"));
+      yield* TestHost.settle;
+      assert.contains(Locator.textOf(play.root.get(link("Pump report"))), "Orchard");
+      yield* play.click(button("Back to options"));
+      yield* play.click(button("Cancel"));
+      yield* play.click(button("View options"));
+      yield* play.click(details);
+      yield* play.click(button("Apply"));
+      yield* TestHost.settle;
+      yield* play.expect(tile).toExist();
+      assert.equal(yield* Queue.size(preferences.saves), 0);
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+for (const reset of [true, false]) {
+  test(
+    `the short phone list keeps hidden settings when ${reset ? "resetting the view" : "applying changes"}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* TestMediaQueries.set(phoneWidth, true);
+        const { play, preferences } = yield* openPage(AppRoute.Library());
+        yield* SubscriptionRef.update(preferences.state, (saved) => ({
+          ...saved,
+          library: { ...saved.library, sidebar: true, sections: "date" as const },
+        }));
+        yield* TestHost.settle;
+        yield* play.click(button("View options"));
+
+        if (reset) {
+          yield* play.click(button("Reset view"));
+        } else {
+          const details = HtmlLocator.role("switch", { name: "More details" });
+          yield* play.click(details);
+          yield* play.click(Locator.text("Small grid"));
+          yield* play.click(button("Show all"));
+          yield* play.click(details);
+          yield* play.click(Locator.text("None"));
+        }
+
+        yield* play.click(button("Apply"));
+        yield* TestHost.settle;
+        assert.deepEqual(yield* Queue.take(preferences.saves), {
+          library: { sections: reset ? "folder" : "none" },
+        });
+      }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+    ),
+  );
+}
 
 test(
   "previewing small tiles leaves the saved list alone until Apply",

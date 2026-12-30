@@ -273,6 +273,61 @@ test("[deterministic] every page and menu grows and fits the screen with text at
   }
 });
 
+test("[deterministic] the phone Library starts with rows and remembers More details", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/library`);
+    const group = screen.getByRole("button", { name: /^Lilypad \d/ });
+
+    if ((await group.getAttribute("aria-expanded")) === "false") {
+      await group.click();
+    }
+
+    const item = screen.getByRole("link", { name: "How webhook deliveries retry" });
+    const row = item.getByText("Document · v2");
+    const folder = screen.getByRole("button", { name: "Rename folder Guides" });
+    await expect(row).toBeVisible();
+    await expect(screen.getByRole("link", { name: "Staging deliveries" })).toBeInViewport();
+
+    for (const target of [item, folder]) {
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    }
+
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+    await expect(row).toBeVisible();
+    expect(await browser.evaluate("document.documentElement.scrollWidth")).toBe(320);
+    await browser.evaluate(`document.documentElement.style.fontSize = ""`);
+
+    await browser.setViewport({ width: 1440, height: 960 });
+    await expect(screen.getByRole("button", { name: "Big grid" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(row).toBeHidden();
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.reload();
+    await expect(row).toBeVisible();
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("switch", { name: "More details" }).click();
+    await screen.getByRole("button", { name: "Apply" }).click();
+    await expect(row).toBeHidden();
+    await browser.reload();
+    await expect(item).toBeVisible();
+    await expect(row).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] phone Local work keeps the checkout status and pull request in reach", async ({
   browser,
   screen,

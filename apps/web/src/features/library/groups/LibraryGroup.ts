@@ -15,7 +15,7 @@ import {
 } from "#/ui/ContextMenu.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { LibraryView, defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import { itemsPerPage, LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
 import { GroupDrag } from "../../groups/groupDrag.ts";
@@ -56,7 +56,8 @@ export const LibraryGroup = Html.component({
     folders: Schema.Array(
       Schema.Struct({ folder: Schema.NullOr(LibraryFolder), items: Schema.Int }),
     ),
-    preview: Schema.NullOr(LibraryView),
+    view: LibraryView,
+    simple: Schema.Boolean,
     drag: Schema.NullOr(GroupDrag),
   }),
   model: Schema.Struct({ actions: Schema.NullOr(OpenContextMenu) }),
@@ -70,12 +71,8 @@ export const LibraryGroup = Html.component({
     status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
     items: {
       query: ListItems,
-      args: ({ props: { owner, overview, project, preview }, queries }) => {
-        const listing = listArgs(
-          { owner, overview, text: noText, project: null },
-          queries,
-          preview ?? undefined,
-        );
+      args: ({ props: { owner, overview, project, view }, queries }) => {
+        const listing = listArgs({ owner, overview, text: noText, project: null }, queries, view);
 
         return listing && { ...withinProject(listing, project), first: firstItems };
       },
@@ -90,19 +87,16 @@ export const LibraryGroup = Html.component({
     Retried: ($) => $.run(refreshLibrary.make({})),
   },
   view: (h, { actions }) => {
-    const { overview, project, count, folders, drag } = h.props;
+    const { overview, project, count, folders, drag, view, simple } = h.props;
     const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
     const list = AsyncResult.isSuccess(items) ? items.value : null;
     const shown = list && itemsToShow(list, overview.search, Math.min(count, firstItems));
     const day = loadedValue(h.queries.day);
 
-    const view =
-      h.props.preview ?? loadedValue(h.queries.preferences)?.library ?? defaultLibraryView;
-
     const failure = failureOf(shown === null ? h.queries.items : items);
     const archived = list?.pages[0]?.archived || null;
     const grid = view.layout === "grid";
-    const heading = { id: `library-section-${project ?? "none"}`, heading: "h3" } as const;
+    const heading = { id: `library-section-${project ?? "none"}`, heading: "h3", simple } as const;
 
     const places = loadedPlaces(h.queries.projects);
     const available = (loadedValue(h.queries.status)?.unavailable ?? null) === null;
@@ -178,7 +172,7 @@ export const LibraryGroup = Html.component({
                   }),
                 )
                 .class(
-                  "inline-flex min-h-9 items-center rounded-md px-2 text-ink-muted hover:text-ink hover:underline",
+                  "inline-flex min-h-9 max-md:min-h-11 items-center rounded-md px-2 text-ink-muted hover:text-ink hover:underline",
                 )
                 .children(`${archived.toLocaleString()} archived`),
             ),

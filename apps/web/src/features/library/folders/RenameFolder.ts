@@ -118,7 +118,7 @@ export const RenameFolder = Html.component({
                 title: "Rename folder",
               })
               .class(
-                "grid size-7 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10",
+                "grid size-7 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10 max-md:min-h-11 max-md:min-w-11",
               )
               .on("click", Message.Opened())
               .children(Icon(h, Pencil, "size-3.5"))

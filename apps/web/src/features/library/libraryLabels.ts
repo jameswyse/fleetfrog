@@ -1,4 +1,4 @@
-import { Archive, Check, Pin, Split, TriangleAlert } from "lucide";
+import { Archive, Check, CircleDashed, Pin, Split, TriangleAlert } from "lucide";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -75,13 +75,16 @@ type Result = LibraryListing["results"][number];
 export const latestResults = ({ results, version }: LibraryListing) =>
   results.filter((result) => result.version === version);
 
-export function confirmedTick<M>(h: Html.H<M>, { title }: Result) {
-  const label = `Confirmed result: ${title}`;
+export function resultMark<M>(h: Html.H<M>, { title, confirmed }: Result) {
+  const label = confirmed ? `Confirmed result: ${title}` : `Result, not confirmed: ${title}`;
 
   return h.span
     .attr("title", label)
-    .class("shrink-0 text-clean")
-    .children(Icon(h, Check, "size-3.5"), h.span.class("sr-only").children(label));
+    .class(confirmed ? "shrink-0 text-clean" : "shrink-0 text-ink-muted")
+    .children(
+      Icon(h, confirmed ? Check : CircleDashed, "size-3.5"),
+      h.span.class("sr-only").children(label),
+    );
 }
 
 export function resultNote<M>(h: Html.H<M>, { title, confirmed }: Result) {
