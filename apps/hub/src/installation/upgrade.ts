@@ -3,6 +3,7 @@ import path from "node:path";
 import { Console, DateTime, Effect, FileSystem, Option, Predicate } from "effect";
 
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { InvalidHubSetup } from "../invalidHubSetup.ts";
 import { databaseMigration, newestMigration } from "../persistence/migrationHistory.ts";
 import {
@@ -158,6 +159,7 @@ export const copyBeforeUpgrade = Effect.gen(function* () {
 );
 
 export const finishUpgradeCopy = settleClone.pipe(
+  Effect.withSpan("Installation.finishUpgradeCopy", diagnostic("job")),
   Effect.catch((error) =>
     Effect.logWarning(
       "Couldn't finish saving the copy from before the upgrade. Check the error and restart the hub to try again.",

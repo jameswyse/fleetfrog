@@ -2573,6 +2573,39 @@ fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
 }
 
 #[test]
+fn pull_requests_wrap_reviewers_and_keep_the_sort_value_at_eighty_columns() {
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":250,"deletions":80,
+        "author":"greenhouse-maintainer","comments":79,"branch":"feature/review-watering-schedule",
+        "updatedAt":"2026-06-10T01:00:00Z","createdAt":"2026-06-09T02:00:00Z",
+        "reviewers":{"approved":[],"changesRequested":[],"awaitingReview":[
+            "orchard/watering-maintainers","orchard/greenhouse-operators","orchard/irrigation-engineers"
+        ],"partial":false},"copies":[]}]
+    });
+    for input in [
+        json!({}),
+        json!({"sort":"opened"}),
+        json!({"sort":"branch"}),
+    ] {
+        let shown = at(80, "repos-pulls", &answer, input);
+        for part in [
+            "3 awaiting review",
+            "@orchard/watering-maintainers",
+            "@orchard/greenhouse-operators",
+            "@orchard/irrigation-engineers",
+            "updated 1h ago",
+            "opened 1d ago",
+            "feature/review-watering-schedule",
+        ] {
+            assert!(shown.contains(part), "{shown}");
+        }
+        assert!(shown.lines().all(|line| width(line) <= 80), "{shown}");
+    }
+}
+
+#[test]
 fn library_trash_shows_which_version_to_restore_and_when_it_expires() {
     let listing = json!({"items":[{"item":"item-id","title":"Notes","version":2,"size":84,"erasedAfter":"2026-06-10T01:00:00Z"}]});
     let shown = at(60, "library-trashed", &listing, json!({}));

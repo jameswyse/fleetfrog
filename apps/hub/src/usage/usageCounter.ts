@@ -7,7 +7,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { catchUpSessions, type StaleSession } from "../history/catchUpSessions.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import {
   codexId,
@@ -385,7 +385,7 @@ export class UsageCounter extends Context.Service<
       }).pipe(
         Effect.provideService(ChangeNotices, notices),
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
         Effect.withSpan("UsageCounter.countStale", diagnostic("history")),
       );

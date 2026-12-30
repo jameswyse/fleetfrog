@@ -473,31 +473,30 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .created_at
             .map(|at| format!("opened {}", page.screen.when(at)))
             .unwrap_or_default();
-        page.facts(
-            4,
-            &[
-                &status,
-                match pull.section.as_str() {
-                    "review" if pull.status.as_deref() != Some("your-review") => "your review",
-                    "opened" => "opened by you",
-                    _ => "",
-                },
-                &size,
-                &pull
-                    .comments
-                    .map(|n| counted(n, "comment", "comments"))
-                    .unwrap_or_default(),
-                author.as_deref().unwrap_or_default(),
-                &updated,
-                &opened,
-            ],
-            None,
-        );
-        page.facts(
-            4,
-            &[&pull.label, pull.branch.as_deref().unwrap_or_default()],
-            Some(&pull.url),
-        );
+        let details = [
+            status.as_str(),
+            match pull.section.as_str() {
+                "review" if pull.status.as_deref() != Some("your-review") => "your review",
+                "opened" => "opened by you",
+                _ => "",
+            },
+            &size,
+            &pull
+                .comments
+                .map(|n| counted(n, "comment", "comments"))
+                .unwrap_or_default(),
+            author.as_deref().unwrap_or_default(),
+            &updated,
+            &opened,
+            pull.branch.as_deref().unwrap_or_default(),
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(one_line)
+        .collect::<Vec<_>>()
+        .join(" · ");
+        page.prose(4, Tone::Quiet, &details, None);
+        page.facts(4, &[&pull.label], Some(&pull.url));
         if let Some(reviewers) = &pull.reviewers {
             if reviewers.partial {
                 page.facts(4, &["Partial reviewer list"], None);
@@ -508,12 +507,14 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 (&reviewers.awaiting_review, "awaiting review"),
             ] {
                 if !names.is_empty() {
-                    page.facts(
+                    page.prose(
                         4,
-                        &[
-                            &format!("{} {label}", names.len()),
-                            &format!("@{}", names.join(", @")),
-                        ],
+                        Tone::Quiet,
+                        &format!(
+                            "{} {label} · @{}",
+                            names.len(),
+                            one_line(&names.join(", @"))
+                        ),
                         None,
                     );
                 }

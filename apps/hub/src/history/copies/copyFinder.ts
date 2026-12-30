@@ -6,7 +6,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../../dashboard/changeNotices.ts";
-import { diagnostic } from "../../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { lockHistory } from "../lockHistory.ts";
 import { groupThreads } from "../threadGroups.ts";
@@ -392,7 +392,7 @@ export class CopyFinder extends Context.Service<
         }
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
         Effect.withSpan("CopyFinder.findCopies", diagnostic("history")),
       );

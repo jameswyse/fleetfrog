@@ -6,7 +6,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { addedWorkingTime } from "./addedWorkingTime.ts";
 import {
@@ -308,7 +308,7 @@ export class SessionDescriber extends Context.Service<
         Effect.repeat({ until: (finished) => finished }),
         Effect.asVoid,
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
         Effect.withSpan("SessionDescriber.describeUnread", diagnostic("history")),
       );

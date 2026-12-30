@@ -22,6 +22,7 @@ import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 
 import { hubVersion } from "../hubBuild.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 
 const latestReleaseUrl = "https://fleetfrog.dev/api/releases/latest";
 const interval = Duration.hours(24);
@@ -151,6 +152,7 @@ export class ReleaseCheck extends Context.Service<
         yield* Ref.set(lastCounted, checkedAt);
         yield* save;
       }).pipe(
+        Effect.withSpan("ReleaseCheck.check", diagnostic("job")),
         Effect.catchTag("PlatformError", (error) =>
           Effect.logWarning("Couldn't save the release check.", error),
         ),
