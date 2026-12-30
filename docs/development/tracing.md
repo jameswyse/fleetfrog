@@ -1,6 +1,6 @@
 # Trace the hub
 
-The hub can send traces to a viewer on your computer, so you can see what a request did and how long each step took. Tracing is off until you turn it on.
+The hub can send traces to a viewer on your computer, so you can see what a request did and how long each step took. Tracing is off until you turn it on. For an installed hub, see [Send traces to an OpenTelemetry receiver](../hosting.md#send-traces-to-an-opentelemetry-receiver).
 
 ## Start the local trace viewer
 
@@ -75,3 +75,12 @@ A span appears only after the operation finishes. A long-running subscription ca
 Declare an RPC in the shared group. [HubTracing](../../apps/hub/src/hubTracing.ts) recognises registered requests automatically. Use [repeatInBackground](../../apps/hub/src/persistence/repeatInBackground.ts) for a polling worker. Give it a fixed task name because the viewer shows that name. For a subscription, time the work on each update separately from the wait for the next one.
 
 Keep request values out of names. Allow only known fields and values through the exporter. Exceptions, event details, stacks and links can contain private data. Check the serialised bytes for both success and failure.
+
+## Measure the cost of tracing
+
+Use a disposable hub and a local JSON receiver. The [hosting figures](../hosting.md#send-traces-to-an-opentelemetry-receiver) are medians of four runs per configuration in alternating order. Each run used a synthetic PostgreSQL database with 2.4 million history events, four connections and a warm cache. CPU time includes the local HTTP client, hub and test receiver in one Node process. It excludes PostgreSQL and viewer storage. Page times cover the authenticated Sessions request through receipt of the response.
+
+- At two requests per second, run 24 requests with six session description passes. The 95th percentile was 32 ms with tracing off and 46 ms with it on.
+- Under continuous load, run 36 groups of 12 concurrent requests with one description pass per group. The 95th percentile was 106 ms with tracing off and 118 ms with it on. Exporting without connection timing took 4.83 CPU seconds. Keeping database spans in memory without exporting took 4.28 CPU seconds without connection timing and 4.17 with it. The difference between those last two runs was within the variation across repeats.
+
+The host was shared. Repeat the comparison on the same machine before drawing conclusions about small changes.

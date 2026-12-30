@@ -1,7 +1,7 @@
 import { createServer, setGlobalProxyFromEnv } from "node:http";
 
 import { NodeHttpServer } from "@effect/platform-node";
-import { ConfigProvider, DateTime, Effect, Layer, Tracer } from "effect";
+import { ConfigProvider, DateTime, Effect, Fiber, Latch, Layer, Stream, Tracer } from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -14,14 +14,15 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { AgentAuthenticationLive } from "./agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agents/agentHandlers.ts";
 import { DashboardAuthenticationLive } from "./auth/dashboardAuthenticationLive.ts";
+import { installation } from "./client/testInstallation.ts";
 import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
 import { demoMachines } from "./demo/demoFleetData.ts";
 import { machineInfo } from "./demo/demoWorld.ts";
 import { HubServices } from "./hubServices.ts";
-import { diagnostic, HubTracing } from "./hubTracing.ts";
+import { diagnostic, HubTracing, TraceControl } from "./hubTracing.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { outliveFailures } from "./persistence/repeatInBackground.ts";
-import { TestDatabase } from "./persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "./persistence/testDatabase.ts";
 import { testHubConfig } from "./testHubConfig.ts";
 import { readSpans, traceReceiver } from "./testTraceReceiver.ts";
 
@@ -352,3 +353,251 @@ test(
     }),
   ),
 );
+
+test(
+  "exports sanitised requests to the configured OTLP path without following redirects",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const other = yield* traceReceiver;
+      const paths: Array<string | undefined> = [];
+      const bodies: Array<string> = [];
+
+      const server = yield* NodeHttpServer.make(
+        () =>
+          createServer((request, response) => {
+            paths.push(request.url);
+            let body = "";
+            request.setEncoding("utf8");
+            request.on("data", (chunk: string) => {
+              body += chunk;
+            });
+            request.on("end", () => {
+              bodies.push(body);
+              response.writeHead(307, {
+                location: `http://127.0.0.1:${other.port}/private-redirection`,
+              });
+              response.end();
+            });
+          }),
+        { host: "127.0.0.1", port: 0 },
+      );
+
+      assert(server.address._tag !== "UnixPathAddress");
+      const path = "/insert/opentelemetry/v1/traces";
+
+      const tracing = tracingWith({
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `http://localhost:${server.address.port}${path}`,
+        OTEL_RESOURCE_ATTRIBUTES: "owner=private-owner",
+        OTEL_EXPORTER_OTLP_HEADERS: "authorization=private-token",
+      });
+
+      yield* Effect.gen(function* () {
+        const control = yield* TraceControl;
+
+        const record = Effect.void.pipe(
+          Effect.withSpan("History.request", diagnostic("historyRequest")),
+        );
+
+        yield* record;
+        yield* control.set(true);
+        yield* record;
+        yield* Effect.die(new Error("private-error")).pipe(
+          Effect.withSpan("History.request", diagnostic("historyRequest")),
+          Effect.exit,
+        );
+        yield* control.set(false);
+        yield* record;
+      }).pipe(Effect.provide(tracing));
+      assert.deepEqual(paths, [path]);
+      assert.equal(other.bodies.length, 0);
+      assert.notContains(bodies.join(""), "private-");
+      const requests = readSpans(bodies).filter((span) => span.name === "History.request");
+      assert.deepEqual(
+        requests.map(({ status }) => status.code).toSorted((a, b) => a - b),
+        [0, 2],
+      );
+    }),
+  ),
+);
+
+test(
+  "a missing Library item keeps its request name without reporting an outage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { bodies, tracing } = yield* traceReceiver;
+      const item = "aaaaaaaa-0000-4000-8000-000000000000";
+
+      yield* Effect.gen(function* () {
+        const { signIn, rpc } = yield* installation;
+        const cookie = yield* signIn("private-owner");
+        assert.equal(
+          (yield* rpc(cookie, { _tag: "LibraryItem", item })).outcome,
+          "LibraryItemMissing",
+        );
+      }).pipe(Effect.scoped, Effect.provide(tracing));
+
+      assert.deepEqual(
+        readSpans(bodies)
+          .map((span) => span.name)
+          .filter((name) => name.startsWith("Library.LibraryItem")),
+        ["Library.LibraryItem"],
+      );
+      assert.notContains(bodies.join(""), item);
+      assert.notContains(bodies.join(""), "LibraryItemMissing");
+    }),
+  ),
+);
+
+test(
+  "cancelling a blocked read marks both its statement and its transaction interrupted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { bodies, tracing } = yield* traceReceiver;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const cancel = yield* Latch.make(false);
+        const finished = yield* Latch.make(false);
+
+        const read = sql
+          .withTransaction(sql`select * from machine_groups`)
+          .pipe(
+            Effect.withSpan("History.request", diagnostic("historyRequest")),
+            Effect.raceFirst(cancel.await),
+            Effect.ensuring(finished.open),
+          );
+
+        yield* overlapWrites(
+          sql`lock table machine_groups in access exclusive mode`,
+          read,
+          cancel.open.pipe(Effect.andThen(finished.await)),
+        );
+      }).pipe(Effect.provide([TestDatabase, tracing]));
+
+      const spans = readSpans(bodies);
+      assert.deepEqual(
+        spans
+          .filter(
+            (span) =>
+              span.name.includes("machine_groups") || span.name.startsWith("sql.transaction"),
+          )
+          .map((span) => span.name)
+          .toSorted(),
+        ["SQL SELECT machine_groups.Interrupted", "sql.transaction.Interrupted"],
+      );
+    }),
+  ),
+);
+
+test(
+  "a partial rejection does not count as a successful export and switching off precedes the final flush",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const flushing = Promise.withResolvers<() => void>();
+      let first = true;
+
+      const server = yield* NodeHttpServer.make(
+        () =>
+          createServer((request, response) => {
+            request.resume();
+
+            if (first) {
+              first = false;
+              response.end(
+                JSON.stringify({
+                  partialSuccess: { rejectedSpans: "1", errorMessage: "private-detail" },
+                }),
+              );
+            } else {
+              flushing.resolve(() => response.end("{}"));
+            }
+          }),
+        { host: "127.0.0.1", port: 0 },
+      );
+
+      assert(server.address._tag !== "UnixPathAddress");
+
+      const tracing = tracingWith({
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `http://127.0.0.1:${server.address.port}/v1/traces`,
+      });
+
+      yield* Effect.gen(function* () {
+        const control = yield* TraceControl;
+
+        const record = Effect.void.pipe(
+          Effect.withSpan("History.request", diagnostic("historyRequest")),
+        );
+
+        yield* control.set(true);
+        yield* record.pipe(Effect.repeat({ times: 999 }));
+        yield* control.changes.pipe(
+          Stream.filter((value) => value.failure !== null),
+          Stream.runHead,
+          Effect.timeout("8 seconds"),
+        );
+        const rejected = yield* control.read;
+        assert.equal(rejected.failure?.status, 200);
+        assert.equal(rejected.lastSent, null);
+        assert.notContains(JSON.stringify(rejected), "private-detail");
+
+        yield* record;
+        const stopping = yield* control.set(false).pipe(Effect.forkChild);
+
+        const finish = yield* Effect.promise(() => flushing.promise).pipe(
+          Effect.timeout("4 seconds"),
+        );
+
+        const draining = yield* control.read;
+        finish();
+        assert.equal(draining.enabled, false);
+        yield* Fiber.join(stopping);
+        assert((yield* control.read).lastSent);
+      }).pipe(Effect.provide(tracing));
+    }),
+  ),
+);
+
+for (const [name, status, body, accepted] of [
+  ["empty 200", 200, "", true],
+  ["empty 204", 204, "", true],
+  ["JSON acknowledgement", 200, "{}", true],
+  ["HTML sign-in page", 200, "<html>Sign in</html>", false],
+  [
+    "oversized rejection",
+    200,
+    JSON.stringify({ partialSuccess: { rejectedSpans: "1", errorMessage: "x".repeat(65536) } }),
+    false,
+  ],
+] as const) {
+  test(
+    `trace delivery with ${name} counts as ${accepted ? "sent" : "failed"}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const server = yield* NodeHttpServer.make(
+          () =>
+            createServer((request, response) => {
+              request.resume();
+              response.writeHead(status).end(body);
+            }),
+          { host: "127.0.0.1", port: 0 },
+        );
+
+        assert(server.address._tag !== "UnixPathAddress");
+
+        const tracing = tracingWith({
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `http://127.0.0.1:${server.address.port}/v1/traces`,
+        });
+
+        yield* Effect.gen(function* () {
+          const control = yield* TraceControl;
+          yield* control.set(true);
+          yield* Effect.void.pipe(Effect.withSpan("History.request", diagnostic("historyRequest")));
+          yield* control.set(false);
+
+          const result = yield* control.read;
+          assert.equal(result.lastSent !== null, accepted);
+          assert.equal(result.failure?.status, accepted ? undefined : status);
+        }).pipe(Effect.provide(tracing));
+      }),
+    ),
+  );
+}

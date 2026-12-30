@@ -124,3 +124,33 @@ To turn off the daily check, add this to the hub's `environment` in `compose.yam
 ```yaml
 FLEETFROG_CHECK_FOR_RELEASES: "false"
 ```
+
+## Send traces to an OpenTelemetry receiver
+
+To find out why a page is slow, connect an OTLP/HTTP receiver that accepts JSON. The hub sends operation names, timings, outcomes and trace and span IDs. It leaves out query text, SQL parameters, session contents and error messages. Anyone with access to the receiver can see which operations ran and when.
+
+Set these variables in the hub's environment. This example adds the hub to a receiver's existing Docker network. Keep the default network too, so the hub can reach PostgreSQL.
+
+```yaml
+services:
+  hub:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://victoriatraces:10428/insert/opentelemetry/v1/traces
+      FLEETFROG_TRACE_VIEWER_URL: https://grafana.example.org/explore
+    networks: [default, traces]
+
+networks:
+  traces:
+    external: true
+    name: victoriatraces-ingest
+```
+
+Use the receiver's full ingestion URL. For a receiver on the standard OTLP/HTTP port, that might be `https://traces.example.org:4318/v1/traces`. The hub sends directly, without a proxy or redirects. Use HTTPS unless the receiver is on a trusted private network or loopback. For HTTP, the hub checks every address the name resolves to at startup and whenever it connects. Leave credentials, queries and fragments out of this URL.
+
+The viewer link is optional. Use an HTTP or HTTPS address that opens in your browser. You can include a query to open a particular Grafana view. Administrators can see the whole link, so leave out secrets.
+
+Run `docker compose up -d --wait`, then sign in as an administrator and open **Settings › Operations › Tracing**. Tracing starts off. The switch takes effect without a restart and the hub remembers it. If you change the receiver URL, tracing starts off for the new address. Look for the service `fleetfrog-hub` in your viewer.
+
+The hub sends all recorded traces while tracing is on, so you can find slow and failed requests. Set storage and retention limits on the receiver. If it falls behind, the hub drops traces instead of making requests wait. When you turn tracing off, the hub gives pending batches up to three seconds to finish.
+
+On a synthetic hub with 20,000 sessions, two Sessions requests per second and one background job every two seconds, tracing raised CPU time from 0.90 to 1.07 seconds over 12 seconds. The median request took 19 ms with tracing off and 20 ms with it on. Under continuous load the same work took 4.09 CPU seconds with tracing off and 5.03 with it on. The median request went from 67 to 74 ms. [How we measured it](development/tracing.md#measure-the-cost-of-tracing).

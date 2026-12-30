@@ -50,7 +50,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { matchSessions, undoMovesInto } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, traceJob } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import {
   isStorageError,
@@ -535,7 +535,7 @@ export const domainStore = Layer.effect(ProjectStore)(
 
       return results.every((result) => result._tag === "Success");
     }).pipe(
-      Effect.withSpan("Projects.recover", diagnostic("job")),
+      traceJob("Projects.recover"),
       Effect.catch((error) =>
         (isStorageError(error)
           ? logStorageFailure(error)

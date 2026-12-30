@@ -115,6 +115,7 @@
         "ignoredBranches": ["main"]
       }
     },
+    { "_tag": "TracingChanged", "enabled": true },
     {
       "_tag": "AutomationChanged",
       "patch": {

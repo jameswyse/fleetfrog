@@ -58,6 +58,8 @@ To combine two open problems, run `fleetfrog problems merge <duplicate-id> <id-t
 
 `fleetfrog alerts` lists what [needs attention](alerts.md) across your fleet. Add `--past` for ended alerts. To see older ones, pass the returned `next` ID to `--before`. Use `--machines` or `--conditions` to filter both lists. It needs an admin's token that can change settings in all projects.
 
+Use `fleetfrog settings tracing` to check [hub tracing](hosting.md#send-traces-to-an-opentelemetry-receiver). To start it, run `fleetfrog settings set tracing enabled=true`. Use `enabled=false` to stop. The token needs an administrator's **All projects** and **Allow changing settings** permissions.
+
 Run `fleetfrog usage actions` for the last 30 days of [GitHub Actions runner costs](usage.md#github-actions). To choose the dates, add `--from 2026-12-01 --to 2026-12-07`. Both UTC days count. The client needs an admin's **All projects** and **Allow changing settings** permissions.
 
 Run `fleetfrog machines` for total CPU cores, memory and disk space across the machines you can see. Use `fleetfrog machines list --machine studio --json` to see how much one machine contributes. To exclude a guest whose host already counts, run `fleetfrog settings set machines --target studio include-in-fleet-stats=false`. This changes the totals for everyone.

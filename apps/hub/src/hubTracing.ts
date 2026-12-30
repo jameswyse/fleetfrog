@@ -1,6 +1,22 @@
+import { hash } from "node:crypto";
+
 import { NodeHttpClient } from "@effect/platform-node";
-import { Config, ConfigProvider, Context, Effect, Layer, Option, Predicate, Tracer } from "effect";
-import { HttpClient, HttpMiddleware } from "effect/http";
+import {
+  ByteSize,
+  ConfigProvider,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  References,
+  ScopedRef,
+  Stream,
+  SubscriptionRef,
+  Tracer,
+} from "effect";
+import { HttpClient, HttpIncomingMessage, HttpMiddleware } from "effect/http";
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
 import { Statement } from "effect/sql";
 
@@ -17,8 +33,11 @@ import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { statementName } from "./persistence/statementTrace.ts";
+import { traceEndpoint } from "./traceEndpoint.ts";
 
 import type { Rpc } from "effect/rpc";
+
+import type { TraceStatus } from "@fleetfrog/protocol/domain/tracing";
 
 type Diagnostic =
   | "job"
@@ -37,19 +56,63 @@ export function diagnostic(kind: Diagnostic) {
   return { annotations: Context.make(DiagnosticSpan, kind) };
 }
 
+const inactive: TraceStatus = {
+  development: false,
+  destination: null,
+  viewer: null,
+  enabled: false,
+  lastSent: null,
+  failure: null,
+};
+
+interface TraceControl {
+  readonly receiverHash: string | null;
+  readonly read: Effect.Effect<TraceStatus>;
+  readonly changes: Stream.Stream<TraceStatus>;
+  readonly active: () => boolean;
+  readonly set: (enabled: boolean) => Effect.Effect<void>;
+}
+
+export const TraceControl = Context.Reference<TraceControl>("fleetfrog/TraceControl", {
+  defaultValue: () => ({
+    receiverHash: null,
+    read: Effect.succeed(inactive),
+    changes: Stream.succeed(inactive).pipe(Stream.concat(Stream.never)),
+    active: () => false,
+    set: () => Effect.void,
+  }),
+});
+
+export function withConnectionTiming<A, E, R>(effect: Effect.Effect<A, E, R>) {
+  return Effect.withFiber<A, E, R>((fiber) => {
+    const enabled = fiber.getRef(TraceControl).active();
+
+    return enabled === fiber.getRef(Statement.SpanPropagationEnabled)
+      ? effect
+      : Effect.provideService(effect, Statement.SpanPropagationEnabled, enabled);
+  });
+}
+
 export function traceRequest(rpc: Rpc.AnyWithProps) {
   const trace = Context.get(rpc.annotations, RequestTrace);
 
   return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    trace === null
-      ? effect
-      : effect.pipe(
-          Effect.withSpan(rpc._tag, {
-            ...diagnostic(trace === "history" ? "historyRequest" : "rename"),
-            kind: "server",
-            root: true,
-          }),
-        );
+    withConnectionTiming(
+      trace === null
+        ? effect
+        : effect.pipe(
+            Effect.withSpan(rpc._tag, {
+              ...diagnostic(trace === "history" ? "historyRequest" : "rename"),
+              kind: "server",
+              root: true,
+            }),
+          ),
+    );
+}
+
+export function traceJob(name: string) {
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.withSpan(name, diagnostic("job")), withConnectionTiming);
 }
 
 export function traceDatabase<A, E, R>(effect: Effect.Effect<A, E, R>) {
@@ -176,21 +239,6 @@ function diagnosticFields({ name, attributes }: OtlpTracer.ScopeSpan["spans"][nu
     return { name: method && methods.has(method) ? `HTTP ${method}` : name, attributes: [] };
   }
 
-  if (name === "sql.execute" || name === "sql.transaction") {
-    const query = attributes.find(({ key }) => key === "db.query.text")?.value.stringValue;
-
-    return {
-      name: name === "sql.execute" ? statementName(query ?? "") : name,
-      attributes: attributes.flatMap(({ key, value }) => {
-        const ms = value.doubleValue ?? value.intValue;
-
-        return key === waitTime && Predicate.isNumber(ms) && Number.isFinite(ms) && ms >= 0
-          ? [{ key: waitTime, value: { doubleValue: ms } }]
-          : [];
-      }),
-    };
-  }
-
   const interrupted = attributes.some(
     ({ key, value }) => key === "effect.fiber.interrupted" && value.boolValue,
   );
@@ -202,6 +250,21 @@ function diagnosticFields({ name, attributes }: OtlpTracer.ScopeSpan["spans"][nu
     : outcome && outcomes.has(outcome)
       ? `.${outcome}`
       : "";
+
+  if (name === "sql.execute" || name === "sql.transaction") {
+    const query = attributes.find(({ key }) => key === "db.query.text")?.value.stringValue;
+
+    return {
+      name: (name === "sql.execute" ? statementName(query ?? "") : name) + suffix,
+      attributes: attributes.flatMap(({ key, value }) => {
+        const ms = value.doubleValue ?? value.intValue;
+
+        return key === waitTime && Predicate.isNumber(ms) && Number.isFinite(ms) && ms >= 0
+          ? [{ key: waitTime, value: { doubleValue: ms } }]
+          : [];
+      }),
+    };
+  }
 
   return { name: name + suffix, attributes: [] };
 }
@@ -232,41 +295,118 @@ function withoutPrivateData(data: OtlpTracer.TraceData): OtlpTracer.TraceData {
   };
 }
 
+function rejectedSpans(body: unknown) {
+  return (
+    Predicate.hasProperty(body, "partialSuccess") &&
+    Predicate.hasProperty(body.partialSuccess, "rejectedSpans") &&
+    Number(body.partialSuccess.rejectedSpans) > 0
+  );
+}
+
 export const HubTracing = Layer.unwrap(
   Effect.gen(function* () {
-    const port = yield* Config.Port("FLEETFROG_TRACE_PORT").pipe(Config.withDefault(null));
+    const { url, viewer, lookup, local } = yield* traceEndpoint;
 
-    if (port === null) {
+    if (url === null && viewer === null) {
       return Layer.empty;
     }
 
-    return Layer.mergeAll(
-      Layer.succeed(Statement.SpanPropagationEnabled)(true),
-      Layer.succeed(Statement.SpanNameGenerator)(() => "sql.execute"),
-      Layer.succeed(HttpMiddleware.SpanNameGenerator)(() => "HTTP request"),
+    const state = yield* SubscriptionRef.make<TraceStatus>({
+      ...inactive,
+      development: local,
+      destination: url?.origin ?? null,
+      viewer,
+    });
+
+    const current = yield* ScopedRef.make<Tracer.Tracer | null>(() => null);
+    let selected: Tracer.Tracer | null = null;
+    const active = () => selected !== null;
+
+    const observe = (status: number | null, confirmed = false) =>
+      DateTime.now.pipe(
+        Effect.flatMap((now) =>
+          SubscriptionRef.update(state, (previous) =>
+            status !== null && status >= 200 && status < 300 && confirmed
+              ? { ...previous, failure: null, lastSent: now }
+              : { ...previous, failure: { since: previous.failure?.since ?? now, status } },
+          ),
+        ),
+      );
+
+    const start = (receiver: URL) =>
       Layer.effect(Tracer.Tracer)(
         OtlpTracer.make({
-          url: `http://127.0.0.1:${port}/v1/traces`,
+          url: receiver.href,
           resource: { serviceName: "fleetfrog-hub" },
         }).pipe(Effect.map(traceHub)),
-      ),
-    ).pipe(
-      Layer.updateService(HttpClient.HttpClient, (client) =>
-        client.pipe(
-          HttpClient.tap((response) => Effect.ignore(response.arrayBuffer)),
-          HttpClient.timeout("2 seconds"),
+      ).pipe(
+        Layer.updateService(HttpClient.HttpClient, (client) =>
+          client.pipe(
+            HttpClient.tap((response) =>
+              response.json.pipe(
+                Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(64)),
+                Effect.matchEffect({
+                  onFailure: () => observe(response.status),
+                  onSuccess: (body) => observe(response.status, !rejectedSpans(body)),
+                }),
+              ),
+            ),
+            HttpClient.timeout("2 seconds"),
+            HttpClient.tapError(() => observe(null)),
+          ),
         ),
+        Layer.updateService(OtlpSerialization.OtlpSerialization, (json) => ({
+          ...json,
+          traces: (data) => json.traces(withoutPrivateData(data)),
+        })),
+        Layer.provide([
+          ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+          OtlpExporter.layerFlusher,
+          OtlpSerialization.layerJson,
+          NodeHttpClient.layerNodeHttpOptions({ lookup }),
+        ]),
+        Layer.build,
+        Effect.map(Context.get(Tracer.Tracer)),
+        Effect.provideService(References.MinimumLogLevel, "None"),
+      );
+
+    const set = Effect.fnUntraced(function* (enabled: boolean) {
+      if (url === null || active() === enabled) {
+        return;
+      }
+
+      selected = null;
+      yield* SubscriptionRef.update(state, (previous) => ({ ...previous, enabled, failure: null }));
+      yield* ScopedRef.set(current, enabled ? start(url) : Effect.succeed(null));
+      selected = ScopedRef.getUnsafe(current);
+    });
+
+    if (local) {
+      yield* set(true);
+    }
+
+    const control = Layer.succeed(TraceControl)({
+      receiverHash: url && !local ? hash("sha256", url.href) : null,
+      read: SubscriptionRef.get(state),
+      changes: SubscriptionRef.changes(state),
+      active,
+      set: local ? () => Effect.void : set,
+    });
+
+    if (url === null) {
+      return control;
+    }
+
+    return Layer.mergeAll(
+      control,
+      local ? Layer.succeed(Statement.SpanPropagationEnabled)(true) : Layer.empty,
+      Layer.succeed(Statement.SpanNameGenerator)(() => "sql.execute"),
+      Layer.succeed(HttpMiddleware.SpanNameGenerator)(() => "HTTP request"),
+      Layer.succeed(Tracer.Tracer)(
+        Tracer.make({
+          span: (options) => (selected ?? Tracer.nativeTracer).span(options),
+        }),
       ),
-      Layer.updateService(OtlpSerialization.OtlpSerialization, (json) => ({
-        ...json,
-        traces: (data) => json.traces(withoutPrivateData(data)),
-      })),
-      Layer.provide([
-        ConfigProvider.layer(ConfigProvider.fromUnknown({})),
-        OtlpExporter.layerFlusher,
-        OtlpSerialization.layerJson,
-        NodeHttpClient.layerNodeHttp,
-      ]),
     );
   }),
 );

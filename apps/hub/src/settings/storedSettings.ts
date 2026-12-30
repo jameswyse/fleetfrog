@@ -31,6 +31,7 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
     | "cleanup_json"
     | "library_json"
     | "automation_json"
+    | "tracing_receiver_hash"
     | "prices_json"
     | "runner_prices_json",
   codec: Schema.Codec<A, string>,

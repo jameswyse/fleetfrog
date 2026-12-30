@@ -163,6 +163,7 @@ import { cacheHitRate } from "./0164_cacheHitRate.ts";
 import { receiptIndex } from "./0165_receiptIndex.ts";
 import { saveOrigins } from "./0166_saveOrigins.ts";
 import { agentPermissions } from "./0167_agentPermissions.ts";
+import { tracing } from "./0168_tracing.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -330,4 +331,5 @@ export const migrations = {
   "0165_receiptIndex": receiptIndex,
   "0166_saveOrigins": saveOrigins,
   "0167_agentPermissions": agentPermissions,
+  "0168_tracing": tracing,
 };

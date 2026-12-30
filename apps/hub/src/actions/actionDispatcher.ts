@@ -14,7 +14,7 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { traceJob } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { planBatch } from "./planBatch.ts";
@@ -132,9 +132,7 @@ export class ActionDispatcher extends Context.Service<
       yield* sessions.changes.pipe(
         Stream.merge(Stream.fromQueue(dispatchedBatches)),
         Stream.runForEach(() =>
-          interruptLostRuns.pipe(
-            Effect.withSpan("ActionDispatcher.interruptLostRuns", diagnostic("job")),
-          ),
+          interruptLostRuns.pipe(traceJob("ActionDispatcher.interruptLostRuns")),
         ),
         (work) => repeatInBackground(work, "Ending lost actions"),
       );

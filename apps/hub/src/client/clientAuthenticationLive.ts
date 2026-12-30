@@ -10,14 +10,17 @@ import {
   Conflict,
   CurrentCaller,
   Denied,
+  ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
+import { LibraryUnavailable } from "@fleetfrog/protocol/library/libraryItem";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, withConnectionTiming } from "../hubTracing.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { hashGrant } from "./clientGrants.ts";
 import { mcpResource } from "./mcpResource.ts";
@@ -299,13 +302,19 @@ const clientAuthentication = (
             Effect.tap(() => notices.publish(caller.owner, Context.get(rpc.annotations, Changes))),
           );
         }).pipe(
-          Effect.tapError((error) =>
-            Effect.annotateCurrentSpan(
-              "fleetfrog.outcome",
-              error instanceof Denied || error instanceof Conflict ? error._tag : "Unavailable",
-            ),
-          ),
+          Effect.tapError((error) => {
+            if (error instanceof Denied || error instanceof Conflict) {
+              return Effect.annotateCurrentSpan("fleetfrog.outcome", error._tag);
+            }
+
+            return error instanceof StorageUnavailable ||
+              error instanceof ProjectsUnavailable ||
+              error instanceof LibraryUnavailable
+              ? Effect.annotateCurrentSpan("fleetfrog.outcome", "Unavailable")
+              : Effect.void;
+          }),
           Effect.annotateLogs({ rpc: rpc._tag }),
+          withConnectionTiming,
         );
     }),
   );

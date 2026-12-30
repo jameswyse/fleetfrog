@@ -1,6 +1,6 @@
 import { Cause, Effect, Schedule } from "effect";
 
-import { diagnostic } from "../hubTracing.ts";
+import { traceJob } from "../hubTracing.ts";
 import { logStorageFailure, type StorageError } from "./storageFailure.ts";
 
 const pauseAfterDefect = "30 seconds";
@@ -36,7 +36,7 @@ export function supervise<R>(
 }
 
 export function outliveFailures<R>(work: Effect.Effect<void, StorageError, R>, task: string) {
-  return supervise(work.pipe(Effect.withSpan(task, diagnostic("job"))), task);
+  return supervise(work.pipe(traceJob(task)), task);
 }
 
 export function repeatInBackground<R>(work: Effect.Effect<void, StorageError, R>, task: string) {

@@ -18,6 +18,8 @@ services:
       FLEETFROG_DATABASE_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password in .env beside compose.yaml, or in the stack's environment variables}
       FLEETFROG_AGENT_URL:
       FLEETFROG_AGENT_TLS:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      FLEETFROG_TRACE_VIEWER_URL:
     volumes:
       - hub:/data
 

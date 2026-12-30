@@ -33,6 +33,7 @@ import {
 } from "@fleetfrog/protocol/domain/runnerPrices";
 import { isStorableText } from "@fleetfrog/protocol/domain/storableText";
 import { IgnoredTailscaleDeviceChange } from "@fleetfrog/protocol/domain/tailscale";
+import { TraceSettings } from "@fleetfrog/protocol/domain/tracing";
 import { LibrarySettings } from "@fleetfrog/protocol/library/libraryItem";
 import { ProjectProblem } from "@fleetfrog/protocol/projects";
 
@@ -123,6 +124,7 @@ export const SettingAction = Schema.TaggedUnion({
   UpdatePrice: { input: PriceChange },
   UpdateRunnerPrice: { input: RunnerPriceChange },
   UpdateCleanup: { input: CleanupChange },
+  SetTracing: { input: TraceSettings },
   UpdateAutomation: { input: AutomationChange },
   SetLibrarySettings: { input: LibrarySettings },
   SetRepositoryLayout: { input: RepositoryLayout },
@@ -210,6 +212,7 @@ export const areaOf = {
   UpdatePrice: "prices",
   UpdateRunnerPrice: "prices",
   UpdateCleanup: "cleanup",
+  SetTracing: "tracing",
   UpdateAutomation: "automation",
   SetLibrarySettings: "library",
   SetRepositoryLayout: "repos",
@@ -263,6 +266,8 @@ const help: Record<Area, string> = {
   prices:
     "Model prices are in USD per million tokens and apply to past sessions too. Give a model as target to read and edit just that model. Omit target for all overrides and runners. You can edit existing overrides but cannot add one for a listed model. GitHub Actions runner prices are in USD per minute. Use BuiltIn for a runner type or Label for a custom label. Set price to null to reset an override or remove a custom label.",
   cleanup: "Ignore a branch when looking for branches to clean up, or stop ignoring it.",
+  tracing:
+    "Set enabled to send request, job and query timings only to the configured destination. The hub leaves out query text and session contents. Only the installation can change the destination or viewer.",
   automation:
     "Set only fields to change. emptyTrashDays is how long a copy stays in the Trash before FleetFrog deletes it for good, or null to keep it until someone empties the Trash. Setting it to null or a longer time applies now. Starting it or choosing a shorter time asks your person to approve it on a page that lists the copies that would go first. Ask for that on its own, with a short reason for them to read, without secrets.",
   updates:

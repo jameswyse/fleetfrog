@@ -59,6 +59,7 @@ import { PreferencesStore } from "./settings/preferencesStore.ts";
 import { PriceStore } from "./settings/priceStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
 import { RunnerPriceStore } from "./settings/runnerPriceStore.ts";
+import { TraceStore } from "./settings/traceStore.ts";
 import { TailscaleReadings } from "./tailscale/tailscaleReadings.ts";
 import { TailscaleStore } from "./tailscale/tailscaleStore.ts";
 import { UsageCounter } from "./usage/usageCounter.ts";
@@ -72,6 +73,7 @@ const Stores = Layer.mergeAll(
   PollingStore.layer,
   CleanupStore.layer,
   AutomationStore.layer,
+  TraceStore.layer,
   PriceStore.layer,
   RunnerPriceStore.layer,
   PreferencesStore.layer,

@@ -18,7 +18,7 @@ import { SqlClient } from "effect/sql";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { traceJob } from "../hubTracing.ts";
 import { InstallationFailure } from "../installation/installationFailure.ts";
 import { supervise } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
@@ -108,7 +108,7 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
           yield* fail(run.key, "The folder backup was interrupted.");
         }
       }
-    }).pipe(Effect.withSpan("FolderBackups.recover", diagnostic("job")));
+    }).pipe(traceJob("FolderBackups.recover"));
 
     const save = Effect.fnUntraced(function* (key: string) {
       const folder = yield* drive.connect(identity);
@@ -264,7 +264,7 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
       }
     }).pipe(
       Effect.scoped,
-      Effect.withSpan("FolderBackups.backUp", diagnostic("job")),
+      traceJob("FolderBackups.backUp"),
       Effect.catchTag("BucketFailure", ({ message }) =>
         Effect.logWarning("Couldn’t check older folder backups.", message),
       ),
@@ -274,7 +274,7 @@ export const folderBackups = Effect.fnUntraced(function* (installation: string) 
 
     return yield* Effect.forever(
       Effect.gen(function* () {
-        const runs = yield* history.pipe(Effect.withSpan("FolderBackups.check", diagnostic("job")));
+        const runs = yield* history.pipe(traceJob("FolderBackups.check"));
         const status = progressAfter(runs);
         const time = yield* DateTime.now;
         const next = nextBackup(policy, runs, time);
