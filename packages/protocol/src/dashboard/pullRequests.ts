@@ -55,6 +55,17 @@ export const PullRequestReviewers = Schema.Struct({
 });
 export type PullRequestReviewers = typeof PullRequestReviewers.Type;
 
+export const PullRequestActions = Schema.Literals([
+  "passed",
+  "failed",
+  "running",
+  "partial",
+  "none",
+  "skipped",
+  "needs-access",
+  "unavailable",
+]);
+
 export const PullRequestRow = Schema.Struct({
   ...PullRequest.fields,
   repository: RepositoryKey,
@@ -62,6 +73,7 @@ export const PullRequestRow = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   section: Schema.Literals(["review", "opened", "other"]),
   checks: Schema.NullOr(Schema.String),
+  actions: Schema.optionalKey(PullRequestActions),
   reviewers: Schema.NullOr(PullRequestReviewers),
   comments: Schema.NullOr(Count),
   status: PullRequestStatus,

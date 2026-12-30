@@ -11,6 +11,7 @@ import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { fleetPullRequests } from "../../repositories/githubSummary.ts";
 import { ShortList } from "../../repositories/panel/ShortList.ts";
 import { FailureNotice } from "../connections/FailureNotice.ts";
+import { actionsAccess } from "./actionsAccess.ts";
 import { GithubMoves } from "./GithubMoves.ts";
 
 import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -26,7 +27,7 @@ export const disconnectButton = Html.ref("DisconnectGithub", "button");
 
 const countRepositories = (count: number) => plural(count, "repository", "repositories");
 
-function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwnerStatus) {
+function describeOwner<M>(h: Html.H<M>, { owner, token, read, unreadable }: GithubOwnerStatus) {
   if (token === null) {
     return `Needs a token to read ${countRepositories(unreadable.length)}`;
   }
@@ -49,6 +50,7 @@ function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwner
     ...reads,
     token.expiresAt !== null &&
       ` · Token expires ${dateOnly.format(DateTime.toDate(token.expiresAt))}`,
+    token.needsActions && h.span.class("block").children(actionsAccess(h, owner)),
   );
 }
 

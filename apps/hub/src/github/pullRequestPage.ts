@@ -18,6 +18,7 @@ import {
 import { sameSecret } from "../auth/sameSecret.ts";
 import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
 import { githubAccount, isReadable, personalPullRequests, readingsFrom } from "./githubReadings.ts";
+import { actionsForHead } from "./pullRequestActions.ts";
 
 import type { DateTime } from "effect";
 
@@ -238,6 +239,25 @@ function sortValue(row: PullRequestRow, by: PullRequestSort["by"]) {
       return row.copies.length;
 
     case "checks":
+      if (row.actions) {
+        switch (row.actions) {
+          case "passed":
+          case "running":
+          case "failed":
+            return "Actions " + row.actions;
+          case "needs-access":
+            return "Set up";
+          case "none":
+            return "No runs";
+          case "partial":
+            return "Incomplete";
+          case "unavailable":
+            return "Unavailable";
+          case "skipped":
+            return "Skipped";
+        }
+      }
+
       switch (row.checks ?? "") {
         case "ERROR":
         case "FAILURE":
@@ -502,6 +522,13 @@ export function pullRequestPage(
         draft: detail && at.epochMilliseconds > readAt.epochMilliseconds ? detail.draft : pr.draft,
         section,
         checks: detail?.checks ?? null,
+        ...(detail &&
+          "checksUnavailable" in detail && {
+            actions:
+              detail.checksUnavailable === "denied"
+                ? actionsForHead(reading?.actions, detail.sha)
+                : ("unavailable" as const),
+          }),
         stale: old(at),
         mergeStateStatus: current ? (detail?.mergeStateStatus ?? null) : null,
         reviewDecision: detail?.reviewDecision ?? null,
