@@ -82,7 +82,7 @@ test(
 );
 
 test(
-  "a pasted exclusion loses surrounding spaces and saved unusual paths stay visible",
+  "a pasted exclusion ignores leading spaces and shows trailing spaces in the folder name",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, answer } = yield* open(true);
@@ -92,10 +92,10 @@ test(
       yield* play.click(button("Exclude folder"));
       const paths = () => play.root.all(Locator.tag("code")).map(Locator.textOf);
 
-      assert(paths().includes("/work"));
+      assert(paths().includes("/work\\u{20}"));
       assert(paths().includes("/work\\u{200b}\\u{20}"));
       yield* play.click(button("Cancel"));
-      assert(!paths().includes("/work"));
+      assert(!paths().includes("/work\\u{20}"));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -332,7 +332,8 @@ managed(
       }
 
       const { machineId } = machine;
-      const missing = path.join(fleet.directory, "missing");
+      const folder = path.join(fleet.directory, "client");
+      const withSpace = folder + " ";
 
       const problem =
         "Folder not found. Check the path. If the drive is disconnected, run fleetfrog agent deny sessions <folder> on the machine.";
@@ -351,7 +352,7 @@ managed(
           input: {
             machineId,
             revision: page.current.agent.revision,
-            operation: { _tag: "Exclude", path: missing },
+            operation: { _tag: "Exclude", path: withSpace },
           },
         }),
       );
@@ -367,19 +368,23 @@ managed(
       await button(screen, "Folders").click();
       const input = screen.getByRole("textbox", { name: "Folder to exclude" });
 
-      const exclude = async (folder: string) => {
-        await input.fill(folder + " ");
+      const exclude = async () => {
         await button(screen, "Exclude folder").click();
         await button(screen, "Exclude folder").nth(1).click();
       };
 
-      await exclude(missing);
+      mkdirSync(folder);
+      await input.fill(withSpace);
+      await exclude();
       await expect(screen.getByRole("alert")).toContainText("E2E machine · " + problem);
-      await expect(input).toHaveValue(missing + " ");
+      await expect(input).toHaveValue(withSpace);
 
-      mkdirSync(missing);
-      await exclude(missing);
+      mkdirSync(withSpace);
+      await exclude();
       await expect(screen.getByText("Updated E2E machine.")).toBeVisible();
+      await button(screen, "Folders").click();
+      await expect(screen.getByText(folder + "\\u{20}", { exact: true })).toBeVisible();
+      await expect(screen.getByText(folder, { exact: true })).toHaveCount(0);
     } finally {
       await client.close();
     }
