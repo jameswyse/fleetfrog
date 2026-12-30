@@ -171,7 +171,7 @@ struct Session {
     live_usage_seconds: watch::Sender<Option<u64>>,
     watching_containers: watch::Sender<Option<bool>>,
     check_updates: Arc<Notify>,
-    refresh_containers: mpsc::Sender<oneshot::Sender<()>>,
+    refresh_containers: mpsc::Sender<crate::containers::Refresh>,
     container_changes: Mutex<Vec<JoinHandle<()>>>,
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
@@ -331,10 +331,21 @@ impl Session {
         let session = self.clone();
         let preparing = operation.preparing();
         let task = tokio::spawn(async move {
+            let cleanup = matches!(operation, crate::containers::control::Operation::Cleanup(_));
             let result = crate::containers::control::run(operation).await;
-            let (done, reported) = oneshot::channel();
-            if session.refresh_containers.try_send(done).is_ok() {
-                let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+            if cleanup {
+                let _ = session
+                    .refresh_containers
+                    .try_send(crate::containers::Refresh::AfterCleanup);
+            } else {
+                let (done, reported) = oneshot::channel();
+                if session
+                    .refresh_containers
+                    .try_send(crate::containers::Refresh::Now(done))
+                    .is_ok()
+                {
+                    let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+                }
             }
             if let Err(error) = session
                 .client

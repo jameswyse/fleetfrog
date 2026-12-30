@@ -627,3 +627,73 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a linked fix names its session's tool and an unlinked fix names its app",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const closing = {
+        recordId: crypto.randomUUID(),
+        note: null,
+        closedAt: "2026-09-02T00:00:00.000Z",
+        closedBy: crypto.randomUUID(),
+        reportedOrigin: { app: "Executor", machine: null },
+      };
+
+      const source = {
+        session: pumpSession,
+        title: "Fix the seed",
+        tool: "codex" as const,
+        machine: "bench",
+        from: 42,
+        numbering: 1,
+      };
+
+      const { play } = yield* open([
+        testProblem("Seed fails", { status: "fixed", closing: { ...closing, source } }),
+        testProblem("Guide missing", {
+          status: "fixed",
+          closing: { ...closing, recordId: crypto.randomUUID() },
+        }),
+      ]);
+
+      yield* play.click(button(/^Fixed\s*2$/u));
+      yield* TestHost.settle;
+      assert.match(
+        Locator.textOf(play.root.get(list)),
+        /Seed fails.*marked by Codex.*Guide missing.*marked by Executor/su,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a repeat report names its own app and keeps a link to an earlier report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const problem = testProblem("Seed fails", {
+        reports: 2,
+        cost: "Two retries",
+        reportedBy: crypto.randomUUID(),
+        reportedOrigin: { app: "Executor", machine: null },
+        source: {
+          session: pumpSession,
+          title: "Run the seed",
+          tool: "codex",
+          machine: "bench",
+          from: 42,
+          numbering: 1,
+          earlierReport: true,
+        },
+      });
+
+      const { play } = yield* open([problem]);
+      const text = Locator.textOf(play.root.get(list));
+      assert.match(text, /Executor.*Earlier report.*Two retries/su);
+      assert(!text.includes("Codex"));
+      const link = play.root.get(HtmlLocator.role("link", { name: /Earlier report/u }));
+      assert.contains(String(link.attrs?.href), pumpSession);
+      assert.contains(String(link.attrs?.href), "at=42");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

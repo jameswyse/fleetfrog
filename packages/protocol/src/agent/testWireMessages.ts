@@ -322,15 +322,33 @@ const stream = [
   tag("CleanContainers", {
     requestId,
     items: [
-      { kind: "containers", id: "a", name: "worker", detail: "demo", size: null, createdAt: null },
+      {
+        kind: "containers",
+        id: "a",
+        name: "worker",
+        detail: "demo",
+        stoppedAt: at,
+        size: 12,
+        createdAt: null,
+      },
     ],
   }),
-  tag("CleanContainers", {
-    requestId,
-    items: [
-      { kind: "images", id: "image", name: "demo", detail: "abc", size: 200, createdAt: null },
-    ],
-  }),
+  ...["built", "registry"].map((origin) =>
+    tag("CleanContainers", {
+      requestId,
+      items: [
+        {
+          kind: "images",
+          id: "image",
+          name: "demo",
+          detail: "abc",
+          size: 200,
+          createdAt: null,
+          origin,
+        },
+      ],
+    }),
+  ),
   tag("CleanContainers", {
     requestId,
     items: [
@@ -950,6 +968,7 @@ export const wireMessages = {
       reading: {
         _tag: "Ready",
         inventory: {
+          imageBytes: 42,
           containers: [
             {
               id: "c",
@@ -970,6 +989,8 @@ export const wireMessages = {
             {
               id: "s",
               name: "solo",
+              stoppedAt: at,
+              size: 12,
               image: "example:1",
               imageId: "i",
               protected: true,
@@ -985,10 +1006,10 @@ export const wireMessages = {
             },
           ],
           images: [
-            { id: "i", tags: ["example:1"], created: 1, size: 30 },
-            { id: "j", tags: null, created: -62135596800, size: 20 },
+            { id: "i", tags: ["example:1"], created: 1, size: 30, origin: "registry" },
+            { id: "j", tags: null, created: -62135596800, size: 20, held: true, origin: "built" },
           ],
-          volumes: [{ name: "files", driver: "local", createdAt: at }],
+          volumes: [{ name: "files", driver: "local", createdAt: at, size: 55 }],
           networks: [{ id: "n", name: "app_default", driver: "bridge" }],
         },
       },

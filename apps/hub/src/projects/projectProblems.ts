@@ -19,6 +19,7 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { reportedOrigin } from "../history/reportedOrigin.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
@@ -79,7 +80,8 @@ const problemSource = (
   row: "p" | "d",
   combined = false,
 ) => sql`
-  (select source from (
+  (select case when sequence=${sql(row)}.${sql(combined ? "latest" : "reported")} then source::jsonb
+    else source::jsonb || '{"earlierReport":true}' end from (
     select ${source} as source,r.sequence from entries r
     where ${combined ? sql`coalesce(r.merged_into,r.series)` : sql`r.series`}=${sql(row)}.series and r.project_id=${sql(row)}.project_id and r.kind='problem'
   ) linked where source is not null order by sequence desc limit 1)`;
@@ -87,32 +89,38 @@ const problemSource = (
 const problemClosing = (
   sql: SqlClient.SqlClient,
   row: string,
-) => sql`(select json_build_object('recordId',c.record_id,'note',c.explanation,
-        'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
-        from entries c where c.record_id=${sql(row)}.closing)`;
+  { source, reported }: Effect.Success<ReturnType<typeof recordSource>>,
+) => sql`(select json_build_object('recordId',r.record_id,'note',r.explanation,
+        'closedAt',${isoTime(sql, sql`r.recorded_at`)},'closedBy',r.recorded_by,
+        'source',${source},'reportedOrigin',${reported("r")})
+        from entries r where r.record_id=${sql(row)}.closing)`;
 
-const problemFields = (sql: SqlClient.SqlClient, source: Statement.Fragment, recent: boolean) => {
+const problemFields = (
+  sql: SqlClient.SqlClient,
+  { source, reported }: Effect.Success<ReturnType<typeof recordSource>>,
+  recent: boolean,
+) => {
   const updates = sql`from project_records u where u.owner=latest.owner and u.project_id=p.project_id
     and coalesce(u.merged_into,u.series)=p.series and u.kind='update' and u.title is not null`;
 
   return sql`
     (select count(*)::int ${updates}) as "updateCount",
     array(select json_build_object('updateId',r.record_id,'version',r.update_version,'text',r.title,
-      'author',r.recorded_by,'createdAt',${isoTime(sql, sql`r.recorded_at`)},'source',${source})
+      'author',r.recorded_by,'createdAt',${isoTime(sql, sql`r.recorded_at`)},'source',${source},'reportedOrigin',${reported("r")})
       from (select u.* ${updates} order by u.sequence desc ${recent ? sql`limit 1` : sql``}) r
       order by r.sequence) as updates,
     p.problem as "problemId",p.title,p.description,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.combined as reports,
-      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
+      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",${reported("latest")} as "reportedOrigin",
       ${problemSource(sql, source, "p", true)} as source,
       case when p.combined>p.reports then json_build_object(
-        'reportedAt',${isoTime(sql, sql`primary_report.recorded_at`)},'reportedBy',primary_report.recorded_by,
+        'reportedAt',${isoTime(sql, sql`primary_report.recorded_at`)},'reportedBy',primary_report.recorded_by,'reportedOrigin',${reported("primary_report")},
         'source',${problemSource(sql, source, "p")}) end as kept,
       case when p.combined=p.reports then '{}'::json[] else array(select json_build_object('problemId',d.problem,'title',d.title,'reports',d.reports,
-          'cost',d.cost,'status',d.status,'cameBack',d.came_back,'closing',${problemClosing(sql, "d")},
-          'reportedAt',${isoTime(sql, sql`report.recorded_at`)},'description',d.description,'workaround',d.workaround,'reportedBy',report.recorded_by,'source',${problemSource(sql, source, "d")})
+          'cost',d.cost,'status',d.status,'cameBack',d.came_back,'closing',${problemClosing(sql, "d", { source, reported })},
+          'reportedAt',${isoTime(sql, sql`report.recorded_at`)},'description',d.description,'workaround',d.workaround,'reportedBy',report.recorded_by,'reportedOrigin',${reported("report")},'source',${problemSource(sql, source, "d")})
         from individual d join entries report on report.sequence=d.reported
         where d.project_id=p.project_id and d.merged_into=p.series order by d.reported desc) end as merged,
-      ${problemClosing(sql, "p")} as closing`;
+      ${problemClosing(sql, "p", { source, reported })} as closing`;
 };
 
 export const readProblems = Effect.fn("Problems.read")(function* ({
@@ -269,8 +277,8 @@ export const postProblemUpdate = Effect.fn("Problems.postUpdate")(function* ({
   const [saved] = existing
     ? [existing]
     : yield* sql`
-    insert into project_records(owner,project_id,command_id,recorded_by,kind,replaces,title,series)
-    select owner,project_id,${commandId},${grant},'update',record_id,${text},coalesce(merged_into,series)
+    insert into project_records(owner,project_id,command_id,recorded_by,reported_origin,kind,replaces,title,series)
+    select owner,project_id,${commandId},${grant},${reportedOrigin(caller)},'update',record_id,${text},coalesce(merged_into,series)
     from project_records where owner=${owner} and project_id=${projectId} and record_id=${problem}
       and kind='problem' and title is not null
     returning record_id as "recordId"`;
@@ -300,7 +308,8 @@ export const changeProblemUpdate = Effect.fn("Problems.changeUpdate")(function* 
   const sql = yield* SqlClient.SqlClient;
 
   const [changed] = yield* sql`update project_records
-    set title=${text},update_version=update_version+1,recorded_by=${text === null ? null : grant}
+    set title=${text},update_version=update_version+1,recorded_by=${text === null ? null : grant},
+      reported_origin=case when ${text === null} then null else reported_origin end
     where owner=${caller.owner} and project_id=${projectId} and record_id=${updateId} and kind='update'
       and recorded_by is not distinct from ${grant} and title is not null and update_version=${version}
     returning record_id as "updateId",update_version as version`.pipe(
@@ -390,8 +399,8 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry, edit: boolean = fals
     ? [existing]
     : yield* sql`with ${problemsIn(sql, { owner, projectId })}
       insert into project_records
-      (owner,project_id,command_id,recorded_by,kind,replaces,explanation,workaround,cost,problem_edit,description,title,series)
-      select ${owner},${projectId},${commandId},${grant}::uuid,${kind},${problem}::uuid,${note},${workaround},${cost},${edit},${series}
+      (owner,project_id,command_id,recorded_by,reported_origin,kind,replaces,explanation,workaround,cost,problem_edit,description,title,series)
+      select ${owner},${projectId},${commandId},${grant}::uuid,${reportedOrigin(caller)},${kind},${problem}::uuid,${note},${workaround},${cost},${edit},${series}
       returning record_id as "recordId"`;
 
   if (!saved) {

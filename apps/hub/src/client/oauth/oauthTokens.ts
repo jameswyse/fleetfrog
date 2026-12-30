@@ -7,6 +7,7 @@ import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { hashGrant } from "../clientGrants.ts";
+import { renewCliMachine, tokenChallenge } from "./cliMachine.ts";
 
 const lifetime = 15 * 60;
 const accessPrefix = "ff.at.";
@@ -14,6 +15,7 @@ export const isRotatingAccess = (token: string) => token.startsWith(accessPrefix
 
 export const RefreshExchange = Schema.Struct({
   refresh_token: Schema.NonEmptyString,
+  fleetfrog_machine_hint: Schema.optionalKey(Schema.String),
   client_id: Schema.optionalKey(Schema.String),
   resource: Schema.optionalKey(Schema.String),
 });
@@ -116,6 +118,15 @@ export const rotateTokens = Effect.fnUntraced(function* (
     return { error: "invalid_target" } as const;
   }
 
+  const updateMachine = request.fleetfrog_machine_hint
+    ? renewCliMachine(
+        owner,
+        id,
+        tokenChallenge(request.refresh_token),
+        request.fleetfrog_machine_hint,
+      )
+    : Effect.void;
+
   if (row.retry_salt !== null) {
     const expired = row.remaining <= 0;
     const version = expired ? row.access_version + 1 : row.access_version;
@@ -125,6 +136,8 @@ export const rotateTokens = Effect.fnUntraced(function* (
       return { reused: client } as const;
     }
 
+    yield* updateMachine;
+
     if (expired) {
       yield* sql`update oauth_tokens set access_hash=${hashGrant(pair.access_token)},
         issued_at=clock_timestamp(), access_version=${version} where refresh_hash=${row.current_hash}`;
@@ -132,6 +145,8 @@ export const rotateTokens = Effect.fnUntraced(function* (
 
     return { ...pair, expires_in: expired ? lifetime : row.remaining };
   }
+
+  yield* updateMachine;
 
   const salt = secret();
   yield* sql`update oauth_tokens set rotated_at=clock_timestamp(), retry_salt=${salt} where refresh_hash=${hash}`;

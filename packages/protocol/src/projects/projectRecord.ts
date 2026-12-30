@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { MessagePlace, SessionSource } from "../domain/history.ts";
+import { MessagePlace, ReportedOrigin, SessionSource } from "../domain/history.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { LibraryVersion } from "../library/libraryItem.ts";
 import { Id } from "./projectFields.ts";
@@ -51,5 +51,6 @@ export const ProjectRecord = Schema.Struct({
   replacedBy: Schema.NullOr(Id),
   library: Schema.NullOr(Schema.Struct({ ...LibraryVersion.fields, title: Schema.String })),
   source: Schema.NullOr(SessionSource),
+  reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
 });
 export type ProjectRecord = typeof ProjectRecord.Type;

@@ -2785,3 +2785,54 @@ fn container_updates_name_the_manager() {
     assert!(shown.contains("Update available"));
     assert!(shown.contains("Managed by Watchtower"));
 }
+
+#[test]
+fn a_session_takes_precedence_over_the_app_a_client_reports() {
+    let mut answer = json!({
+        "item":"item","version":1,"link":"https://example.test/library/item",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"}
+    });
+    let show = |value: &Value| at(100, "library-show", value, json!({}));
+    assert!(show(&answer).contains("Executor on Workshop"));
+    answer["source"] = json!({"tool":"codex","title":"Plan"});
+    let shown = show(&answer);
+    assert!(shown.contains("Codex session"));
+    assert!(!shown.contains("Executor"));
+}
+
+#[test]
+fn a_closed_problem_shows_the_reporter_and_the_session_that_fixed_it() {
+    let answer = json!({"problems":[{
+        "title":"No drawing","reports":1,"status":"fixed",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"},
+        "closing":{"source":{"tool":"codex"},"reportedOrigin":{"app":"Other"}}
+    }],"more":0});
+    let shown = at(120, "problems-list", &answer, json!({"project":"Drawings"}));
+    assert!(shown.contains("Executor on Workshop"), "{shown}");
+    assert!(shown.contains("Closed by Codex"), "{shown}");
+    assert!(!shown.contains("Other"));
+}
+
+#[test]
+fn an_earlier_report_does_not_name_the_latest_reporter() {
+    let answer = json!({"problems":[{
+        "title":"No drawing","reports":2,"status":"open",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"},
+        "source":{"tool":"codex","earlierReport":true}
+    }],"more":0});
+    let shown = at(120, "problems-list", &answer, json!({"project":"Drawings"}));
+    assert!(shown.contains("Executor on Workshop"), "{shown}");
+    assert!(!shown.contains("Codex"));
+}
+
+#[test]
+fn shows_docker_image_usage_separately_from_individual_sizes() {
+    let result = json!({
+        "machines":[{"machineId":"m","name":"studio","status":"Ready","imageBytes":120000000}],
+        "items":[{"machineId":"m","name":"web","id":"c","status":"reserved","size":80000000}]
+    });
+    let shown = at(120, "containers-list", &result, json!({}));
+    assert!(shown.contains("120 MB across all images"), "{shown}");
+    assert!(shown.contains("80 MB"));
+    assert!(shown.contains("reserved"));
+}

@@ -901,15 +901,7 @@ export const ApprovalPage = Html.component({
       FinishedSignOut: ($, { outcome: finished }) =>
         SignOutOutcome.match(finished, {
           SignedOut: () => $.model,
-          FoundDrafts: ({ drafts }) =>
-            $.evolve({
-              switching: "No",
-              question: { drafts, answer: null, failed: false },
-            }).run(focusQuestion),
-          KeptDrafts: ({ drafts }) =>
-            $.evolve({ switching: "No", question: { drafts, answer: null, failed: true } }).run(
-              focusQuestion,
-            ),
+          Ask: ({ question }) => $.evolve({ switching: "No", question }).run(focusQuestion),
           Unconfirmed: () => $.evolve({ switching: "Failed", question: null }).run(focusSwitch),
         }),
     },

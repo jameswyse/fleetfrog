@@ -32,6 +32,49 @@ use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Attribution {
+    source: Option<Session>,
+    reported_origin: Option<ReportedOrigin>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Session {
+    #[serde(default)]
+    earlier_report: bool,
+    title: Option<String>,
+    #[serde(default)]
+    tool: String,
+    machine_name: Option<String>,
+    session: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportedOrigin {
+    app: String,
+    machine_name: Option<String>,
+}
+
+impl Attribution {
+    fn label(&self) -> String {
+        let (app, machine) =
+            if let Some(source) = self.source.as_ref().filter(|s| !s.earlier_report) {
+                (agent_name(&source.tool), &source.machine_name)
+            } else if let Some(origin) = &self.reported_origin {
+                (origin.app.as_str(), &origin.machine_name)
+            } else {
+                return String::new();
+            };
+        match machine {
+            Some(name) => format!("{app} on {name}"),
+            None => app.to_owned(),
+        }
+    }
+}
+
 type View = fn(&mut Page, &Value, &Value) -> Option<()>;
 
 fn read<'a, T: Deserialize<'a>>(answer: &'a Value) -> Option<T> {

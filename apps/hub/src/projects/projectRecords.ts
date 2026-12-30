@@ -15,6 +15,7 @@ import {
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { openSession } from "../history/openSession.ts";
+import { reportedOrigin } from "../history/reportedOrigin.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
 import { transaction } from "../persistence/transaction.ts";
@@ -41,7 +42,7 @@ export const readRecords = Effect.fn("Records.read")(function* ({
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
 
-  const source = yield* recordSource(caller);
+  const { source, reported } = yield* recordSource(caller);
 
   return yield* sql`with records as (
     select *,lag(record_id) over(partition by series order by sequence desc) as successor
@@ -50,7 +51,7 @@ export const readRecords = Effect.fn("Records.read")(function* ({
   )
   select project_id as "projectId", record_id as "recordId", kind,title,explanation,
     recorded_by as "recordedBy",${isoTime(sql, sql`recorded_at`)} as "recordedAt",
-    ${isoTime(sql, sql`confirmed_at`)} as "confirmedAt", successor as "replacedBy", ${source} as source,
+    ${isoTime(sql, sql`confirmed_at`)} as "confirmedAt", successor as "replacedBy", ${source} as source,${reported("r")} as "reportedOrigin",
     (select json_build_object('item',i.id,'version',v.number,'title',i.title)
       from library_versions v join library_items i on i.id=v.item_id
       where i.id=r.library_item and v.number=r.library_version and v.trashed_at is null and i.trashed_at is null
@@ -195,9 +196,9 @@ export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRec
   const [saved] = existing
     ? [existing]
     : yield* sql`insert into project_records
-    (owner,project_id,command_id,recorded_by,kind,title,explanation,replaces,library_item,library_version,
+    (owner,project_id,command_id,recorded_by,reported_origin,kind,title,explanation,replaces,library_item,library_version,
       source_session,source_ordinal,source_numbering,confirmed_at,series)
-    select ${owner},${projectId},${commandId},${grant},${kind},${title},${explanation},${replaces},${item}::uuid,${version}::integer,
+    select ${owner},${projectId},${commandId},${grant},${reportedOrigin(caller)},${kind},${title},${explanation},${replaces},${item}::uuid,${version}::integer,
     ${session}::uuid,${ordinal}::integer,${numbering}::integer,
     ${caller._tag === "Owner" && kind === "result" ? sql`clock_timestamp()` : sql`null`},
     ${
@@ -284,7 +285,7 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     ${
       action === "confirm"
         ? sql`confirmed_at=coalesce(confirmed_at,clock_timestamp())`
-        : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null,
+        : sql`title=null,explanation=null,recorded_by=null,reported_origin=null,confirmed_at=null,library_item=null,library_version=null,
           source_session=null,source_ordinal=null,source_numbering=null,
           description=null,workaround=null,cost=null`
     }

@@ -22,6 +22,8 @@ Right-click an item to copy its link, download its main file, pin it, move it, a
 
 Filter by type, project, folder, machine or date, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
+If FleetFrog can't link a session to a save, the app supplies its own name and the machine filter uses the machine the CLI identified at sign-in, when known.
+
 Open an item to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
 A Markdown document shows pictures saved with it. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
@@ -54,7 +56,9 @@ You can edit a Markdown or plain text file of up to 512 KB on its page. Choose *
 
 If another version arrives while you edit, **Save** combines changes to different lines. Where you both changed the same lines, choose which text to keep. The other version stays in the history. If FleetFrog can't read the version you started from, saving adds your draft as a new version without combining the changes. If the newer file is too large to compare, you can save your draft separately.
 
-Your browser keeps unsaved text on this device. If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
+Your browser keeps unsaved text on this device. If it warns you when you reload or close the tab, stay on the page and save your work. Your latest edit may not have fit in the browser's storage.
+
+If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. If the browser couldn’t keep your latest edit, choose **Keep editing** and save it before signing out. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
 
 **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 

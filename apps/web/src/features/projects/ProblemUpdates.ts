@@ -6,6 +6,7 @@ import { MessageSquarePlus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -234,7 +235,10 @@ export const ProblemUpdates = Html.component({
                   .attr("aria-label", "Updates")
                   .class("my-1 space-y-3 border-s-2 border-line ps-3")
                   .children(
-                    updates.map(({ updateId, version, text, author, createdAt, source }) => {
+                    updates.map((update) => {
+                      const { updateId, version, text, author, createdAt, source, reportedOrigin } =
+                        update;
+
                       const at = instant(createdAt);
                       const target = { updateId, version };
 
@@ -250,7 +254,13 @@ export const ProblemUpdates = Html.component({
                               .children(
                                 h.bdi
                                   .class("font-medium text-ink")
-                                  .children(author === null ? "You" : recorderName(author, names)),
+                                  .children(
+                                    author === null
+                                      ? "You"
+                                      : source
+                                        ? agentNames[source.tool]
+                                        : recorderName(author, names, reportedOrigin),
+                                  ),
                                 at && RelativeTime(h, { key: updateId, props: { at } }),
                                 source &&
                                   h.a

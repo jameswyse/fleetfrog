@@ -153,6 +153,13 @@ const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
 const numbering = Schema.optionalKey(Count);
 
+export const ReportedOrigin = Schema.Struct({
+  app: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
+  machineName: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  machine: Schema.NullOr(MachineId),
+});
+export type ReportedOrigin = typeof ReportedOrigin.Type;
+
 export const SessionSource = Schema.Struct({
   session: SessionId,
   title: Schema.NullOr(Schema.String),

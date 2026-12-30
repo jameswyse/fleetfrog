@@ -16,7 +16,9 @@ Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this m
 
 The CLI renews your access automatically. If you go 90 days without using it, run `fleetfrog logout` and sign in again. Update the CLI before starting a new sign-in.
 
-When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
+When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device. If the machine is paired, the CLI sends a one-use value the hub can match to its machine ID at sign-in and each time it renews access. When the hub first identifies the machine, it fills in missing machine names on that client's saves, archives and project records since sign-in. You can still find those saves after you rename the machine.
+
+When Codex or Claude Code runs the CLI, the CLI can recognise the app from `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`. It sends the app name to the hub and keeps the ID local. If it can't tell which app ran the command, it reports FleetFrog CLI.
 
 `fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
 

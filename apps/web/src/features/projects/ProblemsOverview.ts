@@ -562,6 +562,7 @@ export const ProblemsOverview = Html.component({
                       key: projectId + problemId,
                       icons: loadedValue(h.queries.icons) ?? [],
                       source: problem.source,
+                      reportedOrigin: problem.reportedOrigin,
                       client: problem.reportedBy,
                       project: projectId,
                       clients,
