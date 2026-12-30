@@ -314,8 +314,6 @@ function problemRow(
                     )
                     .children(
                       `Includes ${plural(duplicate.reports, "report")}`,
-                      duplicate.cost &&
-                        h.span.attr("dir", "auto").children(`Cost: ${duplicate.cost}`),
                       recordOrigin(h, {
                         key: duplicate.problemId,
                         icons: state.icons,
@@ -326,6 +324,8 @@ function problemRow(
                         machines,
                         project,
                       }),
+                      duplicate.cost &&
+                        h.span.attr("dir", "auto").children(`Cost: ${duplicate.cost}`),
                       lastReported(h, duplicate.problemId, duplicate.reportedAt),
                     ),
                 ),
@@ -336,7 +336,6 @@ function problemRow(
                 "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
               )
               .children(
-                cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
                 recordOrigin(h, {
                   key: problemId,
                   icons: state.icons,
@@ -347,6 +346,7 @@ function problemRow(
                   machines,
                   project,
                 }),
+                cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
                 !problem.kept && lastSeen,
                 cameBack && h.span.class("text-changes").children("Came back after a fix"),
               ),

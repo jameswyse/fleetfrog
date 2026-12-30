@@ -8,9 +8,10 @@ import { text } from "node:stream/consumers";
 
 import { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Predicate, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { installation } from "@fleetfrog/hub/testInstallation";
+import { installationWithMachine } from "@fleetfrog/hub/testInstallation";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath } from "./testCli.ts";
@@ -46,7 +47,7 @@ for (const manual of [true, false]) {
     `login ${manual ? "with a code" : "through the browser"} grants client access without pairing, and logout revokes it`,
     liveEffect(() =>
       Effect.gen(function* () {
-        const { url, signIn, rpc } = yield* installation;
+        const { url, signIn, rpc, machineId, database } = yield* installationWithMachine;
         const owner = yield* signIn("owner");
         const fs = yield* FileSystem.FileSystem;
         const folder = yield* fs.makeTempDirectoryScoped();
@@ -192,6 +193,18 @@ for (const manual of [true, false]) {
         assert((yield* run("check-update")).success);
         assert(!(yield* fs.exists(path.join(folder, "agent.json"))));
 
+        if (!manual) {
+          yield* fs.writeFileString(
+            path.join(folder, "agent.json"),
+            JSON.stringify({
+              machineId,
+              agentUrl: "https://agent.example.test",
+              token: randomUUID(),
+            }),
+            { mode: 0o600 },
+          );
+        }
+
         const expired = JSON.stringify({
           ...account,
           refresh: { ...account.refresh, expires_at: 0 },
@@ -207,6 +220,13 @@ for (const manual of [true, false]) {
         const renewed = yield* decodeAccount(yield* fs.readFileString(file));
         assert(renewed.token !== account.token && renewed.refresh.token !== account.refresh.token);
         assert.equal((yield* fs.stat(file)).mode & 0o777, 0o600);
+
+        const grants = yield* SqlClient.SqlClient.use(
+          (sql) => sql`select cli_machine from project_grants`,
+        ).pipe(Effect.provide(database));
+
+        assert.deepEqual(grants, [{ cli_machine: manual ? null : machineId }]);
+
         yield* fs.writeFileString(file, expired);
         assert((yield* run("projects")).success);
         const retried = yield* decodeAccount(yield* fs.readFileString(file));
