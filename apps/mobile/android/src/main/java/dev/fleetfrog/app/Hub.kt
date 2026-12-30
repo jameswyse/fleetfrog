@@ -1,0 +1,139 @@
+package dev.fleetfrog.app
+
+import android.content.Context
+import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class HubProblem(message: String, val expired: Boolean = false) : IOException(message)
+
+class Hub(val origin: String, private val token: String) {
+    fun saved() = JSONObject().put("origin", origin).put("token", token)
+
+    suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+        val connection = URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            if (token.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            when (connection.responseCode) {
+                200 -> connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+                204 -> JSONObject()
+                401 -> throw HubProblem("Your sign-in has ended.", expired = true)
+                404 -> throw HubProblem(if (path.startsWith("/sessions/") || path.startsWith("/projects/"))
+                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.")
+                else -> throw HubProblem("Check the hub address and try again.")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+private const val encoding = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+
+private fun randomValue() = Base64.encodeToString(ByteArray(32).also(SecureRandom()::nextBytes), encoding)
+
+internal val localDemo = if (BuildConfig.DEBUG) "http://10.0.2.2:57420" to "Connect to local demo" else null
+
+internal fun hubOrigin(input: String): String {
+    val address = input.trim().let { if ("://" in it) it else "https://$it" }
+    if (address == localDemo?.first) return address
+    val uri = runCatching { URI(address) }.getOrNull()
+    if (uri == null || uri.scheme?.lowercase() != "https" || uri.host.isNullOrEmpty() ||
+        uri.userInfo != null || uri.port !in -1..65535 || uri.rawPath !in listOf("", "/") ||
+        uri.rawQuery != null || uri.rawFragment != null
+    ) throw HubProblem("Enter your hub's HTTPS address without a path.")
+    val port = if (uri.port in listOf(-1, 443)) "" else ":" + uri.port
+    return "https://" + uri.host.lowercase() + port
+}
+
+class SignIn(input: String) {
+    private val hub = Hub(hubOrigin(input), "")
+    private val verifier = randomValue()
+    private val state = randomValue()
+
+    suspend fun start(): Uri {
+        if (hub.request("").optInt("version") != 1) {
+            throw HubProblem("This hub doesn't offer mobile access. Check the address or update the hub.")
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())
+        val challenge = Base64.encodeToString(digest, encoding)
+        return Uri.parse(hub.origin + "/mobile/connect?challenge=$challenge&state=$state")
+    }
+
+    suspend fun complete(callback: Uri): Hub {
+        fun value(name: String) = callback.getQueryParameters(name).singleOrNull()
+        if (callback.scheme != "dev.fleetfrog.app" || callback.authority != null ||
+            callback.path != "/connected" || value("state") != state || value("iss") != hub.origin ||
+            value("code").isNullOrEmpty()
+        ) throw HubProblem("Couldn't verify the sign-in. Start again from this device.")
+        val model = android.os.Build.MODEL.filterNot { it.isISOControl() }.trim().take(100).ifEmpty { "Android" }
+        val body = JSONObject().put("code", value("code")).put("verifier", verifier).put("device", model)
+        return Hub(hub.origin, hub.request("/token", body).getString("token"))
+    }
+}
+
+class HubStorage(context: Context) {
+    private val preferences = context.getSharedPreferences("hubs", Context.MODE_PRIVATE)
+    private val key: SecretKey by lazy {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey("hubs", null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder("hubs", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build())
+            generateKey()
+        }
+    }
+
+    fun load(): List<Hub> {
+        val saved = preferences.getString("accounts", null) ?: return emptyList()
+        val bytes = Base64.decode(saved, encoding)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
+        val accounts = JSONArray(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+        return List(accounts.length()) {
+            val account = accounts.getJSONObject(it)
+            Hub(account.getString("origin"), account.getString("token"))
+        }.filter { runCatching { hubOrigin(it.origin) }.getOrNull() == it.origin }
+    }
+
+    fun reset() {
+        check(preferences.edit().remove("accounts").commit())
+    }
+
+    fun save(hubs: List<Hub>) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val data = JSONArray(hubs.map { it.saved() }).toString().toByteArray()
+        val encrypted = Base64.encodeToString(cipher.iv + cipher.doFinal(data), encoding)
+        if (!preferences.edit().putString("accounts", encrypted).commit()) {
+            throw HubProblem("Couldn't save this sign-in. Check the available storage and try again.")
+        }
+    }
+}
