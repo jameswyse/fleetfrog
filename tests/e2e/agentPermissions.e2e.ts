@@ -63,3 +63,42 @@ test("[deterministic] agent permissions keep the focused cell and confirmation b
     await demo.close();
   }
 });
+
+test("[deterministic] container clean-up needs opt-in and a fresh review after turning it on", async ({
+  browser,
+  screen,
+}) => {
+  const demo = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 1440, height: 960 });
+    await browser.goto(demo.url + "/settings/agents");
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    const studio = "Container clean-up on Mac Studio · ";
+    await button(studio + "On").click();
+    await button("Turn off").click();
+    await expect(button(studio + "Off")).toBeVisible();
+    await expect(
+      screen.getByRole("button", { name: /Container clean-up on (nas|homelab) ·/ }),
+    ).toHaveCount(0);
+
+    await browser.goto(demo.url + "/containers");
+    await screen
+      .getByRole("link", { name: /Mac Studio.*containers/ })
+      .first()
+      .click();
+    await button("Clean up").click();
+    await button("Turn on container clean-up on Mac Studio").click();
+    await expect(screen.getByText(/This can permanently delete data/)).toBeVisible();
+    await button("Turn on").click();
+    await expect(screen.getByText("Reopen Clean up to include Mac Studio.")).toBeVisible();
+    await expect(screen.getByRole("checkbox", { name: /Unused networks/ })).toHaveCount(0);
+    await browser.keyboard.press("Escape");
+    await button("Clean up").click();
+    await expect(screen.getByRole("checkbox", { name: /Unused networks/ })).toBeVisible();
+    await browser.goto(demo.url + "/settings/agents");
+    await expect(button(studio + "On")).toBeVisible();
+  } finally {
+    await demo.close();
+  }
+});

@@ -3,6 +3,7 @@ import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ChevronDown, BrushCleaning, X } from "lucide";
 
+import { EnablePermission, managed } from "#/features/settings/agents/EnablePermission.ts";
 import { Button } from "#/ui/Button.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { DialogFrame } from "#/ui/DialogFrame.ts";
@@ -188,7 +189,20 @@ export const ContainerCleanup = Html.component({
       const chosenItems = selection(hosts, selected).flatMap((host) => host.items);
       const volumes = chosenItems.filter((item) => item.kind === "volumes");
       const containers = chosenItems.some((item) => item.kind === "containers");
-      const denied = h.props.sources.filter((host) => !host.inventory && !host.unavailable);
+      const denied = sources.filter((host) => !host.inventory && !host.unavailable);
+
+      const remote = machines.filter(
+        (machine) => managed(machine) && denied.some((host) => host.machine === machine.id),
+      );
+
+      const localOnly = denied.filter(
+        (host) => !remote.some((machine) => machine.id === host.machine),
+      );
+
+      const added = sources.filter(
+        (host) => host.inventory && !review?.some((item) => item.machine === host.machine),
+      );
+
       const size = cleanupSize(chosenItems, "estimate");
 
       const sections = hosts.map(({ machine, name, items }) =>
@@ -340,6 +354,7 @@ export const ContainerCleanup = Html.component({
                 : [
                     !hosts.length &&
                       !denied.length &&
+                      !added.length &&
                       !incomplete.length &&
                       !h.props.sources.some((source) => source.unavailable) &&
                       h.p.children("Nothing to clean up."),
@@ -357,12 +372,29 @@ export const ContainerCleanup = Html.component({
                             ".",
                         ),
                     ),
-                    denied.length > 0 &&
+                    added.length > 0 &&
+                      h.p
+                        .attr("role", "status")
+                        .class("wrap-anywhere")
+                        .children(
+                          "Reopen Clean up to include " +
+                            added.map((host) => host.name).join(", ") +
+                            ".",
+                        ),
+                    ...remote.map(
+                      (machine) =>
+                        !busy &&
+                        EnablePermission(h, {
+                          key: "cleanup-" + machine.id,
+                          props: { machine, tier: "container-cleanup" },
+                        }),
+                    ),
+                    localOnly.length > 0 &&
                       h.div.class("space-y-2 wrap-anywhere").children(
                         h.h3.class("font-semibold").children("Allow clean-up"),
                         h.p.children(
                           "Run this on " +
-                            denied.map((host) => host.name).join(", ") +
+                            localOnly.map((host) => host.name).join(", ") +
                             ", then reopen Clean up.",
                         ),
                         h.div.class("flex flex-wrap items-center gap-2").children(
