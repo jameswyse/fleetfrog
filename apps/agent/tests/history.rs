@@ -373,8 +373,9 @@ async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
         {"tool":"claude-code","found":0,"collected":0}
     ]);
     world
-        .until("both sessions count as collected", |state| {
-            state.counts == all
+        .until("only the readable log can be confirmed", |state| {
+            state.counts[0] == json!({"tool":"codex","found":2,"collected":1})
+                && state.stored.contains_key(&lost_key)
         })
         .await;
     {
@@ -1355,7 +1356,39 @@ async fn a_file_that_becomes_readable_is_collected() {
 }
 
 #[tokio::test]
-async fn an_edit_far_from_the_end_is_found_once_the_session_goes_quiet() {
+async fn detects_same_size_rewrites_and_replacements_with_the_original_modification_time() {
+    let mut world = World::with_a_dashboard_open().await;
+    let path = format!(".claude/projects/orchard/{ONE}.jsonl");
+    let id = key("claude-code", ONE, None);
+    world.write(&path, claude_message(ONE, "first"), 60);
+    let log = world.path(&path);
+    let modified = fs::metadata(&log).unwrap().modified().unwrap();
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    for (message, target) in [("other", log.clone()), ("third", world.path("replacement"))] {
+        fs::write(&target, claude_message(ONE, message)).unwrap();
+        fs::File::options()
+            .append(true)
+            .open(&target)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        if target != log {
+            fs::rename(target, &log).unwrap();
+        }
+        world.check_again();
+        world
+            .until("the edited message arrives", |state| {
+                state.stored[&id].text.contains(message)
+            })
+            .await;
+        assert_eq!(bodies(&world.stored(&id).events()), ["/orchard", message]);
+    }
+}
+
+#[tokio::test]
+async fn an_edit_far_from_the_end_arrives_with_the_append() {
     let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     let id = key("codex", ONE, None);
@@ -1367,23 +1400,13 @@ async fn an_edit_far_from_the_end_is_found_once_the_session_goes_quiet() {
     let edited = text.replace("failing revision", "altered revision");
     assert_eq!(edited.len(), text.len());
     fs::write(world.path(&path), edited + &codex_message("One more line")).unwrap();
-    fs::File::options()
-        .append(true)
-        .open(world.path(&path))
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(10 * 60 - 5))
-        .unwrap();
     world.check_again();
     world
         .until("the new line arrives", |state| {
-            state.stored[&id].text.contains("One more line")
+            state.stored[&id].text.contains("One more line") && state.stored[&id].is_complete()
         })
         .await;
-    world
-        .until("the edit arrives", |state| {
-            state.stored[&id].text.contains("altered revision") && state.stored[&id].is_complete()
-        })
-        .await;
+    assert!(world.stored(&id).text.contains("altered revision"));
     assert!(!world.stored(&id).text.contains("failing revision"));
 }
 

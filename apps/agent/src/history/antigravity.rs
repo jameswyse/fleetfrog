@@ -110,11 +110,8 @@ fn changed_with_database(file: SessionFile) -> SessionFile {
         return file;
     };
 
-    [write_ahead_log(&path), path]
-        .iter()
-        .filter_map(|path| path.symlink_metadata().ok())
-        .filter(|metadata| metadata.len() > 0)
-        .fold(file, SessionFile::changed_with)
+    file.changed_with(&path)
+        .changed_with(&write_ahead_log(&path))
 }
 
 fn read_database<T: Default>(

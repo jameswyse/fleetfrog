@@ -101,7 +101,7 @@ impl Session {
             },
             size: self.size,
             modified: self.changed.saturating_mul(1_000_000),
-            changed: 0,
+            changed: None,
             inode: 0,
             active: now.saturating_sub(self.changed) < active_for,
             source: Source::Opencode(self.clone()),

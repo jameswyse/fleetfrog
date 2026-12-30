@@ -36,13 +36,17 @@ pub struct SessionFile {
     pub key: SessionKey,
     pub size: u64,
     pub modified: i64,
-    pub changed: i64,
+    pub changed: Option<String>,
     pub inode: u64,
     pub active: bool,
     pub(super) source: Source,
 }
 
 impl SessionFile {
+    pub(super) fn has_stamp(&self) -> bool {
+        self.changed.is_some() || matches!(self.source, Source::Opencode(_) | Source::Zcode(_))
+    }
+
     pub fn is_compressed(&self) -> bool {
         !self.path.ends_with(".jsonl")
     }
@@ -319,13 +323,35 @@ fn is_active(metadata: &Metadata) -> bool {
         .is_ok_and(|modified| modified.elapsed().map_or(true, |quiet| quiet < ACTIVE_FOR))
 }
 
+fn change_stamp(path: &str, size: u64, changed: i64, now: i64) -> Option<String> {
+    if changed > 0 && changed % 1_000_000 != 0 && changed / 1_000_000 < now - 20 {
+        Some(changed.to_string())
+    } else {
+        super::transcript::prefix_hash(path, size)
+            .ok()
+            .map(super::transcript::digest)
+    }
+}
+
+fn stamp(path: &str, metadata: &Metadata) -> Option<String> {
+    let changed = metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec();
+    change_stamp(path, metadata.len(), changed, Utc::now().millis())
+}
+
 impl SessionFile {
-    pub(super) fn changed_with(self, companion: Metadata) -> Self {
-        Self {
-            modified: self.modified.max(modified(&companion)),
-            active: self.active || is_active(&companion),
-            ..self
+    pub(super) fn changed_with(mut self, path: &Path) -> Self {
+        if let Ok(companion) = path.symlink_metadata()
+            && companion.is_file()
+            && companion.len() > 0
+        {
+            self.modified = self.modified.max(modified(&companion));
+            self.active |= is_active(&companion);
+            self.changed = self.changed.and_then(|base| {
+                let other = stamp(path.to_str()?, &companion)?;
+                Some(format!("{base}/{}/{other}", path.extension()?.to_str()?))
+            });
         }
+        self
     }
 }
 
@@ -341,11 +367,11 @@ pub(super) fn session_file(
     }
 
     Some(SessionFile {
+        changed: stamp(path.to_str()?, &metadata),
         path: path.into_os_string().into_string().ok()?,
         key: SessionKey { tool, recording },
         size: metadata.size(),
         modified: modified(&metadata),
-        changed: metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec(),
         inode: metadata.ino(),
         active: is_active(&metadata),
         source,
@@ -418,4 +444,59 @@ pub fn homes_used_since(tools: &[HistoryTool], since: Utc) -> BTreeSet<ToolHome>
                 .any(|file| file.modified / 1_000_000 >= since.millis())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[test]
+    fn a_rewritten_companion_changes_the_log_stamp_even_with_the_old_modification_time() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        std::fs::write(&path, "log").unwrap();
+        let log = session_file(
+            path.into(),
+            HistoryTool::Antigravity,
+            Recording {
+                session: "session".into(),
+                subagent: None,
+            },
+            Source::Log,
+        )
+        .unwrap();
+        let db = PathBuf::from(home.path("session.db"));
+        std::fs::write(&db, "one").unwrap();
+        let before = log.clone().changed_with(&db);
+        let modified = std::fs::metadata(&db).unwrap().modified().unwrap();
+        std::fs::write(&db, "two").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&db)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let after = log.changed_with(&db);
+        assert_eq!(before.modified, after.modified);
+        assert_ne!(before.changed, after.changed);
+    }
+
+    #[test]
+    fn coarse_recent_and_future_times_check_the_content_at_listing() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        let now = 10_000;
+        for changed in [0, 1_000_000_000, 1_234_000_000, 9_991_234_567, i64::MAX] {
+            std::fs::write(&path, "one").unwrap();
+            let first = change_stamp(&path, 3, changed, now).unwrap();
+            assert_eq!(change_stamp(&path, 3, changed, now).unwrap(), first);
+            std::fs::write(&path, "two").unwrap();
+            assert_ne!(change_stamp(&path, 3, changed, now).unwrap(), first);
+            assert_ne!(
+                change_stamp(&path, 3, changed, now + 60_000).unwrap(),
+                first
+            );
+        }
+    }
 }

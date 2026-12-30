@@ -6,7 +6,7 @@ mod support;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::symlink;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use pipe::Pipe;
 use serde_json::{Value, json};
@@ -463,6 +463,51 @@ async fn a_session_that_moves_while_it_waits_to_be_sent_stays_here() {
 }
 
 #[tokio::test]
+async fn a_same_size_rewrite_with_the_old_modification_time_can_make_a_session_private() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("projects/fig");
+    let path = claude_path(PUBLIC);
+    let text = |folder: &str| {
+        lines(&[
+            claude_row(PUBLIC, &elsewhere, "Public"),
+            claude_row(PUBLIC, folder, "Next"),
+        ])
+    };
+    assert_eq!(text(&private).len(), text(&elsewhere).len());
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.write(&path, text(&elsewhere), 60);
+    let log = world.path(&path);
+    let modified = fs::metadata(&log).unwrap().modified().unwrap();
+    run(&world, &["agent", "deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until_collected(&[key("claude-code", PUBLIC, None)])
+        .await;
+    world
+        .until("the session is counted", |state| {
+            state.counts[1]["collected"] == 1
+        })
+        .await;
+
+    fs::write(&log, text(&private)).unwrap();
+    fs::File::options()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    world.check_again();
+    world
+        .until("the session is no longer shared", |state| {
+            state.counts[1]["found"] == 0
+        })
+        .await;
+    never_received(&world, &private);
+}
+
+#[tokio::test]
 async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here() {
     let mut world = World::with_a_dashboard_open().await;
     let private = world.text_path("clients/acme");
@@ -491,12 +536,6 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
     let more = lines(&[claude_row(PUBLIC, &elsewhere, "One more line")]);
 
     fs::write(world.path(&path), after + &more).unwrap();
-    fs::File::options()
-        .append(true)
-        .open(world.path(&path))
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(10 * 60 - 5))
-        .unwrap();
     world.check_again();
     world
         .until("the session is no longer counted", |state| {
@@ -505,6 +544,7 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
         .await;
 
     never_received(&world, "One secret");
+    never_received(&world, "One more line");
 }
 
 #[tokio::test]

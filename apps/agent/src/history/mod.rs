@@ -55,7 +55,7 @@ use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
 use sources::{Listing, SessionFile, SessionKey};
 use titles::CodexNames;
-use transcript::{Checkpoint, read};
+use transcript::Checkpoint;
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const TURN: Duration = Duration::from_secs(15);
@@ -200,7 +200,7 @@ pub struct Collector {
     denied: HashSet<HistoryTool>,
     private_folders: PrivateFolders,
     blocked: bool,
-    unreadable: HashMap<String, (u64, i64, i64)>,
+    unreadable: HashMap<String, (u64, i64, Option<String>)>,
     deferred: HashSet<SessionKey>,
     turns: HashMap<SessionKey, Instant>,
     turn_ends: Instant,
@@ -812,7 +812,13 @@ impl Collector {
     }
 
     fn is_unreadable(&self, file: &SessionFile) -> bool {
-        self.unreadable.get(&file.path) == Some(&(file.size, file.modified, file.changed))
+        !file.has_stamp()
+            || self
+                .unreadable
+                .get(&file.path)
+                .is_some_and(|(size, modified, changed)| {
+                    (*size, *modified, changed) == (file.size, file.modified, &file.changed)
+                })
     }
 
     fn longest<'a>(&self, session: &'a Session) -> Option<(&'a SessionFile, &Checkpoint)> {
@@ -910,29 +916,49 @@ impl Collector {
     }
 
     async fn scan(&mut self, file: &SessionFile) -> Result<(), Interruption> {
-        let earlier = self.progress.record.earlier(file).cloned();
+        let earlier = self.progress.record.earlier(file);
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
         let events = self.progress.record.event_version;
         let result = in_background(move || {
+            let mut prefix = None;
             let earlier = match earlier {
-                Some(earlier) if earlier.precedes(&scanned)? => Some(earlier),
+                Some((earlier, saved)) if earlier.precedes(&scanned)? => {
+                    if scanned.opencode().is_some() {
+                        Some(earlier)
+                    } else {
+                        prefix = transcript::checked_prefix(
+                            &scanned.path,
+                            earlier.offset,
+                            saved.as_deref(),
+                        );
+                        prefix.is_some().then_some(earlier)
+                    }
+                }
                 _ => None,
             };
+            if prefix.is_none() && !scanned.is_compressed() && scanned.grok().is_none() {
+                prefix = Some(aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256));
+            }
             let continued = earlier.is_some();
             let mut from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, events));
             from.activity = from.activity.filter(|progress| {
                 progress.position.reader == activity::version(scanned.key.tool, events)
             });
 
-            read(
+            transcript::read_with_prefix(
                 &scanned,
                 &from,
                 None,
                 || stopping.is_cancelled(),
                 |_| Ok(()),
+                prefix.as_mut(),
             )
-            .map(|end| Scan { end, continued })
+            .map(|end| Scan {
+                end,
+                continued,
+                prefix: prefix.map(transcript::digest),
+            })
         })
         .await;
 
@@ -950,8 +976,10 @@ impl Collector {
             }
             Err(error) if error.kind() == io::ErrorKind::ResourceBusy => (),
             Err(_) => {
-                self.unreadable
-                    .insert(file.path.clone(), (file.size, file.modified, file.changed));
+                self.unreadable.insert(
+                    file.path.clone(),
+                    (file.size, file.modified, file.changed.clone()),
+                );
             }
         }
 
