@@ -711,3 +711,32 @@ test(
     }),
   ),
 );
+
+test(
+  "a restored Claude request counts its inline skill once without command tags",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* orchard;
+
+      for (const prefix of ["", "From the orchard. "]) {
+        yield* upload(
+          "claude-code",
+          [
+            line({
+              ...common,
+              kind: "user",
+              at: time(2),
+              body: prefix + "Please /prune the pear tree",
+            }),
+          ],
+          [{ kind: "skill", event: 1, key: randomUUID(), command: "prune", characters: 63 }],
+        );
+      }
+
+      yield* prepare;
+      assert.match(yield* read, [
+        { skill: "prune", loads: 2, measured: 2, characters: 126, additions: 0 },
+      ]);
+    }),
+  ),
+);

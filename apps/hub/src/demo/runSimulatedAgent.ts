@@ -149,6 +149,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         hasReceive: Boolean(folders.receive.length),
       },
     }),
+    sendsProjectFiles: true,
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
 

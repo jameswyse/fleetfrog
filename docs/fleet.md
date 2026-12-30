@@ -167,19 +167,21 @@ Update the agent on both machines. Choose a dedicated folder that contains only 
 fleetfrog agent files --send ~/Builds --receive
 ```
 
-Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+The first time you add a folder, the command creates a transfer group. Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
 
 ```sh
 fleetfrog agent files --join --receive
 ```
+
+Run `fleetfrog agent files` without options to list the folders you've allowed.
 
 Receiving creates **FleetFrog Inbox** in your home folder. Give a different existing folder after `--receive` to use it instead. Only allow folders where you trust the other machines to put files. Avoid folders where programs run files automatically.
 
 Sign in as an administrator, open **Fleet**, choose the sending machine and select **Files**. You can send files and folders or approve a client's replacements. Replacing a file is permanent. A review lasts ten minutes. [The CLI](cli.md#send-files) and [MCP](mcp.md#send-files) can also start transfers.
 
 - You can send up to 20,000 files and folders at once, with up to 2 MiB of path names. A folder must contain files. Empty folders are omitted.
-- Folder transfers leave out hidden items, links, FleetFrog settings and recognised keys and sign-in files. Check the review for the count and the first 100 paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
-- Both machines accept `.key` presentations in ZIP format. Keep other private material outside shared folders because the agents can't recognise every secret. Choose a different destination if the disk can't safely save or replace files.
+- Folders include dotfiles such as `.env`, files Git ignores and files with any extension. FleetFrog skips `.git`, recognised build folders such as `node_modules`, symbolic links and hard links. Git metadata and build folders don't count towards the limit. To send a build, copy its output to the Inbox or send an archive.
+- Check the review for the first 100 omitted paths and reasons. Missing links can break an app. Selecting an excluded item directly or encountering an unreadable file stops the transfer.
 - Files retain their modification time and whether they're executable. Only the receiving account gets access to new files.
 - If the connection drops when you select **Send**, the dashboard checks whether the transfer started. If the review returns, select **Send** again.
 - If the connection drops during a transfer, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.

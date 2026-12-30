@@ -21,12 +21,11 @@ function newTokenAddress(owner: string | null, permissions: ReadonlyArray<string
   return address.href;
 }
 
-const access =
-  "Select the repos to include and give the token read access to Pull requests. For workflow results and running jobs in private repos, add read access to Actions.";
+const access = "Select the repos to include.";
 
 export const githubGuide: CredentialGuide = {
   permissions:
-    "Select repositories. Grant read access to Pull requests. For workflow results and running jobs, add Actions. For costs, add Plan (personal) or Administration (organisation).",
+    "Select the repos to include. For workflow results and running jobs in private repos, add read access to Actions. For costs, add read access to Plan for a personal account or to Administration under Organization permissions for an organisation.",
   label: "Token",
   placeholder: "github_pat_…",
   invalid: "Enter a fine-grained token. It starts with github_pat_.",

@@ -200,7 +200,7 @@ pub struct Collector {
     denied: HashSet<HistoryTool>,
     private_folders: PrivateFolders,
     blocked: bool,
-    unreadable: HashMap<String, (u64, i64, i64)>,
+    unreadable: HashMap<String, (u64, i64, Option<sources::Change>)>,
     deferred: HashSet<SessionKey>,
     turns: HashMap<SessionKey, Instant>,
     turn_ends: Instant,
@@ -321,6 +321,16 @@ impl Collector {
         are_still_shared(private, tools, &self.private_folders, stopping).await
             && private_folders::load().is_ok_and(|folders| folders == self.private_folders)
             && are_all_in(about, &self.collected_tools())
+    }
+
+    async fn check_batch(&mut self, file: &SessionFile) -> Result<(), Interruption> {
+        if !self.may_send(&[file.key.tool]).await {
+            return Err(Interruption::TurnedOff);
+        }
+        if self.has_moved(file).await {
+            return Err(Interruption::FileChanged);
+        }
+        Ok(())
     }
 
     async fn without_private(&mut self, listing: Listing) -> Option<Vec<SessionFile>> {
@@ -685,9 +695,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(&[file.key.tool]).await {
-                return Err(Interruption::TurnedOff);
-            }
+            self.check_batch(&file).await?;
             if batch.from != resumed
                 && (Instant::now() > self.turn_ends || *rereading >= REREADING_PER_PASS)
             {
@@ -863,7 +871,7 @@ impl Collector {
                 .is_some_and(|(_, end)| end.events > 0 && !self.is_collected(session))
         {
             Standing::Unsent
-        } else if every_copy(|record, copy| record.current(copy).is_some()) {
+        } else if every_copy(|record, copy| !record.needs_scan(copy)) {
             Standing::Settled
         } else {
             Standing::DueForRereading
@@ -872,7 +880,7 @@ impl Collector {
 
     async fn collect(&mut self, session: &Session) -> Result<(), Interruption> {
         for copy in &session.copies {
-            if !self.is_unreadable(copy) && self.progress.record.current(copy).is_none() {
+            if !self.is_unreadable(copy) && self.progress.record.needs_scan(copy) {
                 self.scan(copy).await?;
             }
         }
@@ -883,22 +891,14 @@ impl Collector {
         }
     }
 
-    async fn has_moved(&mut self, file: &SessionFile, was_continued: bool) -> bool {
+    async fn has_moved(&mut self, file: &SessionFile) -> bool {
         let Some(private) = &mut self.progress.private else {
             return false;
         };
         let visited = private.last_visit(file);
         let read = file.clone();
         let has_moved = in_background(move || {
-            visited.is_none_or(|visited| {
-                let visited = if was_continued {
-                    visited
-                } else {
-                    visited.rewound()
-                };
-
-                visited.has_moved_since(&read).unwrap_or(true)
-            })
+            visited.is_none_or(|visited| visited.has_moved_since(&read).unwrap_or(true))
         })
         .await;
 
@@ -936,9 +936,7 @@ impl Collector {
         })
         .await;
 
-        let was_continued = result.as_ref().is_ok_and(|scan| scan.continued);
-
-        if self.has_moved(file, was_continued).await {
+        if self.has_moved(file).await {
             return Err(Interruption::FileChanged);
         }
 
@@ -963,6 +961,12 @@ impl Collector {
         let mut origin = in_background(move || read_origin(&read))
             .await
             .map_err(|_| Interruption::FileChanged)?;
+
+        if let Some(private) = &mut self.progress.private
+            && !private.check_origin(file, &origin)
+        {
+            return Err(Interruption::FileChanged);
+        }
 
         if origin.repository.is_none()
             && let Some(folder) = &origin.folder
@@ -1047,9 +1051,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(&[file.key.tool]).await {
-                return Err(Interruption::TurnedOff);
-            }
+            self.check_batch(&file).await?;
 
             let pieces = HistoryPieces {
                 version: HISTORY_VERSION,

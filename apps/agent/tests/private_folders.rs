@@ -6,7 +6,7 @@ mod support;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::symlink;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use pipe::Pipe;
 use serde_json::{Value, json};
@@ -500,6 +500,51 @@ async fn a_session_that_moves_while_it_waits_to_be_sent_stays_here() {
 }
 
 #[tokio::test]
+async fn a_same_size_rewrite_with_the_old_modification_time_can_make_a_session_private() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("projects/fig");
+    let path = claude_path(PUBLIC);
+    let text = |folder: &str| {
+        lines(&[
+            claude_row(PUBLIC, &elsewhere, "Public"),
+            claude_row(PUBLIC, folder, "Next"),
+        ])
+    };
+    assert_eq!(text(&private).len(), text(&elsewhere).len());
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.write(&path, text(&elsewhere), 60);
+    let log = world.path(&path);
+    let modified = fs::metadata(&log).unwrap().modified().unwrap();
+    run(&world, &["agent", "deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until_collected(&[key("claude-code", PUBLIC, None)])
+        .await;
+    world
+        .until("the session is counted", |state| {
+            state.counts[1]["collected"] == 1
+        })
+        .await;
+
+    fs::write(&log, text(&private)).unwrap();
+    fs::File::options()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    world.check_again();
+    world
+        .until("the session is no longer shared", |state| {
+            state.counts[1]["found"] == 0
+        })
+        .await;
+    never_received(&world, &private);
+}
+
+#[tokio::test]
 async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here() {
     let mut world = World::with_a_dashboard_open().await;
     let private = world.text_path("clients/acme");
@@ -528,12 +573,6 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
     let more = lines(&[claude_row(PUBLIC, &elsewhere, "One more line")]);
 
     fs::write(world.path(&path), after + &more).unwrap();
-    fs::File::options()
-        .append(true)
-        .open(world.path(&path))
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(10 * 60 - 5))
-        .unwrap();
     world.check_again();
     world
         .until("the session is no longer counted", |state| {
@@ -542,6 +581,7 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
         .await;
 
     never_received(&world, "One secret");
+    never_received(&world, "One more line");
 }
 
 #[tokio::test]
@@ -1332,6 +1372,39 @@ async fn every_folder_that_other_tools_record_counts() {
         .await;
 }
 
+#[tokio::test]
+async fn listing_transfer_folders_never_creates_or_rewrites_a_group() {
+    let world = World::new().await;
+    let file = world.path("config/transfers.json");
+    let list = || world.command(&["agent", "files", "--json"]);
+    let empty = list().output().await.unwrap();
+    assert!(empty.status.success());
+    let status: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert!(status["code"].is_null());
+    assert_eq!(status["send"], json!([]));
+    assert_eq!(status["receive"], json!([]));
+    assert!(!file.exists());
+    let folder = world.text_path("Outgoing");
+    fs::create_dir(&folder).unwrap();
+    let created = world
+        .command(&["agent", "files", "--send", &folder, "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(created.status.success());
+    let status: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert!(status["code"].is_string());
+    let original = fs::File::open(&file).unwrap();
+    let listed = list().output().await.unwrap();
+    let status: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(status["code"].is_null());
+    assert_eq!(status["send"], json!([folder]));
+    assert_eq!(
+        std::os::unix::fs::MetadataExt::ino(&original.metadata().unwrap()),
+        std::os::unix::fs::MetadataExt::ino(&file.metadata().unwrap())
+    );
+}
+
 async fn transfer_folders(world: &World, tier: &str) -> Value {
     let status = world
         .command(&["agent", "files", "--json"])
@@ -1340,6 +1413,32 @@ async fn transfer_folders(world: &World, tier: &str) -> Value {
         .unwrap();
     assert!(status.status.success());
     serde_json::from_slice::<Value>(&status.stdout).unwrap()[tier].take()
+}
+
+#[tokio::test]
+async fn transfer_denial_warns_when_a_link_now_points_to_another_allowed_root() {
+    let world = World::new().await;
+    let drafts = world.text_path("Drafts");
+    let shared = world.text_path("Shared");
+    fs::create_dir(&drafts).unwrap();
+    fs::create_dir(&shared).unwrap();
+    run(
+        &world,
+        &["agent", "files", "--send", &drafts, "--send", &shared],
+    )
+    .await;
+    fs::rename(&drafts, world.path("Old")).unwrap();
+    symlink(&shared, &drafts).unwrap();
+    let denied = world
+        .command(&["agent", "deny", "send", &drafts, "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!denied.status.success());
+    let result: Value = serde_json::from_slice(&denied.stdout).unwrap();
+    assert_eq!(result["allowed"], true);
+    assert_eq!(result["parent"], shared);
+    assert_eq!(transfer_folders(&world, "send").await, json!([shared]));
 }
 
 #[tokio::test]
@@ -1452,7 +1551,16 @@ async fn transfer_denial_reports_a_parent_that_still_shares_the_folder() {
             format!("fleetfrog agent deny {tier} '{parent}'")
         );
         assert!(!denied.status.success());
-        let protected = world.text_path("Build files/.ssh");
+        let hidden = world.text_path("Build files/.drafts");
+        let covered = world
+            .command(&["agent", "deny", tier, &hidden, "--json"])
+            .output()
+            .await
+            .unwrap();
+        assert!(!covered.status.success());
+        let result: Value = serde_json::from_slice(&covered.stdout).unwrap();
+        assert_eq!(result["parent"], parent);
+        let protected = world.text_path("Build files/.git");
         let refused = world
             .command(&["agent", "deny", tier, &protected, "--json"])
             .output()
@@ -1463,4 +1571,46 @@ async fn transfer_denial_reports_a_parent_that_still_shares_the_folder() {
         run(&world, &["agent", "deny", tier, &parent]).await;
         assert_eq!(transfer_folders(&world, tier).await, json!([]));
     }
+}
+
+#[tokio::test]
+async fn saving_settings_does_not_leave_a_transfer_identity_in_a_shared_folder() {
+    for hard_link in [false, true] {
+        let world = World::new().await;
+        let shared = world.text_path("Projects");
+        fs::create_dir(&shared).unwrap();
+        run(&world, &["agent", "files", "--new"]).await;
+        let settings = world.path("config/transfers.json");
+        let target = world.path("Projects/identity");
+        if hard_link {
+            fs::hard_link(&settings, &target).unwrap();
+        } else {
+            fs::rename(&settings, &target).unwrap();
+            symlink(&target, &settings).unwrap();
+        }
+        let result = world
+            .command(&["agent", "files", "--send", &shared])
+            .env("FLEETFROG_CONFIG_DIR", world.path("Projects/../config"))
+            .output()
+            .await
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(fs::read(&settings).unwrap() == fs::read(&target).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn removing_an_explicit_build_folder_stops_sending_it_through_its_parent() {
+    let world = World::new().await;
+    let parent = world.text_path("Project");
+    let dist = world.text_path("Project/dist");
+    fs::create_dir_all(&dist).unwrap();
+    fs::write(world.path("Project/package.json"), "{}").unwrap();
+    run(
+        &world,
+        &["agent", "files", "--send", &parent, "--send", &dist],
+    )
+    .await;
+    run(&world, &["agent", "deny", "send", &dist]).await;
+    assert_eq!(transfer_folders(&world, "send").await, json!([parent]));
 }

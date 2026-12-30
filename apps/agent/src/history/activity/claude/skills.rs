@@ -5,12 +5,14 @@ use serde_json::Value;
 
 use super::{Emitted, Fact, Utc, identifier, sha256_hex, tagged, texts};
 
-const DIRECTORY: &str = "Base directory for this skill: ";
+use crate::history::claude::{SKILL_DIRECTORY, inline_skill};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Command {
     id: Option<String>,
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command: Option<String>,
 }
 
 fn hash(value: &str) -> String {
@@ -23,6 +25,9 @@ pub(super) fn command(row: &Value) -> Option<Command> {
     Some(Command {
         id: identifier(&row["uuid"]).map(hash),
         name: hash(name.rsplit(':').next()?),
+        command: identifier(&Value::from(name))
+            .filter(|name| !name.contains('/') && name.len() <= 128)
+            .map(str::to_owned),
     })
 }
 
@@ -36,6 +41,7 @@ fn meta_text(row: &Value) -> Option<&str> {
         Value::String(text) => text.as_str(),
         Value::Array(parts) => match parts.as_slice() {
             [part] if part["type"] == "text" => part["text"].as_str()?,
+            [_, _] => inline_skill(row)?.1,
             _ => return None,
         },
         _ => return None,
@@ -56,10 +62,10 @@ pub(super) fn record(
         let Some(text) = meta_text(row) else {
             return;
         };
-        let notice = !text.starts_with(DIRECTORY);
+        let notice = !text.starts_with(SKILL_DIRECTORY);
         let source = &row["sourceToolUseID"];
         let (id, event) = if source.is_null() {
-            let (Some(command), Some(body)) = (slash, text.strip_prefix(DIRECTORY)) else {
+            let (Some(command), Some(body)) = (slash, text.strip_prefix(SKILL_DIRECTORY)) else {
                 return;
             };
             let matches = if row["parentUuid"].is_null() {
@@ -93,8 +99,12 @@ pub(super) fn record(
                     return;
                 }
             }
+            let command = inline_skill(row)
+                .and(slash)
+                .and_then(|command| command.command.as_deref());
             facts.push(
                 Fact::new("skill", &key, at)
+                    .with("command", command)
                     .with("event", event)
                     .flag("notice", notice)
                     .with("characters", text.chars().count())

@@ -90,6 +90,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        sends_project_files: true,
         shared_archive: std::fs::read_dir(crate::paths::home()).is_ok_and(|entries| {
             entries
                 .flatten()

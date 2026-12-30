@@ -27,7 +27,7 @@ const reportVersions: Record<Part, string> = {
   overview: "overview:2",
   turns: "turns:2",
   tools: "tools:2",
-  skills: "skills:2",
+  skills: "skills:3",
   filters: "filters:2",
 };
 
