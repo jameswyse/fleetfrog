@@ -87,7 +87,9 @@ const confirming = { change: { _tag: "ConfirmResult", input: { recordId: result 
 const requests = [
   waiting("confirm result", "ChangeSettings", confirming),
   waiting("change password", "ChangeSettings", { change: { _tag: "ChangePassword", input: {} } }),
+  waiting("delete decision", "DeleteRecord", { recordId: decision }),
   waiting("delete problem", "DeleteRecord", { recordId: leak }),
+  waiting("delete result", "DeleteRecord", { recordId: result }),
 ];
 
 const approved = {
@@ -192,7 +194,9 @@ test(
         [
           { id: "change password", decision: null, open: true },
           { id: "confirm result", decision: null, open: false },
+          { id: "delete decision", decision: null, open: false },
           { id: "delete problem", decision: null, open: true },
+          { id: "delete result", decision: null, open: false },
           { id: "earlier confirmation", decision: "Approved", open: true },
         ],
       );

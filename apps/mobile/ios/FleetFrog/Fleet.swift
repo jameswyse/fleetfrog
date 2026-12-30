@@ -60,8 +60,7 @@ struct Fleet: Decodable {
 
     struct Review: Decodable, Identifiable {
         let id, action, name: String
-        let title, machine, client: String?
-        var subject: String { title ?? name }
+        let machine, client: String?
     }
 
     struct FleetAlert: Decodable, Identifiable {

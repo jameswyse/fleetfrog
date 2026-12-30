@@ -248,7 +248,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
                             when (destination) {
                                 "requests" -> fleet.requests.forEach { review ->
-                                    ListItem(headlineContent = { Text(review.title) },
+                                    ListItem(headlineContent = { Text(review.name) },
                                         supportingContent = { Text(review.detail) },
                                         modifier = Modifier.clickable { model.review(review, open) })
                                 }

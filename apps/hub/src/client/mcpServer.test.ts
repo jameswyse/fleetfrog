@@ -410,6 +410,35 @@ test(
 );
 
 test(
+  "a client that still sends inputs for decisions and results can read projects and the Library",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project, url } = yield* setup;
+      const headers = yield* startSession(url, editor.env.FLEETFROG_TOKEN);
+
+      const call = (name: string, input: Schema.JsonObject) =>
+        send(url, headers, {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name, arguments: input },
+        });
+
+      for (const earlier of [true, false]) {
+        const { text } = yield* call("projects-show", { project, earlier });
+        assert(text.includes('"isError":false'));
+        assert(text.includes(project));
+      }
+
+      assert((yield* call("library-search", { confirmed: false })).text.includes('"items":'));
+      const onlyConfirmed = yield* call("library-search", { confirmed: true });
+      assert(onlyConfirmed.text.includes('"isError":true'));
+      assert(onlyConfirmed.text.includes("Search again without confirmed."));
+    }),
+  ),
+);
+
+test(
   "answers match the result each tool declares, however much the token may see",
   liveEffect(() =>
     Effect.gen(function* () {

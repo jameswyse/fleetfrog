@@ -61,7 +61,6 @@ export const MobileFleetV1 = Schema.Struct({
       id: Schema.String,
       action: Schema.String,
       name: Schema.String,
-      title: text,
       machine: text,
       reason: text,
       client: text,

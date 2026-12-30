@@ -125,7 +125,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
           await screen
             .getByRole("button", { name: /^More actions for The API guide still names/ })
             .click();
-          const edit = screen.getByRole("menuitem", { name: "Edit", exact: true });
+          const edit = screen.getByRole("button", { name: "Edit", exact: true });
           await expect(edit).toBeInViewport({ ratio: 1 });
           await expect.poll(sidewaysScroll).toBe(0);
           await edit.press("Escape");

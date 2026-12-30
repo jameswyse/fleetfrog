@@ -130,7 +130,7 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
 
   const active = yield* alerts.current({ role, signedIn: true });
 
-  const waiting = yield* sql`select r.id, r.action, r.name, null as title, r.reason, r.machine,
+  const waiting = yield* sql`select r.id, r.action, r.name, r.reason, r.machine,
       g.label as client, r.requested_at as "requestedAt"
     from approval_requests r
     join project_grants g on g.owner=r.owner and g.id=r.client
@@ -208,7 +208,6 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         id: row.id,
         action: row.action === "ChangeSettings" ? showUnseen(row.name) : actions[row.action],
         name: showUnseen(row.name),
-        title: row.title && showUnseen(row.title),
         client: shownClient(row.client),
         machine: row.machine && showUnseen(row.machine),
         reason: row.reason && showUnseen(row.reason),
