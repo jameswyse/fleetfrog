@@ -3,7 +3,7 @@ use std::io;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::content::{clean, content, identifier, tokens};
+use super::content::{clean, content, identifier, is_token_count, tokens};
 use crate::time::Utc;
 
 fn attachment(block: &Value) -> bool {
@@ -60,6 +60,62 @@ fn block_event(role: &str, speaker: &str, block: &Value) -> Option<Value> {
     }
 }
 
+fn cache_split(usage: &Value) -> Option<(u64, u64)> {
+    let split = &usage["cache_creation"];
+    let count = |key: &str| {
+        if split.get(key).is_some() {
+            tokens(split, key)
+        } else {
+            Some(0)
+        }
+    };
+    if !split.is_object() {
+        return None;
+    }
+    Some((
+        count("ephemeral_5m_input_tokens")?,
+        count("ephemeral_1h_input_tokens")?,
+    ))
+}
+
+fn writes_by_duration(usage: &Value) -> Option<(u64, u64)> {
+    let mut messages = usage["iterations"]
+        .as_array()?
+        .iter()
+        .filter(|row| row["type"] == "message");
+    let first = cache_split(messages.next()?)?;
+    messages.try_fold(first, |(short, long), message| {
+        let (five, hour) = cache_split(message)?;
+        Some((short.checked_add(five)?, long.checked_add(hour)?))
+    })
+}
+
+fn compacted(usage: &Value, iterations: &[Value]) -> bool {
+    let counts = [
+        "input_tokens",
+        "output_tokens",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    ];
+    usage["input_tokens"] == 0
+        && usage["output_tokens"] == 0
+        && counts[2..]
+            .iter()
+            .all(|key| usage.get(key).is_none() || usage[key] == 0)
+        && iterations.iter().any(|row| {
+            row["type"] == "message"
+                && (counts
+                    .iter()
+                    .any(|key| row[key].as_u64().is_some_and(|n| n > 0))
+                    || cache_split(row).is_some_and(|(five, hour)| five > 0 || hour > 0))
+        })
+}
+
+pub(super) fn progress(row: &Value) -> Option<&Value> {
+    let data = &row["data"];
+    (row["type"] == "progress" && data["type"] == "agent_progress").then_some(&data["message"])
+}
+
 fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
     let creation = &usage["cache_creation"];
     let fields = [
@@ -78,11 +134,16 @@ fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
     let [
         uncached,
         cached,
-        cache_write,
+        mut cache_write,
         output,
         reasoning,
-        cache_write_hour,
+        mut cache_write_hour,
     ] = if invalid { [None; 6] } else { counts };
+    if !invalid && let Some((five, hour)) = writes_by_duration(usage).or_else(|| cache_split(usage))
+    {
+        cache_write = cache_write.or_else(|| five.checked_add(hour).filter(|n| is_token_count(*n)));
+        cache_write_hour = cache_write.map(|total| hour.min(total));
+    }
     let mut claude = json!({
         "message":identifier(&row["message"]["id"]),
         "uncached":uncached,
@@ -91,7 +152,7 @@ fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
         "output":output,
         "reasoning":reasoning
     });
-    if creation.get("ephemeral_1h_input_tokens").is_some() {
+    if cache_write_hour.is_some() || creation.get("ephemeral_1h_input_tokens").is_some() {
         claude["cacheWriteHour"] = json!(cache_write_hour);
     }
     if let Some(index) = advisor {
@@ -113,11 +174,71 @@ fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
     event
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Requestless {
+    message: String,
+    uuid: Option<String>,
+    started_at: Utc,
+    input: [Option<u64>; 3],
+    output: Option<u64>,
+}
+
+impl Requestless {
+    fn next(previous: Option<Self>, row: &Value, at: Option<Utc>) -> Option<Self> {
+        let message = &row["message"];
+        let parent = identifier(&row["parentUuid"]);
+        let uuid = identifier(&row["uuid"]).map(str::to_owned);
+        if row["type"] == "user" {
+            let mut prior = previous?;
+            let results = message["content"].as_array()?;
+            if parent.is_some()
+                && parent == prior.uuid.as_deref()
+                && !results.is_empty()
+                && results.iter().all(|block| block["type"] == "tool_result")
+            {
+                prior.uuid = uuid;
+                return Some(prior);
+            }
+            return None;
+        }
+        if row["type"] != "assistant" || identifier(&row["requestId"]).is_some() {
+            return None;
+        }
+        let id = identifier(&message["id"])?;
+        let usage = &message["usage"];
+        let input = [
+            "input_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        ]
+        .map(|key| tokens(usage, key));
+        let output = tokens(usage, "output_tokens");
+        let mut started_at = at?;
+        if let Some(prior) = previous
+            && prior.message == id
+            && prior.input == input
+            && (parent.is_some() && parent == prior.uuid.as_deref()
+                || uuid.is_none() && prior.uuid.is_none() && output > prior.output)
+        {
+            started_at = prior.started_at;
+        }
+        Some(Self {
+            message: id.to_owned(),
+            uuid,
+            started_at,
+            input,
+            output,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Transcript {
     started: bool,
     #[serde(default)]
     latest: Option<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requestless: Option<Requestless>,
 }
 
 fn message_sent_while_working(row: &Value) -> Option<&Value> {
@@ -144,8 +265,23 @@ impl Transcript {
                 Ok(())
             };
         };
-        let recorded_by_subagent = main && row["isSidechain"] == true && row["agentId"].is_string();
-        if recorded_by_subagent {
+        let outer = row;
+        let nested = progress(outer);
+        let row = nested.unwrap_or(outer);
+        let sidechain = main && row["isSidechain"] == true;
+        let usage_only = nested.is_some() || sidechain && row["agentId"].is_string();
+        if usage_only
+            && (row["type"] != "assistant"
+                || row["message"]["role"] != "assistant"
+                || row["message"]["model"] == "<synthetic>"
+                || row["isMeta"] == true
+                || outer["isMeta"] == true
+                || !outer["forkedFrom"].is_null()
+                || !row["forkedFrom"].is_null()
+                || !row["message"]["usage"].is_object()
+                || (identifier(&row["requestId"]).is_none()
+                    && identifier(&row["message"]["id"]).is_none()))
+        {
             return Ok(());
         }
         let recorded = row["timestamp"].as_str().and_then(Utc::parse);
@@ -157,7 +293,18 @@ impl Transcript {
             _ if queued.is_some() => ("user", self.latest),
             _ => return Ok(()),
         };
+        self.requestless = Requestless::next(self.requestless.take(), row, at);
         let mut send = |mut event: Value, model: Option<&str>| {
+            if event["kind"] == "usage" {
+                if let Some(reply) = &self.requestless {
+                    event["claude"]["startedAt"] = json!(reply.started_at);
+                }
+                if usage_only {
+                    event["background"] = json!(true);
+                } else if sidechain {
+                    event["claude"]["sidechain"] = json!(true);
+                }
+            }
             event["at"] = json!(at);
             event["model"] = json!(model);
             event["turn"] = Value::Null;
@@ -165,7 +312,7 @@ impl Transcript {
         };
 
         if !self.started {
-            let cwd = row["cwd"].as_str().unwrap_or_default();
+            let cwd = outer["cwd"].as_str().unwrap_or_default();
             send(json!({"kind":"session", "body":clean(cwd)}), None)?;
             self.started = true;
         }
@@ -196,27 +343,39 @@ impl Transcript {
         } else {
             role
         };
-        match &message["content"] {
-            Value::String(text) => send(json!({"kind":speaker,"body":clean(text)}), model)?,
-            Value::Array(blocks) if !blocks.is_empty() => {
-                for block in blocks {
-                    send(
-                        block_event(role, speaker, block).unwrap_or_else(|| json!({"kind":"gap"})),
-                        model,
-                    )?;
+        if !usage_only {
+            match &message["content"] {
+                Value::String(text) => send(json!({"kind":speaker,"body":clean(text)}), model)?,
+                Value::Array(blocks) if !blocks.is_empty() => {
+                    for block in blocks {
+                        send(
+                            block_event(role, speaker, block)
+                                .unwrap_or_else(|| json!({"kind":"gap"})),
+                            model,
+                        )?;
+                    }
                 }
+                _ => send(json!({"kind":"gap"}), model)?,
             }
-            _ => send(json!({"kind":"gap"}), model)?,
         }
-
         let usage = &message["usage"];
         let copied_from_fork = !row["forkedFrom"].is_null();
         if role == "assistant" && usage.is_object() && !copied_from_fork {
-            send(observation(row, usage, None), model)?;
-            if let Some(iterations) = usage["iterations"].as_array() {
+            let iterations = usage["iterations"].as_array();
+            let copy = iterations.is_some_and(|rows| compacted(usage, rows));
+            if copy {
+                send(json!({"kind":"gap"}), None)?;
+            } else {
+                send(observation(row, usage, None), model)?;
+            }
+            if let Some(iterations) = iterations {
                 for (index, iteration) in iterations.iter().enumerate() {
                     if iteration["type"] == "advisor_message" && iteration["model"] != "<synthetic>"
                     {
+                        if copy {
+                            send(json!({"kind":"gap"}), None)?;
+                            continue;
+                        }
                         send(
                             observation(row, iteration, Some(index)),
                             identifier(&iteration["model"]),
@@ -251,6 +410,100 @@ mod tests {
 
     fn at(second: u32) -> String {
         format!("2026-09-01T10:00:{second:02}.000Z")
+    }
+
+    fn reply(usage: Value) -> Value {
+        json!({"type":"assistant","requestId":"request","timestamp":at(1),
+            "message":{"id":"message","role":"assistant","model":"sonnet","content":"answer","usage":usage}})
+    }
+
+    #[test]
+    fn cache_writes_use_the_reported_total_and_the_complete_message_breakdown() {
+        let split =
+            |five, hour| json!({"ephemeral_5m_input_tokens":five,"ephemeral_1h_input_tokens":hour});
+        let part = |five, hour| json!({"type":"message","cache_creation":split(five, hour)});
+        let usage = |row| events([reply(row)]).pop().unwrap()["claude"].clone();
+        let split_only =
+            usage(json!({"input_tokens":1,"output_tokens":2,"cache_creation":split(40,60)}));
+        assert_eq!(split_only["cacheWrite"], 100);
+        assert_eq!(split_only["cacheWriteHour"], 60);
+        let complete = usage(
+            json!({"input_tokens":1,"output_tokens":2,"cache_creation_input_tokens":100,
+            "cache_creation":split(0,60),"iterations":[part(0,60),part(0,40)]}),
+        );
+        assert_eq!(complete["cacheWrite"], 100);
+        assert_eq!(complete["cacheWriteHour"], 100);
+        let incomplete = usage(
+            json!({"input_tokens":1,"output_tokens":2,"cache_creation_input_tokens":100,
+            "cache_creation":split(40,60),"iterations":[part(0,20),{"type":"message"}]}),
+        );
+        assert_eq!(incomplete["cacheWriteHour"], 60);
+    }
+
+    #[test]
+    fn a_compaction_copy_keeps_its_event_count_without_an_advisor_charge() {
+        let mut row = reply(
+            json!({"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,
+            "cache_creation_input_tokens":0,"cache_creation":{"ephemeral_1h_input_tokens":100},
+            "iterations":[{"type":"message","input_tokens":2},{"type":"advisor_message","model":"opus","input_tokens":7,"output_tokens":2}]}),
+        );
+        let copy = events([row.clone()]);
+        assert_eq!(copy.len(), 3);
+        assert_eq!(copy[1]["kind"], "gap");
+        let usage = row["message"]["usage"].as_object_mut().unwrap();
+        usage.remove("cache_creation_input_tokens");
+        usage.remove("cache_read_input_tokens");
+        assert_eq!(events([row.clone()]), copy);
+        assert_eq!(copy[2]["kind"], "gap");
+        row["message"]["usage"]["input_tokens"] = json!(2);
+        assert_eq!(events([row])[2]["claude"]["advisor"], 1);
+    }
+
+    #[test]
+    fn agent_progress_contributes_only_inner_usage_and_never_copied_fork_usage() {
+        let message = reply(json!({"input_tokens":10,"output_tokens":2}));
+        let mut inline = message.clone();
+        inline["isSidechain"] = json!(true);
+        let recorded = events([inline]);
+        let report = recorded.last().unwrap();
+        assert_eq!(report["claude"]["sidechain"], true);
+        assert!(report.get("background").is_none());
+        let mut progress = json!({"type":"progress","timestamp":at(2),"data":{"type":"agent_progress","message":message}});
+        let sent = events([progress.clone()]);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["kind"], "usage");
+        assert_eq!(sent[0]["at"], at(1));
+        assert_eq!(sent[0]["background"], true);
+        assert_eq!(sent[0]["claude"]["output"], 2);
+        progress["data"]["message"]["forkedFrom"] = json!("elsewhere");
+        assert!(
+            events([message, progress])
+                .iter()
+                .all(|event| event.get("background").is_none())
+        );
+    }
+
+    #[test]
+    fn requestless_content_blocks_share_the_first_time_until_a_new_prompt() {
+        let block = |second: u32, parent: &str, uuid: &str| {
+            let mut row = reply(json!({"input_tokens":10,"output_tokens":5}));
+            row["timestamp"] = json!(at(second));
+            row["requestId"] = Value::Null;
+            row["uuid"] = json!(uuid);
+            row["parentUuid"] = json!(parent);
+            row
+        };
+        let rows = events([
+            block(1, "first", "one"),
+            block(2, "one", "two"),
+            json!({"type":"user","uuid":"three","parentUuid":"two","message":{"role":"user","content":"Next"}}),
+            block(4, "three", "four"),
+        ]);
+        let starts: Vec<_> = rows
+            .iter()
+            .filter_map(|event| event["claude"]["startedAt"].as_str())
+            .collect();
+        assert_eq!(starts, [at(1), at(1), at(4)]);
     }
 
     #[test]

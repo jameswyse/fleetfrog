@@ -89,6 +89,8 @@ impl Visited {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Facts {
+    #[serde(default)]
+    checked_progress: bool,
     files: HashMap<String, Visited>,
     places: HashMap<String, BTreeSet<String>>,
     unplaced: BTreeSet<String>,
@@ -140,6 +142,13 @@ fn folders_from(file: &SessionFile, offset: &mut u64) -> io::Result<BTreeSet<Str
             _ => &row["cwd"],
         };
 
+        if file.key.tool == HistoryTool::ClaudeCode
+            && let Some(inner) = super::claude::progress(&row)
+            && let Some(cwd) = inner["cwd"].as_str().filter(|cwd| cwd.starts_with('/'))
+            && !folders.contains(cwd)
+        {
+            folders.insert(cwd.to_owned());
+        }
         if let Some(folder) = folder.as_str().filter(|folder| folder.starts_with('/'))
             && !folders.contains(folder)
         {
@@ -157,13 +166,27 @@ fn named(path: &str, error: impl std::fmt::Display) -> io::Error {
 impl PrivateSessions {
     fn load() -> io::Result<Self> {
         let path = facts_path();
-        let facts: Facts = match std::fs::read(&path) {
+        let mut facts: Facts = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| named(&path, error))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Facts::default(),
             Err(error) => return Err(named(&path, error)),
         };
 
+        let unsaved = !facts.checked_progress;
+        if unsaved {
+            for known in facts
+                .files
+                .values_mut()
+                .filter(|file| file.tool == HistoryTool::ClaudeCode)
+            {
+                known.offset = 0;
+                known.size = 0;
+            }
+            facts.checked_progress = true;
+        }
+
         Ok(Self {
+            unsaved,
             saved_unplaced: facts.unplaced.clone(),
             facts,
             ..Self::default()
