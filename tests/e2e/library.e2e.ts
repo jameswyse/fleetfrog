@@ -1118,6 +1118,7 @@ for (const saving of [false, true]) {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
       const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      await expect(editor).toBeVisible();
       await browser.evaluate(`(() => {
         const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
         const write = Storage.prototype.setItem;
