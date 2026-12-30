@@ -123,12 +123,43 @@ const getPage = Effect.fn("GithubJobs.getPage")(function* <S extends Schema.Cons
     return yield* unavailable("GitHub couldn't return the job report.");
   }
 
-  if (response.status === 403 && !(yield* deniedAccess(response))) {
+  const denial = yield* deniedAccess(response);
+
+  if (response.status === 403 && !denial) {
     return yield* rateLimited("GitHub", Duration.minutes(5));
   }
 
-  return { page: undefined, nearLimit };
+  return { page: undefined, nearLimit, needsAccess: denial === "permission" };
 });
+
+const WorkflowRuns = Schema.Struct({
+  total_count: Count,
+  workflow_runs: Schema.Array(
+    Schema.Struct({
+      event: Schema.NonEmptyString,
+      workflow_id: Count,
+      run_number: Count,
+      run_attempt: Count,
+      head_sha: Schema.NonEmptyString,
+      status: Schema.String,
+      conclusion: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+export type WorkflowRuns = typeof WorkflowRuns.Type;
+
+export const readWorkflowRuns = (
+  token: string,
+  path: string,
+  head: string | undefined,
+  previous?: Page<WorkflowRuns>,
+) =>
+  getPage(
+    token,
+    `${path}/actions/runs?per_page=100${head ? "&head_sha=" + encodeURIComponent(head) : ""}`,
+    WorkflowRuns,
+    previous,
+  );
 
 export const readRuns = (token: string, path: string, previous?: Page<Runs>) =>
   getPage(token, `${path}/actions/runs?status=in_progress&per_page=100`, Runs, previous);

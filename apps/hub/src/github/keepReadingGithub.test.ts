@@ -2036,3 +2036,325 @@ test(
     }),
   ),
 );
+
+test(
+  "private pull requests use one conditional Actions reading only when GitHub withheld checks",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page, workflowRequests, workflows, owners } =
+        yield* setUp(["orchard/tree", "orchard/pond", "orchard/public"]);
+
+      const pull = { number: 1, branch: "new", sha: "first" };
+      repositories.set("orchard/tree", {
+        id: "tree",
+        checkError: "rollup",
+        open: [pull, { number: 2, branch: "other" }],
+      });
+      repositories.set("orchard/pond", { id: "pond", open: [{ ...pull, checks: null }] });
+      repositories.set("orchard/public", { private: false, checkError: "commit", open: [pull] });
+
+      const url =
+        "https://api.github.com/repos/orchard/tree/actions/runs?per_page=100&head_sha=first";
+
+      const run = {
+        event: "pull_request",
+        head_sha: "first",
+        workflow_id: 2,
+        run_number: 4,
+        run_attempt: 1,
+        status: "completed",
+        conclusion: "success",
+      };
+
+      workflows.push(
+        Response.json({ total_count: 1, workflow_runs: [run] }, { headers: { etag: '"one"' } }),
+      );
+      yield* open;
+      yield* settled(1);
+
+      const tree = page.pipe(
+        Effect.map(({ rows }) =>
+          rows.find((row) => row.label === "orchard/tree" && row.number === 1),
+        ),
+      );
+
+      const pond = (yield* page).rows.find((row) => row.label === "orchard/pond");
+      assert(pond);
+      assert.equal(pond.actions, undefined);
+      assert.equal(pond.checks, null);
+      assert.deepEqual(workflowRequests, [{ url, etag: null }]);
+      assert.match(yield* tree, { checks: null, actions: "passed", status: "approved" });
+      workflows.push(new Response(null, { status: 304 }));
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(2);
+      assert.deepEqual(workflowRequests.at(-1), { url, etag: '"one"' });
+      assert.match(yield* tree, { actions: "passed" });
+      repositories.set("orchard/tree", {
+        id: "tree",
+        checkError: "commit",
+        open: [{ ...pull, sha: "next" }],
+      });
+      workflows.push(Response.json({ total_count: 0, workflow_runs: [] }));
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(3);
+      assert.deepEqual(workflowRequests.at(-1), { url: url.replace("first", "next"), etag: null });
+      assert.match(yield* tree, { actions: "none" });
+      workflows.push(
+        Response.json(
+          { message: "Resource not accessible by personal access token" },
+          { status: 403 },
+        ),
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(4);
+      assert.match(yield* tree, { actions: "needs-access" });
+      assert.equal((yield* owners)[0]?.token?.needsActions, true);
+      workflows.push(new Response(null, { status: 404 }));
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(5);
+      assert.match(yield* tree, { actions: "unavailable" });
+      assert.equal((yield* owners)[0]?.token?.needsActions, undefined);
+      repositories.set("orchard/tree", { id: "tree", open: [pull] });
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(6);
+      assert.equal(workflowRequests.length, 5);
+      assert.match(yield* tree, { checks: "SUCCESS", status: "ready" });
+      assert.equal((yield* tree)?.actions, undefined);
+    }),
+  ),
+);
+
+test(
+  "a replacement repository cannot reuse workflow results cached for the old repository",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      const openPulls = [{ number: 1, branch: "new" }];
+
+      repositories.set("orchard/tree", { id: "one", checkError: "rollup", open: openPulls });
+      workflows.push(
+        Response.json({ total_count: 0, workflow_runs: [] }, { headers: { etag: '"old"' } }),
+      );
+      yield* open;
+      yield* settled(1);
+      assert.equal((yield* page).rows[0]?.actions, "none");
+
+      repositories.set("orchard/tree", { id: "two", checkError: "rollup", open: openPulls });
+      workflows.push(new Response(null, { status: 304 }));
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(2);
+      assert.equal(workflowRequests.length, 2);
+      assert.equal(workflowRequests[1]?.etag, null);
+      assert.equal((yield* page).rows[0]?.actions, "unavailable");
+    }),
+  ),
+);
+
+test(
+  "a workflow rate limit keeps fresh pull requests and stops further reads without asking for access",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp(
+        ["orchard/tree", "orchard/pond"],
+        [connected("gardener", "github_pat_orchard")],
+      );
+
+      for (const path of ["orchard/tree", "orchard/pond"]) {
+        repositories.set(path, {
+          id: path,
+          checkError: "rollup",
+          open: [{ number: 1, branch: "new" }],
+        });
+      }
+
+      workflows.push(new Response(null, { status: 403, headers: { "retry-after": "600" } }));
+      yield* open;
+      const { failure } = yield* settled(1);
+      assert.equal(failure?.reason, "RateLimited");
+      const latest = yield* page;
+      assert.equal(latest.limited, true);
+      assert.deepEqual(
+        latest.rows.map((row) => row.actions),
+        ["unavailable", "unavailable"],
+      );
+      yield* TestClock.adjust("9 minutes");
+      assert.equal(workflowRequests.length, 1);
+    }),
+  ),
+);
+
+test(
+  "stalled Actions requests share one timeout and each repo gets a turn",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = ["orchard/tree", "orchard/seed", "orchard/grove"];
+      const { open, repositories, page, workflowRequests, workflows } = yield* setUp(paths);
+
+      for (const path of paths) {
+        repositories.set(path, {
+          id: path,
+          checkError: "rollup",
+          open: [{ number: 1, branch: "first" }],
+        });
+        workflows.push(() => new Promise<Response>(() => {}));
+      }
+
+      yield* open;
+      yield* TestClock.adjust("21 seconds");
+      assert.equal(workflowRequests.length, 1);
+      assert.deepEqual(
+        (yield* page).rows.map((row) => row.actions),
+        ["unavailable", "unavailable", "unavailable"],
+      );
+
+      yield* TestClock.adjust("140 seconds");
+      yield* TestClock.adjust("140 seconds");
+      assert.equal(workflowRequests.length, 3);
+      assert.equal(new Set(workflowRequests.map(({ url }) => url)).size, 3);
+    }),
+  ),
+);
+
+test(
+  "a failed workflow read leaves other repos visible and aliases share a single request",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp([
+        "orchard/api",
+        "orchard/tree",
+        "orchard/grove",
+      ]);
+
+      const tree = {
+        id: "grove",
+        canonical: "orchard/grove",
+        checkError: "rollup",
+        open: [{ number: 1, branch: "first" }],
+      } as const;
+
+      repositories.set("orchard/api", { id: "api", checkError: "commit", open: tree.open });
+      repositories.set("orchard/tree", tree);
+      repositories.set("orchard/grove", tree);
+      workflows.push(
+        new Response(null, { status: 500 }),
+        Response.json({ total_count: 0, workflow_runs: [] }),
+      );
+      yield* open;
+      yield* settled(1);
+      assert.equal(workflowRequests.length, 2);
+      assert.deepEqual(
+        Object.fromEntries((yield* page).rows.map((row) => [row.label, row.actions])),
+        {
+          "orchard/api": "unavailable",
+          "orchard/grove": "none",
+        },
+      );
+    }),
+  ),
+);
+
+test(
+  "several heads share a single page and only see their own runs",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      repositories.set("orchard/tree", {
+        id: "tree",
+        checkError: "all",
+        open: [
+          { number: 1, branch: "a", sha: "first" },
+          { number: 2, branch: "b", sha: "second" },
+        ],
+      });
+
+      const run = {
+        event: "push",
+        workflow_id: 5,
+        run_number: 1,
+        run_attempt: 1,
+        status: "completed",
+      };
+
+      workflows.push(
+        Response.json({
+          total_count: 2,
+          workflow_runs: [
+            { ...run, head_sha: "first", conclusion: "failure" },
+            { ...run, head_sha: "second", conclusion: "success", run_number: 2 },
+          ],
+        }),
+      );
+      yield* open;
+      yield* settled(1);
+      assert.deepEqual(workflowRequests, [
+        { url: "https://api.github.com/repos/orchard/tree/actions/runs?per_page=100", etag: null },
+      ]);
+      assert.deepEqual(
+        (yield* page).rows.map((row) => [row.number, row.actions, row.status]),
+        [
+          [2, "passed", "approved"],
+          [1, "failed", "approved"],
+        ],
+      );
+    }),
+  ),
+);
+
+test(
+  "disabled Actions and a moved head don't ask for access or borrow results from another commit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      const pull = { number: 1, branch: "new", sha: "first" };
+      repositories.set("orchard/tree", { id: "tree", open: [{ ...pull, checksSha: "previous" }] });
+      yield* open;
+      yield* settled(1);
+      assert.equal(workflowRequests.length, 0);
+      assert.match((yield* page).rows[0], { actions: "unavailable", status: "approved" });
+
+      repositories.set("orchard/tree", { id: "tree", checkError: "rollup", open: [pull] });
+      workflows.push(
+        Response.json({ message: "Actions are disabled for this repository." }, { status: 403 }),
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(2);
+      assert.match((yield* page).rows[0], { actions: "unavailable", status: "approved" });
+
+      const moved = {
+        head_sha: "second",
+        event: "push",
+        workflow_id: 42,
+        run_number: 1,
+        run_attempt: 1,
+        status: "completed",
+        conclusion: "success",
+      };
+
+      const runs = () => Response.json({ total_count: 1, workflow_runs: [moved] });
+      workflows.push(() => {
+        repositories.set("orchard/tree", {
+          id: "tree",
+          checkError: "rollup",
+          open: [{ ...pull, sha: "second" }],
+        });
+
+        return runs();
+      }, runs());
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(3);
+      assert.match((yield* page).rows[0], { actions: "unavailable", status: "approved" });
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(4);
+      assert.match((yield* page).rows[0], { actions: "passed", status: "approved" });
+    }),
+  ),
+);

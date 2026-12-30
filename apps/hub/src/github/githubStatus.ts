@@ -39,6 +39,10 @@ export function githubStatus(
         token: connection
           ? {
               login: connection.login,
+              ...(owned.some(
+                (reading) =>
+                  reading.actions?.needsAccess && sameSecret(reading.token, connection.token),
+              ) && { needsActions: true as const }),
               rejected: rejected.some(({ token }) => sameSecret(token, connection.token)),
               expiresAt: tokenExpiries.find((expiry) => expiry.owner === owner)?.expiresAt ?? null,
             }

@@ -2534,6 +2534,26 @@ fn a_transferred_repo_explains_missing_pull_requests_even_on_an_empty_page() {
 }
 
 #[test]
+fn pull_requests_distinguish_actions_from_all_checks_and_explain_access_once() {
+    let rows = ["passed", "failed", "needs-access", "needs-access"].map(|actions| json!({
+        "number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"actions":actions,"copies":[]
+    }));
+    let answer = json!({"total":4, "connected":true, "failed":false, "rows":rows});
+    let shown = at(80, "repos-pulls", &answer, json!({}));
+    assert!(
+        shown.contains("Actions passed") && shown.contains("Actions failed"),
+        "{shown}"
+    );
+    assert!(!shown.contains("checks passed"), "{shown}");
+    assert_eq!(
+        shown.matches("Give the orchard token").count(),
+        1,
+        "{shown}"
+    );
+}
+
+#[test]
 fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
     let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
     let answer = json!({

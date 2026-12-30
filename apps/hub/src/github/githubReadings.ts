@@ -11,8 +11,10 @@ import type { GithubViewer } from "../auth/userStore.ts";
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { PullRequestDetails } from "./githubApi.ts";
 import type { GithubConnection, GithubSettings } from "./githubStore.ts";
+import type { ActionReading } from "./pullRequestActions.ts";
 
 export interface RepositoryReading {
+  readonly actions?: ActionReading;
   readonly owner: GithubOwner;
   readonly path: string;
   readonly token: string;
