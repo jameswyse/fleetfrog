@@ -508,6 +508,27 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
 }
 
 #[tokio::test]
+async fn a_local_exclusion_keeps_the_path_of_a_disconnected_drive_and_warns() {
+    let world = World::new().await;
+    let path = world.text_path("unmounted/work ");
+    let output = world
+        .command(&["agent", "deny", "sessions", &path, "--json"])
+        .stdout(std::process::Stdio::piped())
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["missing"],
+        true
+    );
+    let saved: Value =
+        serde_json::from_slice(&fs::read(world.path("config/private-folders.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved["folders"][0]["path"], path);
+}
+
+#[tokio::test]
 async fn excluding_a_retargeted_link_keeps_both_destinations_private() {
     let mut world = World::new().await;
     let link = world.text_path("current");
