@@ -367,9 +367,20 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
     let mut folders = vec![root.to_path_buf()];
 
     while let Some(folder) = folders.pop() {
+        let claude_session = tool == HistoryTool::ClaudeCode
+            && folder.parent().and_then(Path::parent) == Some(root)
+            && folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_uuid);
+
         for entry in folder.read_dir().into_iter().flatten().flatten() {
             match entry.file_type() {
-                Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+                Ok(kind) if kind.is_dir() => {
+                    if !claude_session || entry.file_name() != "tool-results" {
+                        folders.push(entry.path());
+                    }
+                }
                 Ok(kind) if kind.is_file() => {
                     let path = entry.path();
                     if let Ok(relative) = path.strip_prefix(root)
@@ -418,4 +429,48 @@ pub fn homes_used_since(tools: &[HistoryTool], since: Utc) -> BTreeSet<ToolHome>
                 .any(|file| file.modified / 1_000_000 >= since.millis())
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[test]
+    fn each_walk_finds_new_and_moved_claude_logs_without_following_links() {
+        let home = Sandbox::new();
+        let root = PathBuf::from(home.path("projects"));
+        let id = "11111111-1111-4111-8111-111111111111";
+        let session = root.join("tool-results").join(id);
+        let results = session.join("tool-results");
+        let children = session.join("subagents");
+        let list = || read_folder(&root, HistoryTool::ClaudeCode);
+
+        fs::create_dir_all(&results).unwrap();
+        fs::create_dir(&children).unwrap();
+        fs::write(results.join("agent-out.jsonl"), "").unwrap();
+        assert!(list().is_empty());
+
+        fs::write(session.with_extension("jsonl"), "").unwrap();
+        fs::rename(&results, children.join("tool-results")).unwrap();
+        let nested = children.join("workflows/new");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("agent-new.jsonl"), "").unwrap();
+        symlink(&nested, children.join("linked")).unwrap();
+        symlink(
+            nested.join("agent-new.jsonl"),
+            children.join("agent-link.jsonl"),
+        )
+        .unwrap();
+
+        let mut found: Vec<_> = list()
+            .into_iter()
+            .map(|file| file.key.recording.subagent)
+            .collect();
+        found.sort();
+        assert_eq!(found, [None, Some("new".into()), Some("out".into())]);
+    }
 }

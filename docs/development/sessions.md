@@ -10,6 +10,8 @@ How the agent collects sessions and how the hub stores, matches and titles them.
 4. In one transaction, the hub checks the machine's owner, the tool's switch, whether the session was deleted and the expected position, then saves the events. It confirms the batch after the commit.
 5. When a file no longer continues what the hub holds, the agent sends the session again from the start. The hub refuses a replacement with fewer events, and keeps the transcript it has until the [new one has arrived](#replacing-a-transcript). After an append, the agent compares only the last 64 KiB of what it had read, then reads the whole file once more when the session goes quiet, to find an earlier edit.
 
+For Claude Code, the agent checks each project's session logs and looks through every level of a session's `subagents` folder. It skips the `tool-results` folder beside `subagents`, where Claude Code saves large tool outputs.
+
 A machine belongs to the account that created its pairing code, and so do its sessions. When two machines hold the same session, the first to upload it keeps it until that machine is removed. The hub logs the number of sessions it refuses for this reason in each position request or initial upload, with the requesting machine and tool.
 
 When you change how the agent reads or filters sessions, raise [`parser_version`](../../apps/agent/src/history/transcript.rs) for the affected tools so it reads their files again. It sends only the sessions whose events changed.
