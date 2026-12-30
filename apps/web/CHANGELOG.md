@@ -1,5 +1,15 @@
 # @fleetfrog/web
 
+## 1.6.0
+
+### Minor Changes
+
+- Add a read-only API at `/mobile/v1` for fleet status, usage, sessions, projects and pull requests. Approve each connection in the browser and revoke it under Connected devices in your profile. ([#835](https://github.com/jameswyse/fleetfrog/pull/835))
+
+### Patch Changes
+
+- Load GitHub Actions usage a month at a time. Recheck denied billing access after five minutes and show where to grant it on GitHub. ([#844](https://github.com/jameswyse/fleetfrog/pull/844))
+
 ## 1.5.0
 
 ### Minor Changes

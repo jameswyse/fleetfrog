@@ -1,5 +1,13 @@
 # @fleetfrog/client-tools
 
+## 1.6.0
+
+### Patch Changes
+
+- Folders already allowed for sending now include hidden files, `.env`, key files and files Git ignores. FleetFrog skips Git metadata, recognised build folders and links. Coding agents can see each machine's ID and allowed folders. ([#842](https://github.com/jameswyse/fleetfrog/pull/842))
+- Updated dependencies [[`d2e0c61`](https://github.com/jameswyse/fleetfrog/commit/d2e0c610443e23d2e45e71eaab57d98b8a544e75), [`f76d1c2`](https://github.com/jameswyse/fleetfrog/commit/f76d1c2c5aabd10d22f6b0dcb413be414c95cc9e), [`153991b`](https://github.com/jameswyse/fleetfrog/commit/153991b3eef0dcff6d415ee4614d35da7732cf17)]:
+  - @fleetfrog/protocol@1.6.0
+
 ## 1.5.0
 
 ### Minor Changes

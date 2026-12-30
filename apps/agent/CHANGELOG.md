@@ -1,5 +1,16 @@
 # @fleetfrog/agent
 
+## 1.6.0
+
+### Patch Changes
+
+- Skip Claude Code's saved tool results when checking for new sessions. ([#839](https://github.com/jameswyse/fleetfrog/pull/839))
+- List transfer folders without creating a group or showing its code. Keep file modification times when restoring a shared archive. ([#844](https://github.com/jameswyse/fleetfrog/pull/844))
+- Show the whole Claude Code request when it mentions a skill partway through, and count the skill as loaded. ([#845](https://github.com/jameswyse/fleetfrog/pull/845))
+- Folders already allowed for sending now include hidden files, `.env`, key files and files Git ignores. FleetFrog skips Git metadata, recognised build folders and links. Coding agents can see each machine's ID and allowed folders. ([#842](https://github.com/jameswyse/fleetfrog/pull/842))
+- Recheck session logs rewritten in place even when the size and modification time stay the same. ([#840](https://github.com/jameswyse/fleetfrog/pull/840))
+- Correct Claude Code token and cost estimates for cache writes, compacted messages and subagent responses. ([#841](https://github.com/jameswyse/fleetfrog/pull/841))
+
 ## 1.5.0
 
 ### Minor Changes
