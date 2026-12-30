@@ -24,6 +24,7 @@ import { unavailable } from "../connections/connectionFailure.ts";
 import { retryDelay } from "../connections/followConnection.ts";
 import { demoActionsUsage } from "../demo/demoActionsUsage.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { actionsReport, BilledRunner, type BillingDay } from "./actionsReport.ts";
@@ -133,7 +134,11 @@ const makeActionsUsage = Effect.gen(function* () {
           ? sql`delete from github_actions_usage`
           : sql`delete from github_actions_usage where not (${sql.in("connection", keys)})`;
 
-      return purge.pipe(serial.withPermits(1), Effect.catch(logStorageFailure));
+      return purge.pipe(
+        serial.withPermits(1),
+        Effect.withSpan("ActionsUsage.purge", diagnostic("job")),
+        Effect.catch(logStorageFailure),
+      );
     }),
     Effect.forkScoped,
   );

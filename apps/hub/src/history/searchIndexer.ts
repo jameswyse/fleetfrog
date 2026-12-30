@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 
@@ -39,7 +39,7 @@ export class SearchIndexer extends Context.Service<
                 waiting += taken;
               }),
             ),
-            Effect.withTracerEnabled(false),
+            traceDatabase,
             Effect.withSpan("SearchIndexer.index", diagnostic("history")),
             Effect.asVoid,
           );

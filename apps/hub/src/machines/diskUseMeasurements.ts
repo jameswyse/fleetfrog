@@ -24,6 +24,7 @@ import {
 } from "@fleetfrog/protocol/domain/diskUse";
 
 import { AgentSessions, type OnlineAgent } from "../agents/agentSessions.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
@@ -257,7 +258,11 @@ export class DiskUseMeasurements extends Context.Service<
       }).pipe(Semaphore.withPermits(commands, 1));
 
       yield* sessions.changes.pipe(
-        Stream.runForEach(() => restartInterrupted),
+        Stream.runForEach(() =>
+          restartInterrupted.pipe(
+            Effect.withSpan("DiskUseMeasurements.restartInterrupted", diagnostic("job")),
+          ),
+        ),
         Effect.forkScoped,
       );
 

@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryReceipt, ProjectDirectory } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
+import { traceDatabase } from "../hubTracing.ts";
 import { selectedProjectsExist } from "./projectAccess.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { saveAppearance } from "./saveAppearance.ts";
@@ -157,4 +158,4 @@ export const manageDirectory = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql.withTransaction(Effect.andThen(write, changeDirectory(owner, input)));
-}, Effect.withTracerEnabled(false));
+}, traceDatabase);

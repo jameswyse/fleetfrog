@@ -119,6 +119,8 @@ function badge<M>(h: Html.H<M>, value: Badge | null) {
     .children(Icon(h, icon, "size-3.5 shrink-0"), label);
 }
 
+const commitMismatch = "Local commit differs from GitHub";
+
 function copyNotice(copy: PullRequestCopy) {
   const messages = [];
 
@@ -127,7 +129,7 @@ function copyNotice(copy: PullRequestCopy) {
   } else if (copy.parked === null) {
     messages.push("Worktree unavailable", "Branch location unknown");
   } else if (copy.matches === false) {
-    messages.push("Local commit differs from GitHub");
+    messages.push(commitMismatch);
   } else if (!copy.unavailable && copy.matches === null) {
     messages.push(copy.branchVerified ? "Commit not compared" : "Branch match unverified");
   }
@@ -303,6 +305,7 @@ export function pullRequestRows<M>(
 
   const showReview = simple || visible.some(({ column }) => column === "status");
   const showBranch = simple || view.hiddenColumns.includes("branch");
+  const localHidden = !simple && view.hiddenColumns.includes("local");
 
   const identity = (row: PullRequestRow) =>
     h.div.class("col-span-6 min-w-0 @machines:col-span-1").children(
@@ -331,6 +334,9 @@ export function pullRequestRows<M>(
                 h.span
                   .class("inline")
                   .children(row.author ? " · @" + row.author : " · Author unknown"),
+              localHidden &&
+                row.copies.some((copy) => copy.matches === false) &&
+                h.span.class("text-changes").children(" · " + commitMismatch),
             ),
           h.span.class("sr-only").children(" on GitHub"),
         ),
