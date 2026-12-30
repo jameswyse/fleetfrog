@@ -201,15 +201,8 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             allow.push(Tier::Management);
         }
     }
-    match runtime().block_on(pairing::pair_with_hub(invite, insecure)) {
+    match runtime().block_on(pairing::pair_with_hub(invite, insecure, &allow)) {
         Ok(machine_id) => {
-            if let Err(error) = config::change_policy(&allow, &[]) {
-                return report_failure(&format!(
-                    "Could not update the policy at {}: {}",
-                    error.path, error.message
-                ));
-            }
-
             if json {
                 return client::output_line(json!({"machineId":machine_id,"paired":true}));
             }
@@ -228,6 +221,10 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
         ),
         Err(pairing::PairError::CertificateMismatch) => report_failure(&format!(
             "The certificate at {agent_url} does not match the pairing string, so nothing was sent.\n{WRONG_ADDRESS}"
+        )),
+        Err(pairing::PairError::PolicyUnavailable(error)) => report_failure(&format!(
+            "Could not update the policy at {}: {}",
+            error.path, error.message
         )),
         Err(pairing::PairError::ConfigUnavailable(error)) => report_failure(&format!(
             "Could not save the pairing to {}: {}",
@@ -264,10 +261,10 @@ fn run() -> ExitCode {
     #[cfg(target_env = "gnu")]
     share_memory_between_threads();
 
-    let recovery = update::Recovery::start().unwrap_or_else(|error| {
+    let recovery = std::sync::Arc::new(update::Recovery::start().unwrap_or_else(|error| {
         log::warning("Could not read the pending agent update", error);
         update::Recovery::default()
-    });
+    }));
     let runtime = runtime();
     transfer::recover();
     let stopped = runtime.block_on(async {
@@ -293,7 +290,7 @@ fn run() -> ExitCode {
                 stopping.cancel();
             })
         };
-        let stopped = agent::run_agent(stopping, recovery).await;
+        let stopped = agent::run_agent(stopping, recovery.clone()).await;
 
         signals.abort();
         stopped
@@ -320,6 +317,10 @@ fn run() -> ExitCode {
             error.path, error.message
         )),
         agent::AgentStopped::Stopped => ExitCode::from(130),
+        agent::AgentStopped::PairingChanged => match recovery.running_executable() {
+            Ok(path) => restart(&path),
+            Err(error) => report_failure(&format!("Could not restart the agent: {error}")),
+        },
         agent::AgentStopped::Updated { executable } => restart(&executable),
     }
 }

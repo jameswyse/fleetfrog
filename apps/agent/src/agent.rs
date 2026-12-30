@@ -15,8 +15,8 @@ use crate::actions::archive::Folders;
 use crate::actions::runner::{ActionRunner, PendingReports};
 use crate::coding_agents::{self, AnsweredVersions};
 use crate::config::{
-    AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
-    record_policy_defaults,
+    AgentConfig, ConfigUnavailable, bind_pairing, check_pairing, load_agent_config, load_policy,
+    policy_path, record_policy_defaults,
 };
 use crate::disk_use::{self, MeasuredFolders};
 use crate::folders::create_repository_folder;
@@ -58,6 +58,7 @@ pub enum AgentStopped {
     ConfigUnavailable(ConfigUnavailable),
     /// The owner stopped the agent, such as with Ctrl-C or the service manager.
     Stopped,
+    PairingChanged,
     Updated {
         executable: PathBuf,
     },
@@ -1001,6 +1002,7 @@ async fn run_session(
             };
 
             match item {
+                Some(StreamItem::Value(_)) if check_pairing().is_err() => break SessionEnd::Closed,
                 Some(StreamItem::Value(command)) => session.handle(command).await,
                 Some(StreamItem::End(Ok(()))) => break SessionEnd::Closed,
                 Some(StreamItem::End(Err(error))) if error.is_tagged("Unauthorised") => {
@@ -1031,19 +1033,33 @@ async fn run_session(
     }
 }
 
-/// Stays connected to the hub, reconnecting with backoff, until the machine is removed, the owner
-/// stops the agent, or it updates itself.
-pub async fn run_agent(stopping: Cancel, recovery: update::Recovery) -> AgentStopped {
-    let recovery = Arc::new(recovery);
+pub async fn run_agent(shutdown: Cancel, recovery: Arc<update::Recovery>) -> AgentStopped {
+    let stopping = shutdown.child();
     let running = stay_connected(stopping.clone(), recovery.clone());
     tokio::pin!(running);
-    tokio::select! {
+    let result = tokio::select! {
         result = &mut running => result,
+        () = async {
+            while check_pairing().is_ok() {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        } => {
+            stopping.cancel();
+            match running.await {
+                updated @ AgentStopped::Updated { .. } => updated,
+                _ => AgentStopped::PairingChanged,
+            }
+        }
         Some(executable) = recovery.timeout() => {
             stopping.cancel();
             running.await;
             AgentStopped::Updated { executable }
         }
+    };
+    if shutdown.is_cancelled() {
+        AgentStopped::Stopped
+    } else {
+        result
     }
 }
 
@@ -1051,7 +1067,7 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
     let config = match load_agent_config() {
         Err(error) => return AgentStopped::ConfigUnavailable(error),
         Ok(None) => return AgentStopped::NotPaired,
-        Ok(Some(config)) => config,
+        Ok(Some(config)) => bind_pairing(config),
     };
 
     // An update may have added tiers this machine's owner hasn't decided yet.
@@ -1080,7 +1096,7 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
     };
     let stopped = connect_during_recovery(
         crate::containers::service::recover_updates(),
-        keep_connecting(&config, &stopping, &pending),
+        keep_connecting(config, &stopping, &pending),
     )
     .await;
 
@@ -1125,9 +1141,12 @@ async fn keep_connecting(
         )
         .await
         {
+            SessionEnd::MachineRemoved if check_pairing().is_err() => {
+                return AgentStopped::PairingChanged;
+            }
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
-            _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },
+            _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Closed => log::info("The hub closed the connection"),
             SessionEnd::Disconnected(reason) => log::warning("Disconnected from hub", reason),
         }

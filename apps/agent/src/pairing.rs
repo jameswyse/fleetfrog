@@ -27,6 +27,7 @@ pub enum PairError {
     InvalidPairingCode,
     CertificateMismatch,
     ConfigUnavailable(ConfigUnavailable),
+    PolicyUnavailable(ConfigUnavailable),
     HubUnreachable(String),
 }
 
@@ -125,7 +126,11 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
 
 /// Redeems a pairing invite with the hub and saves the resulting credentials. Returns the
 /// machine's id.
-pub async fn pair_with_hub(invite: PairingInvite, insecure: bool) -> Result<String, PairError> {
+pub async fn pair_with_hub(
+    invite: PairingInvite,
+    insecure: bool,
+    allow: &[crate::protocol::Tier],
+) -> Result<String, PairError> {
     let url = Url::parse(&invite.agent_url).ok().filter(|url| matches!(url.scheme(), "ws" | "wss")).ok_or_else(|| {
         PairError::Refused(format!(
             "The pairing string points at \"{}\", which is not a WebSocket address. Check FLEETFROG_AGENT_URL on the hub.",
@@ -154,6 +159,7 @@ pub async fn pair_with_hub(invite: PairingInvite, insecure: bool) -> Result<Stri
 
     // The code is spent on first use, so confirm the token can be saved before redeeming it.
     ensure_config_writable().map_err(PairError::ConfigUnavailable)?;
+    drop(crate::config::lock_policy().map_err(PairError::PolicyUnavailable)?);
 
     let info = read_machine_info().await;
     let request = AgentRequest::Pair {
@@ -188,6 +194,7 @@ pub async fn pair_with_hub(invite: PairingInvite, insecure: bool) -> Result<Stri
 
     let (machine_id, token) = credentials(exit)?;
 
+    let _lock = crate::config::lock_policy().map_err(PairError::PolicyUnavailable)?;
     save_agent_config(&AgentConfig {
         agent_url: invite.agent_url.clone(),
         machine_id: machine_id.clone(),
@@ -200,6 +207,7 @@ pub async fn pair_with_hub(invite: PairingInvite, insecure: bool) -> Result<Stri
         machine_id: machine_id.clone(),
     });
 
+    crate::config::change_locked(allow, &[]).map_err(PairError::PolicyUnavailable)?;
     Ok(machine_id)
 }
 

@@ -190,7 +190,7 @@ pub fn apply(
         Operation::Permission { tier, allow } => set(*tier, *allow)?,
         Operation::Exclude { .. } => {
             if !private_folders::keep_locked(prepared.ok_or(STALE)?).map_err(|e| e.message)? {
-                return Err("This folder is already excluded.".into());
+                return Err("This path is already listed. If it points somewhere else, exclude the new destination too.".into());
             }
         }
         Operation::Include { path } => private_folders::remove_exclusion_locked(path)?,

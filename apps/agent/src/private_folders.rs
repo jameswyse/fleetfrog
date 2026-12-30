@@ -62,16 +62,17 @@ impl PrivateFolders {
         Boundaries(boundaries)
     }
 
-    fn add(&mut self, folder: PrivateFolder) -> bool {
+    fn keep(&mut self, folder: PrivateFolder) -> Result<bool, ConfigUnavailable> {
         let is_new = !self.folders.iter().any(|listed| listed.path == folder.path);
 
         if is_new {
             self.folders.push(folder);
             self.folders
                 .sort_by(|left, right| left.path.cmp(&right.path));
+            save(self)?;
         }
 
-        is_new
+        Ok(is_new)
     }
 
     fn remove(&mut self, folder: &PrivateFolder) -> Result<(), NotShared> {
@@ -140,20 +141,21 @@ pub fn is_missing(path: &str) -> bool {
 }
 
 pub fn keep(path: &str) -> Result<bool, ConfigUnavailable> {
-    let folder = named(path);
+    let mut folder = named(path);
     let _lock = lock_policy()?;
-    keep_locked(folder)
+    let mut folders = load()?;
+    if folders
+        .folders
+        .iter()
+        .any(|saved| saved.path == folder.path && saved.resolved != folder.resolved)
+    {
+        folder.path.clone_from(&folder.resolved);
+    }
+    folders.keep(folder)
 }
 
 pub(crate) fn keep_locked(folder: PrivateFolder) -> Result<bool, ConfigUnavailable> {
-    let mut folders = load()?;
-    let is_new = folders.add(folder);
-
-    if is_new {
-        save(&folders)?;
-    }
-
-    Ok(is_new)
+    load()?.keep(folder)
 }
 
 pub fn remove_exclusion_locked(path: &str) -> Result<(), String> {
