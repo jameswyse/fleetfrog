@@ -1,4 +1,4 @@
-import { Context, Layer, SubscriptionRef } from "effect";
+import { Context, Effect, Latch, Layer, SubscriptionRef } from "effect";
 
 import { sameSecret } from "../auth/sameSecret.ts";
 
@@ -160,9 +160,22 @@ export function personalPullRequests(
     : [];
 }
 
+export class GithubRefresh extends Context.Service<GithubRefresh, Latch.Latch>()(
+  "fleetfrog/GithubRefresh",
+) {}
+
 export class GithubReadings extends Context.Service<
   GithubReadings,
   SubscriptionRef.SubscriptionRef<Readings>
 >()("fleetfrog/GithubReadings") {
-  static readonly layer = Layer.effect(this)(SubscriptionRef.make(nothingRead));
+  static readonly layer = Layer.merge(
+    Layer.effect(this)(SubscriptionRef.make(nothingRead)),
+    Layer.effect(GithubRefresh)(Latch.make()),
+  );
 }
+
+export const readAndRefreshGithub = Effect.gen(function* () {
+  yield* (yield* GithubRefresh).open;
+
+  return yield* SubscriptionRef.get(yield* GithubReadings);
+});
