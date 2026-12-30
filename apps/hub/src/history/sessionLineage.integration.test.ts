@@ -13,6 +13,7 @@ import {
   handedOver,
   sentFromThread,
   wrappedForDeepSeek,
+  wrappedForGrok,
   wrappedRequest,
 } from "./apps/testT3Prompts.ts";
 import { hubSessionId } from "./recordingId.ts";
@@ -1352,7 +1353,7 @@ test(
         role: "admin",
       });
 
-      const long = task.repeat(30);
+      const long = task.repeat(30) + " Check the west shed.";
       yield* record([
         { owner: id, at: time(0), events: [response(1), ...delegation(task)] },
         {
@@ -1376,6 +1377,243 @@ test(
       for (const child of children) {
         assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
       }
+
+      const [short, late] = yield* record([
+        { at: time(10), events: [prompt("continue")] },
+        { at: time(10), events: [prompt(task)] },
+      ]);
+
+      assert(late);
+      assert.equal(yield* startedBy(reader.client, short), null);
+      assert.equal(yield* startedBy(reader.client, late), null);
+    }),
+  ),
+);
+
+test(
+  "the full shorter request must match, even when an app changes its notice or Claude records only a command",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, owner, rpc, limitReader, otherProject, project } =
+        yield* sessionLibrary;
+
+      const instructions = task.repeat(8);
+      const brief = "Inspect the shed. Use /check\n" + instructions;
+
+      const command =
+        "<command-message>check</command-message>\n<command-name>/check</command-name>\n<command-args>" +
+        instructions +
+        "</command-args>";
+
+      const [prefixed, tail, unrelated] = yield* record([
+        { at: time(10), events: [prompt("Forwarded from the orchard.\n" + brief)] },
+        { at: time(10), tool: "claude-code", events: [prompt(command)] },
+        { at: time(10), events: [prompt("Inspect the gate. " + instructions)] },
+      ]);
+
+      assert(tail && unrelated);
+      const check = (session: typeof SessionId.Type) => startedBy(reader.client, session);
+      assert.equal(yield* check(tail), null);
+
+      const [starter] = yield* record([
+        {
+          at: time(0),
+          project: otherProject,
+          machine: randomUUID(),
+          events: [...delegation(brief), ...delegation(brief, 4)],
+        },
+      ]);
+
+      assert.match(yield* check(prefixed), { session: starter });
+      assert.match(yield* check(tail), { session: starter });
+      assert.equal(yield* check(unrelated), null);
+
+      const [other] = yield* record([
+        { at: time(1), events: delegation("Another plan. Use /check " + instructions) },
+      ]);
+
+      assert.equal(yield* check(tail), null);
+      assert.match(yield* check(prefixed), { session: starter });
+      yield* rpc(owner, { _tag: "Purge", session: other, otherCopies: 0 });
+      assert.match(yield* check(tail), { session: starter });
+      yield* limitReader([project]);
+      assert.equal(yield* check(tail), null);
+      assert.equal((yield* reader.client("Sessions", { startedBy: null })).sessions.length, 3);
+    }),
+  ),
+);
+
+test(
+  "a footer after the app's instructions is outside a DeepSeek or Grok request",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const footer = "Remember to return the tools.";
+      const request = "A new introduction.\n\n" + task;
+      const [starter] = yield* record([{ at: time(0), events: delegation(task) }]);
+
+      for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
+        const body = wrap(request).replace(
+          "</pull_request_linking>",
+          "</pull_request_linking>\n" + footer,
+        );
+
+        const [child] = yield* record([{ at: time(10), events: [prompt(body)] }]);
+        assert.match(yield* startedBy(reader.client, child), { session: starter });
+      }
+    }),
+  ),
+);
+
+test(
+  "a forwarded brief identifies the session that passed on the complete request",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const brief = "Send this assignment to the gardener. " + task;
+
+      const [first, relay, child] = yield* record([
+        { at: time(0), events: delegation(brief) },
+        { at: time(5), events: [prompt(brief), ...delegation(task, 7)] },
+        sentFrom("gardener", 10, task),
+      ]);
+
+      assert(relay && child);
+      assert.match(yield* startedBy(reader.client, relay), { session: first });
+      assert.match(yield* startedBy(reader.client, child), { session: relay });
+    }),
+  ),
+);
+
+test(
+  "conflicting thread names rule out the same send across introductions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, owner, rpc } = yield* sessionLibrary;
+      const [sender] = yield* record([{ at: time(0), events: delegation(task) }]);
+
+      const [one, bare] = yield* record([
+        sentFrom("pond", 10, "Work by the pond. " + task),
+        { at: time(12), events: [prompt("From the orchard. " + task)] },
+      ]);
+
+      assert(bare);
+      assert.match(yield* startedBy(reader.client, bare), { session: sender });
+
+      const [two] = yield* record([sentFrom("shed", 11, "Work from the barn. " + task)]);
+      assert.deepEqual(yield* startedBy(reader.client, one), unknownStarter);
+      assert.deepEqual(yield* startedBy(reader.client, two), unknownStarter);
+      assert.equal(yield* startedBy(reader.client, bare), null);
+
+      yield* rpc(owner, { _tag: "Purge", session: two, otherCopies: 0 });
+      assert.match(yield* startedBy(reader.client, bare), { session: sender });
+    }),
+  ),
+);
+
+test(
+  "a scratchpad without its own starter keeps a direct message match",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, database, describer } = yield* sessionLibrary;
+
+      const [starter, child] = yield* record([
+        { at: time(0), events: delegation(task) },
+        { at: time(10), events: [prompt(task)] },
+      ]);
+
+      assert(child);
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set read_events=0,
+          folder=${`/tmp/claude-1000/-home-pond/${randomUUID()}/scratchpad/work`} where session=${child}`,
+      ).pipe(Effect.provide(database));
+      yield* describer.describeUnread;
+      assert.match(yield* startedBy(reader.client, child), { session: starter });
+    }),
+  ),
+);
+
+test(
+  "an opening shared by two sends stays ambiguous across uploads until one is removed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, owner, rpc, database, describer } = yield* sessionLibrary;
+      const [first] = yield* record([{ at: time(0), events: delegation("First plan. " + task) }]);
+      const [child] = yield* record([sentFrom("pond", 10, task)]);
+      assert.match(yield* startedBy(reader.client, child), { session: first });
+
+      const [other] = yield* record([{ at: time(1), events: delegation("Second plan. " + task) }]);
+      assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
+          select owner,session,events,'assistant','Done',false,'{}' from history_sessions where session=${first}`.pipe(
+          Effect.andThen(
+            sql`update history_sessions set events=events+1,target=target+1 where session=${first}`,
+          ),
+        ),
+      ).pipe(Effect.provide(database));
+      yield* describer.describeUnread;
+      assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
+
+      yield* rpc(owner, { _tag: "Purge", session: other, otherCopies: 0 });
+      assert.match(yield* startedBy(reader.client, child), { session: first });
+    }),
+  ),
+);
+
+test(
+  "forked sends share one stored request until the last copy is purged",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, account, owner, rpc, database } = yield* sessionLibrary;
+
+      const requests = SqlClient.SqlClient.use(
+        (sql) =>
+          sql`select body from history_thread_messages where owner=${account} and body=${task}`,
+      ).pipe(Effect.provide(database));
+
+      const sends = delegation(task);
+
+      const [first, second] = yield* record([
+        { at: time(0), events: sends },
+        { at: time(0), events: [...sends, response(5)] },
+      ]);
+
+      assert(second);
+      assert.deepEqual(yield* requests, [{ body: task }]);
+      yield* rpc(owner, { _tag: "Purge", session: second, otherCopies: 0 });
+      assert.deepEqual(yield* requests, [{ body: task }]);
+      yield* rpc(owner, { _tag: "Purge", session: first, otherCopies: 0 });
+      assert.deepEqual(yield* requests, []);
+    }),
+  ),
+);
+
+test(
+  "purging a session removes the request text of one that has since become its subagent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, account, owner, rpc, database } = yield* sessionLibrary;
+
+      const [main, helper] = yield* record([
+        { at: time(0) },
+        { at: time(1), events: delegation(task) },
+      ]);
+
+      assert(main);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set parent=${main} where session=${helper}`,
+      ).pipe(Effect.provide(database));
+
+      yield* rpc(owner, { _tag: "Purge", session: main, otherCopies: 0 });
+
+      const requests = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select body from history_thread_messages where owner=${account}`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(requests, []);
     }),
   ),
 );

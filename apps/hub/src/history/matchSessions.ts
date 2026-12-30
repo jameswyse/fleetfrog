@@ -179,7 +179,7 @@ const placeScratchLevel = Effect.fnUntraced(function* (
       and regexp_replace(p.folder,'[^a-zA-Z0-9]','-','g')=path.parts[1]
     where c.owner=${owner} and c.machine is not null and c.folder like '%/scratchpad%' and not c.purged and c.parent is null
       and path.parts is not null and not ('..'=any(string_to_array(c.folder,'/')))
-      and c.sender is null
+      and c.sender is null and (p.session is not null or c.started_by is null)
       ${
         changed
           ? sql`and (c.session=any(${changed}::uuid[]) or c.started_by=any(${changed}::uuid[])

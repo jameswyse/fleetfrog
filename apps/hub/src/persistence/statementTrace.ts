@@ -19,6 +19,7 @@ const tables = new Set([
   "history_threads",
   "history_thread_sends",
   "history_thread_evidence",
+  "history_thread_messages",
   "history_replacements",
   "history_tool_calls",
   "history_usage",

@@ -146,6 +146,12 @@ const editorContext = /^# Context from my IDE setup:[\s\S]*?\n## My request for 
 const requestBody = (text: string) =>
   text.replace(editorContext, "").replace(typedCommand, "$1 $2");
 
+export function openingMessage(body: string) {
+  const { text } = readAppPrompt(withoutSetup(body));
+
+  return typedCommand.exec(text)?.[2] ?? requestBody(text);
+}
+
 export function conversationPrompt(body: string) {
   return requestBody(readAppPrompt(withoutSetup(body)).text);
 }
