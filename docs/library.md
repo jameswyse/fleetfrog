@@ -22,6 +22,8 @@ Right-click an item to copy its link, download its main file, pin it, move it, a
 
 Filter by type, project, folder, machine or date, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
+If FleetFrog can't link a session to a save, the app supplies its own name and the machine filter uses the machine the CLI identified at sign-in, when known.
+
 Open an item to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
 A Markdown document shows pictures saved with it. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.

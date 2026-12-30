@@ -3,6 +3,10 @@ import { Schema, SchemaGetter } from "effect";
 import { ClientLabel } from "@fleetfrog/protocol/dashboard/clientGrants";
 
 const hiddenCharacters = /[\p{C}\p{DI}\p{Zl}\p{Zp}]/gu;
+
+export const cleanClientName = (name: string) =>
+  name.slice(0, 100).replace(hiddenCharacters, "").trim();
+
 const maximumClientIdLength = 4096;
 
 export function isLoopback({ protocol, hostname }: URL) {
@@ -42,7 +46,7 @@ export const Registration = Schema.Struct({
 });
 
 export function registeredName({ client_name, redirect_uris }: typeof Registration.Type) {
-  const shown = (client_name ?? "").slice(0, 100).replace(hiddenCharacters, "").trim();
+  const shown = cleanClientName(client_name ?? "");
 
   return shown === "" ? new URL(redirect_uris[0]).host.slice(0, 100) : shown;
 }

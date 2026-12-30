@@ -137,6 +137,7 @@ export function libraryRow<M>(
   const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
   const decision = latestDecision(item);
   const saved = instant(item.savedAt);
+  const maker = makerName(places, item);
 
   const cell = (column: LibraryColumn, className: string) =>
     h.span.key(column).class("min-w-0 truncate " + columnWidths[column] + className);
@@ -155,10 +156,12 @@ export function libraryRow<M>(
         MachineLabel(h, {
           layout: "cell",
           key: item.item,
-          id: item.source?.machine ?? null,
+          id: item.source?.machine ?? item.reportedOrigin?.machine ?? null,
           name: [
-            makerName(places, item),
+            h.bdi.attr("title", maker).children(maker),
             item.savedBy !== null &&
+              !item.savedByLabel &&
+              !item.reportedOrigin &&
               item.source === null &&
               h.span.class("@machines:sr-only").children(" machine"),
           ],

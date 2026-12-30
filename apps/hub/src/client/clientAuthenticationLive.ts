@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
+import { McpSchema } from "effect/ai";
 import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
@@ -10,6 +11,7 @@ import {
   CurrentCaller,
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
@@ -20,6 +22,7 @@ import { rpcStorage } from "../persistence/storageFailure.ts";
 import { hashGrant } from "./clientGrants.ts";
 import { mcpResource } from "./mcpResource.ts";
 import { accessCondition, isRotatingAccess } from "./oauth/oauthTokens.ts";
+import { cleanClientName } from "./oauth/registeredClient.ts";
 
 import type { Headers } from "effect/http";
 
@@ -31,6 +34,7 @@ const decodeGrant = Schema.decodeUnknownEffect(
       role: Role,
       access: ClientGrant.fields.access,
       projects: ProjectSelection,
+      cli_machine: Schema.NullOr(MachineId),
       use_due: Schema.Boolean,
       confirm: Schema.Boolean,
     }),
@@ -176,7 +180,7 @@ export const authenticateClient = Effect.fn(
         ? sql`for share of project_grants, users`
         : sql`for share of project_grants`;
 
-    const [grant] = yield* sql`select project_grants.id,owner,role,access,
+    const [grant] = yield* sql`select project_grants.id,owner,role,access,cli_machine,
       coalesce(to_json(project_ids),'"all"'::json) as projects,${useDue} as use_due, ${confirm} as confirm from project_grants join users on users.id=project_grants.owner
        where ${matches} and (resource is null or resource=${resource}) ${permission} ${lock}`.pipe(
       Effect.flatMap(decodeGrant),
@@ -195,6 +199,7 @@ export const authenticateClient = Effect.fn(
     role,
     access,
     projects,
+    cli_machine: machine,
     use_due: isUseDue,
     confirm: firstUse,
   } = yield* lookup("projects");
@@ -235,8 +240,12 @@ export const authenticateClient = Effect.fn(
       rpcStorage,
     );
 
+  const request = yield* Effect.serviceOption(McpSchema.McpRequestContext);
+  const app = Option.isSome(request) ? cleanClientName(request.value.clientInfo?.name ?? "") : "";
+
   return {
     _tag: "Grant" as const,
+    ...((app || machine) && { reportedOrigin: { app: app || "FleetFrog CLI", machine } }),
     rotating,
     id,
     owner,

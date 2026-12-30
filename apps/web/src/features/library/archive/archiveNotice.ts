@@ -1,9 +1,11 @@
 import { Archive } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { reportedBy } from "#/ui/reportedBy.ts";
 
 import { numbered } from "../../sessions/eventPlace.ts";
 import { instant } from "../../sessions/sessionsView.ts";
@@ -16,6 +18,22 @@ import type { OpenedFrom } from "../../projects/openedFrom.ts";
 
 const link = "font-medium underline underline-offset-2";
 
+function archivedBy({ by, source, reportedOrigin }: NonNullable<LibraryItem["archived"]>) {
+  if (!by) {
+    return "By you";
+  }
+
+  if (source) {
+    return `By ${agentNames[source.tool]}`;
+  }
+
+  if (reportedOrigin) {
+    return `By ${reportedBy(reportedOrigin)}`;
+  }
+
+  return `By ${by.label ?? "an agent"}`;
+}
+
 export function archiveNotice<M>(
   h: Html.H<M>,
   options: {
@@ -27,7 +45,7 @@ export function archiveNotice<M>(
   },
 ) {
   const { archived, search, restoring, problem, onRestore } = options;
-  const { at, reason, replacement, by, source } = archived;
+  const { at, reason, replacement, source } = archived;
   const archivedAt = instant(at);
 
   return h.div
@@ -58,9 +76,7 @@ export function archiveNotice<M>(
             reason !== null && [" ", h.span.attr("dir", "auto").children(reason)],
           ),
           h.p.class("text-[0.8125rem]").children(
-            by === null
-              ? "By you"
-              : ["By ", h.span.attr("dir", "auto").children(by.label ?? "an agent")],
+            h.bdi.children(archivedBy(archived)),
             source !== null && [
               " in ",
               h.a

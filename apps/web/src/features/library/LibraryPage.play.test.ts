@@ -6,11 +6,12 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TrackGroupDrag } from "../groups/groupDrag.ts";
-import { orchard, studioPicture, workshop } from "../sessions/testSessions.ts";
+import { orchard, studio, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
@@ -85,6 +86,43 @@ test(
       yield* follow(link("Back to the Library"));
       assert.equal(address(), "/library?type=documents");
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a save without a session shows the app and machine the client reported",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const item = savedItem(1, {
+        kind: "document",
+        title: "Valve plan",
+        files: [savedFile("plan.md")],
+        reportedOrigin: {
+          app: "FleetFrog CLI",
+          machine: MachineId.make(studio),
+          machineName: "Studio",
+        },
+      });
+
+      const appOnly = savedItem(2, {
+        kind: "document",
+        title: "Valve notes",
+        files: [savedFile("notes.md")],
+        reportedOrigin: { app: "Executor", machine: null },
+      });
+
+      const { play, follow } = yield* openPage(AppRoute.Library({ search: {} }), {
+        items: [item, appOnly],
+      });
+
+      yield* play.expect(link("Valve notes")).toHaveText(/Executor/u);
+
+      yield* play.expect(link("Valve plan")).toHaveText(/Studio/u);
+      assert(!Locator.textOf(play.root.get(link("Valve plan"))).includes("FleetFrog CLI"));
+      yield* follow(link("Valve plan"));
+      yield* play.expect(Locator.text("FleetFrog CLI on Studio")).toExist();
+      assert(!play.root.query(link("Which pump suits the orchard?")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

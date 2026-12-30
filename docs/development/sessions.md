@@ -147,6 +147,8 @@ The hub links a record, a problem report or a Library version to the session who
 
 The hub adds receipt keys directly to the `history_records` index. The hub looks up receipts for each save in a list. A pending list of recent keys would make every lookup scan that list.
 
+Keep `reportedOrigin` separate from `source`. When no session matches, readers with history access across all projects can see the app name from MCP `clientInfo` and the machine matched at CLI sign-in. The CLI sends a SHA-256 hash of its fresh sign-in challenge followed by the paired machine ID. This lets the hub match its own machines even when the agent and dashboard use different addresses, without disclosing the ID to another hub. The hub stores the app and machine with each save, archive or project record. Neither value identifies a session or grants access. The authenticated client ID still identifies who acted.
+
 A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 
 Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.

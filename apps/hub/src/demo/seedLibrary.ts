@@ -9,6 +9,7 @@ import { LibraryStorage } from "../library/libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "../library/saveContents.ts";
 import { visibleText } from "../library/visibleText.ts";
 import { demoClientId } from "./demoClient.ts";
+import { DemoFleet } from "./demoFleet.ts";
 import { demoLibraryItems, libraryItemId, librarySaveId } from "./demoLibrary.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { uuidFrom } from "./demoWorld.ts";
@@ -46,6 +47,7 @@ const seedVersion = Effect.fnUntraced(function* (
   number: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const { machineIds } = yield* DemoFleet;
   const item = libraryItemId(demo);
   const save = librarySaveId(demo, number);
   const folder = uuidFrom("library folder", save);
@@ -64,6 +66,9 @@ const seedVersion = Effect.fnUntraced(function* (
       (position) => Effect.succeed(stored[position]?.body ?? null),
     )),
     saved_by: demoClientId,
+    reported_origin: demo.savedOn
+      ? JSON.stringify({ app: "FleetFrog CLI", machine: machineIds.get(demo.savedOn) ?? null })
+      : null,
     saved_at: yield* ago(hoursAgo),
   })}`;
 
