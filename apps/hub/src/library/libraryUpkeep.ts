@@ -5,6 +5,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
+import { traceDatabase } from "../hubTracing.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { redirectArchives } from "./archivedItems.ts";
 import { readInstalled, requireLibrary } from "./installedLibrary.ts";
@@ -225,14 +226,11 @@ export class LibraryUpkeep extends Context.Service<
 
       const sweepOnce = sweep.pipe(
         Effect.provideContext(context),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
       );
 
-      const checkAll = checkEveryFile.pipe(
-        Effect.provideContext(context),
-        Effect.withTracerEnabled(false),
-      );
+      const checkAll = checkEveryFile.pipe(Effect.provideContext(context), traceDatabase);
 
       const inBackground = <R>(
         effect: Effect.Effect<void, StorageError | LibraryUnavailable, R>,

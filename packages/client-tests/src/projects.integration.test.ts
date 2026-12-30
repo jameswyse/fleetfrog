@@ -609,9 +609,23 @@ test(
       assert.match(JSON.parse(result), stale);
 
       const pulls = yield* spawner.string(
-        cliProcess(["repos", "pulls", "--page", "0"], {
-          env,
-        }),
+        cliProcess(
+          [
+            "repos",
+            "pulls",
+            "--page",
+            "0",
+            "--sort",
+            "comments",
+            "--direction",
+            "asc",
+            "--group-by-repo",
+            "false",
+          ],
+          {
+            env,
+          },
+        ),
       );
 
       assert.match(JSON.parse(pulls), { rows: [] });

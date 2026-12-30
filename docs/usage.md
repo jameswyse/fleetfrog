@@ -6,6 +6,8 @@ Usage estimates coding agent costs from your [sessions](sessions.md). Admins wit
 
 The estimate uses each provider's API prices in US dollars. If you pay for a subscription, it isn't what you're charged.
 
+**Cache hit rate** is the percentage of prompt tokens read from cache, counting only responses that report cache reads.
+
 Group by **Type** to see what input, cache reads, cache writes and output cost. Output includes reasoning. **Speed** groups fast and ultrafast responses together. **Extra for fast** is how much less the same tokens would have cost at standard speed. It's already in the total. A session can appear in several rows.
 
 You can also group by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. Each session includes its subagents and earlier copies. In **View options**, choose which extra columns to show and drag them into order. Hiding a column keeps the same sort order. To open the totals in a spreadsheet, choose **Export CSV**.
@@ -27,7 +29,7 @@ Everything else is under **Unknown branch**, so a branch or pull request may hav
 
 Codex can repeat a response in another session with a different turn ID. When the logs include a matching response ID and token counts, FleetFrog counts it once.
 
-A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost. Group by **Model** to see which.
+A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost. Group by **Model** to see which. FleetFrog rounds these minimums down to whole cents, so the rows can add up to slightly less than the total.
 
 An admin can set a price for a model FleetFrog doesn't know, such as one you host yourself, in **Settings › Prices**. It changes the cost of past sessions too. If FleetFrog adds its own price for that model later, yours stays in use until you remove it.
 

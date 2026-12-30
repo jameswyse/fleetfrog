@@ -219,17 +219,30 @@ greenhouse  barn        main          3 to push
 
 #[test]
 fn usage_puts_the_costliest_first() {
+    let mut answer = usage();
+    answer["total"]["cacheHitRate"] = json!(0.75);
+    answer["groups"][1]["cacheHitRate"] = json!(0.75);
     assert_eq!(
-        at(80, "usage-show", &usage(), json!({"by": "project"})),
+        at(80, "usage-show", &answer, json!({"by": "project"})),
         "\
 $13.50 from 12 May to 10 Jun 2026
-801K tokens · 2 sessions
+801K tokens · 2 sessions · 75% cache hit rate
 
-PROJECT       COST                    TOKENS  SESSIONS
-Orchard     $12.00  ████████████████    801K         2
-Greenhouse   $1.50  ██░░░░░░░░░░░░░░    801K         2
+PROJECT       COST  TOKENS  CACHE HIT RATE  SESSIONS
+Orchard     $12.00    801K             75%         2  ████████████████
+Greenhouse   $1.50    801K               -         2  ██░░░░░░░░░░░░░░
 "
     );
+}
+
+#[test]
+fn usage_keeps_partial_prices_visible_at_eighty_columns() {
+    let mut answer = usage();
+    answer["groups"][0]["unpriced"] = json!(1);
+    answer["groups"][0]["cacheHitRate"] = json!(0.5);
+    let shown = at(80, "usage-show", &answer, json!({"by": "project"}));
+    assert!(shown.contains("some without a price"), "{shown}");
+    assert!(shown.contains("50%"), "{shown}");
 }
 
 #[test]
@@ -241,6 +254,7 @@ fn usage_names_token_types_and_shows_the_fast_premium() {
     groups[0]["id"] = json!("cacheRead");
     groups[1]["id"] = json!("cacheWrite");
     let types = at(80, "usage-show", &answer, json!({"by": "type"}));
+    assert!(!types.contains("CACHE HIT RATE"), "{types}");
     assert!(
         types.contains("TYPE") && types.contains("Cache read") && types.contains("Cache write"),
         "{types}"
@@ -2526,11 +2540,18 @@ fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
         "total":1, "connected":true, "failed":false,
         "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
         "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":25,"deletions":8,
+        "comments":7,"reviewers":{"approved":["bee","fern"],"changesRequested":[],"awaitingReview":["orchard/api"],"partial":true},
         "copies":[{"name":"Alex's MacBook Pro","matches":false,"lastSession":{"session":session,"title":"Repair valve"}}]}]
     });
     let shown = at(120, "repos-pulls", &answer, json!({}));
     for part in [
         "ready to merge",
+        "7 comments",
+        "Partial reviewer list",
+        "2 approved",
+        "@bee, @fern",
+        "1 awaiting review",
+        "@orchard/api",
         "+25 −8",
         "checks passed",
         "Alex's MacBook Pro",
@@ -2549,6 +2570,39 @@ fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
         narrow.lines().any(|line| line.trim() == session),
         "{narrow}"
     );
+}
+
+#[test]
+fn pull_requests_wrap_reviewers_and_keep_the_sort_value_at_eighty_columns() {
+    let answer = json!({
+        "total":1, "connected":true, "failed":false,
+        "rows":[{"number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"status":"ready","checks":"SUCCESS","additions":250,"deletions":80,
+        "author":"greenhouse-maintainer","comments":79,"branch":"feature/review-watering-schedule",
+        "updatedAt":"2026-06-10T01:00:00Z","createdAt":"2026-06-09T02:00:00Z",
+        "reviewers":{"approved":[],"changesRequested":[],"awaitingReview":[
+            "orchard/watering-maintainers","orchard/greenhouse-operators","orchard/irrigation-engineers"
+        ],"partial":false},"copies":[]}]
+    });
+    for input in [
+        json!({}),
+        json!({"sort":"opened"}),
+        json!({"sort":"branch"}),
+    ] {
+        let shown = at(80, "repos-pulls", &answer, input);
+        for part in [
+            "3 awaiting review",
+            "@orchard/watering-maintainers",
+            "@orchard/greenhouse-operators",
+            "@orchard/irrigation-engineers",
+            "updated 1h ago",
+            "opened 1d ago",
+            "feature/review-watering-schedule",
+        ] {
+            assert!(shown.contains(part), "{shown}");
+        }
+        assert!(shown.lines().all(|line| width(line) <= 80), "{shown}");
+    }
 }
 
 #[test]

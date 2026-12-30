@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { diagnostic, traceDatabase } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { containsText } from "./searchText.ts";
@@ -151,7 +151,7 @@ export class SaveWriters extends Context.Service<
         Effect.repeat({ until: ({ length }) => length < savesPerPass }),
         Effect.asVoid,
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.withTracerEnabled(false),
+        traceDatabase,
         oneAtATime.withPermits(1),
         Effect.withSpan("SaveWriters.findWriters", diagnostic("history")),
       );

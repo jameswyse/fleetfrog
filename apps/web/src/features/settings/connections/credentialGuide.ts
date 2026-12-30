@@ -22,7 +22,7 @@ function newTokenAddress(owner: string | null, permissions: ReadonlyArray<string
 }
 
 const access =
-  "Give the token read-only access to pull requests. Under Repository access, choose All repositories or select specific ones.";
+  "Select the repos to include and give the token read access to Pull requests. For private repos, you may need to open the pull request on GitHub to see checks.";
 
 export const githubGuide: CredentialGuide = {
   permissions:

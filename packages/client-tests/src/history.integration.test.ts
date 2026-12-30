@@ -94,7 +94,8 @@ const recordedSession = Effect.gen(function* () {
   const top = [{ session: key.session, title: question, project, machine: machineId, tokens: 60 }];
 
   const expected = {
-    groups: [{ id: project, sessions: 1, ...tokens }],
+    total: { cacheHitRate: 0.3 },
+    groups: [{ id: project, sessions: 1, ...tokens, cacheHitRate: 0.3 }],
     topSessions: top,
     uncounted: 0,
   };

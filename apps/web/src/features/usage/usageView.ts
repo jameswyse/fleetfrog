@@ -124,28 +124,19 @@ export function roundedCosts(amounts: ReadonlyArray<Amount>, total: Amount) {
     return { amount, allocated, fraction: exact - allocated };
   });
 
-  let remaining = target - parts.reduce((sum, part) => sum + part.allocated, 0);
+  const remaining = target - parts.reduce((sum, part) => sum + part.allocated, 0);
 
   const order = parts
-    .filter((part) => part.fraction > 0)
-    .toSorted(
-      (a, b) =>
-        Number(a.amount.unpriced > 0) - Number(b.amount.unpriced > 0) || b.fraction - a.fraction,
-    );
+    .filter((part) => part.amount.unpriced === 0 && part.fraction > 0)
+    .toSorted((a, b) => b.fraction - a.fraction);
 
-  for (const part of order) {
-    if (remaining <= 0) {
-      break;
-    }
-
-    const extra = part.amount.unpriced > 0 ? Math.min(part.fraction, remaining) : 1;
-    part.allocated += extra;
-    remaining -= extra;
+  for (const part of order.slice(0, Math.max(0, remaining))) {
+    part.allocated += 1;
   }
 
   return parts.map(({ amount, allocated }) => ({
     ...amount,
-    rounded: Number((allocated / 100).toFixed(12)),
+    rounded: allocated / 100,
   }));
 }
 
@@ -329,6 +320,10 @@ export function labelledSlots(count: number, labelsThatFit: number) {
 }
 
 export function axisTop(peak: number) {
+  if (peak > 0 && peak < 0.1) {
+    return Math.ceil(peak / 0.02) * 0.02;
+  }
+
   const power = 10 ** Math.floor(Math.log10(peak > 0 ? peak : 1));
 
   return power * ([1, 2, 3, 4, 5, 6, 8].find((step) => step * power >= peak) ?? 10);

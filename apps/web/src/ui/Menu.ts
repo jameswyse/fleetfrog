@@ -13,6 +13,7 @@ export function Menu<M, R>(
     label: string;
     open: boolean;
     initialFocus?: boolean;
+    openOnHover?: boolean;
     triggerRef?: Renderer.Ref<HTMLButtonElement>;
     onOpenChange: (open: boolean) => M;
     align?: "start" | "end";
@@ -39,6 +40,7 @@ export function Menu<M, R>(
       h.div.class("contents").children(
         p
           .trigger({
+            openOnHover: options.openOnHover,
             element: (options.triggerRef ? h.button.ref(options.triggerRef) : h.button)
               .class(options.triggerClass)
               .attr("aria-label", options.label),

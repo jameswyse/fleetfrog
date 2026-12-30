@@ -76,8 +76,8 @@ const Source = Layer.unwrap(
 );
 
 const Hub = Source.pipe(
-  Layer.provide(HubTracing),
   Layer.provide(HubServices),
+  Layer.provide(HubTracing),
   Layer.provide(HubConfig.layer),
 );
 
