@@ -52,7 +52,7 @@ export function startedBeneath(
         on starter.owner=r.owner and starter.session=started.starter
       join retained_history_sessions holder on holder.owner=p.owner and holder.session=p.session
         and coalesce(holder.copy_of,holder.session)=coalesce(starter.copy_of,starter.session)
-      where p.owner=${reader.owner} and p.session=any(${starters}) and p.key not like 'reported/%' group by r.session
+      where p.owner=${reader.owner} and p.session=any(${starters}) and not p.progress and p.key not like 'reported/%' group by r.session
     ) copied on copied.session=s.session
     where s.owner=${reader.owner} and ${readableBy(sql, reader, "s")}
       and s.starter=any(${starters}))`;

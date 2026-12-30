@@ -165,6 +165,7 @@ import { saveOrigins } from "./0166_saveOrigins.ts";
 import { agentPermissions } from "./0167_agentPermissions.ts";
 import { tracing } from "./0168_tracing.ts";
 import { connectedDevices } from "./0169_connectedDevices.ts";
+import { claudeResponses } from "./0170_claudeResponses.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -334,4 +335,5 @@ export const migrations = {
   "0167_agentPermissions": agentPermissions,
   "0168_tracing": tracing,
   "0169_connectedDevices": connectedDevices,
+  "0170_claudeResponses": claudeResponses,
 };

@@ -72,16 +72,78 @@ function legacyReports(reports: readonly RecordedUsage[]) {
   return keys;
 }
 
+const claudeParents = Effect.fnUntraced(function* (
+  owner: UserId,
+  reports: readonly RecordedUsage[],
+) {
+  const sessions = new Set(
+    reports.flatMap(({ details, session }) => (details.claude ? [session] : [])),
+  );
+
+  const result = new Map<string, { session: string; parent: Usage[] }>();
+
+  if (!sessions.size) {
+    return result;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+
+  const children = yield* sql`select session,parent from history_sessions
+    where owner=${owner} and session=any(${[...sessions]}::uuid[]) and source_tool='claude-code' and subagent is not null and parent is not null`.pipe(
+    Effect.flatMap(
+      Schema.decodeUnknownEffect(
+        Schema.Array(Schema.Struct({ session: SessionId, parent: SessionId })),
+      ),
+    ),
+  );
+
+  if (!children.length) {
+    return result;
+  }
+
+  const messages = new Set(
+    reports.flatMap(({ details }) => (details.claude?.message ? [details.claude.message] : [])),
+  );
+
+  const rows =
+    yield* sql`select e.session,e.details from history_events e join history_sessions s using(owner,session)
+    where e.owner=${owner} and e.session=any(${[...new Set(children.map((child) => child.parent))]}::uuid[])
+      and e.kind='usage' and e.ordinal<s.events
+      and e.details::json->'claude'->>'message'=any(${[...messages]}::text[])
+      order by e.session,e.ordinal`;
+
+  const parents = decodePeerReports(rows);
+
+  if (parents._tag === "Success") {
+    const groups = Map.groupBy(parents.success, ({ session }) => session);
+
+    for (const { session, parent } of children) {
+      result.set(session, {
+        session: parent,
+        parent: (groups.get(parent) ?? []).map(({ details }) => details),
+      });
+    }
+  }
+
+  return result;
+});
+
 export const recordedResponses = Effect.fnUntraced(function* (
   owner: UserId,
   reports: readonly RecordedUsage[],
 ) {
   const sessions = Map.groupBy(reports, ({ session }) => session);
+  const parents = yield* claudeParents(owner, reports);
   const counted = new Map<typeof SessionId.Type, ReturnType<typeof modelResponses>>();
   const missing: { session: string; key: string }[] = [];
 
   for (const [session, rows] of sessions) {
-    const local = modelResponses(rows.map(({ details }) => details));
+    const local = modelResponses(
+      rows.map(({ details }) => details),
+      undefined,
+      parents.get(session) ?? { session, parent: undefined },
+    );
+
     counted.set(session, local);
 
     for (const {
@@ -194,7 +256,11 @@ export const countedElsewhere = Effect.fnUntraced(function* (
     where r.owner=${owner} and r.session=any(${sessions}::uuid[])
       ${keys ? sql`and r.key=any(${keys}::text[])` : sql``} and exists (
         select 1 from history_responses o
-        where o.owner=r.owner and o.key=r.key and (o.at,-o.output,o.session)<(r.at,-r.output,r.session)
+        join history_sessions s on s.owner=o.owner and s.session=o.session
+        where o.owner=r.owner and o.key=r.key and o.session<>r.session
+          and case when s.source_tool='claude-code'
+            then (-o.output,o.progress,o.at,o.session)<(-r.output,r.progress,r.at,r.session)
+            else (o.at,-o.output,o.session)<(r.at,-r.output,r.session) end
         offset 0
       )`.pipe(Effect.flatMap(decodeCopies));
 });
@@ -253,6 +319,9 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
         key,
         at: response.at,
         output: response.output,
+        progress: response.reports.every(
+          (index) => events[index]?.background && events[index].claude,
+        ),
         alias: key === response.copyKey ? response.key : null,
       };
     });
@@ -262,18 +331,18 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   if (first) {
     for (const key of reported) {
-      keys.push({ key: `reported/${key}`, at: first.at, output: 0, alias: null });
+      keys.push({ key: `reported/${key}`, at: first.at, output: 0, alias: null, progress: false });
     }
   }
 
   const holdings = JSON.stringify(keys);
 
   yield* sql`with holdings as (
-      select * from jsonb_to_recordset(${holdings}::jsonb) as r(key text,at timestamptz,output bigint,alias text)
+      select * from jsonb_to_recordset(${holdings}::jsonb) as r(key text,at timestamptz,output bigint,alias text,progress boolean)
     ), current as (
-      select key,at,output from holdings
+      select key,at,output,progress from holdings
     ), saved as (
-      select key,at,output from history_responses where owner=${owner} and session=${session}
+      select key,at,output,progress from history_responses where owner=${owner} and session=${session}
     ), changed as (
       (table current except table saved) union (table saved except table current)
     ), changed_keys as (
@@ -290,14 +359,27 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
         select holder.session from affected c cross join lateral (
           select r.session from history_responses r where r.owner=${owner} and r.key=c.key offset 0
         ) holder
+        ${
+          recording?.source_tool === "claude-code"
+            ? sql`union select child.session from history_sessions child
+          where child.owner=${owner} and child.parent=${session} and child.source_tool='claude-code'
+            and child.subagent is not null and exists(
+              select 1 from history_events e where e.owner=child.owner and e.session=child.session
+                and e.kind='usage' and e.ordinal<child.events
+                and e.details::json->'claude'->>'message'=any(array(
+                  select key::json->>0 from changed where key like '[%'
+                ))
+            )`
+            : sql``
+        }
       ))
     ), released as (
       delete from history_responses where owner=${owner} and session=${session}
         and key not in (select key from current)
     )
-    insert into history_responses(owner,session,key,at,output)
-    select ${owner},${session}::uuid,key,at,output from changed join current using(key,at,output)
-    on conflict(owner,key,session) do update set at=excluded.at,output=excluded.output`;
+    insert into history_responses(owner,session,key,at,output,progress)
+    select ${owner},${session}::uuid,key,at,output,progress from changed join current using(key,at,output,progress)
+    on conflict(owner,key,session) do update set at=excluded.at,output=excluded.output,progress=excluded.progress`;
 
   yield* sql`delete from history_usage where owner=${owner} and session=${session}`;
 

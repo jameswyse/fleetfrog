@@ -33,6 +33,8 @@ A cost with a `+` is at least that much. Some models have no known price, so Fle
 
 An admin can set a price for a model FleetFrog doesn't know, such as one you host yourself, in **Settings › Prices**. It changes the cost of past sessions too. If FleetFrog adds its own price for that model later, yours stays in use until you remove it.
 
+Claude Code can record a subagent's progress in the parent session before it saves the full response. Usage counts the response once, using the copy with the most output. It prices five-minute and one-hour cache writes separately.
+
 Claude deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
 
 To see how much of a plan you have left, open [Limits](limits.md).

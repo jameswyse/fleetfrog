@@ -137,7 +137,7 @@
     {
       "at": null,
       "claude": {
-        "cacheWrite": null,
+        "cacheWrite": 5,
         "cacheWriteHour": 5,
         "cached": null,
         "message": null,

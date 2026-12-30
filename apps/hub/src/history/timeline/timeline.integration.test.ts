@@ -1875,3 +1875,50 @@ test(
     }),
   ),
 );
+
+for (const output of [1, 50]) {
+  test(
+    `a parent progress report of ${output} tokens leaves the subagent's work under its original prompt`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* sessionLibrary;
+
+        const [parent] = yield* hub.record([
+          {
+            tool: "claude-code",
+            at: time("10:00:00"),
+            events: [
+              ask("10:00:00", "Fix the pump"),
+              block("10:00:09", "first", 100),
+              { ...block("10:00:29", "helper", output), background: true },
+              ask("10:00:30", "Fix the valve"),
+              block("10:00:32", "second", 10),
+            ],
+          },
+        ]);
+
+        yield* hub.record([
+          {
+            tool: "claude-code",
+            at: time("10:00:20"),
+            parent,
+            events: [
+              ask("10:00:20", "Check the seal"),
+              say("10:00:40", "Sealed."),
+              block("10:00:40", "helper", 50),
+            ],
+          },
+        ]);
+
+        yield* hub.usageCounter.countStale;
+        assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+          total: { tokens: { input: 300, output: 160 } },
+          prompts: [
+            { tokens: { input: 200, output: 150 } },
+            { tokens: { input: 100, output: 10 } },
+          ],
+        });
+      }),
+    ),
+  );
+}
