@@ -233,9 +233,14 @@ data class Conversation(val messages: List<Turn>, val next: Int?, val previous: 
         json.number("next")?.toInt(), json.number("previous")?.toInt(), json.optBoolean("canJump")
     )
 
-    fun refreshed(from: Int, page: Conversation): Conversation {
+    suspend fun refreshed(from: Int, read: suspend (Int) -> Conversation): Conversation {
+        val page = read(from)
         val before = messages.takeWhile { it.ordinal < from }
         val after = page.next?.let { cursor -> messages.takeLastWhile { it.ordinal >= cursor } }.orEmpty()
+        if (after.isNotEmpty() && next == null) {
+            val tail = read(after.last().ordinal)
+            return tail.copy(messages = before + page.messages + after.dropLast(1) + tail.messages, previous = previous)
+        }
         return page.copy(messages = before + page.messages + after, previous = previous,
             next = if (after.isEmpty()) page.next else next)
     }

@@ -460,7 +460,7 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
                 refreshing -> {
                     val from = rows.getOrNull((list.firstVisibleItemIndex - 1).coerceAtLeast(0))?.ordinal
                         ?: messages.lastOrNull()?.ordinal ?: 0
-                    conversation.refreshed(from, hub.messages(session, from, false))
+                    conversation.refreshed(from) { hub.messages(session, it, false) }
                 }
                 latest -> hub.messages(session, null, true)
                 earlier -> {
