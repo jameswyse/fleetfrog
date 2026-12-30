@@ -72,7 +72,7 @@ pub struct Settings {
 }
 
 const UNAVAILABLE: &str = "Check that the transfer folder exists and hasn't moved.";
-const SETUP: &str = "Run fleetfrog agent files on this machine to set up file transfers.";
+const SETUP: &str = "Run fleetfrog agent files --help on this machine for setup options.";
 
 pub fn file() -> String {
     paths::join(&config::config_directory(), "transfers.json")
@@ -238,7 +238,28 @@ pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, Str
     Ok(Change::SetTier)
 }
 
+fn configured() -> Result<Option<Settings>, String> {
+    fs::exists(file())
+        .map_err(|_| SETUP)?
+        .then(read)
+        .transpose()
+}
+
+fn listing(settings: Option<&Settings>, code: Option<String>) -> serde_json::Value {
+    let paths = |tier| {
+        settings
+            .into_iter()
+            .flat_map(|s| s.roots(tier))
+            .map(|r| &r.path)
+            .collect::<Vec<_>>()
+    };
+    serde_json::json!({"code":code,"send":paths(Tier::Send),"receive":paths(Tier::Receive)})
+}
+
 pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
+    if args.is_empty() {
+        return Ok(listing(configured()?.as_ref(), None));
+    }
     let mut folders = Vec::new();
     let mut join = false;
     let mut new = false;
@@ -290,11 +311,7 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
         None
     };
     let lock = config::lock_policy().map_err(|e| e.message)?;
-    let existing = if Path::new(&file()).exists() {
-        Some(read()?)
-    } else {
-        None
-    };
+    let existing = configured()?;
     let created = if !join && (new || existing.is_none()) {
         Some(create_code()?)
     } else {
@@ -327,8 +344,5 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
     if !allow.is_empty() {
         config::change_policy(&allow, &[]).map_err(|e| e.message)?;
     }
-    let paths = |roots: Vec<Root>| roots.into_iter().map(|r| r.path).collect::<Vec<_>>();
-    Ok(
-        serde_json::json!({"code":created,"send":paths(settings.send),"receive":paths(settings.receive)}),
-    )
+    Ok(listing(Some(&settings), created))
 }

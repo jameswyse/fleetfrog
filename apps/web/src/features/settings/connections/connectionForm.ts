@@ -1,4 +1,4 @@
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Predicate, Redacted, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
@@ -18,7 +18,13 @@ const Props = Schema.Struct({
   account: Schema.NullOr(Schema.String),
   dialog: Schema.NullOr(Schema.String),
   permissions: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ name: Schema.String, label: Schema.String, hint: Schema.String })),
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        label: Schema.String,
+        hint: Schema.Array(Schema.Union([Schema.String, Schema.Struct({ strong: Schema.String })])),
+      }),
+    ),
   ),
 });
 
@@ -177,7 +183,16 @@ export function connectionForm({
                     .class("mt-0.5 size-4 shrink-0 accent-accent")
                     .checked(selected.includes(name))
                     .on("change", ({ checked }) => Message.ChosePermission({ name, checked })),
-                  h.span.children(description, h.span.class("block text-ink-muted").children(hint)),
+                  h.span.children(
+                    description,
+                    h.span
+                      .class("block text-ink-muted")
+                      .children(
+                        hint.map((part) =>
+                          Predicate.isString(part) ? part : h.strong(part.strong),
+                        ),
+                      ),
+                  ),
                 ),
             ),
             externalLink(h, text, href),

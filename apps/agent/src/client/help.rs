@@ -484,7 +484,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, management\n\nUse a folder with sessions, send or receive. Set up transfers with fleetfrog agent files.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, management\n\nUse a folder with sessions, send or receive. See fleetfrog agent files --help for setup options.\n");
                     }
                     if name == "pair" {
                         text.push_str(

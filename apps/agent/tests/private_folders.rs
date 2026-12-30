@@ -1295,6 +1295,39 @@ async fn every_folder_that_other_tools_record_counts() {
         .await;
 }
 
+#[tokio::test]
+async fn listing_transfer_folders_never_creates_or_rewrites_a_group() {
+    let world = World::new().await;
+    let file = world.path("config/transfers.json");
+    let list = || world.command(&["agent", "files", "--json"]);
+    let empty = list().output().await.unwrap();
+    assert!(empty.status.success());
+    let status: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert!(status["code"].is_null());
+    assert_eq!(status["send"], json!([]));
+    assert_eq!(status["receive"], json!([]));
+    assert!(!file.exists());
+    let folder = world.text_path("Outgoing");
+    fs::create_dir(&folder).unwrap();
+    let created = world
+        .command(&["agent", "files", "--send", &folder, "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(created.status.success());
+    let status: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert!(status["code"].is_string());
+    let original = fs::File::open(&file).unwrap();
+    let listed = list().output().await.unwrap();
+    let status: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(status["code"].is_null());
+    assert_eq!(status["send"], json!([folder]));
+    assert_eq!(
+        std::os::unix::fs::MetadataExt::ino(&original.metadata().unwrap()),
+        std::os::unix::fs::MetadataExt::ino(&file.metadata().unwrap())
+    );
+}
+
 async fn transfer_folders(world: &World, tier: &str) -> Value {
     let status = world
         .command(&["agent", "files", "--json"])

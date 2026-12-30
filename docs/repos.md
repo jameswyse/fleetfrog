@@ -61,7 +61,7 @@ If you don't want to connect an owner, ignore it there and the hub stops checkin
 
 To see running jobs in [Fleet](fleet.md#see-cloud-sandboxes), add read access to **Actions**. Billing access is separate.
 
-To see GitHub Actions costs on [Fleet](fleet.md#see-cloud-sandboxes) and by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Administration** for an organisation you administer. Organisation access also covers other settings. You can leave billing access off and still see pull requests.
+To see GitHub Actions costs on [Fleet](fleet.md#see-cloud-sandboxes) and by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Organization permissions** › **Administration** if you're an organisation owner. Organisation access also covers other settings. You can leave billing access off and still see pull requests. If you add billing access later, allow five minutes before checking Usage again.
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
@@ -126,9 +126,9 @@ Use a private shared folder outside your repo folders. Anyone with access can re
 
 1. On the share, create a plain text file named `.fleetfrog-archive` containing one UUID. You can generate it with `uuidgen`. Keep that file with the archive and save the UUID separately. A replacement share needs the same UUID.
 2. On each machine, mount the same folder at `~/FleetFrog Archive` for the user running the agent. You can also make that path a symbolic link to the mount. Use a stable mount path that reconnects after a restart. Each agent needs access to files created by the others. Use the same private SMB account or map the users to one identity on NFS. Enable synchronous writes on the server and disable client caching where the mount allows it.
-3. Restart the agent and allow **Clean up** on each machine. The hub needs no mount.
+3. Restart the agent and allow **Clean up** on each machine. The hub needs no mount. On a Mac, be at the computer the first time the agent uses the share so you can allow access to network folders.
 
-Choose **Archive** on a main copy and review what will be saved. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
+Choose **Archive** on a main copy and review what will be saved. Restored files keep their original modification times to the second. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
 
 The share needs room for the files and a separate Git bundle. For every 1 GB you keep, allow about 3 GB of free space on the original disk to save the archive and 2 GB on the destination disk to restore it. FleetFrog reads both files back and checks them, then moves the entire original to Trash on its own disk. You only recover that space when you empty Trash. Even automatic cleanup checks the archive again before deleting the original. If the share is offline or damaged, the copy stays in Trash.
 

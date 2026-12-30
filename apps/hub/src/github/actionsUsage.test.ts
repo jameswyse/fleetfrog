@@ -48,10 +48,11 @@ const services = Layer.mergeAll(
 );
 
 const withReader = ActionsUsageReader.layer.pipe(Layer.provideMerge(services));
+const twoMonths = { from: "2026-11-30", to: "2026-12-05" };
 const period = { from: "2026-12-01", to: "2026-12-05" };
 
 test(
-  "an upgraded hub reads each UTC day once, including empty days, then refreshes only unsettled days",
+  "one monthly request fills UTC days, including empty days, and only unsettled days refresh",
   liveEffect(() =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-12-05T15:00:00Z"));
@@ -60,29 +61,33 @@ test(
       const { usage, fetch } = testGithub(new Map([[token, owner]]), new Map());
       usage.set(owner, (url) => {
         assert.equal(url.pathname, "/organizations/orchard/settings/billing/usage");
-        const day = url.searchParams.get("day");
-        assert(day);
-        calls.push(day);
-        const date = "2026-12-0" + day;
+        assert.equal(url.searchParams.has("day"), false);
+        calls.push(url.search);
 
-        return day === "2"
-          ? []
-          : [
-              { ...linux, date },
-              {
-                ...linux,
-                date,
-                sku: "Actions macOS",
-                quantity: 10,
-                pricePerUnit: 0.08,
-                discountAmount: 0.8,
-                netAmount: 0,
-              },
-              { ...linux, date, repositoryName: "shed", sku: "Actions Linux 8-core" },
-              { ...linux, date, sku: "Actions Storage", unitType: "GB-hours", netAmount: 99 },
-              { ...linux, date, product: "Packages", netAmount: 99 },
-              { ...linux, date, product: "Copilot", netAmount: 99 },
-            ];
+        return ["01", "03", "04", "05", "06"].flatMap((day) => {
+          const date = "2026-12-" + day;
+
+          if (calls.length > 1 && day === "01") {
+            return [];
+          }
+
+          return [
+            { ...linux, date },
+            {
+              ...linux,
+              date,
+              sku: "Actions macOS",
+              quantity: 10,
+              pricePerUnit: 0.08,
+              discountAmount: 0.8,
+              netAmount: 0,
+            },
+            { ...linux, date, repositoryName: "shed", sku: "Actions Linux 8-core" },
+            { ...linux, date, sku: "Actions Storage", unitType: "GB-hours", netAmount: 99 },
+            { ...linux, date, product: "Packages", netAmount: 99 },
+            { ...linux, date, product: "Copilot", netAmount: 99 },
+          ];
+        });
       });
 
       const read = ActionsUsageReader.use((run) => run(period)).pipe(
@@ -92,7 +97,13 @@ test(
 
       const report = yield* read;
       assert(report && report !== "Available" && report !== "Loading" && report !== "Unavailable");
-      assert.deepEqual(calls, ["5", "4", "3", "2", "1"]);
+      assert.deepEqual(calls, ["?year=2026&month=12"]);
+      const sql = yield* SqlClient.SqlClient;
+      const stored = yield* sql`select day from github_actions_usage order by day`;
+      assert.deepEqual(
+        stored.map((row) => row.day),
+        ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"],
+      );
       assert.match(report, {
         partial: false,
         minutes: 840,
@@ -128,10 +139,10 @@ test(
         ],
       );
       assert.deepEqual(yield* read, report);
-      assert.equal(calls.length, 5);
+      assert.equal(calls.length, 1);
       yield* TestClock.adjust("1 hour");
       assert.deepEqual(yield* read, report);
-      assert.deepEqual(calls.slice(5), ["5", "4", "3"]);
+      assert.deepEqual(calls, ["?year=2026&month=12", "?year=2026&month=12"]);
     }).pipe(Effect.provide(services)),
   ),
 );
@@ -148,12 +159,12 @@ test(
       const read = reader(period).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
       const results = yield* Effect.all([read, read], { concurrency: 2 });
       assert.deepEqual(results[0], results[1]);
-      assert.equal(billingRequests.length, 5);
+      assert.equal(billingRequests.length, 1);
       yield* TestClock.adjust("1 hour");
       usage.delete(owner);
       assert.equal(yield* read, null);
       assert.equal(yield* read, null);
-      assert.equal(billingRequests.length, 6);
+      assert.equal(billingRequests.length, 2);
       yield* SubscriptionRef.update(
         connection,
         (saved) =>
@@ -163,9 +174,29 @@ test(
           },
       );
       assert.equal(yield* read, null);
-      assert.equal(billingRequests.length, 7);
+      assert.equal(billingRequests.length, 3);
       yield* SubscriptionRef.set(connection, null);
       assert.equal(yield* read, null);
+    }).pipe(Effect.provide(withReader)),
+  ),
+);
+
+test(
+  "a token granted billing access can read usage after five minutes without repeated requests",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-05T12:00:00Z"));
+      const reader = yield* ActionsUsageReader;
+      const { usage, fetch, billingRequests } = testGithub(new Map([[token, owner]]), new Map());
+      const read = reader(undefined).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      assert.equal(yield* read, null);
+      usage.set(owner, [linux]);
+      yield* TestClock.adjust("4 minutes");
+      assert.equal(yield* read, null);
+      assert.equal(billingRequests.length, 1);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(yield* read, "Available");
+      assert.equal(billingRequests.length, 2);
     }).pipe(Effect.provide(withReader)),
   ),
 );
@@ -185,13 +216,13 @@ test(
           : [linux],
       );
 
-      const read = reader(period).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      const read = reader(twoMonths).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
       const first = yield* read;
       assert(first && first !== "Available" && first !== "Loading" && first !== "Unavailable");
       assert.equal(first.partial, true);
       assert.deepEqual(
         first.days.map(({ day }) => day),
-        [period.to],
+        ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", period.to],
       );
       yield* TestClock.adjust("1 minute");
       assert.deepEqual(yield* read, first);
@@ -205,8 +236,8 @@ test(
           complete !== "Unavailable",
       );
       assert.equal(complete.partial, false);
-      assert.equal(complete.days.length, 5);
-      assert.equal(requests, 6);
+      assert.equal(complete.days.length, 6);
+      assert.equal(requests, 3);
     }).pipe(Effect.provide(withReader)),
   ),
 );
@@ -292,7 +323,7 @@ test(
       );
       assert.deepEqual(yield* read, { ...saved, partial: true });
       assert.deepEqual(yield* read, { ...saved, partial: true });
-      assert.equal(billingRequests.length, 6);
+      assert.equal(billingRequests.length, 2);
 
       const settled = yield* reader({ from: period.from, to: "2026-12-02" }).pipe(
         Effect.provideService(FetchHttpClient.Fetch, fetch),
@@ -341,10 +372,10 @@ test(
       );
 
       usage.set(owner, (url) =>
-        url.searchParams.get("day") === "5" ? [linux] : new Response(null, { status: 403 }),
+        url.searchParams.get("month") === "12" ? [linux] : new Response(null, { status: 403 }),
       );
       usage.set(second.owner, [{ ...linux, repositoryName: "meadow/rain" }]);
-      const read = reader(period).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      const read = reader(twoMonths).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
       const report = yield* read;
       assert(report && report !== "Available" && report !== "Loading" && report !== "Unavailable");
       assert.equal(report.partial, true);
@@ -405,7 +436,7 @@ test(
       const held = Promise.withResolvers<ReadonlyArray<unknown>>();
       usage.set(owner, held.promise);
 
-      const pending = yield* reader(period).pipe(
+      const pending = yield* reader(twoMonths).pipe(
         Effect.provideService(FetchHttpClient.Fetch, fetch),
         Effect.forkChild,
       );
@@ -424,6 +455,39 @@ test(
       );
 
       assert.equal(remaining.length, 0);
+    }).pipe(Effect.provide(withReader)),
+  ),
+);
+
+test(
+  "a slow monthly response fills days outside the requested week and is reused",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-05T12:00:00Z"));
+      const reader = yield* ActionsUsageReader;
+      const { usage, fetch, billingRequests } = testGithub(new Map([[token, owner]]), new Map());
+      const held = Promise.withResolvers<ReadonlyArray<unknown>>();
+      usage.set(owner, held.promise);
+
+      const pending = yield* reader({ from: period.to, to: period.to }).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.forkChild,
+      );
+
+      yield* Effect.yieldNow.pipe(Effect.repeat({ while: () => billingRequests.length < 1 }));
+      yield* TestClock.adjust("8 seconds");
+      held.resolve([{ ...linux, date: "2026-12-01T00:00:00Z" }]);
+      const result = yield* Fiber.join(pending);
+      assert(result && result !== "Available" && result !== "Loading" && result !== "Unavailable");
+      assert.equal(result.minutes, 0);
+
+      const report = yield* reader(period).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+      );
+
+      assert(report && report !== "Available" && report !== "Loading" && report !== "Unavailable");
+      assert.equal(report.minutes, 100);
+      assert.equal(billingRequests.length, 1);
     }).pipe(Effect.provide(withReader)),
   ),
 );

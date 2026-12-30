@@ -488,6 +488,16 @@ pub fn unpack(source: &Path, root: &Path) -> io::Result<Vec<(PathBuf, Permission
                 if io::copy(&mut entry, &mut file)? != entry.size() {
                     return Err(io::Error::other("The archive is incomplete."));
                 }
+                let seconds = entry.header().mtime()? as i64;
+                let offset = std::time::Duration::from_secs(seconds.unsigned_abs());
+                let modified = if seconds < 0 {
+                    std::time::UNIX_EPOCH.checked_sub(offset)
+                } else {
+                    std::time::UNIX_EPOCH.checked_add(offset)
+                };
+                if let Some(time) = modified {
+                    file.set_modified(time)?;
+                }
                 file.set_permissions(mode)?;
                 file.sync_all()?;
             }
