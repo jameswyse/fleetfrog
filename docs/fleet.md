@@ -30,6 +30,8 @@ Open a machine to see the others beside it, where the same menus and dragging wo
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install the agent, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
 
+Pairing again keeps the machine's permissions. If dashboard management is on, admins on the new hub can change them. To prevent that, run `fleetfrog agent deny management` on the machine before pairing.
+
 1. Choose **Add machine**. Pick what the computer is for and whether to send past and future coding sessions to the hub. Then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
 

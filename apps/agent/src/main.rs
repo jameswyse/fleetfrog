@@ -184,9 +184,13 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     };
     let agent_url = invite.agent_url.clone();
 
-    if allow.contains(&Tier::Management) {
+    if management::enabled() {
+        eprintln!(
+            "Dashboard management stays on for the hub you're pairing with. To turn it off, run `fleetfrog agent deny management`."
+        );
+    } else if allow.contains(&Tier::Management) {
         eprintln!("{}", management::WARNING);
-    } else if !json && std::io::stdin().is_terminal() && !management::enabled() {
+    } else if !json && std::io::stdin().is_terminal() {
         println!("{}", management::WARNING);
         print!("Let admins manage permissions from the dashboard? [y/N] ");
         let _ = std::io::stdout().flush();
