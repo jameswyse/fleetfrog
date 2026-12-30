@@ -177,7 +177,7 @@ const readCopiedParts = Effect.fnUntraced(function* (
 
   const shared = yield* sql`select r.session,r.key
     from history_sessions s join history_responses r using(owner,session)
-    join history_responses p on p.owner=r.owner and p.key=r.key and p.session=s.parent
+    join history_responses p on p.owner=r.owner and p.key=r.key and p.session=s.parent and not p.progress
     where s.owner=${owner}
       and s.session=any(${subagents.map(({ session }) => session)}::uuid[])`.pipe(
     Effect.flatMap(decodeShared),
