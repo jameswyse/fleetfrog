@@ -9,7 +9,51 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
+import { placeThreads } from "./currentThreads.ts";
 import { updateThreads } from "./threadEvidence.ts";
+
+test(
+  "thread placement visits changed sessions and their thread peers without reading the whole history",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = UserId.make(randomUUID());
+      const changed = SessionId.make(randomUUID());
+      const peer = SessionId.make(randomUUID());
+
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00Z')`;
+      yield* sql`insert into history_sessions(owner,session)
+        select ${owner},unnest(${[changed, peer]}::uuid[])
+        union all select ${owner},gen_random_uuid() from generate_series(1,2000)`;
+      yield* sql`insert into history_threads(owner,session,thread)
+        select owner,session,case session
+          when ${changed} then 'orchard' when ${peer} then 'pond' else session::text end
+        from history_sessions`;
+      yield* sql`analyze history_sessions,history_threads`;
+
+      const sessionsRead = sql`select (seq_tup_read+idx_tup_fetch)::integer as read
+        from pg_stat_xact_user_tables where relid='history_sessions'::regclass`.pipe(
+        Effect.map(([stats]) => Number(stats?.read)),
+      );
+
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const before = yield* sessionsRead;
+          yield* placeThreads(owner, [changed], ["pond"]);
+          const read = (yield* sessionsRead) - before;
+
+          assert(read > 0 && read < 100, `${read} session rows read to place two sessions`);
+        }),
+      );
+
+      assert.deepEqual(
+        yield* sql`select thread from history_threads where current order by thread`,
+        [{ thread: "orchard" }, { thread: "pond" }],
+      );
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
 
 test(
   "a generic plan checks each copied send without reading every tool call in the session",
