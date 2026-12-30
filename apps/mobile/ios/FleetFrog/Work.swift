@@ -26,6 +26,7 @@ func agentName(_ tool: String) -> String {
     case "opencode": "OpenCode"
     case "deepseek": "DeepSeek"
     case "kimi-code": "Kimi Code"
+    case "zcode": "ZCode"
     default: tool.capitalized
     }
 }

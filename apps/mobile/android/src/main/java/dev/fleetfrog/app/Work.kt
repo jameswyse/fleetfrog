@@ -26,6 +26,7 @@ fun agentName(tool: String) = when (tool) {
     "opencode" -> "OpenCode"
     "deepseek" -> "DeepSeek"
     "kimi-code" -> "Kimi Code"
+    "zcode" -> "ZCode"
     else -> tool.replaceFirstChar { it.uppercase() }
 }
 
