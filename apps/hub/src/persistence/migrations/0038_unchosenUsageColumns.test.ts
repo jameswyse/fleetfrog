@@ -57,7 +57,10 @@ test(
 
       assert.deepEqual<unknown>(yield* get(darkOnly), { ...dark, usage: {} });
       assert.deepEqual<unknown>(yield* get(null), { ...dark, usage: {} });
-      assert.deepEqual<unknown>(yield* get(chooser), chosen);
+      assert.deepEqual<unknown>(yield* get(chooser), {
+        ...chosen,
+        usage: { columns: ["reasoning", "cacheHitRate"] },
+      });
       assert.deepEqual<unknown>(yield* get(beforeUsage), { ...dark, usage: {} });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
 

@@ -1,5 +1,5 @@
 use super::super::page::{Cell, Page, cell, column};
-use super::super::values::{bar, count, counted, day, dollars, tokens};
+use super::super::values::{bar, count, counted, day, dollars, percent, tokens};
 use super::{agent_name, read, repo_name, typed};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -27,6 +27,7 @@ struct Group {
     name: Option<String>,
     cost: Option<f64>,
     extra_for_fast: Option<f64>,
+    cache_hit_rate: Option<f64>,
     #[serde(deserialize_with = "or_zero")]
     input: f64,
     #[serde(deserialize_with = "or_zero")]
@@ -62,6 +63,10 @@ fn or_zero<'de, D: Deserializer<'de>>(value: D) -> Result<f64, D::Error> {
 }
 
 impl Group {
+    fn hit_rate(&self) -> String {
+        self.cache_hit_rate.map_or_else(|| "-".into(), percent)
+    }
+
     fn tokens(&self) -> f64 {
         self.input + self.output + self.cache_read + self.cache_write
     }
@@ -180,6 +185,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         &[
             &format!("{} tokens", tokens(total.tokens())),
             &counted(total.sessions, "session", "sessions"),
+            &format!("{} cache hit rate", total.hit_rate()),
         ],
         None,
     );
@@ -217,18 +223,23 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     (_, id) => group_name(by, id.as_deref(), group.name.as_deref()),
                 }),
                 cell(price).strong(),
-                cell(match group.cost {
-                    Some(cost) if most > 0.0 => bar(cost / most, BAR),
-                    _ => String::new(),
-                })
-                .quiet(),
-                cell(tokens(group.tokens())),
-                cell(count(group.sessions)),
                 cell(if group.unpriced > 0.0 && group.cost.is_some() {
                     "some without a price"
                 } else {
                     ""
                 }),
+                cell(tokens(group.tokens())),
+                cell(if by == "type" {
+                    String::new()
+                } else {
+                    group.hit_rate()
+                }),
+                cell(count(group.sessions)),
+                cell(match group.cost {
+                    Some(cost) if most > 0.0 => bar(cost / most, BAR),
+                    _ => String::new(),
+                })
+                .quiet(),
             ]
         })
         .collect();
@@ -237,8 +248,9 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         &[
             column(heading(by)).gives_way_to(20),
             column("COST").right(),
-            column("").optional(),
+            column(""),
             column("TOKENS").right(),
+            column("CACHE HIT RATE").right().optional(),
             column("SESSIONS").right().optional(),
             column("").optional(),
         ],

@@ -3,6 +3,7 @@ import { assert, test } from "ubqtest";
 import { repository } from "../actions/testActionTargets.ts";
 import { fleet, machine } from "../fleet/testFleet.ts";
 import { amountFigure, amountText, describeCost, money, groupName } from "./usageLabels.ts";
+import { roundedCosts } from "./usageView.ts";
 
 test("a minimum cost never rounds up past what's known", () => {
   const alone = { withSubagents: false };
@@ -55,9 +56,16 @@ test("a positive share below one cent still reads as less than a cent", () => {
   assert.equal(amountText("cost", { value: 0.003, rounded: 0, unpriced: 0 }), "<$0.01");
 });
 
-test("the minimum can keep fractions of a cent when two incomplete rows share a cent", () => {
-  assert.equal(
-    amountText("cost", { value: 3.556, unpriced: 9, rounded: 3.556 }),
-    "At least $3.556",
+test("minimums show whole cents even when their fractions add up to a cent", () => {
+  const rows = [
+    { value: 3.556123456, unpriced: 9 },
+    { value: 1.004, unpriced: 1 },
+  ];
+
+  const costs = roundedCosts(rows, { value: 4.560123456, unpriced: 10 });
+
+  assert.deepEqual(
+    costs.map((cost) => amountText("cost", cost)),
+    ["At least $3.55", "At least $1.00"],
   );
 });

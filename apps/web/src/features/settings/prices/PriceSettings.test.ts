@@ -19,6 +19,7 @@ const counts = {
   reasoning: null,
   cost: null,
   cacheSaving: null,
+  cacheHitRate: null,
   unpriced: 1000,
 };
 

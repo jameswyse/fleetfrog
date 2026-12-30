@@ -29,7 +29,7 @@ import { GithubIdentity } from "../../account/GithubIdentity.ts";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
-import { DisplayOptions, menuRow, toolClass } from "../../overview/overviewMenus.ts";
+import { DisplayOptions, menuRow, sortControl, toolClass } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
 import { editView, preview, viewDraft } from "../../overview/ViewDialog.ts";
@@ -121,7 +121,7 @@ export const PullRequestsPage = Html.component({
 
         return entry?._tag === "Ready" && entry.value.identified ? Message.Identified() : undefined;
       },
-      args: ({ props, queries }) => {
+      args: ({ props, queries, model }) => {
         const { search } = props.route;
         const projects = AsyncResult.getOrElse(queries.projects, () => null)?.projects;
         const project = projects?.find(({ projectId }) => projectId === search.project);
@@ -134,9 +134,16 @@ export const PullRequestsPage = Html.component({
           return undefined;
         }
 
+        const view =
+          preview(model.viewing) ??
+          AsyncResult.getOrElse(queries.preferences, () => null)?.pullRequests ??
+          defaultPullRequestsView;
+
         return {
           owner: props.owner,
           input: {
+            sort: view.sort,
+            groupByRepo: view.groupByRepo,
             query: search.q ?? "",
             filter: search.all ? ("all" as const) : ("personal" as const),
             machine: search.machine ?? null,
@@ -173,6 +180,14 @@ export const PullRequestsPage = Html.component({
 
         const next = $.evolve({ viewing: null, details }).run(
           ...rememberDetails("pullRequests", { current: $.model.details, details }),
+          ...($.props.route.search.page &&
+          (!Equal.equals(saved.sort, view.sort) || saved.groupByRepo !== view.groupByRepo)
+            ? [
+                Router.patchSearch(AppRoute, $.props.route, { page: undefined }).pipe(
+                  Command.asNoop,
+                ),
+              ]
+            : []),
         );
 
         return Equal.equals(view, saved)
@@ -419,6 +434,23 @@ export const PullRequestsPage = Html.component({
               columns,
               onDraft: (draft) => Message.ToggledView({ draft }),
               onApply: changeView,
+              order: [
+                sortControl(h, {
+                  sort: current.sort,
+                  sorts: [
+                    { by: "title", label: "Title" },
+                    ...columns.map(({ column, label }) => ({ by: column, label })),
+                  ],
+                  startsAscending: "title",
+                  onChange: (sort) =>
+                    Message.ToggledView({
+                      draft: editView(viewing, {
+                        ...current,
+                        sort: sort ?? defaultPullRequestsView.sort,
+                      }),
+                    }),
+                }),
+              ],
               grouping: [
                 h.div.class(menuRow).children(
                   h.span.attr("aria-hidden", "true").children("Group by repo"),
@@ -533,6 +565,7 @@ export const PullRequestsPage = Html.component({
           page.rows.length
             ? pullRequestRows(h, page, machines, view, {
                 snapshot,
+                onSort: (sort) => changeView({ ...view, sort }),
                 simple: phone && !(viewing?.details ?? details),
                 count,
               })

@@ -19,6 +19,8 @@ export function demoPullRequest(
   const state = number === 47 ? "CLEAN" : number === 44 ? "UNSTABLE" : "BLOCKED";
   const mine = number === 47 || number === 1279;
 
+  const requested = number === 1284 || number === 44;
+
   return {
     draft,
     reviewDecision: number === 47 ? "APPROVED" : draft ? null : "REVIEW_REQUIRED",
@@ -29,7 +31,19 @@ export function demoPullRequest(
     updatedAt: DateTime.subtract(readAt, { minutes: number % 43 }),
     author: mine ? demoGithubLogin : "reed",
     authorId: mine ? "visitor" : "reviewer",
-    reviewers: number === 1284 || number === 44 ? ["visitor"] : [],
+    requestedUserIds: requested ? ["visitor"] : [],
+    canConfirmMerge: true,
+    comments: number % 13,
+    reviewers: {
+      approved: mine ? ["reed", "fern"] : draft ? [] : ["fern"],
+      changesRequested: number === 44 ? ["moss"] : [],
+      awaitingReview: requested
+        ? [demoGithubLogin]
+        : draft || number === 47
+          ? []
+          : ["lilypad-hq/web"],
+      partial: false,
+    },
     path,
     branch,
     sha: digest(repo?.key ?? path, "branch", branch, number === 47 ? "1" : "0"),
