@@ -98,7 +98,7 @@ test("workflow results and running jobs need Actions read without billing or Con
   assert.equal(url().get("actions"), null);
   scene.change(
     HtmlLocator.role("checkbox", {
-      name: /GitHub Actions results and running jobs for private repositories/,
+      name: /GitHub Actions results and running jobs for private repos/,
     }),
     {
       checked: true,

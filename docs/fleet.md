@@ -167,11 +167,13 @@ Update the agent on both machines. Choose a dedicated folder that contains only 
 fleetfrog agent files --send ~/Builds --receive
 ```
 
-Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+The first time you add a folder, the command creates a transfer group. Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
 
 ```sh
 fleetfrog agent files --join --receive
 ```
+
+Run `fleetfrog agent files` without options to list the folders you've allowed.
 
 Receiving creates **FleetFrog Inbox** in your home folder. Give a different existing folder after `--receive` to use it instead. Only allow folders where you trust the other machines to put files. Avoid folders where programs run files automatically.
 

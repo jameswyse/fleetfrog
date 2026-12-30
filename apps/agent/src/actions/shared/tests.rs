@@ -89,6 +89,15 @@ fn restore_to(home: &Sandbox, record: &Record) -> io::Result<String> {
 async fn shared_archive_restore_reports_the_absolute_path_for_discovery() {
     let home = sandbox();
     let path = fixture(&home).await;
+    let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let earlier = std::time::UNIX_EPOCH - std::time::Duration::from_secs(86400);
+    fs::write(home.path("repo/earlier"), "fixture").unwrap();
+    for (name, time) in [("file", modified), ("earlier", earlier)] {
+        File::open(home.path(&format!("repo/{name}")))
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
     let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
     let folders = Folders {
         roots: vec![home.path("")],
@@ -105,6 +114,15 @@ async fn shared_archive_restore_reports_the_absolute_path_for_discovery() {
     };
     assert!(Path::new(&home.path("restored/.git")).is_dir());
     assert_eq!(path, home.path("restored"));
+    for (name, time) in [("file", modified), ("earlier", earlier)] {
+        assert_eq!(
+            fs::metadata(home.path(&format!("restored/{name}")))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            time
+        );
+    }
 }
 
 #[tokio::test]

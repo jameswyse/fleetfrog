@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  Array as Arr,
   Cache,
   Context,
   DateTime,
@@ -37,6 +38,7 @@ import type { ActionsPeriod, ActionsResult } from "@fleetfrog/protocol/domain/ac
 const report = Schema.Struct({
   usageItems: Schema.Array(
     Schema.Struct({
+      date: Schema.DateTimeUtcFromString,
       product: Schema.String,
       unitType: Schema.String,
       sku: Schema.String,
@@ -49,9 +51,9 @@ const report = Schema.Struct({
   ),
 });
 
-const readDay = Effect.fn("ActionsUsage.readDay")(
+const readMonth = Effect.fn("ActionsUsage.readMonth")(
   function* (connection: GithubConnection, day: string) {
-    const response = yield* readBilling(connection, DateTime.makeUnsafe(day), "day");
+    const response = yield* readBilling(connection, DateTime.makeUnsafe(day));
 
     if (response === undefined || response === "Denied") {
       return null;
@@ -61,33 +63,29 @@ const readDay = Effect.fn("ActionsUsage.readDay")(
       Effect.mapError(() => unavailable("GitHub returned an unreadable billing report.")),
     );
 
-    const runners = usageItems.flatMap(
-      ({
-        product,
-        unitType,
-        repositoryName,
-        sku,
-        quantity,
-        grossAmount,
-        discountAmount,
-        netAmount,
-      }) => {
-        if (product.toLowerCase() !== "actions" || unitType.toLowerCase() !== "minutes") {
-          return [];
-        }
+    const days = new Map<string, BilledRunner[]>();
 
-        const repository = repositoryName?.includes("/")
-          ? repositoryName
-          : `${connection.owner}/${repositoryName || "(unknown)"}`;
+    for (const item of usageItems) {
+      if (item.product.toLowerCase() !== "actions" || item.unitType.toLowerCase() !== "minutes") {
+        continue;
+      }
 
-        return [{ repository, sku, minutes: quantity, grossAmount, discountAmount, netAmount }];
-      },
-    );
+      const date = DateTime.formatIsoDateUtc(item.date);
+      const { repositoryName, sku, quantity, grossAmount, discountAmount, netAmount } = item;
 
-    return { runners, low: isNearLimit(response) };
+      const repository = repositoryName?.includes("/")
+        ? repositoryName
+        : `${connection.owner}/${repositoryName || "(unknown)"}`;
+
+      const runners = days.get(date) ?? [];
+      runners.push({ repository, sku, minutes: quantity, grossAmount, discountAmount, netAmount });
+      days.set(date, runners);
+    }
+
+    return { days, low: isNearLimit(response) };
   },
   Effect.timeoutOrElse({
-    duration: "7 seconds",
+    duration: "10 seconds",
     orElse: () => Effect.fail(unavailable("GitHub took too long to answer.")),
   }),
   Effect.result,
@@ -163,6 +161,10 @@ const makeActionsUsage = Effect.gen(function* () {
       return period ? demoActionsUsage(period, days, today) : "Available";
     }
 
+    const firstMonth = (period ? from : today).slice(0, 7);
+    const lastMonth = to.slice(0, 7);
+    const thisMonth = today.slice(0, 7);
+    const refreshAfter = DateTime.subtract(now, { hours: 1 });
     const settings = yield* SubscriptionRef.get(github.connection);
     const results: Array<BillingDay> = [];
     let partial = period !== undefined && period.from < earliest;
@@ -180,26 +182,30 @@ const makeActionsUsage = Effect.gen(function* () {
       }
 
       const rows = yield* sql`select day, fetched_at, runners_json from github_actions_usage
-        where connection = ${key} and (day = (select max(day) from github_actions_usage where connection = ${key}) or day between ${period ? from : today} and ${to})`.pipe(
-        Effect.flatMap(decode),
-      );
+        where connection = ${key} and (
+          day = (select max(day) from github_actions_usage where connection = ${key})
+          or left(day, 7) = ${thisMonth}
+          or left(day, 7) between ${firstMonth} and ${lastMonth}
+        )`.pipe(Effect.flatMap(decode));
 
       const saved = new Map(rows.map((row) => [row.day, row]));
+
+      const isFresh = (day: string) => {
+        const row = saved.get(day);
+
+        return (
+          row !== undefined &&
+          (DateTime.formatIsoDateUtc(row.fetched_at) >= addDays(day, 3) ||
+            DateTime.isGreaterThan(row.fetched_at, refreshAfter))
+        );
+      };
+
       const ownerDays: Array<BillingDay> = [];
       let allowed = saved.size > 0;
       let stopped = Option.isSome(blocked);
 
       for (const day of new Set([today, ...days])) {
-        const row = saved.get(day);
-        const final = row && DateTime.formatIsoDateUtc(row.fetched_at) >= addDays(day, 3);
-
-        let fresh =
-          row &&
-          (final || DateTime.isGreaterThan(row.fetched_at, DateTime.subtract(now, { hours: 1 })));
-
-        let runners = row?.runners_json;
-
-        if (!fresh && !stopped) {
+        if (!isFresh(day) && !stopped) {
           if ((yield* DateTime.now).epochMilliseconds - now.epochMilliseconds >= 4500) {
             return "Loading";
           }
@@ -208,7 +214,7 @@ const makeActionsUsage = Effect.gen(function* () {
             return null;
           }
 
-          const result = yield* readDay(connection, day);
+          const result = yield* readMonth(connection, day);
 
           if (Result.isFailure(result)) {
             yield* Cache.set(paused, key, {
@@ -221,16 +227,37 @@ const makeActionsUsage = Effect.gen(function* () {
             yield* sql`delete from github_actions_usage where connection = ${key}`;
             yield* Cache.set(paused, key, {
               status: allowed ? ("Refused" as const) : ("Denied" as const),
-              wait: Duration.hours(1),
+              wait: Duration.minutes(5),
             });
             allowed = false;
             break;
           } else {
-            fresh = true;
-            runners = result.success.runners;
-            yield* sql`insert into github_actions_usage(connection, day, fetched_at, runners_json)
-              values (${key}, ${day}, ${DateTime.toDate(now)}, ${encode(runners)})
+            const month = day.slice(0, 7);
+            const updates = [];
+
+            for (
+              let date = month + "-01";
+              date <= today && date.startsWith(month);
+              date = addDays(date, 1)
+            ) {
+              if (isFresh(date)) {
+                continue;
+              }
+
+              const runners = result.success.days.get(date) ?? [];
+              saved.set(date, { day: date, fetched_at: now, runners_json: runners });
+              updates.push({
+                connection: key,
+                day: date,
+                fetched_at: DateTime.toDate(now),
+                runners_json: encode(runners),
+              });
+            }
+
+            if (Arr.isArrayNonEmpty(updates)) {
+              yield* sql`insert into github_actions_usage ${sql.insert(updates)}
               on conflict (connection, day) do update set fetched_at = excluded.fetched_at, runners_json = excluded.runners_json`;
+            }
 
             if (result.success.low) {
               yield* Cache.set(paused, key, {
@@ -242,10 +269,12 @@ const makeActionsUsage = Effect.gen(function* () {
           }
         }
 
-        if (!fresh) {
+        if (!isFresh(day)) {
           partial ||= !allowed || (day >= from && day <= to);
           refreshFailed = true;
         }
+
+        const runners = saved.get(day)?.runners_json;
 
         if (!runners) {
           continue;

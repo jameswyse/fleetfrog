@@ -26,17 +26,16 @@ const Usage = Schema.Struct({
 export const readBilling = Effect.fn("GithubBilling.read")(function* (
   { owner, login, token }: GithubConnection,
   since: DateTime.Utc,
-  interval: "day" | "month",
 ) {
   const account = owner.toLowerCase() === login.toLowerCase() ? "users" : "organizations";
-  const { year, month, day } = DateTime.toPartsUtc(since);
+  const { year, month } = DateTime.toPartsUtc(since);
   const url = `https://api.github.com/${account}/${encodeURIComponent(owner)}/settings/billing/usage`;
 
   const response = yield* callService(
     "GitHub",
     token,
     HttpClientRequest.get(url, {
-      urlParams: interval === "day" ? { year, month, day } : { year, month },
+      urlParams: { year, month },
     }),
   ).pipe(Effect.provideService(HttpClient.TracerDisabledWhen, () => true));
 
@@ -66,7 +65,7 @@ export const readBilling = Effect.fn("GithubBilling.read")(function* (
 
 const readCost = Effect.fn("GithubBilling.readCost")(
   function* (connection: GithubConnection, since: DateTime.Utc) {
-    const response = yield* readBilling(connection, since, "month");
+    const response = yield* readBilling(connection, since);
 
     if (response === "Denied" || response === undefined) {
       return response;
