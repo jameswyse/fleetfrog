@@ -373,8 +373,9 @@ async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
         {"tool":"claude-code","found":0,"collected":0}
     ]);
     world
-        .until("both sessions count as collected", |state| {
-            state.counts == all
+        .until("only the readable log can be confirmed", |state| {
+            state.counts[0] == json!({"tool":"codex","found":2,"collected":1})
+                && state.stored.contains_key(&lost_key)
         })
         .await;
     {
@@ -1352,6 +1353,38 @@ async fn a_file_that_becomes_readable_is_collected() {
 
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     world.until_collected(&[key("codex", ONE, None)]).await;
+}
+
+#[tokio::test]
+async fn detects_same_size_rewrites_and_replacements_with_the_original_modification_time() {
+    let mut world = World::with_a_dashboard_open().await;
+    let path = format!(".claude/projects/orchard/{ONE}.jsonl");
+    let id = key("claude-code", ONE, None);
+    world.write(&path, claude_message(ONE, "first"), 60);
+    let log = world.path(&path);
+    let modified = fs::metadata(&log).unwrap().modified().unwrap();
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    for (message, target) in [("other", log.clone()), ("third", world.path("replacement"))] {
+        fs::write(&target, claude_message(ONE, message)).unwrap();
+        fs::File::options()
+            .append(true)
+            .open(&target)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        if target != log {
+            fs::rename(target, &log).unwrap();
+        }
+        world.check_again();
+        world
+            .until("the edited message arrives", |state| {
+                state.stored[&id].text.contains(message)
+            })
+            .await;
+        assert_eq!(bodies(&world.stored(&id).events()), ["/orchard", message]);
+    }
 }
 
 #[tokio::test]
@@ -5526,4 +5559,60 @@ async fn uploaded_sessions_remove_secrets_from_cli_and_mcp_container_logs() {
         assert!(stored.text.contains("Bearer [redacted]"));
         assert!(stored.text.contains("user:[redacted]@example.test"));
     }
+}
+#[tokio::test]
+async fn antigravity_keeps_a_corrected_generation_with_and_without_an_append() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let path = antigravity_log(FIXTURE_ID);
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table gen_metadata(idx integer primary key,data blob,size integer);",
+    );
+    let save = |output| {
+        db.execute(
+            "insert or replace into gen_metadata values(0,?1,0)",
+            [antigravity_generation(1, "first", output)],
+        )
+        .unwrap();
+    };
+    let id = key("antigravity", FIXTURE_ID, None);
+    save(7);
+    world.write(
+        &path,
+        antigravity_prompt(0, "Count.") + &antigravity_reply(1, "One."),
+        0,
+    );
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    assert_eq!(
+        usage_counted(&world.stored(&id)),
+        [("antigravity:first".to_owned(), 7)]
+    );
+    save(9);
+    append(&world, &path, &antigravity_prompt(2, "And again."));
+    world.check_again();
+    world
+        .until("the next prompt is stored", |state| {
+            let stored = &state.stored[&id];
+            stored.is_complete() && bodies(&stored.events()).contains(&"And again.")
+        })
+        .await;
+    assert_eq!(
+        usage_counted(&world.stored(&id)),
+        [("antigravity:first".to_owned(), 9)]
+    );
+    save(11);
+    world.check_again();
+    world
+        .until(
+            "the database correction arrives without an append",
+            |state| {
+                let stored = &state.stored[&id];
+                stored.is_complete()
+                    && usage_counted(stored) == [("antigravity:first".to_owned(), 11)]
+            },
+        )
+        .await;
 }
