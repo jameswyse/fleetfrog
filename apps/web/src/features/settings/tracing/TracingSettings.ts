@@ -82,6 +82,7 @@ export const TracingSettings = Html.component({
       const result = AsyncResult.isSuccess(tracing) ? tracing.value : null;
       const status = result?._tag === "Ready" ? result.value : null;
       const saving = h.isRunning(SendTraces);
+      const failed = status !== null && status.enabled && status.failure !== null;
 
       const viewer = status?.viewer
         ? { control: externalLink(h, "Open traces", status.viewer) }
@@ -93,7 +94,7 @@ export const TracingSettings = Html.component({
           unreadSettings(h, result, fleet),
           status &&
             SettingsSection(h, {
-              title: "OpenTelemetry",
+              title: "OpenTelemetry tracing",
               status: SaveStatus(h, { state: saving ? SaveState.Saving() : state }),
               children:
                 status.destination === null
@@ -128,13 +129,13 @@ export const TracingSettings = Html.component({
                             title: "Send traces",
                             htmlFor: "send-traces",
                             description:
-                              "Record how long requests, background jobs and database queries take and send the timings only to the address below. Traces leave out query text and the contents of your sessions. Tracing uses extra CPU, so turn it off when you're finished.",
+                              "Record how long requests, background jobs and database queries take and whether they succeed, and send that only to the address below. Traces leave out query text and the contents of your sessions. Tracing uses extra CPU, so turn it off when you're finished.",
                             control: Switch(h, {
                               id: "send-traces",
                               label: "Send traces",
                               descriptionId: "send-traces-description",
                               checked: status.enabled,
-                              disabled: saving,
+                              readOnly: saving,
                               onToggle: (enabled) => Message.Toggled({ enabled }),
                             }),
                           }),
@@ -144,12 +145,13 @@ export const TracingSettings = Html.component({
                       }),
                       SettingsRow(h, {
                         title: "Last export",
-                        description: h.span
-                          .class(
-                            "wrap-anywhere",
-                            status.enabled && status.failure !== null && "text-danger",
-                          )
-                          .children(lastExport(status)),
+                        description: h.span.class("wrap-anywhere").children(
+                          h.span
+                            .attr("role", "status")
+                            .class("text-danger")
+                            .children(failed && lastExport(status)),
+                          !failed && lastExport(status),
+                        ),
                         ...viewer,
                       }),
                     ],
