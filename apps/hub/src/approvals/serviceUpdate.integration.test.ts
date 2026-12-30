@@ -189,3 +189,34 @@ test(
     }),
   ),
 );
+
+test(
+  "an image being held for an update approval stays out of clean-up across agent reports",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { access, request, grant, hub, machineId, review, reading } = yield* setup();
+      yield* access(2, true);
+      yield* request();
+      yield* hub.agent.ReportContainers(
+        {
+          reading: {
+            _tag: "Ready",
+            inventory: {
+              ...reading.inventory,
+              images: [{ id: review.target, created: 1, tags: null, size: 40 }],
+            },
+          },
+        },
+        hub.asMachine,
+      );
+
+      const result = yield* grant.client("ReadContainers", {
+        machine: machineId,
+        kind: "images",
+        status: "unused",
+      });
+
+      assert.deepEqual(result.items, []);
+    }),
+  ),
+);

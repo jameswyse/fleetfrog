@@ -111,7 +111,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         ...capabilities.allowedTiers,
         "containers",
         "container-control",
-        "container-cleanup",
+        ...(machine.spec.key === "nas" ? [] : (["container-cleanup"] as const)),
         ...(["macbook", "studio"].includes(machine.spec.key) ? (["send", "receive"] as const) : []),
       ],
     }),
@@ -406,6 +406,11 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
               _tag: "Ready",
               inventory: {
                 containers: inventory.containers.filter((c) => retain("containers", c.id)),
+                ...(inventory.imageBytes !== undefined && {
+                  imageBytes: items.some((item) => item.kind === "images")
+                    ? 750000000
+                    : inventory.imageBytes,
+                }),
                 images: inventory.images.filter((c) => retain("images", c.id)),
                 networks: inventory.networks.filter((c) => retain("networks", c.id)),
                 volumes: inventory.volumes.filter((c) => retain("volumes", c.name)),
@@ -429,10 +434,16 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
               }
 
               changed.push(c.name);
-              const { exitCode: _, ...existing } = c;
+              const { exitCode: _, stoppedAt: _stopped, ...existing } = c;
 
               return change.action === "stop"
-                ? { ...existing, state: "exited", health: null, exitCode: 0 }
+                ? {
+                    ...existing,
+                    state: "exited",
+                    health: null,
+                    exitCode: 0,
+                    stoppedAt: new Date().toISOString(),
+                  }
                 : { ...existing, state: "running", health: null };
             });
 
