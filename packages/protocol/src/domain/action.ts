@@ -18,6 +18,7 @@ export const Tier = Schema.Literals([
   "container-cleanup",
   "send",
   "receive",
+  "management",
 ]);
 export type Tier = typeof Tier.Type;
 
@@ -162,6 +163,9 @@ export const TargetedRequest = Schema.Union([
 export type TargetedRequest = typeof TargetedRequest.Type;
 
 export const AgentCapabilities = Schema.Struct({
+  settings: Schema.optionalKey(
+    Schema.Struct({ revision: Schema.String, hasSend: Schema.Boolean, hasReceive: Schema.Boolean }),
+  ),
   historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
   allowedTiers: Schema.Array(Tier),
   policyReadable: Schema.Boolean,

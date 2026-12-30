@@ -32,6 +32,7 @@ mod log;
 #[cfg(target_os = "macos")]
 mod mach_host;
 mod machine;
+mod management;
 mod memory_usage;
 #[cfg(target_os = "macos")]
 mod menu_bar;
@@ -133,10 +134,10 @@ fn runtime() -> tokio::runtime::Runtime {
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.",
+            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send or receive.")
+            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
         }),
     }
 }
@@ -183,15 +184,25 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     };
     let agent_url = invite.agent_url.clone();
 
-    match runtime().block_on(pairing::pair_with_hub(invite, insecure)) {
+    if management::enabled() {
+        eprintln!(
+            "Dashboard management stays on for the hub you're pairing with. To turn it off, run `fleetfrog agent deny management`."
+        );
+    } else if allow.contains(&Tier::Management) {
+        eprintln!("{}", management::WARNING);
+    } else if !json && std::io::stdin().is_terminal() {
+        println!("{}", management::WARNING);
+        print!("Let admins manage permissions from the dashboard? [y/N] ");
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        if std::io::stdin().read_line(&mut answer).is_ok()
+            && matches!(answer.trim().to_ascii_lowercase().as_str(), "yes" | "y")
+        {
+            allow.push(Tier::Management);
+        }
+    }
+    match runtime().block_on(pairing::pair_with_hub(invite, insecure, &allow)) {
         Ok(machine_id) => {
-            if let Err(error) = config::change_policy(&allow, &[]) {
-                return report_failure(&format!(
-                    "Could not update the policy at {}: {}",
-                    error.path, error.message
-                ));
-            }
-
             if json {
                 return client::output_line(json!({"machineId":machine_id,"paired":true}));
             }
@@ -210,6 +221,10 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
         ),
         Err(pairing::PairError::CertificateMismatch) => report_failure(&format!(
             "The certificate at {agent_url} does not match the pairing string, so nothing was sent.\n{WRONG_ADDRESS}"
+        )),
+        Err(pairing::PairError::PolicyUnavailable(error)) => report_failure(&format!(
+            "Could not update the policy at {}: {}",
+            error.path, error.message
         )),
         Err(pairing::PairError::ConfigUnavailable(error)) => report_failure(&format!(
             "Could not save the pairing to {}: {}",
@@ -246,10 +261,10 @@ fn run() -> ExitCode {
     #[cfg(target_env = "gnu")]
     share_memory_between_threads();
 
-    let recovery = update::Recovery::start().unwrap_or_else(|error| {
+    let recovery = std::sync::Arc::new(update::Recovery::start().unwrap_or_else(|error| {
         log::warning("Could not read the pending agent update", error);
         update::Recovery::default()
-    });
+    }));
     let runtime = runtime();
     transfer::recover();
     let stopped = runtime.block_on(async {
@@ -275,7 +290,7 @@ fn run() -> ExitCode {
                 stopping.cancel();
             })
         };
-        let stopped = agent::run_agent(stopping, recovery).await;
+        let stopped = agent::run_agent(stopping, recovery.clone()).await;
 
         signals.abort();
         stopped
@@ -302,6 +317,10 @@ fn run() -> ExitCode {
             error.path, error.message
         )),
         agent::AgentStopped::Stopped => ExitCode::from(130),
+        agent::AgentStopped::PairingChanged => match recovery.running_executable() {
+            Ok(path) => restart(&path),
+            Err(error) => report_failure(&format!("Could not restart the agent: {error}")),
+        },
         agent::AgentStopped::Updated { executable } => restart(&executable),
     }
 }
@@ -435,11 +454,20 @@ fn keep_sessions(folder: &str, json: bool) -> ExitCode {
         return report_failure(&format!("{folder} is a file. Choose a folder."));
     }
 
+    if management::enabled() {
+        eprintln!(
+            "The hub can remove this exclusion. To stop it, run `fleetfrog agent deny management`."
+        );
+    }
+    let missing = private_folders::is_missing(folder).unwrap_or_else(|_| {
+        eprintln!("Couldn't check whether {folder} exists. Check the path and folder permissions.");
+        false
+    });
     match private_folders::keep(folder) {
         Err(error) => return list_not_updated(error),
         Ok(changed) if json => {
             return client::output_line(
-                json!({"folder":folder,"allowed":false,"changed":changed,"missing":private_folders::is_missing(folder)}),
+                json!({"folder":folder,"allowed":false,"changed":changed,"missing":missing}),
             );
         }
         Ok(false) => println!("Sessions from {folder} already stay on this machine."),
@@ -448,7 +476,7 @@ fn keep_sessions(folder: &str, json: bool) -> ExitCode {
         ),
     }
 
-    if private_folders::is_missing(folder) {
+    if missing {
         println!("{folder} doesn't exist, so check its spelling.");
     }
 
@@ -462,7 +490,7 @@ fn share_sessions(folder: &str, json: bool) -> ExitCode {
             "{folder} isn't a folder you chose. Run `fleetfrog status` to see them."
         )),
         Ok(Err(private_folders::NotShared::Inside(outer))) => report_failure(&format!(
-            "Sessions from {folder} still stay on this machine, because it's inside {outer}."
+            "Sessions from {folder} still stay on this machine because {outer} also excludes them."
         )),
         Ok(Ok(())) => {
             if json {
@@ -532,6 +560,9 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
         _ => return usage_error("Only sessions can be allowed or denied for one folder."),
     }
 
+    if allow && tier == Tier::Management {
+        eprintln!("{}", management::WARNING);
+    }
     let (allowed, denied, verb) = if allow {
         (vec![tier], vec![], "allowed")
     } else {
@@ -544,6 +575,11 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             error.path, error.message
         )),
         Ok(change) => {
+            if !allow && management::enabled() {
+                eprintln!(
+                    "The hub can turn this back on. To stop it, run `fleetfrog agent deny management`."
+                );
+            }
             if json {
                 return client::output_line(
                     json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged}),

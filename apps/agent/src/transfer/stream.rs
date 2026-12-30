@@ -73,8 +73,9 @@ async fn copy(
     }
     let mut bytes = manifest.files[..*done].iter().map(|f| f.size).sum::<u64>();
     let mut buffer = vec![0u8; CHUNK];
-    let mut checked = Instant::now();
     for (i, item) in manifest.files.iter().enumerate().skip(*done) {
+        check(job, run)?;
+        let mut checked = Instant::now();
         let mut source = if send { Some(plan.source(i)?) } else { None };
         let mut draft = if send { None } else { Some(plan.draft(i)?) };
         if let Some(file) = &draft {

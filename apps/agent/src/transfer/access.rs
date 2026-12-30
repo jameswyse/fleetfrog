@@ -74,11 +74,11 @@ pub struct Settings {
 const UNAVAILABLE: &str = "Check that the transfer folder exists and hasn't moved.";
 const SETUP: &str = "Run fleetfrog agent files on this machine to set up file transfers.";
 
-fn file() -> String {
+pub fn file() -> String {
     paths::join(&config::config_directory(), "transfers.json")
 }
 
-fn read() -> Result<Settings, String> {
+pub fn read() -> Result<Settings, String> {
     serde_json::from_slice(&fs::read(file()).map_err(|_| SETUP)?).map_err(|_| SETUP.into())
 }
 
@@ -145,7 +145,7 @@ impl Settings {
         Ok(())
     }
 
-    fn remove(&mut self, tier: Tier, folder: &str) -> Result<bool, String> {
+    pub fn remove(&mut self, tier: Tier, folder: &str) -> Result<bool, String> {
         let roots = self.roots_mut(tier);
         let old = roots.len();
         roots.retain(|r| r.path != folder);

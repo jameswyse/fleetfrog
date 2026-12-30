@@ -210,6 +210,13 @@ define_class!(
             open.window.bring_forward(mtm);
         }
 
+        #[unsafe(method(chooseManagement:))]
+        fn choose_management(&self,_:Option<&AnyObject>){
+            if let Some(open)=&*self.ivars().settings.borrow(){
+                send(Event::ChoseManagement(open.window.chosen_management()));
+            }
+        }
+
         #[unsafe(method(chooseVisible:))]
         fn choose_visible(&self, _: Option<&AnyObject>) {
             if let Some(open) = &*self.ivars().settings.borrow() {
@@ -583,6 +590,7 @@ impl Controller {
             &Actions {
                 target: self.retain().into_super().into_super(),
                 visible: sel!(chooseVisible:),
+                management: sel!(chooseManagement:),
                 icon: sel!(chooseIcon:),
                 notifications: sel!(chooseNotifications:),
                 allow_notifications: sel!(allowNotifications:),

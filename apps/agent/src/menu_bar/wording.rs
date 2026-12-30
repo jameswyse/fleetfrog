@@ -756,6 +756,7 @@ mod tests {
     fn snapshot(hub: HubState, activity: Option<&str>) -> Snapshot {
         Snapshot {
             visible: true,
+            management: false,
             icon: IconStyle::Colour,
             hub,
             activity: activity.map(String::from),

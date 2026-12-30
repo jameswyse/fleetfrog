@@ -26,6 +26,7 @@ const tiers = [
   "container-cleanup",
   "send",
   "receive",
+  "management",
 ];
 
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
@@ -188,6 +189,7 @@ const historyTools = [
 ];
 
 const capabilities = {
+  settings: { revision: "one", hasSend: true, hasReceive: true },
   historyTools,
   allowedTiers: tiers,
   policyReadable: true,
@@ -386,6 +388,18 @@ const stream = [
     tag("Poll", { id }),
     tag("Cancel", { id }),
   ].map((request) => tag("Transfer", { requestId, request })),
+  ...[
+    tag("Folders", {}),
+    ...tiers
+      .values()
+      .filter((t) => t !== "management")
+      .map((tier) => tag("Permission", { tier, allow: true })),
+    tag("Exclude", { path }),
+    tag("Include", { path }),
+    tag("RemoveTransferFolder", { path, receive: false }),
+  ].map((operation) =>
+    tag("AgentSettings", { requestId, revision: "one", actor: "admin", operation }),
+  ),
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
@@ -840,6 +854,10 @@ export const wireMessages = {
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
   RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
+  ReportAgentSettings: rpc([
+    { requestId, problem: null, folders: { excluded: [path], send: [path], receive: [path] } },
+    { requestId, problem: message, folders: null },
+  ]),
   ReportTransfer: rpc(
     [
       tag("Listed", {

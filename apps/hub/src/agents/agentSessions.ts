@@ -34,10 +34,12 @@ import { outliveFailures, repeatInBackground } from "../persistence/repeatInBack
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { decompressedMessageLimit } from "./agentSerialization.ts";
+import { makeAgentQueries } from "./makeAgentQueries.ts";
 
 import type { Cause, Scope } from "effect";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { AgentSettingsResult } from "@fleetfrog/protocol/domain/agentSettings";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 export interface OnlineAgent {
@@ -93,6 +95,7 @@ function sendConfiguration(
 export class AgentSessions extends Context.Service<
   AgentSessions,
   {
+    readonly settings: ReturnType<typeof makeAgentQueries<AgentSettingsResult>>;
     readonly online: Effect.Effect<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly changes: Stream.Stream<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly connect: (connection: {
@@ -293,6 +296,10 @@ export class AgentSessions extends Context.Service<
       );
 
       return {
+        settings: makeAgentQueries<AgentSettingsResult>({
+          timeout: "15 seconds",
+          unanswered: (problem) => ({ problem, folders: null }),
+        }),
         online,
         changes: SubscriptionRef.changes(sessions),
         connect: Effect.fn("AgentSessions.connect")(function* ({ machineId, capabilities }) {

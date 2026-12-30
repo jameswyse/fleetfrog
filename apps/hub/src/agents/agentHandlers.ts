@@ -238,6 +238,10 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
           rpcStorage,
         ),
+      ReportAgentSettings: ({ requestId, ...value }) =>
+        CurrentMachine.use(({ id }) =>
+          sessions.settings.answer({ machineId: id, requestId, value }),
+        ),
       ReportTransfer: ({ requestId, reply }) =>
         CurrentMachine.use(({ id }) =>
           transfers.answer({ machineId: id, requestId, value: reply }),

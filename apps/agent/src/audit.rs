@@ -59,6 +59,10 @@ pub enum AuditEntry {
         replacements: usize,
         bytes: u64,
     },
+    DashboardChange {
+        actor: String,
+        operation: crate::management::Operation,
+    },
     PolicyChanged {
         allowed_tiers: Vec<Tier>,
     },
