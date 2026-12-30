@@ -6,28 +6,178 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::checkout_disks::{NetworkShare, network_share};
 use crate::{config, files::replace_private, paths, protocol::Tier};
 
-use super::folders::{directory, protected_directory};
+use super::folders::{absolute_directory, inside_build_folder, protected};
 use super::identity::{Identity, create_code};
+
+fn private_root(path: &str) -> bool {
+    protected(path) || legacy_path(path) || key_file(path)
+}
+
+pub(super) fn legacy_path(path: &str) -> bool {
+    path.split('/').any(secret)
+        || path
+            .rsplit_once('/')
+            .is_some_and(|(parents, _)| parents.split('/').any(key_file))
+}
+
+fn secret(part: &str) -> bool {
+    let lower = part.to_lowercase();
+    let name = ["-wal", "-shm", "-journal"]
+        .into_iter()
+        .find_map(|suffix| lower.strip_suffix(suffix))
+        .unwrap_or(&lower);
+    name.starts_with('.')
+        || name.starts_with("id_")
+        || name.starts_with("fleetfrog-") && name.ends_with(".json")
+        || matches!(
+            name,
+            "agent.json"
+                | "client.json"
+                | "transfers.json"
+                | "policy.json"
+                | "auth.json"
+                | "auth.toml"
+                | "auth.yaml"
+                | "auth.yml"
+                | "oauth.json"
+                | "access_token"
+                | "token"
+                | "secrets"
+                | "shadow"
+                | "passwd"
+                | "keychain"
+                | "login.keyring"
+                | "identity"
+                | "netrc"
+                | "key.json"
+                | "azureprofile.json"
+                | "login data for account"
+                | "web data"
+                | "cookies.binarycookies"
+                | "keyring"
+                | "keyrings"
+                | "oauth_tokens.json"
+                | "client_secret.json"
+                | "access_tokens.json"
+                | "credentials"
+                | "credentials.json"
+                | "credentials.db"
+                | "cookies"
+                | "cookies.sqlite"
+                | "login data"
+                | "logins.json"
+                | "key4.db"
+                | "keychains"
+                | "secrets.json"
+                | "token.json"
+                | "tokens.json"
+                | "passwords.csv"
+                | "application_default_credentials.json"
+                | "authorized_keys"
+                | "hosts.yml"
+                | "kubeconfig"
+                | "private-key"
+                | "git~1"
+        )
+        || [
+            "pem",
+            "der",
+            "kdb",
+            "keyring",
+            "jwk",
+            "jwks",
+            "agekey",
+            "keytab",
+            "pkcs8",
+            "pkcs12",
+            "p8",
+            "p12",
+            "pfx",
+            "ppk",
+            "jks",
+            "kdbx",
+            "keystore",
+            "keychain",
+            "keychain-db",
+            "ovpn",
+            "gpg",
+            "asc",
+        ]
+        .iter()
+        .any(|suffix| name.rsplit_once('.').is_some_and(|(_, ext)| ext == *suffix))
+        || name.contains("credential")
+        || name.contains("password")
+        || name.contains("client_secret")
+        || name.contains("private-key")
+        || name.starts_with("ssh_host_")
+        || name.starts_with("secrets.")
+        || name.contains("private_key")
+        || name.contains("service-account")
+}
+
+pub(super) fn key_file(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("key"))
+}
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Root {
     pub path: String,
     device: u64,
     inode: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    share: Option<NetworkShare>,
+}
+
+fn linked_settings(config: &Path, root: &Path) -> std::io::Result<bool> {
+    let entries = match fs::read_dir(config) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_symlink()
+            && entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            let target = config.join(fs::read_link(entry.path())?);
+            let resolved =
+                paths::resolve_existing(target.to_str().ok_or(std::io::ErrorKind::InvalidData)?)?;
+            if Path::new(&resolved).starts_with(root) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 impl Root {
+    fn matches(&self, device: u64, inode: u64, share: Option<NetworkShare>) -> bool {
+        self.inode == inode
+            && match &self.share {
+                Some(expected) => share.as_ref() == Some(expected),
+                None => self.device == device,
+            }
+    }
+
+    pub(super) fn checked_directory(&self, config: &Path) -> Result<File, String> {
+        if linked_settings(config, Path::new(&self.path)).map_err(|_| UNAVAILABLE)? {
+            return Err("Move linked FleetFrog settings outside the shared folder.".into());
+        }
+        absolute_directory(&self.path).map_err(|_| UNAVAILABLE.into())
+    }
+
     pub fn open(&self) -> Result<File, String> {
-        let file = directory(
-            &File::open("/").map_err(|_| UNAVAILABLE)?,
-            self.path.trim_start_matches('/'),
-            false,
-        )
-        .map_err(|_| UNAVAILABLE)?;
+        let file = self.checked_directory(Path::new(&config::config_directory()))?;
         let m = file.metadata().map_err(|_| UNAVAILABLE)?;
-        if (m.dev(), m.ino()) != (self.device, self.inode) {
+        let share = self.share.as_ref().and_then(|_| network_share(&self.path));
+        if !self.matches(m.dev(), m.ino(), share) {
             return Err(UNAVAILABLE.into());
         }
         Ok(file)
@@ -46,7 +196,7 @@ impl Root {
             .ok_or(UNAVAILABLE)?;
         if path == "/"
             || Path::new(&home).starts_with(path)
-            || protected_directory(inside.trim_start_matches('/'))
+            || private_root(inside.trim_start_matches('/'))
             || resolved.starts_with(&config)
             || config.starts_with(&resolved)
         {
@@ -60,6 +210,7 @@ impl Root {
             path: path.to_string(),
             device: m.dev(),
             inode: m.ino(),
+            share: network_share(path),
         })
     }
 }
@@ -118,13 +269,14 @@ impl Settings {
         };
         let root = roots
             .iter()
-            .find(|root| paths::is_within(&path, &root.path))
+            .filter(|root| paths::is_within(&path, &root.path))
+            .max_by_key(|root| root.path.len())
             .ok_or("Choose an allowed transfer folder.")?;
         let sub = path[root.path.len()..]
             .strip_prefix('/')
             .unwrap_or_default();
-        if !sub.is_empty() && protected_directory(sub) {
-            return Err("Choose a folder outside private files.".into());
+        if !sub.is_empty() && protected(sub) {
+            return Err("Choose an allowed folder outside .git.".into());
         }
         Ok((root.clone(), sub.into()))
     }
@@ -140,9 +292,25 @@ impl Settings {
     fn allow(&mut self, tier: Tier, folder: &str) -> Result<(), String> {
         let root = Root::new(folder)?;
         let roots = self.roots_mut(tier);
-        roots.retain(|r| r.path != root.path);
-        roots.push(root);
+        if let Some(existing) = roots.iter_mut().find(|r| r.path == root.path) {
+            *existing = root;
+        } else {
+            roots.push(root);
+        }
         Ok(())
+    }
+
+    pub fn covering_parent(&self, tier: Tier, path: &str) -> Option<&Root> {
+        self.roots(tier)
+            .iter()
+            .filter(|root| {
+                if !paths::is_below(path, &root.path) {
+                    return false;
+                }
+                let relative = &path[root.path.len() + 1..];
+                !protected(relative) && (tier != Tier::Send || !inside_build_folder(root, relative))
+            })
+            .max_by_key(|root| root.path.len())
     }
 
     pub fn remove(&mut self, tier: Tier, folder: &str) -> Result<bool, String> {
@@ -205,12 +373,8 @@ pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, Str
         if let Some(parent) = settings
             .roots(tier)
             .iter()
-            .filter(|r| {
-                resolved == r.path
-                    || paths::is_below(&resolved, &r.path)
-                        && !protected_directory(&resolved[r.path.len() + 1..])
-            })
-            .max_by_key(|r| r.path.len())
+            .find(|r| r.path == resolved)
+            .or_else(|| settings.covering_parent(tier, &resolved))
             && config::load_policy()
                 .map_err(|e| check_failed(removed, &e.message))?
                 .allows(tier)
@@ -331,4 +495,103 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
     Ok(
         serde_json::json!({"code":created,"send":paths(settings.send),"receive":paths(settings.receive)}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linked_settings_cannot_be_sent_or_created_in_a_shared_folder() {
+        let home = crate::test_support::Sandbox::new();
+        let config = Path::new(&home.path("config")).to_owned();
+        fs::create_dir(&config).unwrap();
+        fs::create_dir(home.path("shared")).unwrap();
+        let root = Root::new(&home.path("shared")).unwrap();
+        assert!(root.checked_directory(&config).is_ok());
+        std::os::unix::fs::symlink("../shared/settings", config.join("policy.json")).unwrap();
+        assert!(root.checked_directory(&config).is_err());
+        fs::write(home.path("shared/settings"), "{}").unwrap();
+        assert!(root.checked_directory(&config).is_err());
+    }
+
+    #[test]
+    fn explicitly_allowed_build_outputs_work_inside_a_shared_project() {
+        use super::super::folders::Folder;
+        let home = crate::test_support::Sandbox::new();
+        let project = home.path("project");
+        let dist = home.path("project/dist");
+        fs::create_dir_all(&dist).unwrap();
+        fs::write(home.path("project/package.json"), "{}").unwrap();
+        fs::write(home.path("project/dist/app.zip"), "fixture").unwrap();
+        let mut settings = Settings {
+            identity: Identity::join(
+                crate::actions::trash::random_uuid(),
+                &create_code().unwrap(),
+            )
+            .unwrap(),
+            send: vec![Root::new(&project).unwrap()],
+            receive: vec![Root::new(&project).unwrap()],
+        };
+        assert!(Folder::new(&settings, Tier::Send, &dist).is_err());
+        assert!(Folder::new(&settings, Tier::Receive, &dist).is_ok());
+        let folders = Folder::new(&settings, Tier::Receive, &project)
+            .unwrap()
+            .list()
+            .unwrap();
+        assert_eq!(folders[0].name, "dist");
+        settings.allow(Tier::Send, &dist).unwrap();
+        settings.allow(Tier::Send, &project).unwrap();
+        assert_eq!(settings.folder(Tier::Send, ".").unwrap().0.path, project);
+        for _ in 0..2 {
+            let list = Folder::new(&settings, Tier::Send, &dist)
+                .unwrap()
+                .list()
+                .unwrap();
+            assert_eq!(list[0].name, "app.zip");
+            settings.send.reverse();
+        }
+    }
+
+    #[test]
+    fn only_the_same_network_share_and_folder_can_change_device() {
+        let mut root: Root =
+            serde_json::from_str(r#"{"path":"/data/shop","device":1,"inode":2}"#).unwrap();
+        let share = NetworkShare {
+            point: "/data".into(),
+            source: "server:/first".into(),
+            subtree: None,
+        };
+        assert!(root.matches(1, 2, None));
+        assert!(!root.matches(3, 2, Some(share.clone())));
+        root.share = Some(share.clone());
+        assert!(root.matches(3, 2, Some(share.clone())));
+        assert!(!root.matches(3, 4, Some(share.clone())));
+        assert!(!root.matches(1, 2, None));
+        assert!(!root.matches(
+            1,
+            2,
+            Some(NetworkShare {
+                source: "server:/second".into(),
+                ..share
+            })
+        ));
+    }
+
+    #[test]
+    fn roots_still_exclude_private_settings() {
+        for name in [
+            ".ssh",
+            ".config/other",
+            "data/.env",
+            "credentials",
+            "keychains",
+            "agent.json",
+            "transfers.json",
+            "Login Data",
+            "keys.key",
+        ] {
+            assert!(private_root(name), "{name}");
+        }
+    }
 }

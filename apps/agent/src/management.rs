@@ -205,11 +205,7 @@ pub fn apply(
             if !settings.roots(tier).iter().any(|r| r.path == *path) {
                 return Err(STALE.into());
             }
-            if let Some(root) = settings
-                .roots(tier)
-                .iter()
-                .find(|r| crate::paths::is_below(path, &r.path))
-            {
+            if let Some(root) = settings.covering_parent(tier, path) {
                 return Err(format!(
                     "This folder is also shared through {}. Remove that folder first.",
                     root.path
@@ -386,6 +382,26 @@ mod tests {
         .unwrap();
         assert!(!config::load_policy().unwrap().allows(Tier::Receive));
         assert!(change(allow(Tier::Receive)).is_err());
+        let project = folders.receive[0].clone();
+        let dist = crate::paths::join(&project, "dist");
+        std::fs::create_dir(&dist).unwrap();
+        std::fs::write(crate::paths::join(&project, "package.json"), "{}").unwrap();
+        access::setup(&[
+            "--send".into(),
+            project.clone(),
+            "--send".into(),
+            dist.clone(),
+        ])
+        .unwrap();
+        change(Operation::RemoveTransferFolder {
+            path: dist,
+            receive: false,
+        })
+        .unwrap();
+        assert_eq!(
+            change(Operation::Folders).unwrap().unwrap().send,
+            vec![project]
+        );
         assert!(std::path::Path::new(&folders.receive[0]).is_dir());
         let before = snapshot().unwrap().1.unwrap().revision;
         config::change_policy(&[], &[Tier::Management]).unwrap();

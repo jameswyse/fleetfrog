@@ -209,6 +209,7 @@ const capabilities = {
   fastForwardsBranches: true,
   checksCleanup: true,
   clearsRebuildable: true,
+  sendsProjectFiles: true,
   sharedArchive: true,
   menuBarVisible: true,
 };
@@ -382,7 +383,15 @@ const stream = [
   ),
   ...[
     tag("List", { receive: false, folder: path }),
-    tag("Offer", { id, peer: secondId, folder: path, names: ["tool"], destination: "/inbox" }),
+    tag("List", { receive: true, folder: ".", rootsOnly: true }),
+    tag("Offer", {
+      id,
+      peer: secondId,
+      folder: path,
+      names: ["tool"],
+      destination: "/inbox",
+      legacyReceiver: true,
+    }),
     tag("Check", { peer: secondId, manifest: transfer }),
     tag("Start", { id, replace: false }),
     tag("Poll", { id }),

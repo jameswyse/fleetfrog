@@ -365,7 +365,7 @@ fn detail(page: &mut Page, command: &Command) {
     );
     let hint = match command.name.as_str() {
         "files-review" | "files-send" => {
-            "Give names relative to the first allowed folder, or choose one with --folder. Use fleetfrog files list to see them."
+            "Use fleetfrog files list to see allowed folders. Give names relative to the first folder or choose one with --folder. Updated agents include hidden and ignored files and skip .git, recognised build folders and links."
         }
         "projects-find" => "Give one clue, or none to look up the current folder.",
         "projects-show" => "Leave out the project to use the one for this folder.",

@@ -33,7 +33,12 @@ export function demoTransfers() {
         const root = request.receive ? destination : source;
         const folder = request.folder === "." ? root : request.folder;
 
-        return { _tag: "Listed", roots: [root], folder, entries: list(folder, request.receive) };
+        return {
+          _tag: "Listed",
+          roots: [root],
+          folder,
+          entries: request.rootsOnly ? [] : list(folder, request.receive),
+        };
       }
 
       case "Offer": {
@@ -56,8 +61,8 @@ export function demoTransfers() {
             omitted: {
               count: 2,
               items: [
-                { path: "Previous builds/.DS_Store", reason: "hidden" },
-                { path: "Previous builds/Latest", reason: "link" },
+                { path: "Previous builds/node_modules", reason: "build folder" },
+                { path: "Previous builds/Latest", reason: "symbolic link" },
               ],
             },
           }),
