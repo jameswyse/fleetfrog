@@ -146,7 +146,7 @@ export function testGithub(
   const tokenExpiries = new Map<string, string | Promise<string>>();
   const expiryRequests: Array<string | undefined> = [];
 
-  const workflows: Array<Response | (() => Response | Promise<Response>)> = [];
+  const workflows: Array<Response | ((request: Request) => Response | Promise<Response>)> = [];
   const workflowRequests: Array<{ url: string; etag: string | null }> = [];
   const billingRequests: Array<string> = [];
 
@@ -193,7 +193,9 @@ export function testGithub(
 
       const reply = workflows.shift();
 
-      return Predicate.isFunction(reply) ? reply() : (reply ?? new Response(null, { status: 404 }));
+      return Predicate.isFunction(reply)
+        ? reply(request)
+        : (reply ?? new Response(null, { status: 404 }));
     }
 
     if (request.url === "https://api.github.com/rate_limit") {

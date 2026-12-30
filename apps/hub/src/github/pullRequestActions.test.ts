@@ -19,8 +19,9 @@ const failed = { ...passed, conclusion: "failure" };
 function result(workflow_runs: WorkflowRuns["workflow_runs"], total_count = workflow_runs.length) {
   return actionsForHead(
     {
-      head: undefined,
-      page: { etag: undefined, value: { total_count, workflow_runs } },
+      pages: new Map([["tip", { etag: undefined, value: { total_count, workflow_runs } }]]),
+      pending: new Set(),
+      interrupted: new Set(),
       needsAccess: false,
     },
     "tip",
@@ -29,7 +30,6 @@ function result(workflow_runs: WorkflowRuns["workflow_runs"], total_count = work
 
 test("only the latest attempt of each workflow on this head counts", () => {
   const previous = [
-    { ...failed, head_sha: "old" },
     { ...failed, run_number: 2, run_attempt: 3 },
     { ...failed, run_attempt: 1 },
   ];
@@ -40,7 +40,7 @@ test("only the latest attempt of each workflow on this head counts", () => {
   assert.equal(result([passed, { ...failed, event: "push", run_number: 2 }]), "failed");
   assert.equal(result([{ ...failed, run_number: 4 }, passed]), "failed");
   assert.equal(result([{ ...passed, status: "queued", conclusion: null }]), "running");
-  assert.equal(result([{ ...failed, head_sha: "other" }]), "none");
+  assert.equal(result([{ ...failed, head_sha: "other" }]), "unavailable");
 });
 
 test("an incomplete reading and skipped or cancelled workflows cannot report success", () => {

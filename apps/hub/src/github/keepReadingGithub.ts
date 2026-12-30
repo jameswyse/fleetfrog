@@ -8,9 +8,9 @@ import { unavailable } from "../connections/connectionFailure.ts";
 import { followConnection, retryDelay, unwatchedDelay } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
-import { readWorkflowRuns } from "./githubJobsApi.ts";
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
+import { readActions } from "./pullRequestActions.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -202,6 +202,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
   let budget = batchesPerPass;
   let actionsBudget = Duration.seconds(20);
+  let resumeAfterTimeout: number | undefined;
   let next = earlier.next ?? 0;
 
   for (const connection of [...connections.slice(next), ...connections.slice(0, next)]) {
@@ -264,7 +265,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     nearLimit ||= result.nearLimit;
 
-    const workflows = new Map<string, ActionReading>();
+    const workflows = new Map<string, { reading: ActionReading; attempted: boolean }>();
     let skipActions = result.failure !== null;
 
     for (const {
@@ -342,13 +343,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
       const identity = repositoryId ?? nameWithOwner.toLowerCase();
       let actions = workflows.get(identity);
 
-      if (
-        !actions &&
-        isPrivate &&
-        !skipActions &&
-        !nearLimit &&
-        Duration.isPositive(actionsBudget)
-      ) {
+      if (!actions && isPrivate) {
         const heads = new Set(
           byNumber
             .values()
@@ -357,54 +352,40 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         );
 
         if (heads.size) {
-          const head = heads.size === 1 ? heads.values().next().value : undefined;
-
-          const cachedRuns =
+          const cachedActions =
             repositoryId &&
             previous?.details?.repositoryId === repositoryId &&
-            sameSecret(previous.token, token) &&
-            previous.actions?.head === head
-              ? previous.actions?.page
+            sameSecret(previous.token, token)
+              ? previous.actions
               : undefined;
 
-          const [elapsed, runs] = yield* readWorkflowRuns(
+          const runs = yield* readActions(
             token,
             nameWithOwner,
-            head,
-            cachedRuns,
-          ).pipe(
-            Effect.timeoutOrElse({
-              duration: actionsBudget,
-              orElse: () => Effect.fail(unavailable("GitHub Actions took too long to answer.")),
-            }),
-            Effect.result,
-            Effect.timed,
+            heads,
+            cachedActions,
+            skipActions || nearLimit ? Duration.zero : actionsBudget,
           );
 
-          actionsBudget = Duration.subtract(actionsBudget, elapsed);
+          actions = { reading: runs.reading, attempted: runs.reading.pending.size < heads.size };
+          workflows.set(identity, actions);
+          actionsBudget = Duration.subtract(actionsBudget, runs.elapsed);
 
-          if (Result.isSuccess(runs)) {
-            nearLimit ||= runs.success.nearLimit;
-            actions = {
-              head,
-              page: runs.success.page,
-              needsAccess: runs.success.needsAccess === true,
-            };
-          } else {
-            actions = { head, page: undefined, needsAccess: false };
-            skipActions = runs.failure.reason === "TokenRejected";
-
-            if (runs.failure.reason === "RateLimited") {
-              failures.push(runs.failure);
-              nearLimit = true;
-            }
+          if (!Duration.isPositive(actionsBudget)) {
+            resumeAfterTimeout ??= next;
           }
 
-          workflows.set(identity, actions);
+          nearLimit ||= runs.nearLimit;
+          skipActions ||= runs.failure?.reason === "TokenRejected";
+
+          if (runs.failure?.reason === "RateLimited") {
+            failures.push(runs.failure);
+            nearLimit = true;
+          }
         }
       }
 
-      if (actions) {
+      if (actions?.attempted) {
         queue.delete(key);
       }
 
@@ -416,7 +397,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         token,
         readable: true,
         details: answer.details,
-        ...(actions && { actions }),
+        ...(actions && { actions: actions.reading }),
         pullRequests: {
           key,
           onlyOwn: answer.onlyOwn,
@@ -490,7 +471,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     repositories,
     rejected: [...rejected],
     accounts,
-    next,
+    next: resumeAfterTimeout ?? next,
     queue,
     tokenExpiries: earlier.tokenExpiries,
     checkedAt,
