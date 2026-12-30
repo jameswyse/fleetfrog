@@ -1,5 +1,19 @@
 # @fleetfrog/hub
 
+## 1.6.0
+
+### Minor Changes
+
+- Add a read-only API at `/mobile/v1` for fleet status, usage, sessions, projects and pull requests. Approve each connection in the browser and revoke it under Connected devices in your profile. ([#835](https://github.com/jameswyse/fleetfrog/pull/835))
+
+### Patch Changes
+
+- Load GitHub Actions usage a month at a time. Recheck denied billing access after five minutes and show where to grant it on GitHub. ([#844](https://github.com/jameswyse/fleetfrog/pull/844))
+- Show the whole Claude Code request when it mentions a skill partway through, and count the skill as loaded. ([#845](https://github.com/jameswyse/fleetfrog/pull/845))
+- Folders already allowed for sending now include hidden files, `.env`, key files and files Git ignores. FleetFrog skips Git metadata, recognised build folders and links. Coding agents can see each machine's ID and allowed folders. ([#842](https://github.com/jameswyse/fleetfrog/pull/842))
+- Link delegated sessions to the agent that sent the request, even when the app changes its introduction or records only the end. ([#843](https://github.com/jameswyse/fleetfrog/pull/843))
+- Correct Claude Code token and cost estimates for cache writes, compacted messages and subagent responses. ([#841](https://github.com/jameswyse/fleetfrog/pull/841))
+
 ## 1.5.0
 
 ### Minor Changes
