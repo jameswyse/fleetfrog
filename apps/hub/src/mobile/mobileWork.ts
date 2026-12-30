@@ -28,7 +28,6 @@ import { HubConfig } from "../hubConfig.ts";
 import { readPlanLimits } from "../limits/machineLimits.ts";
 import { readDirectory } from "../projects/projectDirectory.ts";
 import { countOpenProblems, readRankedProblems } from "../projects/projectProblems.ts";
-import { readRecords } from "../projects/projectRecords.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { mobileBlocks, mobileTitle } from "./mobileMarkdown.ts";
@@ -331,7 +330,6 @@ export const problems = Effect.gen(function* () {
   }
 
   const { owner } = yield* CurrentCaller;
-  const records = yield* readRecords({ projectId: input.value.projectId });
 
   const project = (yield* ProjectStore.use((store) => store.list(owner))).find(
     (item) => item.projectId === input.value.projectId,
@@ -344,14 +342,6 @@ export const problems = Effect.gen(function* () {
   });
 
   return {
-    records: records.map(({ recordId, kind, title, explanation, recordedAt, confirmedAt }) => ({
-      recordedAt,
-      id: recordId,
-      kind: kind === "result" && confirmedAt === null ? "claimed" : kind,
-      title,
-      explanation: explanation ?? null,
-      ...mobileBlocks(explanation ?? ""),
-    })),
     links: [
       ...(project?.links ?? []).map(({ linkId, key, title, purpose }) => ({
         id: linkId,

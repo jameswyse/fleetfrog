@@ -54,7 +54,6 @@ export const personalSettings = {
   ChangePassword: { input: Schema.Struct({ change: yes }) },
   LinkGithub: { input: Schema.Struct({ link: yes }) },
   UnlinkGithub: { input: Schema.Struct({ unlink: yes }) },
-  ConfirmResult: { input: Schema.Struct({ recordId: Id }) },
   ShowPersonalDetails: { input: Schema.Struct({ show: yes }) },
   EnableLibraryScripts: { input: Schema.Struct({ enable: yes }) },
 };
@@ -80,15 +79,6 @@ export const DisplayChange = Schema.Struct({
 }).check(nonEmpty);
 
 export const ClientAccess = ClientGrant.mapFields(Struct.omit(["lastUsedAt"]));
-
-export const ResultClaim = Schema.Struct({
-  projectId: Id,
-  project: Schema.String,
-  title: Schema.String,
-  explanation: Schema.NullOr(Schema.String),
-  item: Schema.NullOr(Id),
-  version: Schema.NullOr(Schema.Int),
-});
 
 export const requestedSettings = {
   ...personalSettings,
@@ -138,7 +128,6 @@ export const SettingReview = {
   clientHint: Schema.optionalKey(Schema.String),
   client: Schema.optionalKey(ClientAccess),
   projectNames: Schema.optionalKey(Schema.Record(Id, Schema.String)),
-  result: Schema.optionalKey(ResultClaim),
   problemReview: Schema.optionalKey(
     Schema.Struct({
       projectId: Id,

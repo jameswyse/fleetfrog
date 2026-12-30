@@ -166,7 +166,7 @@ export class SaveWriters extends Context.Service<
         Effect.withSpan("SaveWriters.findWriters", diagnostic("history")),
       );
 
-      yield* repeatInBackground(findWriters, "Finding the sessions that saved records and files");
+      yield* repeatInBackground(findWriters, "Finding the sessions that saved problems and files");
 
       return SaveWriters.of({ findWriters });
     }),

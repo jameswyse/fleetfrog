@@ -3,12 +3,9 @@ use super::super::terminal::Tone;
 use super::super::values::counted;
 use super::problems::{Problem, brief};
 use super::repos::{Copy, machines, work, work_cell};
-use super::{read, repo_name, typed, when};
-use crate::time::Utc;
+use super::{read, repo_name, typed};
 use serde::Deserialize;
 use serde_json::Value;
-
-const RECORDS: usize = 10;
 
 #[derive(Deserialize)]
 struct Projects {
@@ -34,8 +31,6 @@ struct Project {
     #[serde(default)]
     references: Vec<Reference>,
     #[serde(default)]
-    records: Vec<Record>,
-    #[serde(default)]
     problems: Vec<Problem>,
     #[serde(default)]
     more_problems: u64,
@@ -57,17 +52,6 @@ struct Reference {
     purpose: String,
     environment: Option<String>,
     target: Value,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Record {
-    #[serde(flatten)]
-    attribution: super::Attribution,
-    kind: String,
-    title: String,
-    recorded_at: Option<Utc>,
-    replaced_by: Option<String>,
 }
 
 fn names(page: &mut Page, projects: &[Named]) {
@@ -133,7 +117,7 @@ pub fn find(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 return Some(());
             }
             page.hint(
-                "See its decisions, problems and other repos with",
+                "See its problems and other repos with",
                 format!("fleetfrog projects show {}", shell_word(&project.name)),
             );
         }
@@ -258,46 +242,6 @@ fn details(page: &mut Page, project: &Project) {
         ],
         None,
     );
-    let records = &project.records;
-    if !records.is_empty() {
-        page.heading("Decisions and results");
-        let rows: Vec<Vec<Cell>> = records
-            .iter()
-            .take(RECORDS)
-            .map(|record| {
-                vec![
-                    cell(if record.replaced_by.is_some() {
-                        format!("Earlier: {}", record.title)
-                    } else {
-                        record.title.clone()
-                    }),
-                    cell(&record.kind).quiet(),
-                    cell(when(page, record.recorded_at)).quiet(),
-                    cell(record.attribution.label()).quiet(),
-                ]
-            })
-            .collect();
-        page.table(
-            2,
-            &[
-                column("").gives_way_to(30),
-                column("").optional(),
-                column("").optional(),
-                column("").optional(),
-            ],
-            &rows,
-        );
-        let older = records.len().saturating_sub(RECORDS);
-        page.line(
-            2,
-            &[cell(if older > 0 {
-                format!("Add --json for the reasons, and {older} older ones.")
-            } else {
-                "Add --json for the reasons.".into()
-            })
-            .quiet()],
-        );
-    }
     let open: Vec<_> = project.problems.iter().filter(|p| p.is_open()).collect();
     if !open.is_empty() {
         page.heading("Open problems");
@@ -360,10 +304,6 @@ pub fn renamed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         answer,
         format!("Renamed to {}.", typed(input, "name")),
     )
-}
-
-pub fn recorded(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
-    receipt(page, answer, format!("Saved the {}.", typed(input, "kind")))
 }
 
 fn subject(input: &Value) -> &str {

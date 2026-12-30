@@ -24,16 +24,15 @@ test(
   "a session lists what it saved in order, each with the step that saved it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, shown, upload, record, saveVersion, saves, editor, project } = yield* outcomes;
-      const decision = yield* record({ kind: "decision", title: "Print the lid in PETG" });
+      const { start, shown, upload, report, saveVersion, saves, editor, project } = yield* outcomes;
+      const problem = yield* report({ title: "The slicer needs a spool" });
 
-      const report = {
+      const fix = yield* editor.client("CloseProblem", {
         projectId: project,
-        title: "The slicer needs a spool",
         commandId: randomUUID(),
-      };
-
-      const problem = yield* editor.client("ReportProblem", report);
+        problem: problem.recordId,
+        as: "fixed",
+      });
 
       const drawing = yield* saveVersion(
         { "lid.md": "One" },
@@ -49,8 +48,8 @@ test(
 
       const session = yield* upload([
         start,
-        shown(-4, decision),
-        shown(-3, problem),
+        shown(-4, problem),
+        shown(-3, fix),
         shown(-2, drawing),
         shown(-1, redrawn),
       ]);
@@ -60,16 +59,7 @@ test(
       assert.match(yield* saves(session), [
         {
           project,
-          kind: "decision",
-          record: decision.recordId,
-          title: "Print the lid in PETG",
-          confirmed: false,
-          replaced: false,
-          source: step(1),
-        },
-        {
-          project,
-          kind: "problem",
+          kind: "fixed",
           problem: problem.recordId,
           title: "The slicer needs a spool",
           source: step(2),
@@ -92,11 +82,11 @@ test(
   "a session lists only what it saved, not what it read or what another session may have saved",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, shown, upload, record, saves } = yield* outcomes;
-      const receipt = yield* record();
+      const { start, called, shown, upload, report, saves } = yield* outcomes;
+      const receipt = yield* report();
       const quiet = yield* upload([start, called(0, "ls")]);
       const first = yield* upload([start, shown(-2, receipt)]);
-      assert.match(yield* saves(first), [{ record: receipt.recordId }]);
+      assert.match(yield* saves(first), [{ problem: receipt.recordId }]);
       assert.deepEqual(yield* saves(quiet), []);
 
       const second = yield* upload([start, shown(-1, receipt)]);
@@ -111,11 +101,11 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* outcomes;
-      const { start, called, shown, upload, record, saves, dashboard, create, project } = hub;
+      const { start, called, shown, upload, report, saves, dashboard, create, project } = hub;
       const otherProject = randomUUID();
       yield* create(otherProject, hub.editor.client, "remote:example.test/pond");
       const native = randomUUID();
-      const receipt = yield* record();
+      const receipt = yield* report();
 
       const child = yield* upload([start, shown(-2, receipt)], {
         parent: native,
@@ -145,8 +135,8 @@ test(
   "a subagent's save links to the step that made it, not to the call that asked for it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, shown, upload, record, saves } = yield* outcomes;
-      const receipt = yield* record();
+      const { start, called, shown, upload, report, saves } = yield* outcomes;
+      const receipt = yield* report();
       const native = randomUUID();
       const request = JSON.stringify({ task: `Record "${receipt.recordId}": ${title}` });
       const parent = yield* upload([start, called(-3, request, "delegate_task")], { native });
@@ -190,11 +180,11 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* outcomes;
-      const { start, shown, upload, record, saveVersion, saves, dashboard, create, project } = hub;
+      const { start, shown, upload, report, saveVersion, saves, dashboard, create, project } = hub;
       const hidden = randomUUID();
       yield* create(hidden, hub.editor.client, "remote:example.test/pond");
 
-      const secret = yield* record({
+      const secret = yield* report({
         projectId: hidden,
         title: "The pond leaks at the north wall",
       });
@@ -204,7 +194,7 @@ test(
         { _tag: "New", title: "Pond plan", project: hidden },
       );
 
-      const open = yield* record();
+      const open = yield* report();
       const session = yield* upload([start, shown(-3, secret), shown(-2, plan), shown(-1, open)]);
       const limited = yield* hub.grant(hub.owner, "read", [project]);
       yield* hub.setSessionAccess(hub.owner, limited.id, true);
@@ -222,8 +212,8 @@ test(
   "a copy of a conversation lists its saves at the copy's own steps",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, shown, upload, record, saves } = yield* outcomes;
-      const receipt = yield* record();
+      const { start, called, shown, upload, report, saves } = yield* outcomes;
+      const receipt = yield* report();
       const native = randomUUID();
       const saving = [start, called(-3, "ls"), shown(-2, receipt)];
       yield* upload(saving, { native });
@@ -234,33 +224,32 @@ test(
 );
 
 test(
-  "a list shows a replaced decision as replaced and leaves out what was deleted",
+  "a list leaves out what was deleted",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, shown, upload, record, saveVersion, saves, dashboard, project } =
+      const { start, shown, upload, report, saveVersion, saves, dashboard, project } =
         yield* outcomes;
 
-      const decision = yield* record({ kind: "decision", title: "Print the lid in PLA" });
-      const result = yield* record({ title: "PLA warps" });
+      const cracked = yield* report({ title: "The lid cracks" });
+      const warped = yield* report({ title: "PLA warps" });
       const drawing = yield* saveVersion({ "lid.md": "One" });
 
       const session = yield* upload([
         start,
-        shown(-4, decision),
-        shown(-3, result),
+        shown(-4, cracked),
+        shown(-3, warped),
         shown(-2, drawing),
       ]);
 
       assert.match(yield* saves(session), [
-        { kind: "decision", replaced: false },
-        { kind: "result" },
+        { kind: "problem", title: "The lid cracks" },
+        { kind: "problem", title: "PLA warps" },
         { kind: "library" },
       ]);
 
-      yield* record({ kind: "decision", title: "Print it in PETG", replaces: decision.recordId });
-      yield* dashboard("DeleteRecord", { projectId: project, recordId: result.recordId });
+      yield* dashboard("DeleteRecord", { projectId: project, recordId: warped.recordId });
       yield* dashboard("TrashFromLibrary", { item: drawing.item, version: null });
-      assert.match(yield* saves(session), [{ title: "Print the lid in PLA", replaced: true }]);
+      assert.match(yield* saves(session), [{ title: "The lid cracks" }]);
       assert.equal((yield* saves(session)).length, 1);
     }),
   ),

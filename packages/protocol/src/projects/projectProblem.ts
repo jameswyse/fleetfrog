@@ -2,8 +2,11 @@ import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
 import { ReportedOrigin, SessionSource } from "../domain/history.ts";
+import { isStorableText } from "../domain/storableText.ts";
 import { Id, Revision } from "./projectFields.ts";
-import { recordLimits, recordText } from "./projectRecord.ts";
+
+const recordText = (limit: number) =>
+  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(limit), isStorableText);
 
 export const problemLimits = {
   title: 80,
@@ -12,18 +15,30 @@ export const problemLimits = {
   update: 500,
 } as const;
 
+export const longestStoredTitle = 240;
+
 export const shorterProblemTitle = `Keep the title to ${problemLimits.title} characters. Move the details to the description`;
 
 export const NewProblemTitle = Schema.Trim.check(
   Schema.isMaxLength(problemLimits.title, { message: shorterProblemTitle }),
 ).pipe(Schema.decodeTo(recordText(problemLimits.title)));
 
-const title = recordText(recordLimits.title);
+const title = recordText(longestStoredTitle);
 export const ProblemDescription = recordText(problemLimits.description);
 const workaround = recordText(problemLimits.workaround);
 const cost = recordText(160);
 const note = recordText(500);
 export const ClosedAs = Schema.Literals(["fixed", "dismissed"]);
+
+export const RecordReceipt = Schema.Struct({
+  projectId: Id,
+  commandId: Id,
+  recordId: Id,
+  status: Schema.Literals(["Recorded", "Unchanged"]),
+});
+export type RecordReceipt = typeof RecordReceipt.Type;
+
+export const RecordTarget = Schema.Struct({ projectId: Id, recordId: Id });
 
 export const ProblemReport = Schema.Struct({
   projectId: Id,

@@ -1,7 +1,7 @@
 import { fireworksFlash } from "@fleetfrog/protocol/domain/modelPrices";
 
 import { checkoutStepsSaved, nodeUpgradeSaved, webhooksSaved } from "./demoLibrary.ts";
-import { checkout, retries, resend, seedProblem } from "./demoRecords.ts";
+import { seedProblem } from "./demoProblems.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
@@ -223,8 +223,6 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
             output: "https://github.com/lily-pond/lilypad-api/pull/1284",
             weight: 2,
           },
-          retries.step,
-          resend.step,
           seedProblem.step,
           webhooksSaved,
         ],
@@ -327,7 +325,6 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
             command: "pnpm test src/checkout",
             output: " ✓ src/checkout/CheckoutPage.test.tsx (9)",
           },
-          checkout.step,
           checkoutStepsSaved,
         ],
         reply:

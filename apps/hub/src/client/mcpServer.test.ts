@@ -386,6 +386,30 @@ test(
 );
 
 test(
+  "a client that still offers projects-record is told nothing was saved",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project, url } = yield* setup;
+      const { tools } = yield* connect(editor.env);
+      assert(!tools.some(({ name }) => name === "projects-record"));
+      const headers = yield* startSession(url, editor.env.FLEETFROG_TOKEN);
+
+      for (const name of ["projects-record", "record"]) {
+        const { text } = yield* send(url, headers, {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name, arguments: { project, kind: "decision", title: "Use brass" } },
+        });
+
+        assert(text.includes('"isError":true'));
+        assert(text.includes("Nothing was saved."));
+      }
+    }),
+  ),
+);
+
+test(
   "answers match the result each tool declares, however much the token may see",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -428,13 +452,6 @@ test(
           target,
         });
       }
-
-      yield* editor.client("Record", {
-        commandId: randomUUID(),
-        projectId: project,
-        kind: "result",
-        title: "The drain works",
-      });
 
       yield* editor.client("ReportProblem", {
         commandId: randomUUID(),
@@ -480,13 +497,15 @@ test(
           matches: [
             {
               references: [{}],
-              records: [{ confirmedAt: null, source: null }],
               problems: [{ title: "The pump guide is wrong", status: "open" }],
             },
           ],
         });
         yield* call("projects-list");
-        yield* call("projects-show", { project });
+        assert.match(reply(yield* call("projects-show", { project })), {
+          records: [],
+          problems: [{ title: "The pump guide is wrong" }],
+        });
         assert.match(reply(yield* call("sessions-list", { text: "nowhere" })), {
           sessions: [],
         });

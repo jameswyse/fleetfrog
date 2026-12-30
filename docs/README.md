@@ -6,7 +6,7 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 
 - [Fleet](fleet.md): add computers, organise them and choose what the hub can do on each one
 - [Alerts](alerts.md): what needs attention across your machines, integrations and backups
-- [Projects](projects.md): group your repos, sessions, files, services, records and problems
+- [Projects](projects.md): group your repos, sessions, files, services and problems
 - [Repos](repos.md): see and manage your Git repos on every computer
 - [Library](library.md): save and find documents, images, 3D models and other files
 - [Sessions](sessions.md): find and read past conversations with coding agents

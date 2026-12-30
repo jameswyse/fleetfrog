@@ -43,13 +43,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
-import {
-  ClosedAs,
-  ProblemSort,
-  ProjectProblem,
-  ProjectRecord,
-  RecordTarget,
-} from "@fleetfrog/protocol/projects";
+import { ClosedAs, ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 const auditLog = {
   kinds: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ActivityKind))),
@@ -262,8 +256,6 @@ export const AppRoute = Route.union({
       model: reportFilters.model,
       agent: reportFilters.agent,
       tab: Schema.optionalKey(ProjectTab),
-      kind: Schema.optionalKey(ProjectRecord.fields.kind),
-      record: Schema.optionalKey(RecordTarget.fields.recordId),
       status: Schema.optionalKey(ClosedAs),
       problem: Schema.optionalKey(ProjectProblem.fields.problemId),
       type: Schema.optionalKey(LibraryType),

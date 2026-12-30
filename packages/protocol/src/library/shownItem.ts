@@ -2,13 +2,7 @@ import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
 import { LibraryFile } from "./libraryFiles.ts";
-import {
-  LibraryArchived,
-  LibraryDecision,
-  LibraryItem,
-  LibraryKindName,
-  LibraryVersion,
-} from "./libraryItem.ts";
+import { LibraryArchived, LibraryItem, LibraryKindName, LibraryVersion } from "./libraryItem.ts";
 
 export const chatPath = "/chat";
 export const chatViewerPath = `${chatPath}/viewer.js`;
@@ -30,7 +24,6 @@ export const ShownItem = Schema.Struct({
       ),
     }),
   ),
-  decisions: Schema.optionalKey(Schema.Array(LibraryDecision)),
   kind: LibraryKindName,
   link: Link,
 });

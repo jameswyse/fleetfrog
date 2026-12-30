@@ -51,7 +51,7 @@ const screens = {
   project: {
     path: "/projects",
     link: 'main a[href^="/projects/"]',
-    ready: "Claude on MacBook Pro",
+    ready: "Update the webhook guide",
   },
   library: { path: "/library", ready: "Checkout release", height: 700 },
   "library-item": {
@@ -74,7 +74,7 @@ const screens = {
   },
   "audit-log": {
     path: "/settings/audit-log",
-    ready: "Added a record to the project Lilypad",
+    ready: "Reported a problem in the project Lilypad",
     height: 1090,
   },
 } satisfies Record<string, Screen>;

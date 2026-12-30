@@ -85,12 +85,7 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
   }
 
   if (asked.action === "DeleteProject" || asked.action === "DeleteRecord") {
-    const kind =
-      asked.action === "DeleteProject"
-        ? "project"
-        : findings?._tag === "DeleteRecord"
-          ? findings.kind
-          : "record";
+    const kind = asked.action === "DeleteProject" ? "project" : "problem";
 
     return `${deletes} the ${kind} “${asked.name}”${end}`;
   }
@@ -187,12 +182,11 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   }
 
   if (findings._tag === "DeleteProject") {
-    const { records, openProblems, closedProblems, links, references } = findings;
+    const { openProblems, closedProblems, links, references } = findings;
 
     const linksLost = links.length + references.length;
 
     const losses = [
-      ...(records.length ? [plural(records.length, "record")] : []),
       ...(openProblems.length ? [plural(openProblems.length, "open problem")] : []),
       ...(closedProblems ? [plural(closedProblems, "closed problem")] : []),
       ...(linksLost ? [plural(linksLost, "link")] : []),
@@ -204,18 +198,14 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   }
 
   if (findings._tag === "DeleteRecord") {
-    return findings.kind === "problem"
-      ? lostForGood(
-          [
-            "The problem",
-            plural(findings.reports, "report"),
-            ...(findings.updateTexts?.length
-              ? [plural(findings.updateTexts.length, "update")]
-              : []),
-          ],
-          phase,
-        )
-      : `This ${findings.confirmed ? "confirmed " : ""}${findings.kind} ${verbs[phase].one} lost for good`;
+    return lostForGood(
+      [
+        "The problem",
+        plural(findings.reports, "report"),
+        ...(findings.updateTexts?.length ? [plural(findings.updateTexts.length, "update")] : []),
+      ],
+      phase,
+    );
   }
 
   if (findings._tag === "DeleteSession") {
@@ -661,7 +651,7 @@ const untouched = {
   UpdateService: () => "This request left the service unchanged",
   CleanContainers: () => "This request deleted nothing from Docker",
   DeleteProject: () => "This request didn't delete the project",
-  DeleteRecord: () => "This request didn't delete the record",
+  DeleteRecord: () => "This request didn't delete the problem",
   DeleteSession: () => "This request didn't delete the session",
   DeleteLibraryVersion: () => "This request didn't delete the version",
   Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,

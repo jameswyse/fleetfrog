@@ -10,7 +10,7 @@ import { hubSessionId } from "./recordingId.ts";
 import { common, folder, line, origin } from "./testHistory.ts";
 
 import type { LibrarySave, LibrarySaveReceipt } from "@fleetfrog/protocol/library/libraryItem";
-import type { RecordInput, RecordReceipt } from "@fleetfrog/protocol/projects";
+import type { ProblemReport, RecordReceipt } from "@fleetfrog/protocol/projects";
 
 import type { Contents } from "../library/testLibrary.ts";
 
@@ -82,11 +82,10 @@ export const recording = Effect.gen(function* () {
     return { item, save: id, status: "SavingToLibrary" } as const;
   });
 
-  const record = (input: Partial<RecordInput> = {}) =>
-    editor.client("Record", {
+  const report = (input: Partial<ProblemReport> = {}) =>
+    editor.client("ReportProblem", {
       projectId: project,
       commandId: randomUUID(),
-      kind: "result",
       title,
       ...input,
     });
@@ -97,9 +96,10 @@ export const recording = Effect.gen(function* () {
     yield* hub.saveWriters.findWriters;
   });
 
-  const sources = Effect.andThen(settle, reader.client("ReadRecords", { projectId: project })).pipe(
-    Effect.map((records) => records.map(({ source }) => source?.session ?? null)),
-  );
+  const sources = Effect.andThen(
+    settle,
+    reader.client("ReadProblems", { projectId: project }),
+  ).pipe(Effect.map((problems) => problems.map(({ source }) => source?.session ?? null)));
 
-  return { ...hub, at, start, called, shown, upload, saveVersion, record, settle, sources };
+  return { ...hub, at, start, called, shown, upload, saveVersion, report, settle, sources };
 });

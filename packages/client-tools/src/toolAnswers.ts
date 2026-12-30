@@ -12,7 +12,7 @@ import {
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
 import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
-import { Project, ProjectLink, ProjectProblem, ProjectRecord } from "@fleetfrog/protocol/projects";
+import { Project, ProjectLink, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import { PromptAnswer } from "./promptSteps.ts";
 
@@ -37,7 +37,6 @@ export const locatedProblem = [
 ] as const;
 
 const known = {
-  records: Schema.Array(ProjectRecord),
   libraryItems: Count,
   libraryFolders: Schema.Array(LibraryFolder),
   pinnedItems: Schema.Array(Schema.Struct(Struct.pick(LibraryListing.fields, ["item", "title"]))),
@@ -49,7 +48,12 @@ const links = Schema.Array(
   Schema.Struct({ ...ProjectLink.fields, worktrees: Schema.optionalKey(Count) }),
 );
 
-export const ProjectAnswer = Schema.Struct({ ...Project.fields, links, ...known });
+export const ProjectAnswer = Schema.Struct({
+  ...Project.fields,
+  links,
+  ...known,
+  records: Schema.Tuple([]),
+});
 
 export const LocateAnswer = Schema.Struct({
   matches: Schema.Array(

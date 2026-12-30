@@ -131,12 +131,7 @@ function invalidInput({ issue }: Schema.SchemaError) {
 
 const changed = () => new ActionChanged();
 
-const projectAreas: readonly Area[] = [
-  "confirm-result",
-  "problem",
-  "project-groups",
-  "move-session",
-];
+const projectAreas: readonly Area[] = ["problem", "project-groups", "move-session"];
 
 const requireSettings = Effect.fnUntraced(function* (area: Area) {
   const caller = yield* CurrentCaller;
@@ -252,8 +247,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
         area !== "prices" &&
         !(area === "backups" && target === "folder") &&
         area !== "problem" &&
-        area !== "move-session" &&
-        area !== "confirm-result"
+        area !== "move-session"
       ) {
         return yield* invalid("This area does not take a target. List it again without one.");
       }
@@ -290,8 +284,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "clients":
         case "preferences":
         case "account":
-        case "confirm-result":
-          return yield* review.personal.read(area, owner, requester, target);
+          return yield* review.personal.read(area, owner, requester);
 
         case "repos": {
           const saved = yield* layouts.get(owner);
@@ -686,7 +679,6 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "ReopenProblem":
         case "DeleteProjectGroup":
         case "MoveSession":
-        case "ConfirmResult":
         case "ConnectGithub":
         case "DisconnectGithub":
         case "ConnectTailscale":

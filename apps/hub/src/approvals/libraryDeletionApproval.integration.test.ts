@@ -38,14 +38,7 @@ test(
   "approving erases every version once, including those the client can't see",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { dashboard, editor, project, item, review, ask, page, sql } = yield* deletionSetup;
-      yield* editor.client("Record", {
-        projectId: project,
-        commandId: randomUUID(),
-        title: "The lid fits",
-        kind: "result",
-        library: { item, version: 2 },
-      });
+      const { dashboard, editor, item, review, ask, page, sql } = yield* deletionSetup;
       assert.match((yield* review).current, { versions: [{ version: 3 }, { version: 2 }] });
       assert(!JSON.stringify(yield* review).includes("rash"));
       const { requestId, link } = yield* ask;
@@ -64,7 +57,6 @@ test(
             { version: 2, trashed: false, isNew: false },
             { version: 1, trashed: true, isNew: false },
           ],
-          records: [{ kind: "result", title: "The lid fits" }],
         },
       });
 
@@ -201,13 +193,6 @@ test(
         );
 
         yield* save({ "lid.md": "two" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
-        yield* editor.client("Record", {
-          projectId: home === project ? outside : project,
-          commandId: randomUUID(),
-          kind: "result",
-          title: "The lid fits",
-          library: { item, version: 1 },
-        });
 
         if (home === project) {
           assert.equal((yield* limited.client("LibraryItem", { item })).item, item);
@@ -279,7 +264,6 @@ test(
       const refused = yield* Effect.flip(stranger.client("Act", request));
       assert(refused._tag === "InvalidAction" && refused.reason.includes("library-search"));
       assert.deepEqual((yield* stranger.client("Actions", {})).areas, [
-        "confirm-result",
         "problem",
         "project-groups",
         "library-item",

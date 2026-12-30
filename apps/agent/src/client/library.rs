@@ -415,10 +415,8 @@ impl Account {
             }
         }
         let mut output = json!({"item":result["item"],"title":result["title"],"version":result["version"],"link":result["link"],"folder":root,"files":files});
-        for key in ["archived", "decisions"] {
-            if let Some(value) = result.get(key) {
-                output[key] = value.clone();
-            }
+        if let Some(archived) = result.get("archived") {
+            output["archived"] = archived.clone();
         }
         if !missing.is_empty() {
             output["missing"] = json!(missing);

@@ -158,7 +158,7 @@ const messages = {
     "This changed since you read it. Read the settings again and review the difference before trying again.",
   Invalid: "Check the arguments against the command or tool description.",
   Conflict:
-    "Check the project's current records. Replace only a current record of the same kind and use a fresh command ID for each change.",
+    "This changed since you read it. Read it again, and use a fresh command ID for each change.",
   ProblemConflict:
     "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check the list of problems, and use a fresh command ID for each change.",
   AlertsDenied: "Alerts need an admin's token that can change settings in all projects.",

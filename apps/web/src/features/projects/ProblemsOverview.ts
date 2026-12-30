@@ -40,13 +40,13 @@ import {
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { Snapshot } from "./directoryModel.ts";
 import { ProblemDetails } from "./ProblemDetails.ts";
+import { describeLoadFailure } from "./problemFields.ts";
+import { problemOrigin } from "./problemOrigin.ts";
+import { ReadProblems, ReadRankedProblems, problemsOf } from "./problemQueries.ts";
 import { ProblemUpdates, UpdateDraft } from "./ProblemUpdates.ts";
 import { projectTitle } from "./projectLabels.ts";
 import { closingLine, lists, nothingListed } from "./ProjectProblems.ts";
 import { OverviewRoute } from "./projectSelection.ts";
-import { describeLoadFailure } from "./recordFields.ts";
-import { recordOrigin } from "./recordOrigin.ts";
-import { ReadProblems, ReadRankedProblems, recordsOf } from "./recordQueries.ts";
 
 import type { RankedProblems } from "@fleetfrog/protocol/projects";
 
@@ -57,8 +57,8 @@ const heading = Html.ref("Problems found", "h2");
 const mergeSearch = Html.ref("Search merge targets", "input");
 const mergeButton = Html.ref("Merge into", "button");
 const undoButton = Html.ref("Undo problem change", "button");
-const target = { projectId: recordsOf.projectId, problemId: ProjectProblem.fields.problemId };
-const submission = { ...problemEdit, projectId: recordsOf.projectId };
+const target = { projectId: problemsOf.projectId, problemId: ProjectProblem.fields.problemId };
+const submission = { ...problemEdit, projectId: problemsOf.projectId };
 
 const Message = UiSchema.TaggedEnum({
   Filtered: {
@@ -79,7 +79,7 @@ const Message = UiSchema.TaggedEnum({
   CancelledMerge: {},
   ChoseDestination: { into: Schema.String },
   Submitted: submission,
-  Finished: { ...problemOutcome, projectId: recordsOf.projectId },
+  Finished: { ...problemOutcome, projectId: problemsOf.projectId },
 });
 type Message = typeof Message.Type;
 type Problem = typeof RankedProblems.fields.problems.value.Type;
@@ -558,7 +558,7 @@ export const ProblemsOverview = Html.component({
                 h.div
                   .class("flex flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted")
                   .children(
-                    recordOrigin(h, {
+                    problemOrigin(h, {
                       key: projectId + problemId,
                       icons: loadedValue(h.queries.icons) ?? [],
                       source: problem.source,

@@ -15,7 +15,7 @@ Connect Claude, Codex and your other agents over [MCP](docs/mcp.md) and allow th
 
 Agents can use what's in FleetFrog:
 
-- read a project's decisions, results and known problems before they start
+- read a project's known problems before they start
 - search and read earlier sessions, including those from other agents
 - find and open files in the Library
 - check your machines, usage, plan limits and which commands fail most
@@ -23,7 +23,6 @@ Agents can use what's in FleetFrog:
 They can also add to it:
 
 - create projects, and link repos and folders to them
-- record decisions and results for the next agent
 - report problems they run into, and mark them as fixed
 - save the files they make to the Library
 
@@ -32,7 +31,7 @@ And they can look after things for you:
 - fetch, pull and clone repos across your machines
 - find what fills a disk, and remove worktrees you've finished with
 - change FleetFrog's settings
-- ask you to review client permissions, change your password or confirm a project result
+- ask you to review client permissions or change your password
 - ask an admin to manage users, configure sign-in, pair machines or change session collection
 - ask you to approve connecting other services, scheduling backups or running one now
 
@@ -58,18 +57,18 @@ Open a machine to see its history, projects, usage and repos, and to change its 
 
 ## Projects
 
-A project groups everything about one thing you're working on: its repos, coding agent sessions, files, services and notes.
+A project groups everything about one thing you're working on: its repos, coding agent sessions, files, services and known problems.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/projects-dark.webp">
   <img alt="The Projects page, with six projects in two groups." src="docs/images/projects-light.webp">
 </picture>
 
-Agents can record the decisions they make and the problems they hit, so the next agent knows about them.
+Agents can report the problems they hit, so the next agent knows about them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-dark.webp">
-  <img alt="A project's page, with its latest records, problems, repos and sessions." src="docs/images/project-light.webp">
+  <img alt="A project's page, with its open problems, repos and latest sessions." src="docs/images/project-light.webp">
 </picture>
 
 ## Repos

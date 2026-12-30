@@ -457,45 +457,6 @@ test(
 );
 
 test(
-  "a compact list ticks an item whose latest version has a confirmed result",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const about = (index: number, title: string, version: number, confirmed: boolean) =>
-        savedItem(index, {
-          title,
-          kind: "document",
-          files: [savedFile("report.md")],
-          versions: 2,
-          result: { record: `result-${index}`, title: `${title} works`, version, confirmed },
-        });
-
-      const { play, preferences } = yield* openPage(AppRoute.Library(), {
-        items: [about(1, "Pump", 2, true), about(2, "Seed", 2, false), about(3, "Valve", 1, true)],
-      });
-
-      yield* SubscriptionRef.update(preferences.state, (current) => ({
-        ...current,
-        library: { ...current.library, compact: true },
-      }));
-
-      yield* TestHost.settle;
-      assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
-      assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
-      assert(!/result/i.test(Locator.textOf(play.root.get(link("Seed")))));
-
-      yield* TestMediaQueries.set(phoneWidth, true);
-      yield* TestHost.settle;
-      assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
-      assert.contains(
-        Locator.textOf(play.root.get(link("Seed"))),
-        "Result, not confirmed: Seed works",
-      );
-      assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
-    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
-  ),
-);
-
-test(
   "an item reached from a project keeps its place after the Library changes",
   testEffect(() =>
     Effect.gen(function* () {
@@ -598,40 +559,6 @@ test(
       yield* TestHost.settle;
       yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       assert.equal(play.root.all(link("Download")).length, 0);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "the list leaves out a result about an older version",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const about = (index: number, title: string, version: number) =>
-        savedItem(index, {
-          title,
-          kind: "document",
-          files: [savedFile("report.md")],
-          versions: 2,
-          result: { record: `result-${index}`, title: `${title} works`, version, confirmed: true },
-        });
-
-      const { play } = yield* openPage(AppRoute.Library(), {
-        items: [about(1, "Pump", 2), about(2, "Valve", 1)],
-      });
-
-      const showsLatestOnly = () => {
-        assert.contains(
-          Locator.textOf(play.root.get(link("Pump"))),
-          "Confirmed result: Pump works",
-        );
-        assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
-      };
-
-      showsLatestOnly();
-      yield* play.click(button("Big grid"));
-      yield* TestHost.settle;
-      yield* play.expect(HtmlLocator.role("button", { name: /^Sort by/u })).toBeAbsent();
-      showsLatestOnly();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1941,28 +1868,6 @@ test(
 );
 
 test(
-  "deleting an item that a result points to asks first and names the result",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, hub } = yield* openPage(latest(1));
-      yield* play.click(button("Move item to the trash"));
-      yield* TestHost.settle;
-      const confirming = inDialog("Move item to the trash?");
-      yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
-      assert.deepEqual(yield* Ref.get(hub.trashed), []);
-
-      yield* staysOpenWhileSaving(
-        { play, hub },
-        "Move item to the trash?",
-        play.click(button("Move item to the trash").pipe(confirming)),
-      );
-      yield* play.expect(button("Restore")).toExist();
-      assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
   "deleting the version you opened shows the latest, and Undo brings it back",
   testEffect(() =>
     Effect.gen(function* () {
@@ -2114,43 +2019,6 @@ test(
       yield* play.click(button("Remove filter: Archived"));
       yield* TestHost.settle;
       yield* play.expect(link("Connector lid")).toHaveCount(0);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "an item shows the decisions about it, and the list only those about its latest version",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const decision = (index: number, title: string, version: number) => ({
-        record: itemId(index),
-        title,
-        version,
-        project: orchard,
-        explanation: null,
-      });
-
-      const { play, follow } = yield* openPage(AppRoute.Library(), {
-        items: [
-          savedItem(1, {
-            title: "Pump report",
-            kind: "document",
-            files: [savedFile("report.md")],
-            versions: 2,
-            decisions: [
-              decision(801, "Buy the diaphragm pump", 2),
-              decision(802, "Skip the solar kit", 1),
-            ],
-          }),
-        ],
-      });
-
-      yield* play.expect(Locator.text("Buy the diaphragm pump")).toExist();
-      yield* play.expect(Locator.text("Skip the solar kit")).toHaveCount(0);
-      yield* follow(link("Pump report"));
-      yield* play.expect(link("Buy the diaphragm pump")).toExist();
-      yield* play.expect(link("Skip the solar kit")).toExist();
-      assert.equal(play.root.all(Locator.text("About version 1")).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

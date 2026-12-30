@@ -85,9 +85,9 @@ On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/su
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
-## Records, problems and sessions
+## Saves and sessions
 
-An agent often doesn't know its own session ID. When it saves a record, a problem or a Library item, the hub's reply includes a receipt. FleetFrog later finds that receipt in the collected session, and links the two. If two unrelated sessions hold the same receipt, it doesn't link either. Without a receipt, it looks for [the text the agent wrote](sessions.md#what-a-session-saved).
+An agent often doesn't know its own session ID. When it saves a problem or a Library item, the hub's reply includes a receipt. FleetFrog later finds that receipt in the collected session, and links the two. If two unrelated sessions hold the same receipt, it doesn't link either. Without a receipt, it looks for [the text the agent wrote](sessions.md#what-a-session-saved).
 
 ## The Library
 

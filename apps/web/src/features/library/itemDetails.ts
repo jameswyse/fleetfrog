@@ -1,4 +1,4 @@
-import { ChevronDown, CircleCheck, CircleDashed, Download, FileDiff, FileX, Lock } from "lucide";
+import { ChevronDown, Download, FileDiff, FileX, Lock } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
@@ -160,31 +160,6 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
               .children(`${formatBytes(item.size)} for all ${item.versions.length} versions`),
         ]),
       ),
-      shown.results.length > 0 &&
-        h.div
-          .key("results")
-          .class("border-t border-line px-4 py-3.5")
-          .children(
-            h.h2.class("pb-2 font-semibold").children("Results"),
-            h.ul.class("space-y-2.5").children(
-              shown.results.map(({ record, title, confirmed }) =>
-                h.li
-                  .key(record)
-                  .class("flex gap-2 " + (confirmed ? "text-clean" : ""))
-                  .children(
-                    Icon(h, confirmed ? CircleCheck : CircleDashed, "mt-0.5 size-4"),
-                    h.div
-                      .class("min-w-0")
-                      .children(
-                        h.p.attr("dir", "auto").children(title),
-                        h.p
-                          .class("text-[0.8125rem] text-ink-muted")
-                          .children(confirmed ? "Confirmed by you" : "Claimed"),
-                      ),
-                  ),
-              ),
-            ),
-          ),
     );
 }
 
@@ -303,7 +278,7 @@ export function itemVersions<M, R>(
     readonly action: View.Input<M, R>;
   },
 ) {
-  const row = ({ version, savedAt, size, filesMissing, results }: ItemVersion, latest: boolean) => {
+  const row = ({ version, savedAt, size, filesMissing }: ItemVersion, latest: boolean) => {
     const saved = instant(savedAt);
     const params = { item: item.item, version };
 
@@ -331,10 +306,6 @@ export function itemVersions<M, R>(
           .children(
             saved !== null && RelativeTime(h, { key: String(version), props: { at: saved } }),
           ),
-        results.some(({ confirmed }) => confirmed) && [
-          Icon(h, CircleCheck, "size-4 text-clean"),
-          h.span.class("sr-only").children("Has a confirmed result"),
-        ],
         h.span
           .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
           .children(filesMissing ? missingNote(h) : formatBytes(size)),
@@ -370,7 +341,7 @@ export function itemVersions<M, R>(
         ),
       ),
       h.ol.class(listScroller).children(
-        foldVersions(item).flatMap(([newest, ...folded], index) => {
+        foldVersions(item.versions).flatMap(([newest, ...folded], index) => {
           const place = (folded.at(-1) ?? newest).version;
           const showsFolded = folded.some(({ version }) => version === item.shown.version);
           const open = showsFolded || unfolded.includes(place);

@@ -178,8 +178,6 @@ function latestSave(item: DemoLibraryItem) {
   };
 }
 
-export const checkoutStepsPictured = { item: libraryItemId(checkoutSteps), version: 1 };
-
 export const webhooksSaved = latestSave(webhooks);
 export const checkoutStepsSaved = latestSave(checkoutSteps);
 export const nodeUpgradeSaved = latestSave(nodeUpgrade);

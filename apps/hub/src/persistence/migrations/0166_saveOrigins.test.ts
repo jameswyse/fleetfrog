@@ -40,7 +40,7 @@ const upgrade = upgradedTestDatabase(
       (${owner},${randomUUID()},'edit','FleetFrog CLI on desk','test','127.0.0.1','2025-01-02')`;
     yield* sql`insert into projects(owner,project_id,saved) values(${owner},'plans','{}')`;
     yield* sql`insert into project_records(owner,project_id,command_id,series,recorded_by,kind,title)
-      values(${owner},'plans',gen_random_uuid(),gen_random_uuid(),${client},'decision','Keep the lid')`;
+      values(${owner},'plans',gen_random_uuid(),gen_random_uuid(),${client},'problem','The lid warps')`;
     yield* sql`insert into library_items(owner,id,title,last_version) values (${owner},${item},'Plan',1)`;
     yield* sql`insert into library_versions(save_id,item_id,number,expected,request,kind,lead,saved_at,saved_by)
     values(${save},${item},1,0,'','document',0,now(),${client})`;

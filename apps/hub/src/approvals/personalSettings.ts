@@ -1,16 +1,10 @@
 import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import {
-  DisplayChange,
-  ResultClaim,
-  ProjectSetting,
-} from "@fleetfrog/protocol/dashboard/settingApproval";
+import { DisplayChange, ProjectSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
-import { RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { UserStore } from "../auth/userStore.ts";
@@ -47,8 +41,6 @@ const decodeGithub = Schema.decodeUnknownEffect(
     Schema.Struct({ id: Schema.NullOr(Schema.String), login: Schema.NullOr(Schema.String) }),
   ),
 );
-
-const decodeResult = Schema.decodeUnknownEffect(Schema.Array(ResultClaim));
 
 export const personalSettings = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -99,33 +91,11 @@ export const personalSettings = Effect.gen(function* () {
     return { grants, identities };
   });
 
-  const claim = Effect.fnUntraced(function* (owner: UserId, id: string, lock?: "forDecision") {
-    if (lock) {
-      yield* sql`select 1 from projects where owner=${owner} and project_id=(select project_id from project_records where owner=${owner} and record_id=${id}) for update`;
-    }
-
-    const [result] =
-      yield* sql`select r.project_id as "projectId",p.saved::json->>'name' as project,r.title,r.explanation,
-      r.library_item as item,r.library_version as version
-      from project_records r join projects p using(owner,project_id)
-      where r.owner=${owner} and r.record_id=${id} and p.pending is null and p.saved is not null
-        and r.kind='result' and r.title is not null and r.confirmed_at is null
-        and not exists (select 1 from project_records n where n.owner=r.owner and n.project_id=r.project_id
-        and n.series=r.series and n.sequence>r.sequence and n.title is not null)`.pipe(
-        Effect.flatMap(decodeResult),
-      );
-
-    return result;
-  });
-
   return (revision: (area: string, state: unknown) => string) => {
-    const chooseResult = "Choose a current, unconfirmed result from projects-find.";
-
     const read = Effect.fnUntraced(function* (
-      area: "clients" | "preferences" | "account" | "confirm-result",
+      area: "clients" | "preferences" | "account",
       owner: UserId,
       requester: string,
-      target?: string,
     ) {
       switch (area) {
         case "preferences": {
@@ -168,22 +138,6 @@ export const personalSettings = Effect.gen(function* () {
           );
         }
 
-        case "confirm-result": {
-          const result = Schema.is(RecordTarget.fields.recordId)(target)
-            ? yield* claim(owner, target)
-            : undefined;
-
-          if (!result) {
-            return yield* new InvalidAction({ reason: chooseResult });
-          }
-
-          return settingsPage(
-            area,
-            { ...result, recordId: target },
-            revision(area, [target, result]),
-          );
-        }
-
         default:
           return area satisfies never;
       }
@@ -196,29 +150,6 @@ export const personalSettings = Effect.gen(function* () {
     ) {
       if (Schema.is(ProjectSetting)(change)) {
         return yield* inspectProjectChange(owner, change, lock);
-      }
-
-      if (change._tag === "ConfirmResult") {
-        const { recordId } = change.input;
-        const result = yield* claim(owner, recordId, lock);
-
-        return {
-          name: "Confirm a project result",
-          target: recordId,
-          revision: revision("confirm-result", [recordId, result]),
-          values: result
-            ? {
-                result: {
-                  ...result,
-                  project: showUnseen(result.project),
-                  title: showUnseen(result.title),
-                  explanation:
-                    result.explanation?.split(/\r?\n/).map(showUnseen).join("\n") ?? null,
-                },
-              }
-            : {},
-          problem: result ? null : chooseResult,
-        };
       }
 
       if (change._tag === "ShowPersonalDetails" || change._tag === "EnableLibraryScripts") {

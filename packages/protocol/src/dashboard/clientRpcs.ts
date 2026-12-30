@@ -99,13 +99,9 @@ import {
   ProjectProblem,
   RankedProblems,
   ProblemQuery,
-} from "../projects/projectProblem.ts";
-import {
-  ProjectRecord,
-  DashboardRecordInput,
   RecordReceipt,
   RecordTarget,
-} from "../projects/projectRecord.ts";
+} from "../projects/projectProblem.ts";
 import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { Changes } from "./changeTopic.ts";
@@ -220,24 +216,6 @@ const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable
 
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("Guide", { payload: {}, success: Schema.String }),
-  Rpc.make("Record", {
-    payload: DashboardRecordInput.fields,
-    success: RecordReceipt,
-    error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
-  }).annotate(Changes, ["saves"]),
-  Rpc.make("ReadRecords", {
-    payload: {
-      projectId: RecordTarget.fields.projectId,
-      earlier: Schema.optionalKey(Schema.Boolean),
-    },
-    success: Schema.Array(ProjectRecord),
-    error: ProjectsUnavailable,
-  }),
-  Rpc.make("ConfirmRecord", {
-    payload: RecordTarget.fields,
-    success: RecordTarget,
-    error: changeError,
-  }).annotate(Changes, ["saves"]),
   Rpc.make("DeleteRecord", {
     payload: {
       ...RecordTarget.fields,

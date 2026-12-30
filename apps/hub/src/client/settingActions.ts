@@ -182,7 +182,6 @@ export const areaOf = {
   SetDisplay: "preferences",
   ShowPersonalDetails: "preferences",
   EnableLibraryScripts: "preferences",
-  ConfirmResult: "confirm-result",
   EditProblem: "problem",
   SeparateProblem: "problem",
   DismissProblem: "problem",
@@ -260,8 +259,6 @@ const help: Record<Area, string> = {
     "Use a new lowercase UUID for a new group. SaveProjectGroup replaces its full membership. SetProjectAppearance takes the project's current revision (0 if absent) and groupId (null for none). For either action omit icon to keep it, use null to clear it or give a Lucide name such as tree-pine or a 64×64 PNG data URL. Deleting a group needs approval and keeps its projects.",
   "move-session":
     "Give a session ID as target and a destination project ID as project. Your person approves moving the conversation, copies and subagents.",
-  "confirm-result":
-    "Give an unconfirmed result's record ID as target. Only your person can confirm the result. Give them the approval link.",
   scanning: "Set only the intervals to change, in seconds.",
   prices:
     "Model prices are in USD per million tokens and apply to past sessions too. Give a model as target to read and edit just that model. Omit target for all overrides and runners. You can edit existing overrides but cannot add one for a listed model. GitHub Actions runner prices are in USD per minute. Use BuiltIn for a runner type or Label for a custom label. Set price to null to reset an override or remove a custom label.",

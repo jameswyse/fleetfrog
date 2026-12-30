@@ -51,6 +51,8 @@ import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
 import { firstProject } from "./firstProject.ts";
+import { describeLoadFailure } from "./problemFields.ts";
+import { CountOpenProblems } from "./problemQueries.ts";
 import { ProblemsOverview } from "./ProblemsOverview.ts";
 import { noFilters, projectFilters, ProjectsPatch } from "./projectFilters.ts";
 import { groupedProjects, previewProjects } from "./projectGroupCommands.ts";
@@ -72,8 +74,6 @@ import {
   projectSections,
   type OverviewProject,
 } from "./projectsView.ts";
-import { describeLoadFailure } from "./recordFields.ts";
-import { CountOpenProblems } from "./recordQueries.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const Message = UiSchema.TaggedEnum({

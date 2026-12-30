@@ -92,7 +92,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       },
       { address: `${hub.url}/projects`, shows: "Projects" },
       { address: project, shows: "Lilypad" },
-      { address: `${project}?tab=records`, shows: "Lilypad" },
+      { address: `${project}?tab=problems`, shows: "Lilypad" },
       { address: `${project}?tab=resources`, shows: "Lilypad" },
       { address: repo, shows: "web" },
       { address: `${hub.url}/repos/local-work`, shows: "Repos" },
@@ -121,17 +121,13 @@ test("[deterministic] every page and menu grows and fits the screen with text at
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
 
-        if (address.endsWith("?tab=records") && width === 320) {
-          const first = screen.getByRole("button", { name: /^Failed deliveries can be resent/ });
-          const next = screen.getByRole("button", { name: /^Stop retrying webhooks/ });
-          await first.click();
-          await next.click();
-          await expect(next).toHaveAttribute("aria-expanded", "true");
-          await expect(next).toBeInViewport();
-          await expect.poll(sidewaysScroll).toBe(0);
-          await next.press("Shift+F10");
+        if (address.endsWith("?tab=problems") && width === 320) {
+          await screen
+            .getByRole("button", { name: /^More actions for The API guide still names/ })
+            .click();
           const edit = screen.getByRole("menuitem", { name: "Edit", exact: true });
           await expect(edit).toBeInViewport({ ratio: 1 });
+          await expect.poll(sidewaysScroll).toBe(0);
           await edit.press("Escape");
         }
 

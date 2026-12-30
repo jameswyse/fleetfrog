@@ -858,7 +858,7 @@ test(
       yield* sql`insert into library_archives(item_id,archived_by,reported_origin)
         select id,${client.id},'{"app":"Codex","machine":null}' from library_items`;
       yield* sql`insert into project_records(owner,project_id,command_id,series,recorded_by,kind,title,recorded_at,reported_origin)
-        select owner,'plans',gen_random_uuid(),gen_random_uuid(),${client.id},'decision',v.title,v.at,v.origin
+        select owner,'plans',gen_random_uuid(),gen_random_uuid(),${client.id},'problem',v.title,v.at,v.origin
         from project_grants cross join (values
           ('saved',clock_timestamp(),null::jsonb),
           ('earlier',now()-interval '1 day',null),
@@ -911,7 +911,7 @@ test(
       assert.deepEqual(yield* records, [known, known, { title: "saved", reported_origin: origin }]);
 
       yield* sql`insert into project_records(owner,project_id,command_id,series,recorded_by,kind,title)
-        select owner,'plans',gen_random_uuid(),gen_random_uuid(),${client.id},'decision','Unattributed'
+        select owner,'plans',gen_random_uuid(),gen_random_uuid(),${client.id},'problem','Unattributed'
         from project_grants where id=${client.id}`;
       const moved = yield* renew(text(first.body.refresh_token), other);
       assert.equal(moved.status, 200);

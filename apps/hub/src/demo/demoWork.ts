@@ -6,7 +6,7 @@ import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { seedClient } from "./demoClient.ts";
 import { DemoFleet } from "./demoFleet.ts";
-import { seedRecords } from "./demoRecords.ts";
+import { seedProblems } from "./demoProblems.ts";
 import { seedAlerts } from "./seedAlerts.ts";
 import { seedApproval } from "./seedApproval.ts";
 import { seedAuditLog } from "./seedAuditLog.ts";
@@ -22,7 +22,7 @@ export const DemoWork = Layer.effectDiscard(
     const { world, machineIds } = yield* DemoFleet;
 
     yield* Effect.all(
-      [seedLibrary.pipe(Effect.andThen(seedRecords)), seedSessions({ world, machineIds })],
+      [seedLibrary.pipe(Effect.andThen(seedProblems)), seedSessions({ world, machineIds })],
       { concurrency: 2 },
     );
     yield* seedClient;

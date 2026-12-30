@@ -20,13 +20,12 @@ type Tool = (typeof commands)[number]["name"];
 const usage = {
   "projects-list": ["List projects", []],
   "projects-find": ["Find projects by folder, Git remote or Jira issue", []],
-  "projects-show": ["Read records, problems, repos and references", ["project"]],
+  "projects-show": ["Read problems, repos and references", ["project"]],
   "projects-create": ["Create a project", ["name"]],
   "projects-rename": ["Rename a project", ["project", "name"]],
   "projects-link": ["Link a repo", ["project", "key"]],
   "projects-edit-link": ["Change a repo link", ["project", "linkId"]],
   "projects-unlink": ["Remove a repo link", ["project", "linkId"]],
-  "projects-record": ["Record a decision or result", ["project", "title"]],
   "projects-add-reference": ["Add a folder or an external reference", ["project"]],
   "projects-edit-reference": ["Change a reference", ["project", "linkId"]],
   "projects-order-services": [

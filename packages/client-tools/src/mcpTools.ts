@@ -109,6 +109,13 @@ export function clientTools<E extends ClientFailure, R>(
       const operation = everyOperation.find((tool) => tool.name === name);
 
       if (!operation) {
+        if (name === "projects-record" || name === "record") {
+          return failed({
+            reason: "Invalid",
+            message: "Nothing was saved. FleetFrog doesn't keep decisions or results any more.",
+          });
+        }
+
         if (
           name === "repos" &&
           Predicate.isObject(args) &&

@@ -74,15 +74,10 @@ export const readSaves = Effect.fnUntraced(function* (
   const saves = yield* sql`with found as materialized (
       select (case when r.kind='update' then r.record_id else r.series end)::text as thing,r.recorded_at as at,r.sequence as rank,
         ${readableSource(sql, reader, record, session)} as source,
-        jsonb_build_object('kind',r.kind,'title',r.title,'project',r.project_id) ||
-        case when r.kind in ('decision','result') then
-          jsonb_build_object('record',r.record_id,'confirmed',r.confirmed_at is not null,
-            'replaced',exists (select 1 from project_records newer where newer.owner=r.owner
-              and newer.project_id=r.project_id and newer.series=r.series
-              and newer.sequence>r.sequence and newer.title is not null))
-        else jsonb_build_object('record',r.record_id,'problem',(select first.record_id from project_records first
-          where first.owner=r.owner and first.project_id=r.project_id and first.series=r.series
-          order by first.sequence limit 1)) end as save
+        jsonb_build_object('kind',r.kind,'title',r.title,'project',r.project_id,'record',r.record_id,
+          'problem',(select first.record_id from project_records first
+            where first.owner=r.owner and first.project_id=r.project_id and first.series=r.series
+            order by first.sequence limit 1)) as save
       from project_records r where r.owner=${owner} and r.record_id=any(${ids}::uuid[])
         and r.title is not null and r.kind<>'dismissed'
         ${projects === "all" ? sql`` : sql`and r.project_id=any(${projects}::text[])`}

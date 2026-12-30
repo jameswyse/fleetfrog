@@ -7,7 +7,7 @@ import { input } from "./directoryModel.ts";
 import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-export const SaveFailure = Schema.Literals(["Denied", "Changed", "LibraryItemGone", "Unavailable"]);
+export const SaveFailure = Schema.Literals(["Denied", "Changed", "Unavailable"]);
 export type SaveFailure = typeof SaveFailure.Type;
 
 export const refused = "Access denied. Check which account you're using.";
@@ -26,7 +26,6 @@ export function describeLoadFailure(
 const saveFailures: Record<SaveFailure, string> = {
   Denied: refused,
   Changed: "This changed while you were saving. Try again.",
-  LibraryItemGone: "That version is no longer in the Library. Choose another, then save.",
   Unavailable: "Couldn't save. Check your connection and try again.",
 };
 
@@ -36,8 +35,6 @@ export function saveFailure({ _tag }: { readonly _tag: string }): SaveFailure {
       return "Denied";
     case "Conflict":
       return "Changed";
-    case "LibraryVersionMissing":
-      return "LibraryItemGone";
     default:
       return "Unavailable";
   }
@@ -66,7 +63,7 @@ export function textField<M>(
   },
 ) {
   const { name, error, submitted, enterSubmits } = options;
-  const errorId = `record-${name}-error`;
+  const errorId = `problem-${name}-error`;
 
   return h.div.key(name).children(
     h.label.class("block font-medium").children(

@@ -993,7 +993,7 @@ test(
       const { play, hub, told } = yield* openPage(reader());
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
       assert.equal(play.root.query(button(/1 failed/)), undefined);
-      yield* hub.recordFailure;
+      yield* hub.failCall;
       yield* told("sessions");
       yield* play.expect(button(/1 failed/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1173,7 +1173,7 @@ test(
       yield* play.expect(link(/^Saved/)).toBeAbsent();
 
       const drawing = "3b0c7a52-8a52-4a53-9c1e-5a1f0f5b7d10";
-      const decision = "7a1c9a4e-1c43-4a0c-8f0e-1f2b7a3c9d21";
+      const warping = "7a1c9a4e-1c43-4a0c-8f0e-1f2b7a3c9d21";
       const at = "2026-09-01T03:10:00.000Z";
 
       yield* hub.saveFromPump(
@@ -1188,12 +1188,10 @@ test(
           source: { session: pumpSession, from: 502, numbering: 0 },
         },
         {
-          kind: "decision",
+          kind: "problem",
           project: ProjectId.make(orchard),
-          record: decision,
-          confirmed: false,
-          replaced: false,
-          title: "Print the lid in PETG",
+          problem: warping,
+          title: "The lid warps in PLA",
           at,
           source: { session: valveSession, from: 3, numbering: 0 },
         },
@@ -1203,13 +1201,13 @@ test(
       assert.equal(address(), `/sessions/${pumpSession}?view=saved`);
 
       const hrefs = play.root
-        .all(link(/Pump lid|Print the lid in PETG/))
+        .all(link(/Pump lid|The lid warps in PLA/))
         .map(({ attrs }) => String(attrs?.["href"]));
 
       assert.deepEqual(hrefs, [
         `/library/${drawing}/versions/2`,
         `/sessions/${pumpSession}?at=502`,
-        `/projects/${orchard}?tab=records&record=${decision}`,
+        `/projects/${orchard}?tab=problems&problem=${warping}`,
         `/sessions/${valveSession}?at=3`,
       ]);
 
@@ -2041,61 +2039,6 @@ test(
       yield* TestHost.settle;
       assert.deepEqual(written, ["The **diaphragm** pump."]);
       assert.equal(play.root.all(button("Copy reply")).length, 1);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "a decision added from a reply names that reply and no other text, and returns to its button",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, hub } = yield* openPage(reader());
-      const record = button("Record a decision from this reply");
-      yield* play.click(record);
-      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/will link to this message/u);
-      const title = HtmlLocator.role("textbox", { name: "Title" });
-      yield* play.expect(title).toHaveValue("");
-      const explanation = HtmlLocator.role("textbox", { name: "Explanation (optional)" });
-      yield* play.expect(explanation).toHaveValue("");
-      yield* play.type(title, "Use the diaphragm pump");
-      yield* play.click(button("Add decision"));
-      yield* TestHost.settle;
-      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
-      yield* play.expect(record).toBeFocused();
-
-      assert.match(
-        hub.requests.findLast(({ tag }) => tag === "Record"),
-        {
-          payload: {
-            projectId: orchard,
-            title: "Use the diaphragm pump",
-            message: { session: pumpSession, ordinal: 3, numbering: 0 },
-          },
-        },
-      );
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "a decision being written keeps its text and its message while the session grows",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, hub, told } = yield* openPage(reader(500));
-      yield* play.expect(Locator.text("Ordered.")).toExist();
-      yield* play.click(button("Record a decision from this reply"));
-      const title = HtmlLocator.role("textbox", { name: "Title" });
-      yield* play.type(title, "Order twice as many");
-      yield* hub.addEvent;
-      yield* told("sessions");
-      yield* play.expect(Locator.text("Later reply 1.")).toExist();
-      yield* play.expect(title).toHaveValue("Order twice as many");
-
-      yield* play.click(button("Add decision"));
-      yield* TestHost.settle;
-      const added = hub.requests.findLast(({ tag }) => tag === "Record");
-      assert.match(added, { payload: { message: { ordinal: 503 } } });
-      yield* play.expect(button("Record a decision from this note")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -1,4 +1,4 @@
-import { Archive, Check, CircleDashed, Pin, Split, TriangleAlert } from "lucide";
+import { Archive, Pin, TriangleAlert } from "lucide";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -70,38 +70,6 @@ export function saverName({
   return reportedOrigin?.app ?? savedByLabel ?? "an agent";
 }
 
-type Result = LibraryListing["results"][number];
-
-export const latestResults = ({ results, version }: LibraryListing) =>
-  results.filter((result) => result.version === version);
-
-export function resultMark<M>(h: Html.H<M>, { title, confirmed }: Result) {
-  const label = confirmed ? `Confirmed result: ${title}` : `Result, not confirmed: ${title}`;
-
-  return h.span
-    .attr("title", label)
-    .class(confirmed ? "shrink-0 text-clean" : "shrink-0 text-ink-muted")
-    .children(
-      Icon(h, confirmed ? Check : CircleDashed, "size-3.5"),
-      h.span.class("sr-only").children(label),
-    );
-}
-
-export function resultNote<M>(h: Html.H<M>, { title, confirmed }: Result) {
-  return h.span
-    .class(
-      "flex min-w-0 items-center gap-1 text-[0.8125rem] " +
-        (confirmed ? "text-clean" : "text-ink-muted"),
-    )
-    .children(
-      confirmed && Icon(h, Check, "size-3.5"),
-      h.span
-        .class("sr-only")
-        .children(confirmed ? "Confirmed result: " : "Result, not confirmed: "),
-      h.span.attr("dir", "auto").class("truncate").children(title),
-    );
-}
-
 export const pinnedMark = <M>(h: Html.H<M>) =>
   h.span
     .key("pinned")
@@ -111,29 +79,6 @@ export const pinnedMark = <M>(h: Html.H<M>) =>
       Icon(h, Pin, "me-1.5 inline size-3.5 align-[-0.125em]"),
       h.span.class("sr-only").children("Pinned: "),
     );
-
-export const latestDecision = ({ decisions, version }: LibraryListing) =>
-  decisions.find((decision) => decision.version === version);
-
-export function decisionMark<M>(h: Html.H<M>, { title }: LibraryListing["decisions"][number]) {
-  const label = `Decision: ${title}`;
-
-  return h.span
-    .attr("title", label)
-    .class("shrink-0 text-ink-muted")
-    .children(Icon(h, Split, "size-3.5"), h.span.class("sr-only").children(label));
-}
-
-export function decisionNote<M>(h: Html.H<M>, { title }: LibraryListing["decisions"][number]) {
-  return h.span
-    .key("decision")
-    .class("flex min-w-0 items-center gap-1 text-[0.8125rem] text-ink-muted")
-    .children(
-      Icon(h, Split, "size-3.5"),
-      h.span.class("sr-only").children("Decision: "),
-      h.span.attr("dir", "auto").class("truncate").children(title),
-    );
-}
 
 export function archivedNote<M>(
   h: Html.H<M>,

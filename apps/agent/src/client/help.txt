@@ -6,7 +6,7 @@ Usage
   fleetfrog <command> [options]
 
 Explore
-  projects    Projects, records and repo links
+  projects    Projects and their repos
   problems    Problems and workarounds
   repos       Repos, local work and pull requests
   machines    Machines and their latest readings

@@ -32,6 +32,8 @@ export const PersonalDeletion = Schema.TaggedUnion({
   DeleteSession: { input: Schema.Struct({ session: SessionId }) },
 });
 
+const olderTerminalsNeed = { project: { records: 0 }, problem: { kind: "problem" } } as const;
+
 type Area = (typeof deletionAreas)[number];
 
 function page<A>(
@@ -118,11 +120,11 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
         {
           projectId: found.saved.projectId,
           name: found.saved.name,
-          records: found.records.length,
+          ...olderTerminalsNeed.project,
           openProblems: found.openProblems.length,
           links: found.saved.links.length + found.saved.references.length,
         },
-        "Ask to permanently delete this project with its records, problems and links. Files, Library items and sessions stay.",
+        "Ask to permanently delete this project with its problems and links. Files, Library items and sessions stay.",
         found,
       );
     }
@@ -134,17 +136,17 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
 
       if (!found || !target) {
         return yield* new InvalidAction({
-          reason: "Choose a record ID or a problem ID from this project.",
+          reason: "Choose a problem ID from problems-list.",
         });
       }
 
-      const { title, project, kind, reports } = found;
+      const { title, project, reports } = found;
 
       return page(
         title,
         "DeleteRecord",
-        { recordId: target, title, project, kind, reports },
-        "Ask to permanently delete this record. Deleting a problem deletes all its reports and updates.",
+        { recordId: target, title, project, ...olderTerminalsNeed.problem, reports },
+        "Ask to permanently delete this problem with all its reports and updates.",
         found,
       );
     }

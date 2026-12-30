@@ -210,24 +210,7 @@ test(
         assert.equal((yield* Effect.flip(crossed))._tag, "Conflict");
       }
 
-      const { recordId: decision } = yield* editor.client("Record", {
-        projectId: project,
-        commandId: randomUUID(),
-        kind: "decision",
-        title: "Keep the seed data small",
-      });
-
       yield* editor.client("ReportProblem", again(project, problem));
-      assert.deepEqual(
-        (yield* reader.client("ReadRecords", { projectId: project, earlier: true })).map(
-          (record) => record.recordId,
-        ),
-        [decision],
-      );
-      assert.equal(
-        (yield* Effect.flip(editor.client("ReportProblem", again(project, decision))))._tag,
-        "Conflict",
-      );
 
       const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
       yield* dashboard("DeleteRecord", target);
@@ -237,7 +220,6 @@ test(
         yield* sql`select title,workaround from project_records where project_id=${project} order by sequence`,
         [
           { title: null, workaround: null },
-          { title: "Keep the seed data small", workaround: null },
           { title: null, workaround: null },
         ],
       );

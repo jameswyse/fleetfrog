@@ -79,7 +79,6 @@ function itemSections<M>(
         label: "Move item to the trash",
         icon: Icon(h, Trash2),
         destructive: true,
-        opensDialog: item.results.length > 0,
       }),
     ],
   ];

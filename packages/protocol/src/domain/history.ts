@@ -191,14 +191,6 @@ export const SessionSave = Schema.Union([
     ...saved,
   }),
   Schema.Struct({
-    kind: Schema.Literals(["decision", "result"]),
-    project: ProjectId,
-    record: uuid,
-    confirmed: Schema.Boolean,
-    replaced: Schema.Boolean,
-    ...saved,
-  }),
-  Schema.Struct({
     kind: Schema.Literal("update"),
     record: uuid,
     project: ProjectId,

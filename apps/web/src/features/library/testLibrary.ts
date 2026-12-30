@@ -43,7 +43,6 @@ interface TestItem {
   readonly versions: readonly [Version, ...Version[]];
   readonly files: Files;
   readonly earlierFiles?: ReadonlyMap<number, Files>;
-  readonly decisions?: LibraryItem["decisions"];
   readonly folder: string | null;
   readonly pinned: boolean;
 }
@@ -61,16 +60,15 @@ export function savedFile(path: string, size = 2_400, digit = "0"): Files[number
 export function savedItem(
   index: number,
   changes: Pick<TestItem, "title" | "kind" | "files"> &
-    Partial<Pick<TestItem, "project" | "excerpt" | "decisions" | "folder" | "pinned">> & {
+    Partial<Pick<TestItem, "project" | "excerpt" | "folder" | "pinned">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
       readonly reportedOrigin?: NonNullable<Version["reportedOrigin"]>;
       readonly machine?: string;
-      readonly result?: Omit<LibraryListing["results"][number], "filesMissing">;
     },
 ): TestItem {
-  const { title, kind, files, project = orchard, excerpt = null, byHand = false, result } = changes;
-  const { decisions = [], folder = null, pinned = false, machine = studio } = changes;
+  const { title, kind, files, project = orchard, excerpt = null, byHand = false } = changes;
+  const { folder = null, pinned = false, machine = studio } = changes;
   const count = changes.versions ?? 1;
   const size = files.reduce((total, file) => total + file.size, 0);
 
@@ -95,7 +93,6 @@ export function savedItem(
     size,
     files: files.length,
     filesMissing: files.some(({ missing }) => missing),
-    results: result?.version === version ? [result] : [],
   });
 
   return {
@@ -105,7 +102,6 @@ export function savedItem(
     project,
     excerpt,
     files,
-    decisions,
     folder,
     pinned,
     versions: [
@@ -119,18 +115,11 @@ export const withVersion = (item: TestItem, files: Files): TestItem => ({
   ...item,
   files,
   earlierFiles: new Map([...(item.earlierFiles ?? []), [item.versions[0].version, item.files]]),
-  versions: [
-    { ...item.versions[0], version: item.versions[0].version + 1, results: [] },
-    ...item.versions,
-  ],
+  versions: [{ ...item.versions[0], version: item.versions[0].version + 1 }, ...item.versions],
 });
 
 export function listing({ versions, files, earlierFiles: _, ...item }: TestItem): LibraryListing {
   const [latest] = versions;
-
-  const results = versions.flatMap(({ version, filesMissing, results: about }) =>
-    about.map((result) => ({ ...result, version, filesMissing })),
-  );
 
   return {
     item: item.item,
@@ -142,8 +131,6 @@ export function listing({ versions, files, earlierFiles: _, ...item }: TestItem)
     lead: leadOf(item.kind, files),
     excerpt: item.excerpt,
     preview: false,
-    results,
-    decisions: item.decisions ?? [],
   };
 }
 
@@ -153,7 +140,6 @@ export const orchardItems: ReadonlyArray<TestItem> = [
     kind: "model",
     files: [savedFile("lid.stl", 412_000), savedFile("lid.step", 98_000)],
     versions: 7,
-    result: { record: itemId(901), title: "Fits the connector", confirmed: true, version: 6 },
   }),
   savedItem(2, {
     title: "Pump report",
@@ -445,7 +431,6 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         versions,
         ...(!versions.includes(shown) && { trashedVersion: shown }),
         ...describeArchive(yield* Ref.get(items), yield* Ref.get(archives), item),
-        decisions: found.decisions ?? [],
         shown: {
           version: shown.version,
           lead: leadOf(found.kind, files),

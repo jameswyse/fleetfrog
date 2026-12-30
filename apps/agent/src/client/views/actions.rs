@@ -20,8 +20,8 @@ fn about(area: &str) -> &'static str {
         "stash" => "Put a copy's changes aside",
         "discard" => "Ask to throw away a copy's changes",
         "library-item" => "Ask to permanently delete a Library item",
-        "delete-project" => "Ask to permanently delete a project and its records",
-        "delete-record" => "Ask to permanently delete a project record",
+        "delete-project" => "Ask to permanently delete a project",
+        "delete-record" => "Ask to permanently delete a problem",
         "delete-session" => "Ask to permanently delete a session and its copies",
         "library-version" => "Ask to permanently delete one version of a Library item",
         "requests" => "What you were asked to approve, and what you decided",
@@ -630,14 +630,12 @@ fn version_details(entry: &Value) -> String {
 
 fn delete_project(page: &mut Page, current: &Value) -> Option<()> {
     let id = current["projectId"].as_str()?;
-    let records = current["records"].as_u64()?;
     let problems = current["openProblems"].as_u64()?;
     let links = current["links"].as_u64()?;
     page.title(one_line(current["name"].as_str()?));
     page.facts(
         0,
         &[
-            &counted(records, "record", "records"),
             &counted(problems, "open problem", "open problems"),
             &counted(links, "link", "links"),
         ],
@@ -657,12 +655,10 @@ fn delete_project(page: &mut Page, current: &Value) -> Option<()> {
 
 pub fn delete_project_question(current: &Value) -> Option<String> {
     let name = one_line(current["name"].as_str()?);
-    let records = current["records"].as_u64()?;
     let problems = current["openProblems"].as_u64()?;
     let links = current["links"].as_u64()?;
     Some(format!(
-        "Ask to permanently delete the project {name}? It has {}, {} and {}. Files, Library items and sessions stay. {ASKS}",
-        counted(records, "record", "records"),
+        "Ask to permanently delete the project {name}? It has {} and {}. Files, Library items and sessions stay. {ASKS}",
         counted(problems, "open problem", "open problems"),
         counted(links, "link", "links"),
     ))
@@ -671,10 +667,9 @@ pub fn delete_project_question(current: &Value) -> Option<String> {
 fn delete_record(page: &mut Page, current: &Value) -> Option<()> {
     let id = current["recordId"].as_str()?;
     let title = one_line(current["title"].as_str()?);
-    let kind = one_line(current["kind"].as_str()?);
     let project = one_line(current["project"].as_str()?);
     let reports = current["reports"].as_u64().unwrap_or(0);
-    let place = format!("{kind} in {project}");
+    let place = format!("Problem in {project}");
     let report = if reports > 0 {
         counted(reports, "report", "reports")
     } else {
@@ -690,18 +685,15 @@ fn delete_record(page: &mut Page, current: &Value) -> Option<()> {
         ),
     );
     page.note(ASKS);
-    if kind == "problem" {
-        page.note("Deleting a problem deletes all its reports and updates.");
-    }
+    page.note("Deleting a problem deletes all its reports and updates.");
     Some(())
 }
 
 pub fn delete_record_question(current: &Value) -> Option<String> {
     let title = one_line(current["title"].as_str()?);
     let project = one_line(current["project"].as_str()?);
-    let kind = one_line(current["kind"].as_str()?);
     let reports = current["reports"].as_u64().unwrap_or(0);
-    let reports = if kind == "problem" && reports > 0 {
+    let reports = if reports > 0 {
         format!(
             " It has {}. Deleting a problem deletes all its reports and updates.",
             counted(reports, "report", "reports")
@@ -710,7 +702,7 @@ pub fn delete_record_question(current: &Value) -> Option<String> {
         String::new()
     };
     Some(format!(
-        "Ask to permanently delete the {kind} record {title} from {project}?{reports} {ASKS}"
+        "Ask to permanently delete the problem {title} from {project}?{reports} {ASKS}"
     ))
 }
 
@@ -897,7 +889,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             "Discard" => "Discard changes in",
             "DeleteLibraryItem" | "DeleteLibraryVersion" => "Permanently delete",
             "DeleteProject" => "Permanently delete the project",
-            "DeleteRecord" => "Permanently delete the project record",
+            "DeleteRecord" => "Permanently delete the problem",
             "DeleteSession" => "Permanently delete the session",
             "ClearRebuildable" => "Clear",
             "Trash" => "Trash and delete caches",

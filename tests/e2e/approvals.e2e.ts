@@ -450,7 +450,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] an editor can ask to delete a record and the owner sees what will replace it",
+  "[deterministic] an editor can ask to delete a problem and the owner sees what goes with it",
   async ({ fleet, browser, screen }) => {
     const client = await startSignInClient(fleet.url + "/mcp", "Orchard notebook");
 
@@ -470,35 +470,13 @@ testOwner(
         name: "Greenhouse",
       });
 
-      const receipt = Schema.decodeUnknownSync(Schema.Struct({ recordId: Schema.String }));
-
-      const earlier = receipt(
-        await client.call("projects-record", {
+      const { recordId } = Schema.decodeUnknownSync(Schema.Struct({ recordId: Schema.String }))(
+        await client.call("problems-report", {
           project,
           commandId: randomUUID(),
-          kind: "decision",
-          title: "Use copper",
+          title: "The copper valve leaks",
+          workaround: "Tighten it by hand",
         }),
-      );
-
-      const { recordId } = receipt(
-        await client.call("projects-record", {
-          project,
-          commandId: randomUUID(),
-          kind: "decision",
-          title: "Use brass",
-          replaces: earlier.recordId,
-        }),
-      );
-
-      const history = Schema.decodeUnknownSync(
-        Schema.Struct({
-          records: Schema.Array(Schema.Struct({ recordId: Schema.String })),
-        }),
-      )(await client.call("projects-show", { project, earlier: true }));
-
-      expect(history.records.map((record) => record.recordId).toSorted()).toEqual(
-        [earlier.recordId, recordId].toSorted(),
       );
 
       const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
@@ -511,17 +489,17 @@ testOwner(
 
       await browser.goto(result.link);
       await expect(
-        screen.getByRole("heading", { name: /delete the decision .*Use brass/ }),
+        screen.getByRole("heading", { name: /delete the problem .*The copper valve leaks/ }),
       ).toBeVisible();
-      await expect(screen.getByText(/Use copper/)).toBeVisible();
-      await button(screen, "Delete record").click();
+      await expect(screen.getByText(/The problem and 1 report/)).toBeVisible();
+      await button(screen, "Delete problem").click();
       await expect(screen.getByText("Permanently deleted", { exact: true })).toBeVisible();
 
-      const { records } = Schema.decodeUnknownSync(
-        Schema.Struct({ records: Schema.Array(Schema.Struct({ recordId: Schema.String })) }),
+      const { problems } = Schema.decodeUnknownSync(
+        Schema.Struct({ problems: Schema.Array(Schema.Struct({ problemId: Schema.String })) }),
       )(await client.call("projects-show", { project }));
 
-      expect(records.map((record) => record.recordId)).toEqual([earlier.recordId]);
+      expect(problems).toEqual([]);
     } finally {
       await client.close();
     }

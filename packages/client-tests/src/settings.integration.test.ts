@@ -105,25 +105,6 @@ test(
         assert(result.includes("/approve/"), area);
       }
 
-      const editor = yield* grant(owner, "edit");
-      const projectId = randomUUID();
-      yield* editor.client("Create", { projectId, name: "Orchard", commandId: randomUUID() });
-
-      const { recordId } = yield* editor.client("Record", {
-        projectId,
-        commandId: randomUUID(),
-        kind: "result",
-        title: "Checked the timers",
-      });
-
-      const confirm = yield* spawner.string(
-        cliProcess(["settings", "set", "confirm-result", "--target", recordId, "--yes"], {
-          env: editor.env,
-        }),
-      );
-
-      assert(confirm.includes("/approve/"));
-
       const typo = yield* cliProcess(["settings", "list", "scannning"], { env });
       assert.equal<number>(yield* typo.exitCode, 2);
 
@@ -195,7 +176,7 @@ test(
 );
 
 test(
-  "an editor can read earlier decisions, correct a problem and request its dismissal from the CLI",
+  "an editor can correct a problem and request its dismissal from the CLI",
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn } = yield* installation;
@@ -204,20 +185,6 @@ test(
       const run = (...args: string[]) => spawner.string(cliProcess(args, { env }));
       const projectId = randomUUID();
       yield* client("Create", { projectId, name: "Orchard", commandId: randomUUID() });
-
-      const decide = (title: string, replaces?: string) =>
-        client("Record", {
-          projectId,
-          kind: "decision",
-          title,
-          commandId: randomUUID(),
-          ...(replaces && { replaces }),
-        });
-
-      const first = yield* decide("Use copper");
-      yield* decide("Use brass", first.recordId);
-      assert.notContains(yield* run("projects", "show", "Orchard"), "Use copper");
-      assert.contains(yield* run("projects", "show", "Orchard", "--earlier"), "Use copper");
 
       const { recordId } = yield* client("ReportProblem", {
         projectId,

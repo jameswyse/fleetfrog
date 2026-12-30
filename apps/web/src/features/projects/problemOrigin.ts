@@ -13,36 +13,36 @@ import type { ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import type { ClientNames } from "./clientNames.ts";
 
-export const recorderName = (
+export const reporterName = (
   client: string,
   clients: ClientNames,
   origin?: ReportedOrigin | null,
 ) => (origin ? reportedBy(origin) : (clients.get(client) ?? `Client ${client.slice(0, 8)}`));
 
-export interface RecorderNames {
+export interface ReporterNames {
   readonly icons: readonly PicturedMachine[];
   readonly clients: ClientNames;
   readonly machines: ReadonlyMap<string, string>;
 }
 
-interface Recorder {
+interface Reporter {
   readonly source: ProjectProblem["source"];
   readonly reportedOrigin?: ReportedOrigin | null | undefined;
   readonly client: string | null;
 }
 
-export function describeRecorder<M>(
+function describeReporter<M>(
   h: Html.H<M>,
   key: string,
-  { source, client, reportedOrigin }: Recorder,
-  names: RecorderNames,
+  { source, client, reportedOrigin }: Reporter,
+  names: ReporterNames,
 ) {
   if (client === null) {
     return "You";
   }
 
   return source === null || source.earlierReport
-    ? recorderName(client, names.clients, reportedOrigin)
+    ? reporterName(client, names.clients, reportedOrigin)
     : [
         agentNames[source.tool],
         " on ",
@@ -55,7 +55,7 @@ export function describeRecorder<M>(
       ];
 }
 
-export function recordOrigin<M>(
+export function problemOrigin<M>(
   h: Html.H<M>,
   {
     source,
@@ -64,11 +64,11 @@ export function recordOrigin<M>(
     key,
     project,
     ...names
-  }: Recorder & RecorderNames & { readonly key: string; readonly project: typeof ProjectId.Type },
+  }: Reporter & ReporterNames & { readonly key: string; readonly project: typeof ProjectId.Type },
 ) {
   const reporter = h.bdi
     .class("wrap-anywhere")
-    .children(describeRecorder(h, key, { source, client, reportedOrigin }, names));
+    .children(describeReporter(h, key, { source, client, reportedOrigin }, names));
 
   if (!source) {
     return [reporter, client !== null && !reportedOrigin && "No session linked"];

@@ -23,8 +23,7 @@ import { changeConnections } from "../connections/changeConnections.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lookupGithubUser } from "../github/githubApi.ts";
 import { moveSession } from "../history/manageHistory.ts";
-import { closeProblem } from "../projects/projectProblems.ts";
-import { manageRecord } from "../projects/projectRecords.ts";
+import { closeProblem, deleteProblemRecord } from "../projects/projectProblems.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { prepareAdminSetting } from "./prepareAdminSetting.ts";
 import { rejectSetting } from "./reviewSettings.ts";
@@ -163,7 +162,7 @@ export const prepareSetting = Effect.gen(function* () {
         }
 
         return {
-          save: manageRecord("delete", { projectId: found.projectId, recordId: found.closing }),
+          save: deleteProblemRecord({ projectId: found.projectId, recordId: found.closing }),
         };
       }
 
@@ -184,21 +183,6 @@ export const prepareSetting = Effect.gen(function* () {
             groupId: change.input.deleteGroup,
           }),
         };
-
-      case "ConfirmResult": {
-        const result = findings.result;
-
-        if (!result) {
-          return yield* rejectSetting("Choose an unconfirmed result.");
-        }
-
-        return {
-          save: manageRecord("confirm", {
-            projectId: result.projectId,
-            recordId: change.input.recordId,
-          }),
-        };
-      }
 
       case "EnableLibraryScripts":
       case "ShowPersonalDetails":

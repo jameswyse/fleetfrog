@@ -320,7 +320,7 @@ const approveLabels = {
   Discard: "Approve and discard",
   DeleteLibraryItem: "Delete Library item",
   DeleteProject: "Delete project",
-  DeleteRecord: "Delete record",
+  DeleteRecord: "Delete problem",
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete version",
   ClearRebuildable: "Clear build files",
@@ -541,10 +541,6 @@ function doneWords({ action, findings }: WaitingApproval) {
 
     if (change._tag === "ReopenProblem") {
       return { text: "Problem reopened", trash: false };
-    }
-
-    if (change._tag === "ConfirmResult") {
-      return { text: "Result confirmed", trash: false };
     }
 
     if (change._tag === "CreateToken") {

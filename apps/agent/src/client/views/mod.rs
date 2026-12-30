@@ -157,7 +157,6 @@ fn view(command: &str) -> Option<View> {
         "projects-create" => projects::created,
         "projects-rename" => projects::renamed,
         "projects-order-services" => projects::ordered,
-        "projects-record" => projects::recorded,
         "projects-link" | "projects-add-reference" => projects::added,
         "projects-edit-link" | "projects-edit-reference" => projects::changed,
         "projects-unlink" | "projects-remove-reference" => projects::removed,

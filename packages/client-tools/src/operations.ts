@@ -17,7 +17,6 @@ import { problemOperations } from "./problemOperations.ts";
 import {
   projectsList,
   projectsFind,
-  projectsRecord,
   projectsShow,
   projectsCreate,
   projectsRename,
@@ -57,7 +56,6 @@ export const operations = [
   ...transferOperations,
   alertsList,
   projectsFind,
-  projectsRecord,
   ...problemOperations,
   projectsShow,
   projectsCreate,
@@ -99,7 +97,6 @@ export const previousToolNames = {
   "projects-list": "list",
   "projects-find": "locate",
   "projects-show": "read",
-  "projects-record": "record",
   "projects-create": "create",
   "projects-rename": "rename",
   "projects-link": "link",

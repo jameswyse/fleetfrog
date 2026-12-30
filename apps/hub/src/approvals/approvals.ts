@@ -47,7 +47,7 @@ import { erase, trash } from "../library/manageLibrary.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
-import { manageRecord } from "../projects/projectRecords.ts";
+import { deleteProblemRecord } from "../projects/projectProblems.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
@@ -311,7 +311,7 @@ export const approvals = Effect.gen(function* () {
           return {
             ...found,
             apply: found.facts
-              ? manageRecord("delete", {
+              ? deleteProblemRecord({
                   projectId: found.facts.projectId,
                   recordId,
                   updates: found.facts.updates.map(({ updateId, version }) => ({
