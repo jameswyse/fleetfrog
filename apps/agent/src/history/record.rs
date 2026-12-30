@@ -4,7 +4,7 @@ use std::os::unix::fs::DirBuilderExt;
 use serde::{Deserialize, Serialize};
 
 use super::grok::Session;
-use super::sources::SessionFile;
+use super::sources::{Change, SessionFile};
 use super::transcript::{Checkpoint, EventForm};
 use crate::config::AgentConfig;
 use crate::files::replace_private;
@@ -20,9 +20,7 @@ pub struct Entry {
     size: u64,
     modified: i64,
     #[serde(default)]
-    changed: Option<String>,
-    #[serde(default)]
-    prefix: Option<String>,
+    changed: Option<Change>,
     inode: u64,
     pub end: Checkpoint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,7 +32,6 @@ pub struct Entry {
 }
 
 pub struct Scan {
-    pub prefix: Option<String>,
     pub end: Checkpoint,
     pub continued: bool,
 }
@@ -153,7 +150,9 @@ impl Record {
     fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
         self.files.get(&file.path).filter(|entry| {
             (entry.size, entry.modified, entry.inode) == (file.size, file.modified, file.inode)
-                && (entry.changed.is_none() || entry.changed == file.changed)
+                && entry
+                    .changed
+                    .is_none_or(|known| file.changed.is_some_and(|now| known.same_times(now)))
                 && entry.end.matches_index(file)
         })
     }
@@ -162,11 +161,14 @@ impl Record {
         self.unchanged(file).map(|entry| &entry.end)
     }
 
+    pub fn needs_scan(&self, file: &SessionFile) -> bool {
+        file.unsettled() || self.current(file).is_none()
+    }
+
     pub fn current(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.unchanged(file)
             .filter(|entry| {
-                file.has_stamp()
-                    && entry.changed == file.changed
+                entry.changed == file.changed
                     && self.is_read_as_now(entry)
                     && (file.active || !entry.unchecked)
             })
@@ -259,17 +261,17 @@ impl Record {
         }
     }
 
-    pub fn earlier(&self, file: &SessionFile) -> Option<(Checkpoint, Option<String>)> {
+    pub fn earlier(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.files
             .get(&file.path)
             .filter(|entry| {
                 self.is_read_as_now(entry)
                     && entry.inode == file.inode
-                    && file.same_companions(entry.changed.as_deref())
+                    && file.same_companions(entry.changed)
                     && (entry.size < file.size
                         || file.opencode().is_some() && entry.size == file.size)
             })
-            .map(|entry| (entry.end.clone(), entry.prefix.clone()))
+            .map(|entry| &entry.end)
     }
 
     pub fn insert(&mut self, file: &SessionFile, scan: Scan) {
@@ -304,8 +306,7 @@ impl Record {
                 parser: scan.end.parser_version(),
                 size: file.size,
                 modified: file.modified,
-                changed: file.changed.clone(),
-                prefix: scan.prefix,
+                changed: file.changed,
                 inode: file.inode,
                 end: scan.end,
                 sent,
@@ -356,7 +357,7 @@ mod tests {
         let home = Sandbox::new();
         let path = home.path("session.jsonl");
         std::fs::write(&path, "{}\n").unwrap();
-        let file = session_file(
+        let mut file = session_file(
             path.into(),
             HistoryTool::Codex,
             Recording {
@@ -366,6 +367,7 @@ mod tests {
             Source::Log,
         )
         .unwrap();
+        file.changed = Some(Change::new(9_001_234_567, 10_000));
         let mut record: Record =
             serde_json::from_str(r#"{"pairing":{"hub":"hub","machine":"machine"},"files":{}}"#)
                 .unwrap();
@@ -375,10 +377,14 @@ mod tests {
             Scan {
                 end: Checkpoint::start(file.key.tool, None),
                 continued: false,
-                prefix: None,
             },
         );
         assert!(record.current(&file).is_some());
+        assert!(record.needs_scan(&file));
+        let mut settled = file.clone();
+        settled.changed = Some(Change::new(9_001_234_567, 13_000));
+        assert!(record.last_read(&settled).is_some());
+        assert!(record.needs_scan(&settled));
         let mut saved = serde_json::to_value(&record).unwrap();
         saved["files"][&file.path]
             .as_object_mut()

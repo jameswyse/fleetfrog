@@ -152,7 +152,7 @@ fn read_antigravity() -> io::Result<Vec<Value>> {
     let home = Sandbox::new();
     let file = antigravity::example(&home);
     let mut transcript = antigravity::Transcript::default();
-    let mut conversation = antigravity::Conversation::read(&file.path, &transcript)?;
+    let mut conversation = antigravity::Conversation::read(&file, &transcript)?;
     let mut events = Vec::new();
     for row in rows(&std::fs::read_to_string(&file.path)?) {
         transcript.visit(Some(&row), &mut conversation, &file, |event| {

@@ -55,7 +55,7 @@ use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
 use sources::{Listing, SessionFile, SessionKey};
 use titles::CodexNames;
-use transcript::Checkpoint;
+use transcript::{Checkpoint, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const TURN: Duration = Duration::from_secs(15);
@@ -200,7 +200,7 @@ pub struct Collector {
     denied: HashSet<HistoryTool>,
     private_folders: PrivateFolders,
     blocked: bool,
-    unreadable: HashMap<String, (u64, i64, Option<String>)>,
+    unreadable: HashMap<String, (u64, i64, Option<sources::Change>)>,
     deferred: HashSet<SessionKey>,
     turns: HashMap<SessionKey, Instant>,
     turn_ends: Instant,
@@ -327,7 +327,7 @@ impl Collector {
         if !self.may_send(&[file.key.tool]).await {
             return Err(Interruption::TurnedOff);
         }
-        if file.key.tool == HistoryTool::Antigravity && self.has_moved(file, true).await {
+        if self.has_moved(file).await {
             return Err(Interruption::FileChanged);
         }
         Ok(())
@@ -820,13 +820,7 @@ impl Collector {
     }
 
     fn is_unreadable(&self, file: &SessionFile) -> bool {
-        !file.has_stamp()
-            || self
-                .unreadable
-                .get(&file.path)
-                .is_some_and(|(size, modified, changed)| {
-                    (*size, *modified, changed) == (file.size, file.modified, &file.changed)
-                })
+        self.unreadable.get(&file.path) == Some(&(file.size, file.modified, file.changed))
     }
 
     fn longest<'a>(&self, session: &'a Session) -> Option<(&'a SessionFile, &Checkpoint)> {
@@ -877,7 +871,7 @@ impl Collector {
                 .is_some_and(|(_, end)| end.events > 0 && !self.is_collected(session))
         {
             Standing::Unsent
-        } else if every_copy(|record, copy| record.current(copy).is_some()) {
+        } else if every_copy(|record, copy| !record.needs_scan(copy)) {
             Standing::Settled
         } else {
             Standing::DueForRereading
@@ -886,7 +880,7 @@ impl Collector {
 
     async fn collect(&mut self, session: &Session) -> Result<(), Interruption> {
         for copy in &session.copies {
-            if !self.is_unreadable(copy) && self.progress.record.current(copy).is_none() {
+            if !self.is_unreadable(copy) && self.progress.record.needs_scan(copy) {
                 self.scan(copy).await?;
             }
         }
@@ -897,22 +891,14 @@ impl Collector {
         }
     }
 
-    async fn has_moved(&mut self, file: &SessionFile, was_continued: bool) -> bool {
+    async fn has_moved(&mut self, file: &SessionFile) -> bool {
         let Some(private) = &mut self.progress.private else {
             return false;
         };
         let visited = private.last_visit(file);
         let read = file.clone();
         let has_moved = in_background(move || {
-            visited.is_none_or(|visited| {
-                let visited = if was_continued {
-                    visited
-                } else {
-                    visited.rewound()
-                };
-
-                visited.has_moved_since(&read).unwrap_or(true)
-            })
+            visited.is_none_or(|visited| visited.has_moved_since(&read).unwrap_or(true))
         })
         .await;
 
@@ -924,55 +910,33 @@ impl Collector {
     }
 
     async fn scan(&mut self, file: &SessionFile) -> Result<(), Interruption> {
-        let earlier = self.progress.record.earlier(file);
+        let earlier = self.progress.record.earlier(file).cloned();
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
         let events = self.progress.record.event_version;
         let result = in_background(move || {
-            let mut prefix = None;
             let earlier = match earlier {
-                Some((earlier, saved)) if earlier.precedes(&scanned)? => {
-                    if scanned.opencode().is_some() {
-                        Some(earlier)
-                    } else {
-                        prefix = transcript::checked_prefix(
-                            &scanned.path,
-                            earlier.offset,
-                            saved.as_deref(),
-                        );
-                        prefix.is_some().then_some(earlier)
-                    }
-                }
+                Some(earlier) if earlier.precedes(&scanned)? => Some(earlier),
                 _ => None,
             };
-            if prefix.is_none() && !scanned.is_compressed() && scanned.grok().is_none() {
-                prefix = Some(aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256));
-            }
             let continued = earlier.is_some();
             let mut from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, events));
             from.activity = from.activity.filter(|progress| {
                 progress.position.reader == activity::version(scanned.key.tool, events)
             });
 
-            transcript::read_with_prefix(
+            read(
                 &scanned,
                 &from,
                 None,
                 || stopping.is_cancelled(),
                 |_| Ok(()),
-                prefix.as_mut(),
             )
-            .map(|end| Scan {
-                end,
-                continued,
-                prefix: prefix.map(transcript::digest),
-            })
+            .map(|end| Scan { end, continued })
         })
         .await;
 
-        let was_continued = result.as_ref().is_ok_and(|scan| scan.continued);
-
-        if self.has_moved(file, was_continued).await {
+        if self.has_moved(file).await {
             return Err(Interruption::FileChanged);
         }
 
@@ -984,10 +948,8 @@ impl Collector {
             }
             Err(error) if error.kind() == io::ErrorKind::ResourceBusy => (),
             Err(_) => {
-                self.unreadable.insert(
-                    file.path.clone(),
-                    (file.size, file.modified, file.changed.clone()),
-                );
+                self.unreadable
+                    .insert(file.path.clone(), (file.size, file.modified, file.changed));
             }
         }
 

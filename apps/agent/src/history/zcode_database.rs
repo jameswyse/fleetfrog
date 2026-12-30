@@ -155,6 +155,7 @@ fn sessions_in(database: &Path) -> Listing {
                 size: session.sequence + 1,
                 modified: session.updated.saturating_mul(1_000_000),
                 changed: None,
+                screened: None,
                 inode: session.usage_revision,
                 active: now.saturating_sub(session.updated) < ACTIVE_FOR.as_millis() as i64,
                 source: Source::Zcode(session.clone()),

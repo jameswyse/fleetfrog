@@ -434,13 +434,13 @@ impl<'a> Rows<'a> {
         })
     }
 
-    fn next(&mut self, prefix: Option<&mut Context>) -> io::Result<Option<Row>> {
+    fn next(&mut self) -> io::Result<Option<Row>> {
         match self {
             Self::Log {
                 input,
                 buffer,
                 offset,
-            } => Ok(read_hashed_line(input, buffer, prefix)?.map(|line| {
+            } => Ok(read_line(input, buffer)?.map(|line| {
                 *offset += line.length;
                 Row {
                     value: line.row,
@@ -467,18 +467,7 @@ pub fn read(
     from: &Checkpoint,
     until: Option<u64>,
     stopped: impl Fn() -> bool,
-    visit: impl FnMut(Reading<'_>) -> io::Result<()>,
-) -> io::Result<Checkpoint> {
-    read_with_prefix(file, from, until, stopped, visit, None)
-}
-
-pub(super) fn read_with_prefix(
-    file: &SessionFile,
-    from: &Checkpoint,
-    until: Option<u64>,
-    stopped: impl Fn() -> bool,
     mut visit: impl FnMut(Reading<'_>) -> io::Result<()>,
-    mut prefix: Option<&mut Context>,
 ) -> io::Result<Checkpoint> {
     let mut rows = Rows::open(file, from, until)?;
     let mut last = None;
@@ -496,9 +485,7 @@ pub(super) fn read_with_prefix(
     };
 
     let mut conversation = match &from.transcript {
-        Transcript::Antigravity(transcript) => {
-            antigravity::Conversation::read(&file.path, transcript)?
-        }
+        Transcript::Antigravity(transcript) => antigravity::Conversation::read(file, transcript)?,
         _ => Default::default(),
     };
 
@@ -507,7 +494,7 @@ pub(super) fn read_with_prefix(
             return Err(io::ErrorKind::Interrupted.into());
         }
 
-        let Some(Row { value, end: offset }) = rows.next(prefix.as_deref_mut())? else {
+        let Some(Row { value, end: offset }) = rows.next()? else {
             break;
         };
         let row = value.as_ref();

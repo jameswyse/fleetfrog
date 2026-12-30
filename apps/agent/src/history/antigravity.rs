@@ -114,34 +114,42 @@ fn changed_with_database(file: SessionFile) -> SessionFile {
         .changed_with(&write_ahead_log(&path))
 }
 
-pub(super) fn still_current(file: &SessionFile) -> bool {
-    session_file(
-        PathBuf::from(&file.path),
-        HistoryTool::Antigravity,
-        file.key.recording.clone(),
-        Source::Log,
-    )
-    .map(changed_with_database)
-    .is_some_and(|now| {
-        now.has_stamp()
-            && now.changed == file.changed
-            && now.inode == file.inode
-            && now.size == file.size
-            && now.modified == file.modified
-    })
+#[derive(Default)]
+pub(super) struct Workspace {
+    pub origin: HistoryOrigin,
+    pub folders: Vec<String>,
 }
 
 fn read_database<T: Default>(
-    log: &str,
-    read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    file: &SessionFile,
+    read: impl FnOnce(&Connection, Workspace) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
-    let Some(path) = database(log).filter(|path| path.is_file()) else {
-        return Ok(T::default());
+    let Some(path) = database(&file.path).filter(|path| path.is_file()) else {
+        return if file.screened.is_some() {
+            Err(io::ErrorKind::ResourceBusy.into())
+        } else {
+            Ok(T::default())
+        };
     };
 
-    match open_without_adding_files(&path)?.and_then(|db| read(&db)) {
-        Ok(contents) => Ok(contents),
-        Err(error) if is_busy(&error) => Err(io::ErrorKind::ResourceBusy.into()),
+    let result = open_without_adding_files(&path)?.and_then(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let workspace = workspace_in(&snapshot)?;
+        if file
+            .screened
+            .as_ref()
+            .is_some_and(|screened| !screened.includes(&workspace))
+        {
+            return Ok(None);
+        }
+        read(&snapshot, workspace).map(Some)
+    });
+    match result {
+        Ok(Some(contents)) => Ok(contents),
+        Ok(None) => Err(io::ErrorKind::ResourceBusy.into()),
+        Err(error) if is_busy(&error) || file.screened.is_some() => {
+            Err(io::ErrorKind::ResourceBusy.into())
+        }
         Err(_) => Ok(T::default()),
     }
 }
@@ -183,10 +191,6 @@ fn metadata_folders(metadata: &Message) -> Vec<String> {
         .collect()
 }
 
-fn metadata_folder(metadata: &Message) -> Option<String> {
-    metadata_folders(metadata).into_iter().next()
-}
-
 fn session_id(id: &str) -> Option<String> {
     is_uuid(id).then(|| id.to_ascii_lowercase())
 }
@@ -205,41 +209,41 @@ fn stored_metadata(db: &Connection) -> rusqlite::Result<Vec<u8>> {
         .unwrap_or_default())
 }
 
-pub(super) fn folders(file: &SessionFile) -> io::Result<Vec<String>> {
-    read_database(&file.path, |db| {
-        let metadata = stored_metadata(db)?;
-
-        Ok(metadata_folders(
-            &Message::parse(&metadata).unwrap_or_default(),
-        ))
-    })
+pub(super) fn workspace(file: &SessionFile) -> io::Result<Workspace> {
+    read_database(file, |_, workspace| Ok(workspace))
 }
 
 pub(super) fn origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
-    read_database(&file.path, |db| {
-        let metadata = stored_metadata(db)?;
-        let metadata = Message::parse(&metadata).unwrap_or_default();
-        let references = blobs(
-            db,
-            "select idx,data from parent_references where idx>=?1 order by idx",
-            0,
-        )?;
-        let forked_from = references
-            .iter()
-            .filter_map(|(_, reference)| Message::parse(reference))
-            .find(|reference| reference.number(5) == Some(FORK))
-            .and_then(|reference| session_id(reference.text(6)?));
-        let parent = metadata
-            .text(5)
-            .and_then(session_id)
-            .filter(|_| forked_from.is_none());
+    Ok(workspace(file)?.origin)
+}
 
-        Ok(HistoryOrigin {
-            folder: metadata_folder(&metadata),
+fn workspace_in(db: &Connection) -> rusqlite::Result<Workspace> {
+    let metadata = stored_metadata(db)?;
+    let metadata = Message::parse(&metadata).unwrap_or_default();
+    let folders = metadata_folders(&metadata);
+    let references = blobs(
+        db,
+        "select idx,data from parent_references where idx>=?1 order by idx",
+        0,
+    )?;
+    let forked_from = references
+        .iter()
+        .filter_map(|(_, reference)| Message::parse(reference))
+        .find(|reference| reference.number(5) == Some(FORK))
+        .and_then(|reference| session_id(reference.text(6)?));
+    let parent = metadata
+        .text(5)
+        .and_then(session_id)
+        .filter(|_| forked_from.is_none());
+
+    Ok(Workspace {
+        origin: HistoryOrigin {
+            folder: folders.first().cloned(),
             repository: None,
             parent,
             forked_from,
-        })
+        },
+        folders,
     })
 }
 
@@ -443,9 +447,8 @@ pub(super) struct Conversation {
 }
 
 impl Conversation {
-    pub(super) fn read(log: &str, transcript: &Transcript) -> io::Result<Self> {
-        read_database(log, |db| {
-            let metadata = stored_metadata(db)?;
+    pub(super) fn read(file: &SessionFile, transcript: &Transcript) -> io::Result<Self> {
+        read_database(file, |db, workspace| {
             let generations = blobs(
                 db,
                 "select idx,data from gen_metadata where idx>=?1 order by idx",
@@ -502,7 +505,7 @@ impl Conversation {
             }
 
             Ok(Self {
-                folder: Message::parse(&metadata).as_ref().and_then(metadata_folder),
+                folder: workspace.origin.folder,
                 responses,
                 open_generations,
                 generations_end,

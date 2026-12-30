@@ -1388,7 +1388,7 @@ async fn detects_same_size_rewrites_and_replacements_with_the_original_modificat
 }
 
 #[tokio::test]
-async fn an_edit_far_from_the_end_arrives_with_the_append() {
+async fn an_edit_far_from_the_end_is_found_once_the_session_goes_quiet() {
     let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     let id = key("codex", ONE, None);
@@ -1400,13 +1400,23 @@ async fn an_edit_far_from_the_end_arrives_with_the_append() {
     let edited = text.replace("failing revision", "altered revision");
     assert_eq!(edited.len(), text.len());
     fs::write(world.path(&path), edited + &codex_message("One more line")).unwrap();
+    fs::File::options()
+        .append(true)
+        .open(world.path(&path))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(10 * 60 - 5))
+        .unwrap();
     world.check_again();
     world
         .until("the new line arrives", |state| {
-            state.stored[&id].text.contains("One more line") && state.stored[&id].is_complete()
+            state.stored[&id].text.contains("One more line")
         })
         .await;
-    assert!(world.stored(&id).text.contains("altered revision"));
+    world
+        .until("the edit arrives", |state| {
+            state.stored[&id].text.contains("altered revision") && state.stored[&id].is_complete()
+        })
+        .await;
     assert!(!world.stored(&id).text.contains("failing revision"));
 }
 

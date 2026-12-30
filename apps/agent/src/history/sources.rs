@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use super::{antigravity, antigravity_tasks, grok, kimi, opencode_database, zcode_database};
 use crate::config::is_uuid;
 use crate::paths;
@@ -36,15 +38,20 @@ pub struct SessionFile {
     pub key: SessionKey,
     pub size: u64,
     pub modified: i64,
-    pub changed: Option<String>,
+    pub changed: Option<Change>,
     pub inode: u64,
     pub active: bool,
     pub(super) source: Source,
+    pub(super) screened: Option<Arc<super::private_sessions::Visited>>,
 }
 
 impl SessionFile {
-    pub(super) fn has_stamp(&self) -> bool {
-        self.changed.is_some() || matches!(self.source, Source::Opencode(_) | Source::Zcode(_))
+    pub(super) fn unsettled(&self) -> bool {
+        self.changed.is_some_and(|change| change.unsettled)
+    }
+
+    pub(super) fn needs_content_check(&self) -> bool {
+        self.changed.is_some_and(Change::needs_content_check)
     }
 
     pub fn is_compressed(&self) -> bool {
@@ -317,48 +324,93 @@ pub(super) fn file_stamp(path: &Path) -> Option<(u64, i64)> {
         .map(|metadata| (metadata.size(), modified(&metadata)))
 }
 
+pub(super) fn matches_log(
+    path: &str,
+    inode: u64,
+    size: u64,
+    modified_at: i64,
+    change: Option<Change>,
+) -> bool {
+    Path::new(path).symlink_metadata().is_ok_and(|now| {
+        now.is_file()
+            && now.ino() == inode
+            && now.len() == size
+            && modified(&now) == modified_at
+            && change.is_some_and(|value| value.log == changed(&now))
+    })
+}
+
 fn is_active(metadata: &Metadata) -> bool {
     metadata
         .modified()
         .is_ok_and(|modified| modified.elapsed().map_or(true, |quiet| quiet < ACTIVE_FOR))
 }
 
-fn change_stamp(path: &str, size: u64, changed: i64, now: i64) -> Option<String> {
-    if changed > 0 && changed % 1_000_000 != 0 && changed / 1_000_000 < now - 20 {
-        Some(changed.to_string())
-    } else {
-        super::transcript::prefix_hash(path, size)
-            .ok()
-            .map(super::transcript::digest)
-    }
+fn changed(metadata: &Metadata) -> i64 {
+    metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec()
 }
 
-fn stamp(path: &str, metadata: &Metadata) -> Option<String> {
-    let changed = metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec();
-    change_stamp(path, metadata.len(), changed, Utc::now().millis())
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    log: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    database: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wal: Option<i64>,
+    unsettled: bool,
+}
+
+impl Change {
+    pub(super) fn new(log: i64, now: i64) -> Self {
+        Self {
+            log,
+            database: None,
+            wal: None,
+            unsettled: Self::recent(log, now),
+        }
+    }
+
+    fn recent(time: i64, now: i64) -> bool {
+        time <= 0 || time / 1_000_000 >= now - 2_000
+    }
+
+    pub(super) fn same_times(self, other: Self) -> bool {
+        (self.log, self.database, self.wal) == (other.log, other.database, other.wal)
+    }
+
+    pub(super) fn needs_content_check(self) -> bool {
+        self.unsettled
+            && [Some(self.log), self.database, self.wal]
+                .into_iter()
+                .flatten()
+                .any(|time| time % 1_000_000 == 0)
+    }
 }
 
 impl SessionFile {
-    pub(super) fn same_companions(&self, earlier: Option<&str>) -> bool {
-        fn companions(stamp: &str) -> Option<&str> {
-            stamp.split_once('/').map(|(_, companions)| companions)
-        }
-
+    pub(super) fn same_companions(&self, earlier: Option<Change>) -> bool {
         self.key.tool != HistoryTool::Antigravity
-            || self.changed.as_deref().and_then(companions) == earlier.and_then(companions)
+            || self
+                .changed
+                .zip(earlier)
+                .is_some_and(|(now, then)| (now.database, now.wal) == (then.database, then.wal))
     }
 
     pub(super) fn changed_with(mut self, path: &Path) -> Self {
-        if let Ok(companion) = path.symlink_metadata()
+        if let Some(change) = &mut self.changed
+            && let Ok(companion) = path.symlink_metadata()
             && companion.is_file()
             && companion.len() > 0
         {
             self.modified = self.modified.max(modified(&companion));
             self.active |= is_active(&companion);
-            self.changed = self.changed.and_then(|base| {
-                let other = stamp(path.to_str()?, &companion)?;
-                Some(format!("{base}/{}/{other}", path.extension()?.to_str()?))
-            });
+            let time = changed(&companion);
+            change.unsettled |= Change::recent(time, Utc::now().millis());
+            if path.as_os_str().as_encoded_bytes().ends_with(b"-wal") {
+                change.wal = Some(time);
+            } else {
+                change.database = Some(time);
+            }
         }
         self
     }
@@ -376,7 +428,7 @@ pub(super) fn session_file(
     }
 
     Some(SessionFile {
-        changed: stamp(path.to_str()?, &metadata),
+        changed: Some(Change::new(changed(&metadata), Utc::now().millis())),
         path: path.into_os_string().into_string().ok()?,
         key: SessionKey { tool, recording },
         size: metadata.size(),
@@ -384,6 +436,7 @@ pub(super) fn session_file(
         inode: metadata.ino(),
         active: is_active(&metadata),
         source,
+        screened: None,
     })
 }
 
@@ -402,9 +455,20 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
     let mut folders = vec![root.to_path_buf()];
 
     while let Some(folder) = folders.pop() {
+        let claude_session = tool == HistoryTool::ClaudeCode
+            && folder.parent().and_then(Path::parent) == Some(root)
+            && folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_uuid);
+
         for entry in folder.read_dir().into_iter().flatten().flatten() {
             match entry.file_type() {
-                Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+                Ok(kind) if kind.is_dir() => {
+                    if !claude_session || entry.file_name() != "tool-results" {
+                        folders.push(entry.path());
+                    }
+                }
                 Ok(kind) if kind.is_file() => {
                     let path = entry.path();
                     if let Ok(relative) = path.strip_prefix(root)
@@ -457,6 +521,9 @@ pub fn homes_used_since(tools: &[HistoryTool], since: Utc) -> BTreeSet<ToolHome>
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
     use super::*;
     use crate::test_support::Sandbox;
 
@@ -492,20 +559,48 @@ mod tests {
     }
 
     #[test]
-    fn coarse_recent_and_future_times_check_the_content_at_listing() {
-        let home = Sandbox::new();
-        let path = home.path("session.jsonl");
+    fn a_change_is_rechecked_until_the_clock_has_moved_past_it() {
         let now = 10_000;
-        for changed in [0, 1_000_000_000, 1_234_000_000, 9_991_234_567, i64::MAX] {
-            std::fs::write(&path, "one").unwrap();
-            let first = change_stamp(&path, 3, changed, now).unwrap();
-            assert_eq!(change_stamp(&path, 3, changed, now).unwrap(), first);
-            std::fs::write(&path, "two").unwrap();
-            assert_ne!(change_stamp(&path, 3, changed, now).unwrap(), first);
-            assert_ne!(
-                change_stamp(&path, 3, changed, now + 60_000).unwrap(),
-                first
-            );
+        for changed in [0, 8_000_000_000, 9_991_234_567, i64::MAX] {
+            assert!(Change::new(changed, now).unsettled);
         }
+        assert!(!Change::new(7_000_000_000, now).unsettled);
+        assert!(!Change::new(7_000_000_000, now).needs_content_check());
+        assert!(!Change::new(9_991_234_567, now).needs_content_check());
+    }
+
+    #[test]
+    fn each_walk_finds_new_and_moved_claude_logs_without_following_links() {
+        let home = Sandbox::new();
+        let root = PathBuf::from(home.path("projects"));
+        let id = "11111111-1111-4111-8111-111111111111";
+        let session = root.join("tool-results").join(id);
+        let results = session.join("tool-results");
+        let children = session.join("subagents");
+        let list = || read_folder(&root, HistoryTool::ClaudeCode);
+
+        fs::create_dir_all(&results).unwrap();
+        fs::create_dir(&children).unwrap();
+        fs::write(results.join("agent-out.jsonl"), "").unwrap();
+        assert!(list().is_empty());
+
+        fs::write(session.with_extension("jsonl"), "").unwrap();
+        fs::rename(&results, children.join("tool-results")).unwrap();
+        let nested = children.join("workflows/new");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("agent-new.jsonl"), "").unwrap();
+        symlink(&nested, children.join("linked")).unwrap();
+        symlink(
+            nested.join("agent-new.jsonl"),
+            children.join("agent-link.jsonl"),
+        )
+        .unwrap();
+
+        let mut found: Vec<_> = list()
+            .into_iter()
+            .map(|file| file.key.recording.subagent)
+            .collect();
+        found.sort();
+        assert_eq!(found, [None, Some("new".into()), Some("out".into())]);
     }
 }
