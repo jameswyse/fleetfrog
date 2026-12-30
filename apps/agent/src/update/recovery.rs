@@ -216,6 +216,15 @@ impl Recovery {
         self.failed.lock().unwrap().take();
     }
 
+    pub fn running_executable(&self) -> io::Result<PathBuf> {
+        if let Some((trial, _)) = self.testing.lock().unwrap().as_ref() {
+            return trial.download();
+        }
+        self.installed
+            .clone()
+            .map_or_else(std::env::current_exe, Ok)
+    }
+
     pub async fn timeout(&self) -> Option<PathBuf> {
         let installed = self.installed.as_ref()?;
         tokio::time::sleep(Duration::from_secs(600)).await;
@@ -285,16 +294,19 @@ mod tests {
         stage(download, &executable, "99.0.0", sha256_hex(b"new")).unwrap();
         assert!(pending(&executable, "99.0.0").unwrap());
         let trial = Trial::load().unwrap().unwrap();
+        let staged = trial.download().unwrap();
         assert!(!trial.started);
         let recovery = Recovery {
             installed: Some(executable.clone()),
             testing: Mutex::new(Some((trial, lock().unwrap()))),
             ..Recovery::default()
         };
+        assert_eq!(recovery.running_executable().unwrap(), staged);
         assert_eq!(recovery.heartbeat(None), None);
         assert_eq!(recovery.heartbeat(Some(Duration::from_secs(119))), None);
         assert_eq!(fs::read(&executable).unwrap(), b"working");
         assert_eq!(recovery.heartbeat(Some(Duration::from_secs(120))), None);
+        assert_eq!(recovery.running_executable().unwrap(), executable);
         assert_eq!(fs::read(&executable).unwrap(), b"new");
         assert!(Trial::load().unwrap().is_none());
         assert!(recovery.testing.lock().unwrap().is_none());

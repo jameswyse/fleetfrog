@@ -508,6 +508,31 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
 }
 
 #[tokio::test]
+async fn excluding_a_retargeted_link_keeps_both_destinations_private() {
+    let mut world = World::new().await;
+    let link = world.text_path("current");
+    for index in [1, 2] {
+        let folder = world.text_path(&format!("clients/{index}"));
+        fs::create_dir_all(&folder).unwrap();
+        symlink(&folder, &link).unwrap();
+        run(&world, &["agent", "deny", "sessions", &link]).await;
+        fs::remove_file(&link).unwrap();
+        let id = numbered(index);
+        world.write(&codex_path(&id), codex(&id, Some(&folder), None), 20);
+    }
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some("/orchard"), None),
+        30,
+    );
+    world.start();
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world.stop().await;
+    never_received(&world, &numbered(1));
+    never_received(&world, &numbered(2));
+}
+
+#[tokio::test]
 async fn a_broken_link_is_not_judged_by_where_it_used_to_lead() {
     let mut world = World::new().await;
     let private = world.text_path("clients/acme");

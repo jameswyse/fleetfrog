@@ -101,7 +101,7 @@ test(
         reportedOrigin: {
           app: "FleetFrog CLI",
           machine: MachineId.make(studio),
-          machineName: "Studio",
+          machineName: "Old name",
         },
       });
 
@@ -112,11 +112,23 @@ test(
         reportedOrigin: { app: "Executor", machine: null },
       });
 
+      const missing = savedItem(3, {
+        kind: "document",
+        title: "Valve sizes",
+        files: [savedFile("sizes.md")],
+        reportedOrigin: {
+          app: "FleetFrog CLI",
+          machine: MachineId.make(itemId(900)),
+          machineName: "Workshop PC",
+        },
+      });
+
       const { play, follow } = yield* openPage(AppRoute.Library({ search: {} }), {
-        items: [item, appOnly],
+        items: [item, appOnly, missing],
       });
 
       yield* play.expect(link("Valve notes")).toHaveText(/Executor/u);
+      yield* play.expect(link("Valve sizes")).toHaveText(/Workshop PC/u);
 
       yield* play.expect(link("Valve plan")).toHaveText(/Studio/u);
       assert(!Locator.textOf(play.root.get(link("Valve plan"))).includes("FleetFrog CLI"));

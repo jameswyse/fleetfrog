@@ -1,4 +1,5 @@
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,24 @@ pub fn read_optional(file: &str) -> Result<Option<String>, ConfigUnavailable> {
             message: describe_io(&error),
         }),
     }
+}
+
+static RUNNING_PAIRING: OnceLock<AgentConfig> = OnceLock::new();
+
+pub fn bind_pairing(config: AgentConfig) -> &'static AgentConfig {
+    RUNNING_PAIRING.get_or_init(|| config)
+}
+
+pub fn check_pairing() -> Result<(), ConfigUnavailable> {
+    if let Some(current) = RUNNING_PAIRING.get()
+        && load_agent_config()?.as_ref() != Some(current)
+    {
+        return Err(ConfigUnavailable {
+            path: config_path(),
+            message: "The machine's pairing changed.".into(),
+        });
+    }
+    Ok(())
 }
 
 /// The saved pairing, or None before the machine is paired.
@@ -276,7 +295,9 @@ fn read_policy() -> Result<ReadPolicy, ConfigUnavailable> {
 /// The saved policy, with each tier it doesn't decide at its default. A damaged file fails rather
 /// than guessing.
 pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
-    read_policy().map(|read| read.policy)
+    let policy = read_policy()?.policy;
+    check_pairing()?;
+    Ok(policy)
 }
 
 fn create_policy_lock(file: &str) -> std::io::Result<()> {

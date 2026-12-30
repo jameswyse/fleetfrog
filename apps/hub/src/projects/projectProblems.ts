@@ -80,7 +80,8 @@ const problemSource = (
   row: "p" | "d",
   combined = false,
 ) => sql`
-  (select source from (
+  (select case when sequence=${sql(row)}.${sql(combined ? "latest" : "reported")} then source::jsonb
+    else source::jsonb || '{"earlierReport":true}' end from (
     select ${source} as source,r.sequence from entries r
     where ${combined ? sql`coalesce(r.merged_into,r.series)` : sql`r.series`}=${sql(row)}.series and r.project_id=${sql(row)}.project_id and r.kind='problem'
   ) linked where source is not null order by sequence desc limit 1)`;

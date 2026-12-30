@@ -10,6 +10,58 @@ use serde_json::{Value, json};
 use support::World;
 
 #[tokio::test]
+async fn pairing_again_applies_new_permissions_only_to_the_new_hub() {
+    let mut first = World::new().await;
+    let second = World::new().await;
+    first.start();
+    first
+        .until("the first hub connects", |state| {
+            state.requests.iter().any(|tag| tag == "Heartbeat")
+        })
+        .await;
+    let next = first.path("config/next.json");
+    std::fs::copy(second.path("config/agent.json"), &next).unwrap();
+    std::fs::rename(next, first.path("config/agent.json")).unwrap();
+    assert!(
+        first
+            .command(&["agent", "allow", "management"])
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    let granted = |state: &support::State| {
+        state
+            .received
+            .iter()
+            .any(|message| message.contains("\"management\""))
+    };
+    tokio::select! {
+        () = first.until("the old hub sees management", granted) => panic!("the old hub received management"),
+        () = second.until("the new hub sees management", granted) => {}
+    }
+    let path = first.path("config/agent.json");
+    let mut pairing: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    pairing["token"] = json!("new-fixture-token");
+    let next = first.path("config/next.json");
+    std::fs::write(&next, pairing.to_string()).unwrap();
+    std::fs::rename(next, path).unwrap();
+    second
+        .until("pairing to the same hub reconnects", |state| {
+            state.connections >= 2
+                && state
+                    .requests
+                    .iter()
+                    .filter(|tag| *tag == "Connect")
+                    .count()
+                    >= 2
+        })
+        .await;
+    first.stop_as_a_service_does().await;
+    assert!(!granted(&first.state()));
+}
+
+#[tokio::test]
 async fn pairing_again_warns_before_the_new_hub_can_manage_permissions() {
     let world = World::new().await;
     assert!(

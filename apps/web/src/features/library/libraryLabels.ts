@@ -3,6 +3,7 @@ import { Archive, Check, Pin, Split, TriangleAlert } from "lucide";
 import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { reportedMachine } from "#/ui/reportedBy.ts";
 
 import { kinds } from "./libraryTypes.ts";
 import { addedByHand, madeOn } from "./libraryView.ts";
@@ -47,7 +48,9 @@ export function makerName(
     return madeOn(places, source.machine);
   }
 
-  return reportedOrigin?.machineName ?? reportedOrigin?.app ?? savedByLabel ?? madeOn(places, null);
+  return reportedOrigin
+    ? (reportedMachine(reportedOrigin, places.machines) ?? reportedOrigin.app)
+    : (savedByLabel ?? madeOn(places, null));
 }
 
 export function saverName({
