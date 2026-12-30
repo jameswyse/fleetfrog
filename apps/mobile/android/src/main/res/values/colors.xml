@@ -1,0 +1,7 @@
+<resources>
+    <color name="pond">#D0EEE7</color>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_ink">#1B1C1B</color>
+    <color name="widget_detail">#424844</color>
+    <color name="widget_low">#905200</color>
+</resources>

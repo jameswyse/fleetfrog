@@ -1,0 +1,24 @@
+name: Android emulator
+
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/android/**"
+      - "apps/mobile/art/**"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: "9.3.1"
+      - run: pnpm exec gradle -p apps/mobile/android testDebugUnitTest assembleDebug

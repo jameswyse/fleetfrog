@@ -1,0 +1,47 @@
+# Run the mobile apps
+
+From the repository root, run `pnpm install --frozen-lockfile` and `pnpm demo --mobile`. The demo uses port 57420 on loopback and a temporary PostgreSQL database. It signs you in as Kit. Don't expose it on the network. Restart the demo for a new request to approve or decline.
+
+## iPhone and iPad
+
+Open [the iOS project](../../apps/mobile/ios/FleetFrog.xcodeproj) in Xcode. Choose an iPhone or iPad simulator and run the FleetFrog scheme. To build without signing, run
+
+```sh
+pnpm exec xcodebuild -project apps/mobile/ios/FleetFrog.xcodeproj -scheme FleetFrog -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test hub selection across windows and the compact and split layouts. These tests exercise the selection logic without opening the simulator.
+
+For the keyboard test, open Fleet in the local demo on a full-screen iPad simulator, then run KeyboardTests in Xcode. It checks that the arrow keys change the selected machine and Command-F opens search.
+
+The iOS app and its widget use the same App Group for weekly balances. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
+
+## Prepare a TestFlight build
+
+Run `pnpm exec bash apps/mobile/ios/testflight.sh archive` on a Mac with Xcode. It builds the app and widget for iPhone and iPad without signing in or signing either target. The last line gives the path to the unsigned archive. The app and widget use the current Unix time in seconds as their build number. Run one build at a time on the same Mac.
+
+Before uploading, set up the app in App Store Connect and give `dev.fleetfrog.app` and `dev.fleetfrog.app.WeeklyLimits` access to `group.dev.fleetfrog.app`. Use a team key that allows automatic signing and uploads. If Xcode needs a [development provisioning profile](https://developer.apple.com/help/account/devices/register-a-single-device/), the team needs a registered device. [Cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) requires permission to use the team's distribution certificate.
+
+Set `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_ID` and `APP_STORE_CONNECT_ISSUER_ID` in your shell. Set `APP_STORE_CONNECT_KEY_PATH` to the absolute path of the team's private `.p8` file outside the repository.
+
+Run `pnpm exec bash apps/mobile/ios/testflight.sh export` to sign the app and widget and save a local IPA in `apps/mobile/ios/DerivedData/TestFlight/<build>/export`. Both export and upload allow Xcode to create or update signing certificates and provisioning profiles.
+
+Run `pnpm exec bash apps/mobile/ios/testflight.sh upload` to build again, sign and upload to App Store Connect. Check the build under TestFlight after Apple processes it.
+
+## Android
+
+Open [the Android project](../../apps/mobile/android) in Android Studio. Use Gradle 9.3.1, JDK 17 or 21 and Android SDK 36. To build with Gradle on your path, run
+
+```sh
+pnpm exec gradle -p apps/mobile/android testDebugUnitTest assembleDebug
+```
+
+Use an emulator with a browser that supports Custom Tabs.
+
+## Conversation pages
+
+The mobile reader starts at `/mobile/v1/sessions/{session}/0` and follows `next` for later messages. When a page offers `canJump`, the app can go straight to `/mobile/v1/sessions/{session}/ending/latest`. Pass the returned `previous` value in place of `latest` to read the preceding page. Both directions return messages in chronological order. The cursor includes the first event to fetch. Setup and tool results don't count towards the page limit.
+
+## Try the demo
+
+Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.

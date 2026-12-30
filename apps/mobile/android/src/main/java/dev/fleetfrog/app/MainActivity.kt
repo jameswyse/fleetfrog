@@ -1,0 +1,261 @@
+package dev.fleetfrog.app
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.UUID
+
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<FleetModel>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) handle(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.browserClosed()
+                while (true) {
+                    if (!model.busy) model.refresh()
+                    delay(45000)
+                }
+            }
+        }
+        setContent {
+            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) night else day) {
+                FleetApp(model) { url -> CustomTabsIntent.Builder().build().launchUrl(this, url) }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.action == WeeklyLimits.OPEN) model.openUsage()
+        else intent.data?.let(model::callback)
+    }
+}
+
+class FleetModel(application: Application) : AndroidViewModel(application) {
+    private val storage = HubStorage(application)
+    private var pending: SignIn? = null
+    private var generation = 0
+    var conversation: Reading? = null
+    var pullReading by mutableStateOf<Reading?>(null)
+    var usageReading by mutableStateOf<Reading?>(null)
+    var usageRequest by mutableStateOf(0)
+        private set
+
+    fun openUsage() { usageRequest++ }
+    fun consumedUsage() { usageRequest = 0 }
+
+    fun saveLimits(hub: Hub, page: WorkPage) {
+        if (hub === hubs.firstOrNull() && !expired && !adding) {
+            WeeklyLimits.save(getApplication(), page.rows.filterIsInstance<Plan>())
+        }
+    }
+    var hubs by mutableStateOf(emptyList<Hub>())
+        private set
+    var fleet by mutableStateOf<Fleet?>(null)
+        private set
+    var adding by mutableStateOf(false)
+        private set
+
+    var ready by mutableStateOf(false)
+        private set
+    var expired by mutableStateOf(false)
+        private set
+    var removeLocally by mutableStateOf(false)
+        private set
+    var interrupted by mutableStateOf(false)
+        private set
+
+    fun dismissInterruption() { interrupted = false }
+
+    fun addHub(show: Boolean) {
+        generation++
+        pending = null
+        problem = null
+        adding = show
+        if (!show) reload()
+    }
+    var busy by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    init { load() }
+
+    fun load() = perform {
+        hubs = withContext(Dispatchers.IO) { storage.load() }
+        ready = true
+        refresh()
+    }
+
+    fun resetStorage() = perform {
+        WeeklyLimits.save(getApplication(), emptyList())
+        withContext(Dispatchers.IO) { storage.reset() }
+        ready = true
+    }
+
+    private fun perform(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        problem = null
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                problem = message(error)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun message(error: Exception) =
+        (error as? HubProblem)?.message ?: "Couldn't connect. Check the hub address and your network, then try again."
+
+    fun connect(address: String, open: (Uri) -> Unit) = perform {
+        val signIn = SignIn(address)
+        pending = signIn
+        try {
+            val url = signIn.start()
+            if (pending === signIn) open(url)
+        } catch (error: Exception) {
+            pending = null
+            throw error
+        }
+    }
+
+    fun browserClosed() {
+        if (!busy) pending = null
+    }
+
+    fun callback(url: Uri) {
+        val signIn = pending ?: run {
+            interrupted = true
+            return
+        }
+        pending = null
+        perform {
+            val hub = signIn.complete(url)
+            val old = hubs.firstOrNull { it.origin == hub.origin }
+            val updated = listOf(hub) + hubs.filter { it.origin != hub.origin }
+            val first = prepareSignIn(
+                save = { save(updated) },
+                revoke = { runCatching { hub.request("/logout", JSONObject()) } }
+            ) {
+                if (old != null) runCatching { old.request("/logout", JSONObject()) }
+                try { Fleet(hub.request("/fleet")) } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) { null }
+            }
+            show(updated, first)
+        }
+    }
+
+    private suspend fun save(updated: List<Hub>) {
+        withContext(Dispatchers.IO) { storage.save(updated) }
+        if (updated.firstOrNull() !== hubs.firstOrNull()) WeeklyLimits.save(getApplication(), emptyList())
+    }
+
+    private suspend fun select(updated: List<Hub>) {
+        save(updated)
+        show(updated, null)
+    }
+
+    private suspend fun show(updated: List<Hub>, first: Fleet?) {
+        generation++
+        fleet = first
+        problem = null
+        expired = false
+        conversation = null
+        usageReading = null
+        pullReading = null
+        hubs = updated
+        adding = false
+        if (first == null) refresh()
+    }
+
+    fun switch(hub: Hub) = perform { select(listOf(hub) + (hubs - hub)) }
+
+    fun signOut() = perform {
+        try {
+            hubs.first().request("/logout", JSONObject())
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            removeLocally = true
+            return@perform
+        }
+        select(hubs.drop(1))
+    }
+
+    fun resolveRemoval(remove: Boolean) {
+        removeLocally = false
+        if (remove) perform { select(hubs.drop(1)) } else reload()
+    }
+
+    fun review(request: Review, open: (Uri) -> Unit) = perform {
+        val id = UUID.fromString(request.id)
+        open(Uri.parse(hubs.first().origin + "/approve/" + id))
+    }
+
+    fun reload() = perform { refresh() }
+
+    suspend fun refresh() {
+        if (adding || pending != null || removeLocally) return
+        val hub = hubs.firstOrNull() ?: return
+        val current = ++generation
+        try {
+            val result = Fleet(hub.request("/fleet"))
+            if (generation == current) {
+                expired = false
+                fleet = result
+                problem = null
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (generation == current) {
+                if ((error as? HubProblem)?.expired == true) {
+                    conversation = null
+                    usageReading = null
+                    pullReading = null
+                    expired = true
+                    fleet = null
+                    WeeklyLimits.save(getApplication(), emptyList())
+                }
+                problem = message(error)
+            }
+        }
+    }
+}

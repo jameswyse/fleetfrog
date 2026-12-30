@@ -1,5 +1,6 @@
 .DS_Store
 .env*
+*.p8
 !.env.example
 !**/.env.example
 node_modules/
