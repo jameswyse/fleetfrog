@@ -1,5 +1,9 @@
 # @fleetfrog/client-tests
 
+## 1.5.0
+
+No changes in this release.
+
 ## 1.4.0
 
 No changes in this release.
