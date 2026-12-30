@@ -8,6 +8,7 @@ import { unavailable } from "../connections/connectionFailure.ts";
 import { followConnection, retryDelay, unwatchedDelay } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
+import { readWorkflowRuns } from "./githubJobsApi.ts";
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 
@@ -17,6 +18,7 @@ import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentit
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { Readings, RepositoryReading } from "./githubReadings.ts";
 import type { GithubConnection, GithubSettings } from "./githubStore.ts";
+import type { ActionReading } from "./pullRequestActions.ts";
 
 const batchesPerPass = 3;
 
@@ -199,6 +201,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   const readElsewhere = new Set<RepositoryKey>();
 
   let budget = batchesPerPass;
+  let actionsBudget = Duration.seconds(20);
   let next = earlier.next ?? 0;
 
   for (const connection of [...connections.slice(next), ...connections.slice(0, next)]) {
@@ -261,7 +264,17 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     nearLimit ||= result.nearLimit;
 
-    for (const { repository, answer, readAt, transferred, nameWithOwner } of result.answers) {
+    const workflows = new Map<string, ActionReading>();
+    let skipActions = result.failure !== null;
+
+    for (const {
+      repository,
+      answer,
+      readAt,
+      transferred,
+      nameWithOwner,
+      isPrivate,
+    } of result.answers) {
       const { key, owner, path } = repository;
       const previous = repositories.get(key);
       checkedAt = readAt;
@@ -325,6 +338,72 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         continue;
       }
 
+      const { repositoryId, byNumber } = answer.details;
+      const identity = repositoryId ?? nameWithOwner.toLowerCase();
+      let actions = workflows.get(identity);
+
+      if (
+        !actions &&
+        isPrivate &&
+        !skipActions &&
+        !nearLimit &&
+        Duration.isPositive(actionsBudget)
+      ) {
+        const heads = new Set(
+          byNumber
+            .values()
+            .filter((pull) => pull.checksUnavailable === "denied" && pull.sha)
+            .map((pull) => pull.sha),
+        );
+
+        if (heads.size) {
+          const head = heads.size === 1 ? heads.values().next().value : undefined;
+
+          const cachedRuns =
+            repositoryId &&
+            previous?.details?.repositoryId === repositoryId &&
+            sameSecret(previous.token, token) &&
+            previous.actions?.head === head
+              ? previous.actions?.page
+              : undefined;
+
+          const [elapsed, runs] = yield* readWorkflowRuns(
+            token,
+            nameWithOwner,
+            head,
+            cachedRuns,
+          ).pipe(
+            Effect.timeoutOrElse({
+              duration: actionsBudget,
+              orElse: () => Effect.fail(unavailable("GitHub Actions took too long to answer.")),
+            }),
+            Effect.result,
+            Effect.timed,
+          );
+
+          actionsBudget = Duration.subtract(actionsBudget, elapsed);
+
+          if (Result.isSuccess(runs)) {
+            nearLimit ||= runs.success.nearLimit;
+            actions = {
+              head,
+              page: runs.success.page,
+              needsAccess: runs.success.needsAccess === true,
+            };
+          } else {
+            actions = { head, page: undefined, needsAccess: false };
+            skipActions = runs.failure.reason === "TokenRejected";
+
+            if (runs.failure.reason === "RateLimited") {
+              failures.push(runs.failure);
+              nearLimit = true;
+            }
+          }
+
+          workflows.set(identity, actions);
+        }
+      }
+
       queue.set(key, undefined);
       readElsewhere.add(key);
       repositories.set(key, {
@@ -333,6 +412,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         token,
         readable: true,
         details: answer.details,
+        ...(actions && { actions }),
         pullRequests: {
           key,
           onlyOwn: answer.onlyOwn,
@@ -420,7 +500,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     yield* Effect.forEach(answered, readMissingExpiry, { discard: true });
   }
 
-  if (revealed !== null) {
+  if (revealed !== null && !retry) {
     yield* store.save(withOwner(revealed), () => Effect.void);
   }
 });

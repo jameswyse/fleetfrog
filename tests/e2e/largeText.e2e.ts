@@ -441,6 +441,53 @@ test("[deterministic] refreshing GitHub readings leaves the first pull request g
   }
 });
 
+test("[deterministic] Actions results and one token link per owner on a phone", async ({
+  screen,
+  browser,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.addInitScript(`
+      globalThis.WebSocket = class extends WebSocket {
+        constructor(url) {
+          super(url);
+          this.addEventListener("message", (event) => {
+            if (!event.isTrusted || !event.data.includes('"latestReadAt"')) return;
+            const data = JSON.stringify(JSON.parse(event.data, (_, row) => {
+              if (!row?.number || !row?.label || !("checks" in row)) return row;
+              if (row.label.startsWith("lilypad-hq/")) return { ...row, checks: null, actions: "needs-access" };
+              if (row.label === "effect-ts/effect") return { ...row, checks: null, actions: "passed" };
+              return row;
+            }));
+            event.stopImmediatePropagation();
+            this.dispatchEvent(new MessageEvent("message", { data }));
+          });
+        }
+      };
+    `);
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/repos/pull-requests?all=true`);
+    const setup = screen.getByRole("button", { name: "Set up checks for lilypad-hq" });
+    const token = screen.getByRole("link", { name: "lilypad-hq token" });
+    await expect(setup).toHaveCount(4);
+    await expect(token).toHaveCount(1);
+    await setup.first().press("Enter");
+    await expect(token).toBeVisible();
+    await screen.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(token).toBeHidden();
+    await expect(setup).toHaveCount(0);
+    await expect(screen.getByRole("link", { name: /Colour tokens v2/ })).toBeFocused();
+    const passed = screen.getByRole("button", { name: "Actions passed", exact: true });
+    await passed.press("Enter");
+    await expect(screen.getByRole("dialog", { name: "Actions passed" })).toContainText(
+      "Open the pull request on GitHub for all checks.",
+    );
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] compare a GitHub head with local work and return to the right copy", async ({
   screen,
   browser,

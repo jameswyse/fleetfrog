@@ -39,7 +39,7 @@ import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
-import { columns, pullRequestRows } from "./pullRequestRows.ts";
+import { checksOwner, columns, pullRequestRows, pullTitle } from "./pullRequestRows.ts";
 import { TransferredRepository } from "./TransferredRepository.ts";
 
 export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
@@ -73,10 +73,13 @@ export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   );
 }
 
+const access = Html.ref("Actions access", "p");
 const queue = Html.ref("Pull request filter", "a");
 const searchRef = Html.ref("Pull request search", "input");
 
 const Message = UiSchema.TaggedEnum({
+  Setup: { owner: Schema.String },
+  Dismissed: { owner: Schema.String, url: Schema.String },
   Linking: { pending: Schema.Boolean },
   Identified: {},
   Searched: { query: Schema.String },
@@ -101,6 +104,7 @@ export const PullRequestsPage = Html.component({
   model: Schema.Struct({
     ...PhoneView.fields,
     linking: Schema.Boolean,
+    dismissed: Schema.Array(Schema.String),
     viewing: viewDraft(PullRequestsView),
   }),
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -161,7 +165,7 @@ export const PullRequestsPage = Html.component({
   },
 })
   .make({
-    init: () => ({ phone: false, details: false, linking: false, viewing: null }),
+    init: () => ({ phone: false, details: false, linking: false, viewing: null, dismissed: [] }),
     subscriptions: ({ props, queries }) => [
       watchPhoneView("pullRequests", Message.Resized),
       (queries.work.waiting ||
@@ -170,6 +174,11 @@ export const PullRequestsPage = Html.component({
       HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
+      Setup: ($, { owner }) => $.run(HtmlCommand.focus(access.at(owner), () => Component.noop)),
+      Dismissed: ($, { owner, url }) =>
+        $.evolve({ dismissed: [...$.model.dismissed, owner] }).run(
+          HtmlCommand.focus(pullTitle.at(url), () => Component.noop),
+        ),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       ChangedView: ($, { view }) => {
         const details = $.model.viewing?.details ?? $.model.details;
@@ -263,7 +272,7 @@ export const PullRequestsPage = Html.component({
           }).pipe(Command.asNoop),
         ),
     },
-    view: (h, { viewing, phone, details }) => {
+    view: (h, { viewing, phone, details, dismissed }) => {
       const { search } = h.props.route;
       const { work, hub, session, preferences, projects } = h.queries;
 
@@ -329,6 +338,24 @@ export const PullRequestsPage = Html.component({
         warning || pending || page?.partial || page?.stale
           ? "No matches in the available readings."
           : empty;
+
+      const simple = phone && !(viewing?.details ?? details);
+
+      const needsAccess = new Map<string, string>();
+
+      if (simple || !view.hiddenColumns.includes("checks")) {
+        for (const row of page?.rows ?? []) {
+          const owner = checksOwner(row);
+
+          if (
+            row.actions === "needs-access" &&
+            !dismissed.includes(owner) &&
+            !needsAccess.has(owner)
+          ) {
+            needsAccess.set(owner, row.url);
+          }
+        }
+      }
 
       const readings =
         page &&
@@ -563,12 +590,43 @@ export const PullRequestsPage = Html.component({
             ? pullRequestRows(h, page, machines, view, {
                 snapshot,
                 onSort: (sort) => changeView({ ...view, sort }),
-                simple: phone && !(viewing?.details ?? details),
+                simple,
+                setup: (owner) => (needsAccess.has(owner) ? Message.Setup({ owner }) : undefined),
                 count,
               })
             : h.div
                 .class("flex flex-col items-center gap-2 py-16 text-center text-sm text-ink-muted")
                 .children(count > 0 ? "This page is empty." : noResults),
+          ...[...needsAccess].map(([owner, url]) =>
+            h.p
+              .key(owner)
+              .ref(access.at(owner))
+              .attr("tabindex", "-1")
+              .class("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted")
+              .children(
+                isAdmin(session)
+                  ? h.span.children(
+                      "To see GitHub Actions results, give the ",
+                      h.a
+                        .attrs({
+                          href: "https://github.com/settings/personal-access-tokens",
+                          target: "_blank",
+                          rel: "noreferrer",
+                        })
+                        .class("text-accent-text underline underline-offset-2")
+                        .children(owner + " token"),
+                      " read access to Actions.",
+                    )
+                  : h.span.children(
+                      `Ask an admin to give the ${owner} token read access to Actions.`,
+                    ),
+                h.button
+                  .attr("type", "button")
+                  .class("min-h-6 hover:underline pointer-coarse:min-h-11")
+                  .on("click", Message.Dismissed({ owner, url }))
+                  .children("Dismiss"),
+              ),
+          ),
           (index > 0 || count > localWorkPageSize) &&
             h.nav
               .attr("aria-label", "Results")

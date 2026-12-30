@@ -375,6 +375,7 @@ struct Pull {
     draft: bool,
     section: String,
     checks: Option<String>,
+    actions: Option<String>,
     reviewers: Option<Reviewers>,
     comments: Option<u64>,
     copies: Vec<PullCopy>,
@@ -404,6 +405,18 @@ struct PullSession {
 }
 
 fn checks(pull: &Pull) -> Cell {
+    if let Some(actions) = pull.actions.as_deref() {
+        return match actions {
+            "failed" => cell("Actions failed").tone(Tone::Bad),
+            "passed" => cell("Actions passed").quiet(),
+            "running" => cell("Actions running").tone(Tone::Warning),
+            "none" => cell("no Actions runs").quiet(),
+            "skipped" => cell("Actions skipped").quiet(),
+            "partial" => cell("Actions incomplete").quiet(),
+            "needs-access" => cell("Actions needs access").quiet(),
+            _ => cell("checks unavailable").quiet(),
+        };
+    }
     match pull.checks.as_deref() {
         Some("SUCCESS") => cell("checks passed").quiet(),
         Some("FAILURE" | "ERROR") => cell("checks failed").tone(Tone::Bad),
@@ -537,6 +550,17 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 session.map(|s| s.session.as_str()),
             );
         }
+    }
+    let owners: BTreeSet<_> = pulls
+        .rows
+        .iter()
+        .filter(|pull| pull.actions.as_deref() == Some("needs-access"))
+        .filter_map(|pull| pull.label.split_once('/').map(|(owner, _)| owner))
+        .collect();
+    for owner in owners {
+        page.note(format!(
+            "Give the {owner} token read access to Actions in GitHub settings."
+        ));
     }
     if pulls.failed {
         page.note("The last check of GitHub failed, so this can be out of date.");
