@@ -1,3 +1,5 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import {
   Clock,
@@ -9,12 +11,24 @@ import {
   ManagedRuntime,
   Option,
   Schedule,
+  Schema,
   Stream,
 } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
+import { SqlClient } from "effect/sql";
 import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import {
+  MobileFleetV1,
+  MobileReadingsV1,
+  MobileUsageV1,
+  MobileSessionsV1,
+  MobileConversationV1,
+  MobileProjectsV1,
+  MobileProblemsV1,
+  MobilePullRequestsV1,
+} from "@fleetfrog/protocol/dashboard/mobileV1";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -26,10 +40,15 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
+import { wrappedForDeepSeek } from "../history/apps/testT3Prompts.ts";
 import { StoredServices } from "../hubServices.ts";
+import { mobileFleet } from "../mobile/mobileFleet.ts";
+import { MobileRoutes } from "../mobile/mobileRoutes.ts";
+import { mobileSessionHash } from "../mobile/mobileSessions.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { demoClientId } from "./demoClient.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
@@ -75,7 +94,9 @@ const FleetHub = DemoFleet.layer.pipe(
 );
 
 const demo = ManagedRuntime.make(
-  HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
+  HttpRouter.serve(Layer.mergeAll(ClientServer, AuthRoutes, MobileRoutes), {
+    disableLogger: true,
+  }).pipe(
     Layer.provideMerge(NodeHttpServer.layerTest),
     Layer.provide(VisitorSignedIn),
     Layer.provideMerge(DemoWork.pipe(Layer.provideMerge(FleetHub))),
@@ -89,6 +110,10 @@ const demoTest = <A, E>(
   liveEffect(() =>
     demo.contextEffect.pipe(Effect.flatMap((context) => run().pipe(Effect.provide(context)))),
   );
+
+const decodeAccess = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }));
+
+const decodeSnapshot = Schema.decodeUnknownSync(MobileFleetV1);
 
 const openDashboard = Effect.gen(function* () {
   const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
@@ -240,6 +265,258 @@ describe("DemoFleet", () => {
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
+      }),
+    ),
+  );
+
+  test(
+    "mobile access needs consent and the matching verifier, works once and ends on sign-out",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const other = randomUUID();
+        const secret = randomBytes(32).toString("base64url");
+        const now = yield* DateTime.now;
+
+        const setup =
+          "# AGENTS.md instructions\n<INSTRUCTIONS>" +
+          "Read this. ".repeat(900) +
+          "</INSTRUCTIONS>\n";
+
+        yield* sql`update history_events set body=${setup} || body
+          where owner=${owner} and kind='user' and body not like '%[T3 Code:%'`;
+
+        yield* sql`insert into history_events(owner,session,ordinal,kind,body,details,prompt)
+          select owner,session,ordinal,case when ordinal<=1229 then 'assistant' else 'developer' end,
+            'Delivery ' || ordinal, '{}',false
+          from retained_history_sessions cross join generate_series(1000,2229) as ordinal
+          where owner=${owner} and title like 'Update the webhook guide%'`;
+
+        yield* sql`insert into history_events(owner,session,ordinal,kind,body,details,prompt)
+          select owner,session,ordinal,'user',body,'{}',true
+          from retained_history_sessions cross join (values
+            (998,'    return delivery;'),
+            (999,${wrappedForDeepSeek("Keep the delivery receipt.")})
+          ) as prompts(ordinal,body)
+          where owner=${owner} and title like 'Update the webhook guide%'`;
+
+        yield* sql`insert into users(id,email,display_name,role,created_at)
+          values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
+          values (${mobileSessionHash(url, secret)},${other},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { hours: 1 }))})`;
+        yield* Effect.promise(async (signal) => {
+          const request = (path: string, options: RequestInit = {}) =>
+            fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
+
+          const verifier = randomBytes(32).toString("base64url");
+          const challenge = createHash("sha256").update(verifier).digest("base64url");
+          const state = randomBytes(32).toString("base64url");
+
+          const consent = (origin: string, user: string, scope = "mobile-read") =>
+            request("authorize", {
+              method: "POST",
+              headers: { origin },
+              body: new URLSearchParams({ owner: user, challenge, state, scope }),
+            });
+
+          assert.equal((await consent("https://other.example", owner)).status, 400);
+          assert.equal((await consent(url, randomUUID())).status, 400);
+          assert.equal((await consent(url, owner, "fleet")).status, 400);
+          const answer = await consent(url, owner);
+          assert.equal(answer.status, 303);
+          const callback = new URL(answer.headers.get("location") ?? "");
+          assert.equal(callback.protocol, "dev.fleetfrog.app:");
+          assert.equal(callback.pathname, "/connected");
+          assert.equal(callback.searchParams.get("iss"), url);
+          assert.equal(callback.searchParams.get("state"), state);
+
+          const exchange = (proof: string, device?: string) =>
+            request("token", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                code: callback.searchParams.get("code"),
+                verifier: proof,
+                device,
+              }),
+            });
+
+          assert.equal((await exchange(state)).status, 400);
+          assert.equal((await exchange(verifier, "x".repeat(101))).status, 400);
+          const replies = await Promise.all([exchange(verifier), exchange(verifier)]);
+          assert.deepEqual(
+            replies.map((r) => r.status).toSorted((a, b) => a - b),
+            [200, 400],
+          );
+
+          const access = decodeAccess(await replies.find((r) => r.ok)?.json());
+
+          const headers = { authorization: "Bearer " + access.token };
+          assert.equal((await request("fleet")).status, 401);
+          assert.equal(
+            (await request("fleet", { headers: { cookie: "fleetfrog_session=" + access.token } }))
+              .status,
+            401,
+          );
+          const fleet = await request("fleet", { headers });
+          assert.equal(fleet.status, 200);
+          assert.equal(fleet.headers.get("cache-control"), "no-store");
+
+          const snapshot = decodeSnapshot(await fleet.json());
+
+          assert.equal(snapshot.machines.length, demoMachines.length);
+          assert.equal(snapshot.groups[0]?.name, "Workstations");
+          const laptop = snapshot.machines.find((machine) => machine.name === "MacBook Pro");
+          assert.equal(laptop?.picture, "macbook");
+          assert(snapshot.machines.some((machine) => machine.repoProblems !== null));
+          assert.equal(laptop?.groupId, snapshot.groups[0]?.id);
+          assert.greaterThan(snapshot.stats.cpuCores.total ?? 0, 0);
+          assert.greaterThan(snapshot.alerts.length, 0);
+          assert.equal(snapshot.requests[0]?.action, "Confirm a project result");
+          assert.equal(
+            snapshot.requests[0]?.title,
+            "Failed deliveries can be resent from the dashboard",
+          );
+
+          const read = async <A>(path: string, schema: Schema.Decoder<A>) => {
+            assert.equal((await request(path)).status, 401);
+            const response = await request(path, { headers });
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get("cache-control"), "no-store");
+
+            return Schema.decodeUnknownSync(schema)(await response.json());
+          };
+
+          assert(laptop !== undefined);
+          const history = await read(`machines/${laptop.id}/day`, MobileReadingsV1);
+          assert.greaterThan(history.readings.length, 0);
+          assert.equal(laptop.repoProblems, laptop.repositories.length);
+          assert.greaterThan(laptop.repositories.length, 0);
+          assert.equal((await request(`machines/${laptop.id}/year`, { headers })).status, 404);
+          const usage = await read("usage", MobileUsageV1);
+          assert.greaterThan(usage.daily.length, 0);
+          assert.greaterThan(usage.tokens, 0);
+          const local = await read("usage?timeZone=Australia%2FBrisbane", MobileUsageV1);
+          assert.greaterThan(local.tokens, 0);
+          assert(local.daily.every(({ day }) => day <= local.through));
+          assert(local.previous.tokens >= 0);
+          const older = await read("usage?timeZone=Asia%2FCalcutta", MobileUsageV1);
+          const kolkata = await read("usage?timeZone=Asia%2FKolkata", MobileUsageV1);
+          assert.deepEqual(older.daily, kolkata.daily);
+          assert.equal((await request("usage?timeZone=Unknown", { headers })).status, 404);
+          const recent = await read("sessions", MobileSessionsV1);
+          const [first] = recent.sessions;
+          assert(first !== undefined);
+
+          const conversation = await read("sessions/" + first.id + "/0", MobileConversationV1);
+
+          assert.greaterThan(conversation.messages.length, 0);
+          const wrapped = conversation.messages.find((item) => item.speaker === "user");
+          assert(wrapped);
+          assert(wrapped.blocks?.length);
+          assert(!JSON.stringify(wrapped).includes("Read this."));
+          assert.equal(wrapped.truncated, false);
+          const blocks = conversation.messages.flatMap((message) => message.blocks ?? []);
+          assert(blocks.some((block) => block.kind === "table"));
+          assert(blocks.some((block) => block.marker === "•" && block.depth === 2));
+          assert.equal((await request("sessions/not-a-session/0", { headers })).status, 404);
+          assert.equal((await request("sessions/" + randomUUID() + "/0", { headers })).status, 404);
+          const work = await read("projects", MobileProjectsV1);
+          const [project] = work.projects;
+          assert(project !== undefined);
+          const details = await read("projects/" + project.id, MobileProblemsV1);
+          assert.equal(details.problems.length, project.problems);
+
+          const result = details.records.find(
+            (record) => record.title === snapshot.requests[0]?.title,
+          );
+
+          assert.equal(result?.kind, "claimed");
+          assert(details.records.some((record) => record.kind === "result"));
+          assert.equal((await request("projects/" + randomUUID(), { headers })).status, 404);
+          const otherAccount = { headers: { authorization: "Bearer " + secret } };
+          assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);
+          assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
+          const pulls = await read("pull-requests", MobilePullRequestsV1);
+          const sections = pulls.rows.map((row) => row.section);
+          assert.deepEqual(
+            sections.filter((section, index) => section !== sections[index - 1]),
+            ["review", "opened", "other"],
+          );
+
+          const linked = pulls.rows
+            .find((row) => row.number === 1284)
+            ?.copies.find((copy) => copy.session)?.session;
+
+          assert(linked);
+          const thread = await read("sessions/" + linked.id + "/0", MobileConversationV1);
+          const [prompt] = thread.messages;
+          assert(prompt);
+          assert(prompt.senderTool || prompt.sender);
+          assert(!prompt.text.includes("[T3 Code:"));
+          assert(!JSON.stringify(prompt.blocks).includes("[T3 Code:"));
+          const filtered = await read("sessions?tool=codex", MobileSessionsV1);
+          assert.greaterThan(filtered.sessions.length, 0);
+          assert(filtered.sessions.every((row) => row.tool === "codex"));
+          assert.equal((await request("sessions?tool=invalid", { headers })).status, 404);
+          assert(prompt.text.includes("webhook"));
+          const code = thread.messages.find((message) => message.ordinal === 998);
+          assert.equal(code?.text, "    return delivery;");
+          const person = thread.messages.find((message) => message.ordinal === 999);
+          assert(person);
+          assert.equal(person.sender, undefined);
+          assert.equal(person.text, "Keep the delivery receipt.");
+          assert.equal(person.truncated, false);
+          assert.equal(person.blocks?.[0]?.spans[0]?.text, "Keep the delivery receipt.");
+          assert.equal(thread.canJump, true);
+          const ending = "sessions/" + linked.id + "/ending/";
+          assert.equal((await request(ending + "latest", otherAccount)).status, 404);
+          assert.equal((await request(ending + "-1", { headers })).status, 404);
+          const tail = await read(ending + "latest", MobileConversationV1);
+          assert.equal(tail.messages.at(-1)?.text, "Delivery 1229");
+          assert(tail.previous === 1029);
+          assert.equal(tail.next, null);
+          const earlier = await read(ending + String(tail.previous), MobileConversationV1);
+          assert.equal(earlier.previous, null);
+          assert.deepEqual(
+            [...earlier.messages, ...tail.messages].flatMap((item) =>
+              item.ordinal >= 1000 ? [item.ordinal] : [],
+            ),
+            Array.from({ length: 230 }, (_, i) => 1000 + i),
+          );
+          assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
+          assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
+          assert.equal((await request("logout", { method: "POST", headers })).status, 204);
+          assert.equal((await request("fleet", { headers })).status, 401);
+        });
+      }),
+    ),
+  );
+
+  test(
+    "a former admin cannot see pending container requests on mobile",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const ids: string[] = [randomUUID(), randomUUID()];
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (const [index, action] of ["CleanContainers", "UpdateService"].entries()) {
+              yield* sql`insert into approval_requests
+                (id,owner,client,action,target,name,input_json,seen_json,asked_revision,expires_at)
+                values (${ids[index]},${owner},${demoClientId},${action},'target','service','{}','[]','v1',now()+interval '1 hour')`;
+            }
+
+            const admin = yield* mobileFleet({ owner, role: "admin" });
+            const user = yield* mobileFleet({ owner, role: "user" });
+            assert.equal(admin.requests.filter((row) => ids.includes(row.id)).length, 2);
+            assert(!user.requests.some((row) => ids.includes(row.id)));
+            yield* sql`delete from approval_requests where ${sql.in("id", ids)}`;
+          }),
+        );
       }),
     ),
   );

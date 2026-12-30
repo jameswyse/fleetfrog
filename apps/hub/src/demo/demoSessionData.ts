@@ -187,7 +187,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           },
         ],
         reply:
-          "It finishes. The limit is only checked after an attempt fails, when the next one is scheduled. If the request that crosses the limit succeeds, the delivery is marked as delivered.",
+          "It finishes. The limit is only checked after an attempt fails, when the next one is scheduled. If the request that crosses the limit succeeds, the delivery is marked as delivered.\n\n```ts\nconst response = await post(delivery);\nif (response.ok) return markDelivered(delivery);\n```",
       },
       {
         prompt: "Good. Add a test for the edges and open a PR.",
@@ -229,7 +229,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           webhooksSaved,
         ],
         reply:
-          "I added tests for one second before the limit, exactly at it and one second after. The pull request is open as #1284, **Cap webhook retries at 24 hours**.",
+          "## Retry boundary\n\n1. Added tests around the cutoff.\n   - The first attempt starts the clock.\n   - An in-flight delivery can finish.\n2. Opened [pull request #1284](https://github.com/lilypad-hq/api/pull/1284).\n\n> A manual resend starts a new delivery.\n\n| Time since first attempt | Expected outcome | Result |\n| --- | --- | --- |\n| 23:59:59 | Try again | Passed |\n| 24:00:00 | Stop | Passed |\n| 24:00:01 | Stop | Passed |\n\nThe boundary cases are in `src/webhooks/delivery/retry/scheduling/tests/delivery-retry-cutoff.test.ts`.",
       },
     ],
     helper: {

@@ -14,6 +14,7 @@ import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { preparePasswordChange } from "../auth/preparePasswordChange.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
+import { connectedDevices, disconnectDevice } from "../mobile/connectedDevices.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
@@ -59,6 +60,18 @@ export const AccountHandlers = AccountRpcs.toLayer(
     );
 
     return {
+      ListConnectedDevices: () =>
+        Effect.gen(function* () {
+          const viewer = yield* CurrentViewer;
+
+          return viewer._tag === "SignedIn" ? yield* connectedDevices(viewer.userId) : [];
+        }).pipe(rpcStorage),
+      DisconnectDevice: ({ id }) =>
+        Effect.gen(function* () {
+          const { userId } = yield* signedIn;
+
+          yield* disconnectDevice(userId, id);
+        }).pipe(rpcStorage),
       UpdateProfile: ({ displayName }) =>
         Effect.gen(function* () {
           const record = yield* ownRecord;

@@ -52,7 +52,13 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
 import { approvalInspections } from "./approvalInspections.ts";
-import { findRequest, forgetOldRequests, lockRequests, saveDecision } from "./approvalRequests.ts";
+import {
+  canSeeApproval,
+  findRequest,
+  forgetOldRequests,
+  lockRequests,
+  saveDecision,
+} from "./approvalRequests.ts";
 import { cleanupReport } from "./cleanupReport.ts";
 import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
@@ -383,11 +389,7 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow | undefined,
     reviewed?: Effect.Success<ReturnType<typeof review>>,
   ) {
-    if (
-      !request ||
-      ((request.action === "CleanContainers" || request.action === "UpdateService") &&
-        request.role !== "admin")
-    ) {
+    if (!request || !canSeeApproval(request.role, request.action)) {
       return missing;
     }
 

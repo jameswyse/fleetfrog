@@ -17,6 +17,7 @@ import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { withConnectionTiming } from "../hubTracing.ts";
 import { MachineImageRoute } from "../machines/machineImageRoute.ts";
+import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { dashboardFiles } from "./dashboardFiles.ts";
 import { DashboardSocket } from "./dashboardSocket.ts";
 import { ServiceWorkerRoute } from "./serviceWorker.ts";
@@ -41,6 +42,7 @@ export const DashboardServer = Layer.unwrap(
       AuthRoutes,
       HealthRoute,
       MachineImageRoute,
+      MobileRoutes,
       ServiceWorkerRoute,
       ClientServer,
       CompressedResponses,

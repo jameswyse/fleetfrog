@@ -17,7 +17,10 @@ process.once("SIGTERM", interrupt);
 
 await runCommand(pnpmPath, ["build", "--filter=@fleetfrog/web"], process.env, controller.signal);
 
-const hub = await startDemoHub({ signal: controller.signal });
+const hub = await startDemoHub({
+  signal: controller.signal,
+  ...(process.argv.includes("--mobile") && { port: 57420 }),
+});
 
 process.stdout.write(`Demo dashboard: ${hub.url}\nPress Ctrl+C to stop it.\n`);
 

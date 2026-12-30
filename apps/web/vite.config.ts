@@ -31,6 +31,7 @@ export default defineConfig({
     proxy: {
       "/rpc": { target: hubUrl, ws: true },
       "/service-worker.js": { target: hubUrl },
+      "/mobile/v1": { target: hubUrl },
       "/client": { target: hubUrl },
       "/mcp": { target: hubUrl },
       "/.well-known": { target: hubUrl },

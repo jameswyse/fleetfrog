@@ -192,6 +192,9 @@ const gridOptions = {
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
   SetUp: Route.make("/set-up"),
+  MobileSignIn: Route.make("/mobile/connect", {
+    search: { challenge: Schema.String, state: Schema.String },
+  }),
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Approval: Route.make(approvalPath(":id"), { params: { id: Schema.String } }),
   Home: Route.make("/"),
@@ -452,6 +455,7 @@ export const titles = {
 
   Login: "Sign in",
   SetUp: "Set up your account",
+  MobileSignIn: "Connect the app",
   ClientSignIn: "Connect a client",
   Approval: "Approve a request",
   History: "Sessions",

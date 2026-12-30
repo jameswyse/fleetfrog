@@ -372,16 +372,38 @@ export const readOutline = Effect.fnUntraced(function* (
   };
 });
 
-export const readConversation = Effect.fnUntraced(function* (
+export const readConversationPage = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, from }: HistoryRead["Conversation"],
+  input:
+    | HistoryRead["Conversation"]
+    | { session: typeof SessionId.Type; through: number | "latest" },
+  mobile = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { owner } = reader;
-  yield* openSession(reader, session);
+  const { session } = input;
+  const header = yield* openSession(reader, session);
+  const backwards = "through" in input;
+  const order = backwards ? sql`desc` : sql`asc`;
+
+  const range = !backwards
+    ? sql`e.ordinal>=${input.from}`
+    : input.through === "latest"
+      ? sql`true`
+      : sql`e.ordinal<=${input.through}`;
+
+  const body = mobile
+    ? sql`case when e.kind='user' then ${promptBody(sql, windowSize)} else left(e.body,${windowSize}::integer) end`
+    : sql`left(e.body,${windowSize}::integer)`;
 
   const compactions = (yield* readCompactions(owner, [session])).get(session);
   const compacted = [...(compactions?.keys() ?? [])];
+
+  const included = mobile
+    ? sql`(e.kind in ('assistant','call') or (e.kind='user' and e.prompt))
+      and not (e.ordinal=any(${compacted}::integer[]))`
+    : sql`(e.kind in ('user','assistant','developer','system','call','result','compaction')
+      or e.ordinal=any(${compacted}::integer[]))`;
 
   const rows = yield* sql`with entries as (
       select e.ordinal,case when e.ordinal=any(${compacted}::integer[])
@@ -390,18 +412,17 @@ export const readConversation = Effect.fnUntraced(function* (
         e.details::json->>'at' as at,
         e.details::json->>'model' as model,e.details::json->>'name' as name,
         e.details::json->>'call' as call,
-        case when e.kind in ('user','assistant') then left(e.body,${windowSize}::integer) end as text,
+        case when e.kind in ('user','assistant') then ${body} end as text,
         case when e.kind in ('user','assistant') then length(e.body) end as length,
         case when e.kind='call' then ${callSummary(sql)} end as summary,
         e.body is not null as "hasSummary"
-      from history_events e where e.owner=${owner} and e.session=${session} and e.ordinal>=${from}
-        and (e.kind in ('user','assistant','developer','system','call','result','compaction')
-          or e.ordinal=any(${compacted}::integer[]))
-      order by e.ordinal limit ${entriesPerPage + 1}
+      from history_events e where e.owner=${owner} and e.session=${session} and ${range}
+        and ${included}
+      order by e.ordinal ${order} limit ${entriesPerPage + 1}
     ), measured as (
-      select *,row_number() over (order by ordinal) as position,
-        lead(ordinal) over (order by ordinal) as next,
-        coalesce(sum(octet_length(text)) over (order by ordinal
+      select *,row_number() over (order by ordinal ${order}) as position,
+        lead(ordinal) over (order by ordinal ${order}) as next,
+        coalesce(sum(octet_length(text)) over (order by ordinal ${order}
           rows between unbounded preceding and 1 preceding),0) as preceding_bytes
       from entries
     )
@@ -451,7 +472,14 @@ export const readConversation = Effect.fnUntraced(function* (
     }
   });
 
-  return { entries, next: rows.at(-1)?.next ?? null };
+  return { header, page: { entries, next: (backwards ? rows.at(0) : rows.at(-1))?.next ?? null } };
+});
+
+export const readConversation = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: HistoryRead["Conversation"],
+) {
+  return (yield* readConversationPage(reader, input)).page;
 });
 
 export const readEvent = Effect.fnUntraced(function* (

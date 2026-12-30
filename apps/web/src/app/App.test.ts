@@ -395,6 +395,7 @@ test(
       yield* play.expect(name).toHaveCount(1);
       yield* play.focus(name);
       assert.equal((yield* Queue.take(requests)).tag, "WatchGithubLogin");
+      assert.equal((yield* Queue.take(requests)).tag, "ListConnectedDevices");
       yield* play.type(name, "Edited name");
       yield* play.blur(name);
       const request = yield* Queue.take(requests);

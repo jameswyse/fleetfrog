@@ -1,4 +1,4 @@
-import { Effect, Layer, Redacted, Stream } from "effect";
+import { Effect, Exit, Layer, Queue, Redacted, Stream } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
@@ -6,19 +6,60 @@ import { assert, test } from "ubqtest";
 
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
-import { admin } from "#/rpc/testDashboard.ts";
+import { admin, testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { maximumPasswordLength } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
+import { ConnectedDevices } from "./ConnectedDevices.ts";
 import { GithubIdentity, SaveUsername } from "./GithubIdentity.ts";
 import { LinkedAccounts } from "./LinkedAccounts.ts";
 import { PasswordSection } from "./PasswordSection.ts";
 import { ProfileSection } from "./ProfileSection.ts";
 
 const profile = { email: "ada@example.test" };
+
+test(
+  "disconnecting a device sends its ID and refreshes the profile",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, write, hub } = yield* testDashboard;
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ConnectedDevices, { owner: admin.id });
+        const id = crypto.randomUUID();
+        const first = yield* Queue.take(requests);
+        assert.equal(first.tag, "ListConnectedDevices");
+        assert.equal(first.headers["x-fleetfrog-owner"], admin.id);
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: first.id,
+          exit: Exit.succeed([{ id, label: "iPad", connectedAt: "2026-08-10T07:13:00.000Z" }]),
+        });
+        yield* TestHost.settle;
+        yield* play.click(HtmlLocator.role("button", { name: /^Disconnect iPad, Connected/ }));
+        const remove = yield* Queue.take(requests);
+        assert.equal(remove.tag, "DisconnectDevice");
+        assert.deepEqual(remove.payload, { id });
+        yield* write({ _tag: "Exit", clientId: 0, requestId: remove.id, exit: Exit.void });
+        yield* TestHost.settle;
+        const refreshed = yield* Queue.take(requests);
+        assert.equal(refreshed.tag, "ListConnectedDevices");
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: refreshed.id,
+          exit: Exit.succeed([]),
+        });
+        yield* TestHost.settle;
+        yield* play.expect(Locator.text("Device disconnected.")).toBeFocused();
+      }).pipe(Effect.provide(Layer.mock(Hub, { ...hub })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test("a password longer than the hub allows is rejected before saving", () => {
   const next = Redacted.make(

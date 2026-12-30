@@ -704,8 +704,21 @@ export function sampleUsage(
   const wobble = (period: number) => Math.sin(minutes / period + spec.load);
   const load = (base: number) => Math.max(0.05, Math.round(base * 100) / 100);
 
-  const latestLoad = load(
-    spec.load * (1 + 0.25 * wobble(3) + 0.3 * wobble(minutesInDay / (2 * Math.PI))),
+  const local = (minutes + 600) % minutesInDay;
+  const shift = spec.purpose === "development" ? local >= 450 && local < 1150 : true;
+
+  const random = (period: number) => {
+    const n = Math.sin(Math.floor(minutes / period) * 17.3 + spec.load) * 10007;
+
+    return n - Math.floor(n);
+  };
+
+  const build = random(43) > 0.72;
+  const activity = shift ? 0.47 + random(89) + (build ? 1.3 : 0) : 0.15;
+
+  const latestLoad = Math.min(
+    spec.cpu.cores,
+    load(spec.load * activity * (0.82 + 0.36 * random(6))),
   );
 
   return {
@@ -720,7 +733,14 @@ export function sampleUsage(
       }),
     ),
     memoryUsedBytes: Math.round(
-      (spec.memoryUsedGiB + wobble(7) * 0.6 + wobble(300) * 1.2) * gibibyte,
+      Math.min(
+        spec.memoryGiB,
+        spec.memoryUsedGiB *
+          (0.77 +
+            (shift ? 0.18 : 0) +
+            0.13 * ((minutes % 290) / 290) +
+            (build && shift ? 0.07 : 0)),
+      ) * gibibyte,
     ),
     loadAverage: [latestLoad, load(spec.load * (1 + 0.15 * wobble(11))), load(spec.load)],
     networkSpeed: {
@@ -728,7 +748,9 @@ export function sampleUsage(
       sentBytesPerSecond: Math.round(latestLoad * (0.4 + 0.3 * wobble(13)) * 1e6),
     },
     ...(spec.hypervisor === null && {
-      ...(spec.key === "macbook" && { gpuUsedShare: 0.4 + 0.25 * wobble(5) }),
+      ...(spec.key === "macbook" && {
+        gpuUsedShare: shift ? (build ? 0.47 : 0.04) + 0.19 * random(14) : 0.01,
+      }),
       cpuCelsius: 38 + 60 * (latestLoad / spec.cpu.cores) + 1.5 * wobble(9),
     }),
     sampledAt: now,

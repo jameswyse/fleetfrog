@@ -570,7 +570,21 @@ export const ActivityRpcs = RpcGroup.make(
   }).annotate(Access, "user"),
 ).middleware(DashboardAuthentication);
 
+export const ConnectedDevice = Schema.Struct({
+  id: Schema.String.check(Schema.isUUID()),
+  label: Schema.String,
+  connectedAt: Schema.String,
+});
+
 export const AccountRpcs = RpcGroup.make(
+  Rpc.make("ListConnectedDevices", {
+    payload: {},
+    success: Schema.Array(ConnectedDevice),
+  }).annotate(Access, "user"),
+  Rpc.make("DisconnectDevice", {
+    payload: { id: ConnectedDevice.fields.id },
+    error: NotSignedIn,
+  }).annotate(Access, "user"),
   Rpc.make("UpdateProfile", {
     payload: { displayName: DisplayName },
     success: User,

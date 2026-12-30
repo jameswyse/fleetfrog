@@ -11,6 +11,7 @@ import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
+import { FrogMark } from "#/ui/Logo.ts";
 
 import { firstLoading } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
@@ -170,6 +171,39 @@ export const App = Html.component({
             props: { route, methods: state.methods, sessionEnded: state.sessionEnded === true },
           })
         : firstLoading(h, route, "Hub");
+    }
+
+    if (route._tag === "MobileSignIn" && state._tag !== "Unreachable") {
+      const { challenge, state: nonce } = route.search;
+      const user = state._tag === "SignedIn" ? state.user : null;
+
+      return h.main.class("mx-auto max-w-md space-y-5 p-6 pt-16").children(
+        FrogMark(h, "w-14"),
+        h.h1.class("text-2xl font-semibold").children("Connect the FleetFrog app"),
+        user
+          ? h.form
+              .attrs({ method: "post", action: "/mobile/v1/authorize" })
+              .class("space-y-5")
+              .children(
+                h.p
+                  .class("wrap-anywhere")
+                  .children("Signed in as ", h.span.attr("data-personal", "").children(user.email)),
+                h.p("Only continue if you started sign-in on this device."),
+                h.p(
+                  "For 30 days, the app can read your fleet, requests, usage, sessions, projects and pull requests. It can't change them.",
+                ),
+                h.input.attrs({ type: "hidden", name: "owner", value: user.id }),
+                h.input.attrs({ type: "hidden", name: "scope", value: "mobile-read" }),
+                h.input.attrs({ type: "hidden", name: "challenge", value: challenge }),
+                h.input.attrs({ type: "hidden", name: "state", value: nonce }),
+                Button(h, {
+                  tone: "primary",
+                  type: "submit",
+                  className: "min-h-11 w-full",
+                }).children("Connect app"),
+              )
+          : h.p("Turn on sign-in before connecting the app."),
+      );
     }
 
     if (route._tag === "ClientSignIn" && state._tag !== "Unreachable") {
