@@ -1,3 +1,4 @@
+mod legacy;
 mod publication;
 mod selection;
 use super::access::{Root, Settings};
@@ -233,12 +234,13 @@ impl Plan {
         id: String,
         names: Vec<String>,
         destination: String,
+        legacy_receiver: bool,
     ) -> Result<Self, String> {
         let source = folder.path();
         let mut files = Vec::new();
         let mut stamps = Vec::new();
         let first = names.first().ok_or("Select files to send.")?.clone();
-        let mut todo: Vec<_> = names.into_iter().map(|path| (path, true)).collect();
+        let mut todo: Vec<_> = names.into_iter().rev().map(|path| (path, true)).collect();
         let mut directories = Vec::new();
         let mut omitted = Omissions::default();
         let mut bytes = todo.iter().map(|(path, _)| path.len()).sum::<usize>();
@@ -269,6 +271,9 @@ impl Plan {
                 directories.push((path, snapshot(&m).map_err(|_| CHANGED)?));
                 todo.extend(children.into_iter().rev().map(|p| (p, false)));
             } else {
+                if legacy_receiver {
+                    legacy::check(&path, &file)?;
+                }
                 total = total
                     .checked_add(m.len())
                     .filter(|v| *v < 1 << 53)
@@ -601,7 +606,69 @@ mod tests {
         }
     }
     fn offer(home: &Sandbox, name: &str) -> Result<Plan, String> {
-        Plan::offer(folder(home), "id".into(), vec![name.into()], ".".into())
+        Plan::offer(
+            folder(home),
+            "id".into(),
+            vec![name.into()],
+            ".".into(),
+            false,
+        )
+    }
+
+    #[test]
+    fn the_update_message_names_the_first_incompatible_selection() {
+        let home = Sandbox::new();
+        let names = ["readme", ".env", "credentials.json"];
+        for name in names {
+            fs::write(home.path(name), "fixture").unwrap();
+        }
+        let error = Plan::offer(
+            folder(&home),
+            "id".into(),
+            names.map(String::from).into(),
+            ".".into(),
+            true,
+        )
+        .err()
+        .unwrap();
+        assert!(error.contains(".env"));
+    }
+
+    #[test]
+    fn an_older_receiver_can_still_take_ordinary_files_and_keynote_presentations() {
+        let home = Sandbox::new();
+        let older = |name: &str| {
+            Plan::offer(
+                folder(&home),
+                "id".into(),
+                vec![name.into()],
+                ".".into(),
+                true,
+            )
+        };
+        fs::create_dir(home.path("app")).unwrap();
+        fs::write(home.path("app/readme"), "ordinary").unwrap();
+        assert_eq!(older("app").unwrap().manifest.files.len(), 1);
+        for name in ["app/.env", "app/credentials.json", "app/slides.key"] {
+            fs::write(home.path(name), "fixture").unwrap();
+            let error = older("app").err().unwrap();
+            assert!(
+                error.contains("Update the receiving agent before sending") && error.contains(name)
+            );
+            assert_eq!(offer(&home, "app").unwrap().manifest.files.len(), 2);
+            fs::remove_file(home.path(name)).unwrap();
+        }
+        let mut data = Vec::new();
+        let mut archive = rawzip::ZipArchiveWriter::new(&mut data);
+        let (mut entry, config) = archive.new_file("Index/Document.iwa").start().unwrap();
+        let mut writer = config.wrap(&mut entry);
+        writer.write_all(b"test document").unwrap();
+        let (_, descriptor) = writer.finish().unwrap();
+        entry.finish(descriptor).unwrap();
+        archive.finish().unwrap();
+        let name = "Slides.KEY";
+        fs::write(home.path(name), data).unwrap();
+        assert!(older(name).is_ok());
     }
 
     #[test]

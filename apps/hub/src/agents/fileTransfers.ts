@@ -271,6 +271,7 @@ const make = Effect.gen(function* () {
 
         return Effect.all(
           {
+            id: Effect.succeed(id),
             machine: Effect.succeed(names.get(id) ?? id),
             send: roots("send"),
             receive: roots("receive"),
@@ -342,23 +343,14 @@ const make = Effect.gen(function* () {
         return failed("Choose two online machines that allow sending and receiving.");
       }
 
-      if (
-        Boolean(sender.capabilities.sendsProjectFiles) !==
-        Boolean(receiver.capabilities.sendsProjectFiles)
-      ) {
-        return failed(
-          sender.capabilities.sendsProjectFiles
-            ? "Update the receiving agent before sending. These agents include different files."
-            : "Update the sending agent before sending. These agents include different files.",
-        );
-      }
-
       const id = randomUUID();
 
       const offer = yield* ask(
         machine,
         {
           _tag: "Offer",
+          ...(sender.capabilities.sendsProjectFiles &&
+            !receiver.capabilities.sendsProjectFiles && { legacyReceiver: true }),
           id,
           peer: to,
           names,

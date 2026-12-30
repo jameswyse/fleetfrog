@@ -1343,6 +1343,32 @@ async fn transfer_folders(world: &World, tier: &str) -> Value {
 }
 
 #[tokio::test]
+async fn transfer_denial_warns_when_a_link_now_points_to_another_allowed_root() {
+    let world = World::new().await;
+    let drafts = world.text_path("Drafts");
+    let shared = world.text_path("Shared");
+    fs::create_dir(&drafts).unwrap();
+    fs::create_dir(&shared).unwrap();
+    run(
+        &world,
+        &["agent", "files", "--send", &drafts, "--send", &shared],
+    )
+    .await;
+    fs::rename(&drafts, world.path("Old")).unwrap();
+    symlink(&shared, &drafts).unwrap();
+    let denied = world
+        .command(&["agent", "deny", "send", &drafts, "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!denied.status.success());
+    let result: Value = serde_json::from_slice(&denied.stdout).unwrap();
+    assert_eq!(result["allowed"], true);
+    assert_eq!(result["parent"], shared);
+    assert_eq!(transfer_folders(&world, "send").await, json!([shared]));
+}
+
+#[tokio::test]
 async fn transfer_denial_checks_the_current_location_on_the_first_call() {
     let world = World::new().await;
     let drafts = world.text_path("Drafts");

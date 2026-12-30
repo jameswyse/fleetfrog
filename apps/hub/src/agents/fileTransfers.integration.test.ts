@@ -111,6 +111,53 @@ const connect = Effect.fnUntraced(function* (legacy?: "sender" | "receiver" | "b
 
         const { requestId, request } = command;
 
+        if (request._tag === "Offer" && request.names.includes("app")) {
+          const path = "app/.env";
+
+          if (request.legacyReceiver) {
+            return agent.ReportTransfer(
+              {
+                requestId,
+                reply: {
+                  _tag: "Failed",
+                  message: `Update the receiving agent before sending. It can't receive ${path}.`,
+                },
+              },
+              { headers },
+            );
+          }
+
+          if (legacy === "sender") {
+            const offered = respond({ ...request, names: ["app/readme"] });
+            assert(offered._tag === "Offered");
+
+            return agent.ReportTransfer(
+              {
+                requestId,
+                reply: {
+                  ...offered,
+                  omitted: { count: 1, items: [{ path, reason: "private file" }] },
+                },
+              },
+              { headers },
+            );
+          }
+        }
+
+        if (request._tag === "Check" && request.manifest.files[0]?.path === "clash") {
+          return agent.ReportTransfer(
+            {
+              requestId,
+              reply: {
+                _tag: "Failed",
+                message:
+                  "The destination already has a folder called clash. Choose another folder.",
+              },
+            },
+            { headers },
+          );
+        }
+
         if (request._tag === "Start") {
           starts.push(machineId);
 
@@ -172,9 +219,11 @@ test(
   "only clients with permission to transfer files see the allowed folders in the guide",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { client, limited } = yield* setup;
+      const { client, limited, machine, to } = yield* setup;
       const guide = yield* client("Guide", {});
       assert.contains(guide, "files-send");
+      assert.contains(guide, `"id":"${machine}"`);
+      assert.contains(guide, `"id":"${to}"`);
       assert.contains(guide, '"send":["/Users/kit/Builds"]');
       assert.contains(guide, '"receive":["/Users/kit/FleetFrog Inbox"]');
       const restricted = yield* limited("Guide", {});
@@ -191,14 +240,27 @@ for (const legacy of ["sender", "receiver", "both"] as const) {
         const { client, selection, starts } = yield* connect(legacy);
         const result = yield* client("TransferFiles", selection);
 
-        if (legacy === "both") {
-          assert.equal(result._tag, "Review");
-        } else {
-          assert(result._tag === "Failed");
-          assert.contains(
-            result.message,
-            legacy === "sender" ? "sending agent" : "receiving agent",
-          );
+        assert.equal(result._tag, "Review");
+
+        const review = (name: string) =>
+          client("TransferFiles", { request: { ...selection.request, names: [name] } });
+
+        if (legacy === "sender") {
+          const mixed = yield* review("app");
+          assert(mixed._tag === "Review");
+          assert.equal(mixed.files[0]?.path, "app/readme");
+          assert.equal(mixed.omitted?.items[0]?.path, "app/.env");
+        }
+
+        if (legacy === "receiver") {
+          assert.deepEqual(yield* review("app"), {
+            _tag: "Failed",
+            message: "Update the receiving agent before sending. It can't receive app/.env.",
+          });
+          assert.deepEqual(yield* review("clash"), {
+            _tag: "Failed",
+            message: "The destination already has a folder called clash. Choose another folder.",
+          });
         }
 
         assert.deepEqual(starts, []);

@@ -28,6 +28,8 @@ pub enum Request {
         folder: String,
     },
     Offer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        legacy_receiver: Option<bool>,
         id: String,
         peer: String,
         folder: String,
@@ -255,6 +257,7 @@ fn handle(request: Request) -> Result<Reply, String> {
             })
         }
         Request::Offer {
+            legacy_receiver,
             id,
             peer,
             folder,
@@ -264,7 +267,13 @@ fn handle(request: Request) -> Result<Reply, String> {
             let tier = Tier::Send;
             let settings = access::allowed(tier)?;
             let folder = Folder::new(&settings, tier, &folder)?;
-            let plan = Plan::offer(folder, id, names, destination)?;
+            let plan = Plan::offer(
+                folder,
+                id,
+                names,
+                destination,
+                legacy_receiver.unwrap_or_default(),
+            )?;
             let manifest = plan.manifest.clone();
             let omitted = plan.omitted.clone();
             remember(Job {

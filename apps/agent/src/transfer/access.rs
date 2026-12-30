@@ -13,7 +13,14 @@ use super::folders::{absolute_directory, inside_build_folder, protected};
 use super::identity::{Identity, create_code};
 
 fn private_root(path: &str) -> bool {
-    protected(path) || path.split('/').any(|part| secret(part) || key_file(part))
+    protected(path) || legacy_path(path) || key_file(path)
+}
+
+pub(super) fn legacy_path(path: &str) -> bool {
+    path.split('/').any(secret)
+        || path
+            .rsplit_once('/')
+            .is_some_and(|(parents, _)| parents.split('/').any(key_file))
 }
 
 fn secret(part: &str) -> bool {
@@ -111,7 +118,7 @@ fn secret(part: &str) -> bool {
         || name.contains("service-account")
 }
 
-fn key_file(name: &str) -> bool {
+pub(super) fn key_file(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("key"))
 }
@@ -285,9 +292,25 @@ impl Settings {
     fn allow(&mut self, tier: Tier, folder: &str) -> Result<(), String> {
         let root = Root::new(folder)?;
         let roots = self.roots_mut(tier);
-        roots.retain(|r| r.path != root.path);
-        roots.push(root);
+        if let Some(existing) = roots.iter_mut().find(|r| r.path == root.path) {
+            *existing = root;
+        } else {
+            roots.push(root);
+        }
         Ok(())
+    }
+
+    pub fn covering_parent(&self, tier: Tier, path: &str) -> Option<&Root> {
+        self.roots(tier)
+            .iter()
+            .filter(|root| {
+                if !paths::is_below(path, &root.path) {
+                    return false;
+                }
+                let relative = &path[root.path.len() + 1..];
+                !protected(relative) && (tier != Tier::Send || !inside_build_folder(root, relative))
+            })
+            .max_by_key(|root| root.path.len())
     }
 
     pub fn remove(&mut self, tier: Tier, folder: &str) -> Result<bool, String> {
@@ -350,15 +373,8 @@ pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, Str
         if let Some(parent) = settings
             .roots(tier)
             .iter()
-            .filter(|r| {
-                resolved == r.path
-                    || paths::is_below(&resolved, &r.path) && {
-                        let relative = &resolved[r.path.len() + 1..];
-                        !protected(relative)
-                            && (tier != Tier::Send || !inside_build_folder(r, relative))
-                    }
-            })
-            .max_by_key(|r| r.path.len())
+            .find(|r| r.path == resolved)
+            .or_else(|| settings.covering_parent(tier, &resolved))
             && config::load_policy()
                 .map_err(|e| check_failed(removed, &e.message))?
                 .allows(tier)
@@ -525,6 +541,8 @@ mod tests {
             .unwrap();
         assert_eq!(folders[0].name, "dist");
         settings.allow(Tier::Send, &dist).unwrap();
+        settings.allow(Tier::Send, &project).unwrap();
+        assert_eq!(settings.folder(Tier::Send, ".").unwrap().0.path, project);
         for _ in 0..2 {
             let list = Folder::new(&settings, Tier::Send, &dist)
                 .unwrap()

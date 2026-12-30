@@ -184,8 +184,6 @@ Sign in as an administrator, open **Fleet**, choose the sending machine and sele
 - If the connection drops when you select **Send**, the dashboard checks whether the transfer started. If the review returns, select **Send** again.
 - If the connection drops during a transfer, the agents retry from the start of the unfinished file. Completed files stay in place if you cancel. If a machine stays asleep or the transfer stops, review and send the remaining files again.
 
-If a network folder stops working after a reconnect, allow it again so FleetFrog can recognise the share next time.
-
 To add another allowed folder or withdraw access, run these commands on the machine itself. Removing a folder leaves it shared if a parent folder still allows the same direction. The command tells you which parent to remove. Omit the path after `deny` to turn off that direction for every folder.
 
 ```sh
