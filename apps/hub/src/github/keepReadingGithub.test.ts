@@ -2187,7 +2187,7 @@ test(
 );
 
 test(
-  "stalled Actions requests share a single timeout across all repos",
+  "stalled Actions requests share one timeout and each repo gets a turn",
   testEffect(() =>
     Effect.gen(function* () {
       const paths = ["orchard/tree", "orchard/seed", "orchard/grove"];
@@ -2209,6 +2209,11 @@ test(
         (yield* page).rows.map((row) => row.actions),
         ["unavailable", "unavailable", "unavailable"],
       );
+
+      yield* TestClock.adjust("140 seconds");
+      yield* TestClock.adjust("140 seconds");
+      assert.equal(workflowRequests.length, 3);
+      assert.equal(new Set(workflowRequests.map(({ url }) => url)).size, 3);
     }),
   ),
 );

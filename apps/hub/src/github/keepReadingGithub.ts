@@ -404,6 +404,10 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         }
       }
 
+      if (actions) {
+        queue.delete(key);
+      }
+
       queue.set(key, undefined);
       readElsewhere.add(key);
       repositories.set(key, {

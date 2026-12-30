@@ -531,6 +531,7 @@ test("a newly discovered machine request updates the list age after an older emp
   );
 
   assert.equal(result.rows[0]?.stale, false);
+  assert.equal(result.rows[0]?.actions, "unavailable");
   assert.deepEqual(result.latestReadAt, DateTime.add(now, { minutes: -1 }));
 });
 
