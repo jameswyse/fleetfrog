@@ -69,12 +69,12 @@ const problems = [
 
 const mixed = problems.flatMap((problem, index) => [problem, ...removed.slice(index, index + 1)]);
 
-const waiting = (id: string, action: string, input: unknown) => ({
+const waiting = (id: string, action: string, target: string, input: unknown) => ({
   id,
   owner,
   client,
   action,
-  target: id,
+  target,
   name: id,
   input_json: JSON.stringify(input),
   asked_revision: "1",
@@ -82,18 +82,26 @@ const waiting = (id: string, action: string, input: unknown) => ({
   seen_json: "[]",
 });
 
-const confirming = { change: { _tag: "ConfirmResult", input: { recordId: result } } };
+const confirming = [
+  "ChangeSettings",
+  `ConfirmResult/${result}`,
+  { change: { _tag: "ConfirmResult", input: { recordId: result } } },
+] as const;
+
+const deleting = (record: string) => ["DeleteRecord", record, { recordId: record }] as const;
 
 const requests = [
-  waiting("confirm result", "ChangeSettings", confirming),
-  waiting("change password", "ChangeSettings", { change: { _tag: "ChangePassword", input: {} } }),
-  waiting("delete decision", "DeleteRecord", { recordId: decision }),
-  waiting("delete problem", "DeleteRecord", { recordId: leak }),
-  waiting("delete result", "DeleteRecord", { recordId: result }),
+  waiting("confirm result", ...confirming),
+  waiting("set backups", "ChangeSettings", "SetBackups/backups", {
+    change: { _tag: "SetBackups", input: { region: "\0" } },
+  }),
+  waiting("delete decision", ...deleting(decision)),
+  waiting("delete problem", ...deleting(leak)),
+  waiting("delete result", ...deleting(result)),
 ];
 
 const approved = {
-  ...waiting("earlier confirmation", "ChangeSettings", confirming),
+  ...waiting("earlier confirmation", ...confirming),
   seen_json: null,
   decision: "Approved",
   decided_at: "2026-09-03T00:00:00Z",
@@ -192,12 +200,12 @@ test(
       assert.deepEqual(
         yield* sql`select id,decision,expires_at>now() as open from approval_requests order by id`,
         [
-          { id: "change password", decision: null, open: true },
           { id: "confirm result", decision: null, open: false },
           { id: "delete decision", decision: null, open: false },
           { id: "delete problem", decision: null, open: true },
           { id: "delete result", decision: null, open: false },
           { id: "earlier confirmation", decision: "Approved", open: true },
+          { id: "set backups", decision: null, open: true },
         ],
       );
     }).pipe(Effect.provide(upgrade)),
