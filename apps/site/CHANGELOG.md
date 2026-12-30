@@ -1,5 +1,12 @@
 # @fleetfrog/site
 
+## 1.5.0
+
+### Patch Changes
+
+- Correct the CLI help, MCP guide, tool descriptions and website instructions for Git, sessions and client permissions. ([#706](https://github.com/jameswyse/fleetfrog/pull/706))
+- Shorten Claude Code to Claude and Grok Build to Grok. ([#741](https://github.com/jameswyse/fleetfrog/pull/741))
+
 ## 1.4.0
 
 No changes in this release.
