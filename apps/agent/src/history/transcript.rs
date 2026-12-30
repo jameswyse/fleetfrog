@@ -62,11 +62,22 @@ pub(super) fn read_line(
     input: &mut impl BufRead,
     buffer: &mut Vec<u8>,
 ) -> io::Result<Option<Line>> {
+    read_hashed_line(input, buffer, None)
+}
+
+pub(super) fn read_hashed_line(
+    input: &mut impl BufRead,
+    buffer: &mut Vec<u8>,
+    mut prefix: Option<&mut Context>,
+) -> io::Result<Option<Line>> {
     buffer.clear();
 
     let mut length = input.take(LONG_LINE).read_until(b'\n', buffer)? as u64;
 
     if buffer.last() == Some(&b'\n') {
+        if let Some(hash) = prefix {
+            hash.update(buffer);
+        }
         let row = serde_json::from_slice(buffer).ok();
 
         return Ok(Some(Line { length, row }));
@@ -76,6 +87,10 @@ pub(super) fn read_line(
     }
 
     let mut long = LongRow::default();
+    let mut pending = prefix.as_deref().cloned();
+    if let Some(hash) = &mut pending {
+        hash.update(buffer);
+    }
 
     long.push(&std::mem::take(buffer));
 
@@ -89,11 +104,17 @@ pub(super) fn read_line(
         let end = available.iter().position(|&byte| byte == b'\n');
         let used = end.map_or(available.len(), |end| end + 1);
 
+        if let Some(hash) = &mut pending {
+            hash.update(&available[..used]);
+        }
         long.push(&available[..used]);
         input.consume(used);
         length += used as u64;
 
         if end.is_some() {
+            if let (Some(hash), Some(done)) = (prefix.take(), pending.take()) {
+                *hash = done;
+            }
             let row = long
                 .finish()
                 .and_then(|row| serde_json::from_slice(&row).ok());
@@ -242,6 +263,29 @@ impl Checkpoint {
             _ => Ok(false),
         }
     }
+}
+
+pub(super) fn prefix_hash(path: &str, mut length: u64) -> io::Result<Context> {
+    let mut input = open_file(path)?;
+    let mut hash = Context::new(&SHA256);
+    let mut buffer = [0; 64 * 1024];
+    while length > 0 {
+        let take = length.min(buffer.len() as u64) as usize;
+        input.read_exact(&mut buffer[..take])?;
+        hash.update(&buffer[..take]);
+        length -= take as u64;
+    }
+    Ok(hash)
+}
+
+pub(super) fn digest(hash: Context) -> String {
+    crate::hex(hash.finish().as_ref()).collect()
+}
+
+pub(super) fn checked_prefix(path: &str, length: u64, expected: Option<&str>) -> Option<Context> {
+    let expected = expected?;
+    let hash = prefix_hash(path, length).ok()?;
+    (digest(hash.clone()) == expected).then_some(hash)
 }
 
 fn read_tail(path: &str, offset: u64) -> io::Result<String> {
@@ -444,9 +488,7 @@ pub fn read(
     };
 
     let mut conversation = match &from.transcript {
-        Transcript::Antigravity(transcript) => {
-            antigravity::Conversation::read(&file.path, transcript)?
-        }
+        Transcript::Antigravity(transcript) => antigravity::Conversation::read(file, transcript)?,
         _ => Default::default(),
     };
 
@@ -463,6 +505,11 @@ pub fn read(
             break;
         };
         let row = value.as_ref();
+        if let (Some(screened), Some(row)) = (&file.screened, row)
+            && !screened.includes_row(row)
+        {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
 
         end.offset = offset;
         emitted.begin(end.events);
@@ -563,7 +610,7 @@ pub fn read(
         if let Some(message) = last {
             end.tail = opencode_database::digest(&message);
         }
-    } else if !file.is_compressed() {
+    } else if !file.is_compressed() && (end.offset != from.offset || from.tail.is_empty()) {
         end.tail = read_tail(&file.path, end.offset)?;
     }
 

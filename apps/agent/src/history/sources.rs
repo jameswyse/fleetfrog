@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use super::{antigravity, antigravity_tasks, grok, kimi, opencode_database, zcode_database};
 use crate::config::is_uuid;
 use crate::paths;
@@ -36,13 +38,22 @@ pub struct SessionFile {
     pub key: SessionKey,
     pub size: u64,
     pub modified: i64,
-    pub changed: i64,
+    pub changed: Option<Change>,
     pub inode: u64,
     pub active: bool,
     pub(super) source: Source,
+    pub(super) screened: Option<Arc<super::private_sessions::Visited>>,
 }
 
 impl SessionFile {
+    pub(super) fn unsettled(&self) -> bool {
+        self.changed.is_some_and(|change| change.unsettled)
+    }
+
+    pub(super) fn needs_content_check(&self) -> bool {
+        self.changed.is_some_and(Change::needs_content_check)
+    }
+
     pub fn is_compressed(&self) -> bool {
         !self.path.ends_with(".jsonl")
     }
@@ -313,19 +324,95 @@ pub(super) fn file_stamp(path: &Path) -> Option<(u64, i64)> {
         .map(|metadata| (metadata.size(), modified(&metadata)))
 }
 
+pub(super) fn matches_log(
+    path: &str,
+    inode: u64,
+    size: u64,
+    modified_at: i64,
+    change: Option<Change>,
+) -> bool {
+    Path::new(path).symlink_metadata().is_ok_and(|now| {
+        now.is_file()
+            && now.ino() == inode
+            && now.len() == size
+            && modified(&now) == modified_at
+            && change.is_some_and(|value| value.log == changed(&now))
+    })
+}
+
 fn is_active(metadata: &Metadata) -> bool {
     metadata
         .modified()
         .is_ok_and(|modified| modified.elapsed().map_or(true, |quiet| quiet < ACTIVE_FOR))
 }
 
-impl SessionFile {
-    pub(super) fn changed_with(self, companion: Metadata) -> Self {
+fn changed(metadata: &Metadata) -> i64 {
+    metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    log: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    database: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wal: Option<i64>,
+    unsettled: bool,
+}
+
+impl Change {
+    pub(super) fn new(log: i64, now: i64) -> Self {
         Self {
-            modified: self.modified.max(modified(&companion)),
-            active: self.active || is_active(&companion),
-            ..self
+            log,
+            database: None,
+            wal: None,
+            unsettled: Self::recent(log, now),
         }
+    }
+
+    fn recent(time: i64, now: i64) -> bool {
+        time <= 0 || time / 1_000_000 >= now - 2_000
+    }
+
+    pub(super) fn same_times(self, other: Self) -> bool {
+        (self.log, self.database, self.wal) == (other.log, other.database, other.wal)
+    }
+
+    pub(super) fn needs_content_check(self) -> bool {
+        self.unsettled
+            && [Some(self.log), self.database, self.wal]
+                .into_iter()
+                .flatten()
+                .any(|time| time % 1_000_000 == 0)
+    }
+}
+
+impl SessionFile {
+    pub(super) fn same_companions(&self, earlier: Option<Change>) -> bool {
+        self.key.tool != HistoryTool::Antigravity
+            || self
+                .changed
+                .zip(earlier)
+                .is_some_and(|(now, then)| (now.database, now.wal) == (then.database, then.wal))
+    }
+
+    pub(super) fn changed_with(mut self, path: &Path) -> Self {
+        if let Some(change) = &mut self.changed
+            && let Ok(companion) = path.symlink_metadata()
+            && companion.is_file()
+            && companion.len() > 0
+        {
+            self.modified = self.modified.max(modified(&companion));
+            self.active |= is_active(&companion);
+            let time = changed(&companion);
+            change.unsettled |= Change::recent(time, Utc::now().millis());
+            if path.as_os_str().as_encoded_bytes().ends_with(b"-wal") {
+                change.wal = Some(time);
+            } else {
+                change.database = Some(time);
+            }
+        }
+        self
     }
 }
 
@@ -341,14 +428,15 @@ pub(super) fn session_file(
     }
 
     Some(SessionFile {
+        changed: Some(Change::new(changed(&metadata), Utc::now().millis())),
         path: path.into_os_string().into_string().ok()?,
         key: SessionKey { tool, recording },
         size: metadata.size(),
         modified: modified(&metadata),
-        changed: metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec(),
         inode: metadata.ino(),
         active: is_active(&metadata),
         source,
+        screened: None,
     })
 }
 
@@ -438,6 +526,48 @@ mod tests {
 
     use super::*;
     use crate::test_support::Sandbox;
+
+    #[test]
+    fn a_rewritten_companion_changes_the_log_stamp_even_with_the_old_modification_time() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        std::fs::write(&path, "log").unwrap();
+        let log = session_file(
+            path.into(),
+            HistoryTool::Antigravity,
+            Recording {
+                session: "session".into(),
+                subagent: None,
+            },
+            Source::Log,
+        )
+        .unwrap();
+        let db = PathBuf::from(home.path("session.db"));
+        std::fs::write(&db, "one").unwrap();
+        let before = log.clone().changed_with(&db);
+        let modified = std::fs::metadata(&db).unwrap().modified().unwrap();
+        std::fs::write(&db, "two").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&db)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let after = log.changed_with(&db);
+        assert_eq!(before.modified, after.modified);
+        assert_ne!(before.changed, after.changed);
+    }
+
+    #[test]
+    fn a_change_is_rechecked_until_the_clock_has_moved_past_it() {
+        let now = 10_000;
+        for changed in [0, 8_000_000_000, 9_991_234_567, i64::MAX] {
+            assert!(Change::new(changed, now).unsettled);
+        }
+        assert!(!Change::new(7_000_000_000, now).unsettled);
+        assert!(!Change::new(7_000_000_000, now).needs_content_check());
+        assert!(!Change::new(9_991_234_567, now).needs_content_check());
+    }
 
     #[test]
     fn each_walk_finds_new_and_moved_claude_logs_without_following_links() {

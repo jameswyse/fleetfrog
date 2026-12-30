@@ -365,7 +365,7 @@ fn detail(page: &mut Page, command: &Command) {
     );
     let hint = match command.name.as_str() {
         "files-review" | "files-send" => {
-            "Give names relative to the first allowed folder, or choose one with --folder. Use fleetfrog files list to see them."
+            "Use fleetfrog files list to see allowed folders. Give names relative to the first folder or choose one with --folder. Updated agents include hidden and ignored files and skip .git, recognised build folders and links."
         }
         "projects-find" => "Give one clue, or none to look up the current folder.",
         "projects-show" => "Leave out the project to use the one for this folder.",
@@ -484,7 +484,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, management\n\nUse a folder with sessions, send or receive. Set up transfers with fleetfrog agent files.\n");
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, management\n\nUse a folder with sessions, send or receive. See fleetfrog agent files --help for setup options.\n");
                     }
                     if name == "pair" {
                         text.push_str(

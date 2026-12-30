@@ -1,11 +1,28 @@
 //! Writing the agent's own files.
 
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::Path;
 
 /// Replaces a file only the current user can read, in one step, so a crash or a full disk leaves
 /// the earlier version instead of half a file.
 pub fn replace_private(path: &str, contents: &[u8]) -> std::io::Result<()> {
+    let destination = Path::new(path);
+    if Path::new(&crate::paths::dirname(path)) == Path::new(&crate::config::config_directory())
+        && destination
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    {
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_symlink() || metadata.nlink() > 1 => {
+                return Err(std::io::Error::other(format!(
+                    "Move the settings file to {path} and remove any other links before saving."
+                )));
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
     let staged = format!("{path}.{}.tmp", crate::random_suffix());
     let replaced = std::fs::OpenOptions::new()
         .write(true)

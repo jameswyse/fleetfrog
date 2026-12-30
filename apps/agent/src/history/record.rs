@@ -4,7 +4,7 @@ use std::os::unix::fs::DirBuilderExt;
 use serde::{Deserialize, Serialize};
 
 use super::grok::Session;
-use super::sources::SessionFile;
+use super::sources::{Change, SessionFile};
 use super::transcript::{Checkpoint, EventForm};
 use crate::config::AgentConfig;
 use crate::files::replace_private;
@@ -19,6 +19,8 @@ pub struct Entry {
     parser: u32,
     size: u64,
     modified: i64,
+    #[serde(default)]
+    changed: Option<Change>,
     inode: u64,
     pub end: Checkpoint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,6 +150,9 @@ impl Record {
     fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
         self.files.get(&file.path).filter(|entry| {
             (entry.size, entry.modified, entry.inode) == (file.size, file.modified, file.inode)
+                && entry
+                    .changed
+                    .is_none_or(|known| file.changed.is_some_and(|now| known.same_times(now)))
                 && entry.end.matches_index(file)
         })
     }
@@ -156,9 +161,17 @@ impl Record {
         self.unchanged(file).map(|entry| &entry.end)
     }
 
+    pub fn needs_scan(&self, file: &SessionFile) -> bool {
+        file.unsettled() || self.current(file).is_none()
+    }
+
     pub fn current(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.unchanged(file)
-            .filter(|entry| self.is_read_as_now(entry) && (file.active || !entry.unchecked))
+            .filter(|entry| {
+                entry.changed == file.changed
+                    && self.is_read_as_now(entry)
+                    && (file.active || !entry.unchecked)
+            })
             .map(|entry| &entry.end)
     }
 
@@ -254,7 +267,9 @@ impl Record {
             .filter(|entry| {
                 self.is_read_as_now(entry)
                     && entry.inode == file.inode
+                    && file.same_companions(entry.changed)
                     && (entry.size < file.size
+                        || file.active && self.unchanged(file).is_some()
                         || file.opencode().is_some() && entry.size == file.size)
             })
             .map(|entry| &entry.end)
@@ -277,7 +292,12 @@ impl Record {
                     entry.described.or(Some(end)),
                 )
             }
-            Some(entry) if entry.end.position == scan.end.position => (entry.sent, entry.described),
+            Some(entry) if entry.end.position == scan.end.position => {
+                let described = entry
+                    .described
+                    .filter(|_| entry.end.activity == scan.end.activity);
+                (entry.sent, described)
+            }
             _ => (None, None),
         };
 
@@ -287,6 +307,7 @@ impl Record {
                 parser: scan.end.parser_version(),
                 size: file.size,
                 modified: file.modified,
+                changed: file.changed,
                 inode: file.inode,
                 end: scan.end,
                 sent,
@@ -323,5 +344,142 @@ impl Record {
         if !recordings.is_empty() {
             self.grok_uploads.retain(|key, _| recordings.contains(key));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::sources::{Source, session_file};
+    use crate::test_support::Sandbox;
+
+    fn codex_log(path: &str) -> SessionFile {
+        session_file(
+            path.into(),
+            HistoryTool::Codex,
+            Recording {
+                session: "session".into(),
+                subagent: None,
+            },
+            Source::Log,
+        )
+        .unwrap()
+    }
+
+    fn empty_record() -> Record {
+        serde_json::from_str(r#"{"pairing":{"hub":"hub","machine":"machine"},"files":{}}"#).unwrap()
+    }
+
+    #[test]
+    fn opencode_can_still_check_undo_at_the_same_size_after_going_quiet() {
+        let home = Sandbox::new();
+        let mut file = crate::history::opencode_database::example(&home);
+        let mut record = empty_record();
+        record.insert(
+            &file,
+            Scan {
+                end: Checkpoint::start(file.key.tool, None),
+                continued: false,
+            },
+        );
+        file.active = false;
+        file.modified += 1;
+        assert!(record.earlier(&file).is_some());
+    }
+
+    #[test]
+    fn a_pause_after_an_append_checks_the_tail_and_reads_no_rows_until_quiet() {
+        use crate::history::transcript::{Reading, read};
+        use std::io::Write;
+
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        let row = format!("{{\"text\":\"{}\"}}\n", "a".repeat(40_000));
+        std::fs::write(&path, row.repeat(3)).unwrap();
+        let mut record = empty_record();
+        let mut check = |file: &SessionFile| {
+            if !record.needs_scan(file) {
+                return (false, 0);
+            }
+            let prior = record
+                .earlier(file)
+                .filter(|end| end.precedes(file).unwrap());
+            let continued = prior.is_some();
+            let from = prior
+                .cloned()
+                .unwrap_or_else(|| Checkpoint::start(file.key.tool, None));
+            let mut rows = 0;
+            let end = read(
+                file,
+                &from,
+                None,
+                || false,
+                |item| {
+                    if matches!(item, Reading::RowEnd(_)) {
+                        rows += 1;
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            record.insert(file, Scan { end, continued });
+            (continued, rows)
+        };
+        assert_eq!(check(&codex_log(&path)), (false, 3));
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(row.as_bytes())
+            .unwrap();
+        let mut file = codex_log(&path);
+        file.changed = Some(Change::new(9_001_234_567, 10_000));
+        assert_eq!(check(&file), (true, 1));
+        assert_eq!(check(&file), (true, 0));
+        file.changed = Some(Change::new(9_001_234_567, 13_000));
+        assert_eq!(check(&file), (true, 0));
+        assert_eq!(check(&file), (false, 0));
+        file.active = false;
+        assert_eq!(check(&file), (false, 4));
+        assert_eq!(check(&file), (false, 0));
+    }
+
+    #[test]
+    fn a_legacy_log_is_due_for_rereading_without_losing_its_position() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        std::fs::write(&path, "{}\n").unwrap();
+        let mut file = codex_log(&path);
+        file.changed = Some(Change::new(9_001_234_567, 10_000));
+        let mut record = empty_record();
+
+        record.insert(
+            &file,
+            Scan {
+                end: Checkpoint::start(file.key.tool, None),
+                continued: false,
+            },
+        );
+        assert!(record.current(&file).is_some());
+        assert!(record.needs_scan(&file));
+        let mut settled = file.clone();
+        settled.changed = Some(Change::new(9_001_234_567, 13_000));
+        assert!(record.last_read(&settled).is_some());
+        assert!(record.needs_scan(&settled));
+        let mut rewritten = settled.clone();
+        rewritten.changed = Some(Change::new(9_001_234_568, 13_000));
+        assert!(record.earlier(&rewritten).is_none());
+        let mut saved = serde_json::to_value(&record).unwrap();
+        saved["files"][&file.path]
+            .as_object_mut()
+            .unwrap()
+            .remove("changed");
+        let older: Record = serde_json::from_value(saved).unwrap();
+        assert!(older.last_read(&file).is_some());
+        assert!(older.current(&file).is_none());
+        assert!(older.earlier(&file).is_some());
+        file.active = false;
+        assert!(older.earlier(&file).is_none());
+        assert!(older.needs_scan(&file));
     }
 }

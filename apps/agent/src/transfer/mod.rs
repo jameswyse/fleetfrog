@@ -22,10 +22,14 @@ use std::{
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum Request {
     List {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        roots_only: Option<bool>,
         receive: bool,
         folder: String,
     },
     Offer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        legacy_receiver: Option<bool>,
         id: String,
         peer: String,
         folder: String,
@@ -226,21 +230,34 @@ fn start(id: String, replace: bool) -> Result<Reply, String> {
 
 fn handle(request: Request) -> Result<Reply, String> {
     match request {
-        Request::List { receive, folder } => {
+        Request::List {
+            receive,
+            folder,
+            roots_only,
+        } => {
             let tier = if receive { Tier::Receive } else { Tier::Send };
             let settings = access::allowed(tier)?;
+            let roots = settings
+                .roots(tier)
+                .iter()
+                .map(|r| r.path.clone())
+                .collect();
+            if roots_only == Some(true) {
+                return Ok(Reply::Listed {
+                    roots,
+                    folder: settings.folder(tier, ".")?.0.path,
+                    entries: vec![],
+                });
+            }
             let folder = Folder::new(&settings, tier, &folder)?;
             Ok(Reply::Listed {
-                roots: settings
-                    .roots(tier)
-                    .iter()
-                    .map(|r| r.path.clone())
-                    .collect(),
+                roots,
                 folder: folder.path(),
-                entries: folder.list(!receive)?,
+                entries: folder.list()?,
             })
         }
         Request::Offer {
+            legacy_receiver,
             id,
             peer,
             folder,
@@ -250,7 +267,13 @@ fn handle(request: Request) -> Result<Reply, String> {
             let tier = Tier::Send;
             let settings = access::allowed(tier)?;
             let folder = Folder::new(&settings, tier, &folder)?;
-            let plan = Plan::offer(folder, id, names, destination)?;
+            let plan = Plan::offer(
+                folder,
+                id,
+                names,
+                destination,
+                legacy_receiver.unwrap_or_default(),
+            )?;
             let manifest = plan.manifest.clone();
             let omitted = plan.omitted.clone();
             remember(Job {

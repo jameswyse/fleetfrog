@@ -1,4 +1,4 @@
-use super::{CHANGED, Folder, LIMIT, Stamp, key_file, open, private_content, protected, snapshot};
+use super::{CHANGED, Folder, LIMIT, Stamp, git_metadata, open, protected, snapshot};
 use rustix::fs::{AtFlags, Dir, FileType, statat};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -63,30 +63,56 @@ pub(super) enum Selection {
     Included(File, Metadata),
 }
 
+pub(super) fn settings(dir: &File) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let config = match std::fs::metadata(crate::config::config_directory()) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let m = dir.metadata()?;
+    Ok((m.dev(), m.ino()) == (config.dev(), config.ino()))
+}
+
+fn regular(dir: &File, name: &str) -> bool {
+    statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|m| FileType::from_raw_mode(m.st_mode) == FileType::RegularFile)
+}
+
+pub(super) fn build_folder(parent: &File, name: &str) -> bool {
+    crate::inspect::rebuildable_folder(
+        name,
+        |marker| open(parent, name).is_ok_and(|dir| regular(&dir, marker)),
+        |marker| regular(parent, marker),
+    )
+}
+
 pub(super) fn inspect(folder: &Folder, path: &str) -> io::Result<Selection> {
-    if path.split('/').any(|part| part.starts_with('.')) {
-        return Ok(Selection::Excluded("hidden"));
-    }
     if protected(path) {
-        return Ok(Selection::Excluded("private or unsupported name"));
+        return Ok(Selection::Excluded("unsupported name"));
     }
-    let (parent, name) = folder.parent(path, false)?;
+    let (parent, name) = match folder.parent(path, false) {
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+            return Ok(Selection::Excluded("build folder"));
+        }
+        result => result?,
+    };
     let info = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
     match FileType::from_raw_mode(info.st_mode) {
-        FileType::Symlink => return Ok(Selection::Excluded("link")),
+        FileType::Symlink => return Ok(Selection::Excluded("symbolic link")),
         FileType::RegularFile if info.st_nlink > 1 => return Ok(Selection::Excluded("hard link")),
         FileType::Directory | FileType::RegularFile => {}
         _ => return Ok(Selection::Excluded("not a regular file")),
     }
     let file = open(&parent, name)?;
     let m = file.metadata()?;
-    if m.is_dir() && key_file(name) {
-        return Ok(Selection::Excluded("private name"));
-    }
-    if m.is_file()
-        && let Some(reason) = private_content(name, &file)?
-    {
-        return Ok(Selection::Excluded(reason));
+    if m.is_dir() {
+        if settings(&file)? {
+            return Ok(Selection::Excluded("FleetFrog settings"));
+        }
+        if folder.sending && build_folder(&parent, name) {
+            return Ok(Selection::Excluded("build folder"));
+        }
     }
     Ok(Selection::Included(file, m))
 }
@@ -94,6 +120,7 @@ pub(super) fn inspect(folder: &Folder, path: &str) -> io::Result<Selection> {
 pub(super) fn children(
     dir: &File,
     path: &str,
+    omitted: &mut Omissions,
     bytes: &mut usize,
     remaining: usize,
 ) -> Result<Vec<String>, String> {
@@ -107,6 +134,20 @@ pub(super) fn children(
             )
         })?;
         if name == "." || name == ".." {
+            continue;
+        }
+        let reason = if git_metadata(name) {
+            "Git metadata"
+        } else if build_folder(dir, name)
+            && statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
+                .is_ok_and(|m| FileType::from_raw_mode(m.st_mode) == FileType::Directory)
+        {
+            "build folder"
+        } else {
+            ""
+        };
+        if !reason.is_empty() {
+            omitted.record(&format!("{path}/{name}"), reason, false)?;
             continue;
         }
         *bytes += path.len() + 1 + name.len();

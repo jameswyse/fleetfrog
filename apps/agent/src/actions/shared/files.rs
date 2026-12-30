@@ -128,23 +128,11 @@ fn rebuildable(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return false;
     };
-    match name {
-        ".cache" => path.join("CACHEDIR.TAG").is_file(),
-        "venv" | ".venv" => path.join("pyvenv.cfg").is_file(),
-        "target" => path.join(".rustc_info.json").is_file() || path.join("CACHEDIR.TAG").is_file(),
-        "build" | "dist" => path.parent().is_some_and(|root| {
-            [
-                "package.json",
-                "pyproject.toml",
-                "build.gradle",
-                "build.gradle.kts",
-                "CMakeLists.txt",
-            ]
-            .iter()
-            .any(|name| root.join(name).is_file())
-        }),
-        _ => crate::inspect::cache_folder_name(name).is_some(),
-    }
+    crate::inspect::rebuildable_folder(
+        name,
+        |file| path.join(file).is_file(),
+        |file| path.parent().is_some_and(|root| root.join(file).is_file()),
+    )
 }
 
 fn managed_tree(root: &Path) -> bool {
@@ -487,6 +475,16 @@ pub fn unpack(source: &Path, root: &Path) -> io::Result<Vec<(PathBuf, Permission
                     .open(target)?;
                 if io::copy(&mut entry, &mut file)? != entry.size() {
                     return Err(io::Error::other("The archive is incomplete."));
+                }
+                let seconds = entry.header().mtime()? as i64;
+                let offset = std::time::Duration::from_secs(seconds.unsigned_abs());
+                let modified = if seconds < 0 {
+                    std::time::UNIX_EPOCH.checked_sub(offset)
+                } else {
+                    std::time::UNIX_EPOCH.checked_add(offset)
+                };
+                if let Some(time) = modified {
+                    file.set_modified(time)?;
                 }
                 file.set_permissions(mode)?;
                 file.sync_all()?;
