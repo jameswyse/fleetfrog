@@ -508,6 +508,75 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
 }
 
 #[tokio::test]
+async fn a_local_exclusion_keeps_the_path_of_a_disconnected_drive_and_warns() {
+    let world = World::new().await;
+    let path = world.text_path("unmounted/work ");
+    let output = world
+        .command(&["agent", "deny", "sessions", &path, "--json"])
+        .stdout(std::process::Stdio::piped())
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["missing"],
+        true
+    );
+    let saved: Value =
+        serde_json::from_slice(&fs::read(world.path("config/private-folders.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved["folders"][0]["path"], path);
+}
+
+#[tokio::test]
+async fn allowing_the_new_target_reports_the_link_that_still_excludes_it() {
+    let world = World::new().await;
+    let link = world.text_path("current");
+    let original = world.text_path("original");
+    let other = world.text_path("other");
+    fs::create_dir(&original).unwrap();
+    fs::create_dir(&other).unwrap();
+    symlink(&original, &link).unwrap();
+    run(&world, &["agent", "deny", "sessions", &link]).await;
+    fs::remove_file(&link).unwrap();
+    symlink(&other, &link).unwrap();
+    run(&world, &["agent", "deny", "sessions", &link]).await;
+    let output = world
+        .command(&["agent", "allow", "sessions", &other, "--json"])
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stderr).unwrap().contains(&link));
+}
+
+#[tokio::test]
+async fn excluding_a_retargeted_link_keeps_both_destinations_private() {
+    let mut world = World::new().await;
+    let link = world.text_path("current");
+    for index in [1, 2] {
+        let folder = world.text_path(&format!("clients/{index}"));
+        fs::create_dir_all(&folder).unwrap();
+        symlink(&folder, &link).unwrap();
+        run(&world, &["agent", "deny", "sessions", &link]).await;
+        fs::remove_file(&link).unwrap();
+        let id = numbered(index);
+        world.write(&codex_path(&id), codex(&id, Some(&folder), None), 20);
+    }
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some("/orchard"), None),
+        30,
+    );
+    world.start();
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world.stop().await;
+    never_received(&world, &numbered(1));
+    never_received(&world, &numbered(2));
+}
+
+#[tokio::test]
 async fn a_broken_link_is_not_judged_by_where_it_used_to_lead() {
     let mut world = World::new().await;
     let private = world.text_path("clients/acme");

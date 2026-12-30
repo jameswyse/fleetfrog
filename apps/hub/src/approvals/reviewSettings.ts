@@ -115,7 +115,7 @@ export const reviewSettings = Effect.gen(function* () {
       facts,
       problem,
       title: undefined,
-      machine: undefined,
+      machine: change._tag === "ChangeAgent" ? values.host?.name : undefined,
       describe: (seen: ReadonlySet<string>): Findings => ({
         _tag: "ChangeSettings",
         connected: false,

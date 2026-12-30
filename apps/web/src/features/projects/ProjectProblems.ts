@@ -8,6 +8,7 @@ import { Ellipsis } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import {
   changedMenu,
@@ -187,11 +188,18 @@ export function closingLine<M>(
     return line.children(status === "open" ? "Reopened" : closedAs[status]);
   }
 
-  const { closedAt, closedBy, note } = closing;
+  const { closedAt, closedBy, note, reportedOrigin, source } = closing;
   const at = instant(closedAt);
 
+  const author =
+    closedBy === null
+      ? "you"
+      : source
+        ? agentNames[source.tool]
+        : recorderName(closedBy, clients, reportedOrigin);
+
   return line.children(
-    `${closedAs[status]}, marked by ${closedBy === null ? "you" : recorderName(closedBy, clients)} `,
+    `${closedAs[status]}, marked by ${author} `,
     at && RelativeTime(h, { key: `closed-${problemId}`, props: { at } }),
     note !== null && ": ",
     note !== null && withInlineCode(h, note),
@@ -306,17 +314,18 @@ function problemRow(
                     )
                     .children(
                       `Includes ${plural(duplicate.reports, "report")}`,
-                      duplicate.cost &&
-                        h.span.attr("dir", "auto").children(`Cost: ${duplicate.cost}`),
                       recordOrigin(h, {
                         key: duplicate.problemId,
                         icons: state.icons,
                         source: duplicate.source,
+                        reportedOrigin: duplicate.reportedOrigin,
                         client: duplicate.reportedBy,
                         clients,
                         machines,
                         project,
                       }),
+                      duplicate.cost &&
+                        h.span.attr("dir", "auto").children(`Cost: ${duplicate.cost}`),
                       lastReported(h, duplicate.problemId, duplicate.reportedAt),
                     ),
                 ),
@@ -327,16 +336,17 @@ function problemRow(
                 "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
               )
               .children(
-                cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
                 recordOrigin(h, {
                   key: problemId,
                   icons: state.icons,
                   source: origin.source,
+                  reportedOrigin: origin.reportedOrigin,
                   client: origin.reportedBy,
                   clients,
                   machines,
                   project,
                 }),
+                cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
                 !problem.kept && lastSeen,
                 cameBack && h.span.class("text-changes").children("Came back after a fix"),
               ),

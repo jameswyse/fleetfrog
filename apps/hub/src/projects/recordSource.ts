@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { readableSource } from "../history/receiptSources.ts";
+import { readableOrigin } from "../history/reportedOrigin.ts";
 import { writtenKey } from "../history/saveWriters.ts";
 import { historyReader, readableBy } from "../history/visibleHistory.ts";
 
@@ -24,9 +25,14 @@ export const recordSource = Effect.fnUntraced(function* (caller: CurrentCaller["
         from retained_history_sessions s where s.session=r.source_session
           and ${readableBy(sql, reader, "s")})`;
 
-      return sql`case when r.source_session is null
-        then ${readableSource(sql, reader, recordReceipt(sql))} else ${message} end`;
+      return {
+        reported: readableOrigin(sql, reader),
+        source: sql`case when r.source_session is null
+        then ${readableSource(sql, reader, recordReceipt(sql))} else ${message} end`,
+      };
     }),
-    Effect.catchTag("Denied", () => Effect.succeed(sql`null`)),
+    Effect.catchTag("Denied", () =>
+      Effect.succeed({ source: sql`null::json`, reported: readableOrigin(sql) }),
+    ),
   );
 });

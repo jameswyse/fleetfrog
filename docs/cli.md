@@ -16,7 +16,9 @@ Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this m
 
 The CLI renews your access automatically. If you go 90 days without using it, run `fleetfrog logout` and sign in again. Update the CLI before starting a new sign-in.
 
-When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
+When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device. If the machine is paired, the CLI sends a one-use value the hub can match to its machine ID at sign-in and each time it renews access. When the hub first identifies the machine, it fills in missing machine names on that client's saves, archives and project records since sign-in. You can still find those saves after you rename the machine.
+
+When Codex or Claude Code runs the CLI, the CLI can recognise the app from `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`. It sends the app name to the hub and keeps the ID local. If it can't tell which app ran the command, it reports FleetFrog CLI.
 
 `fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
 
@@ -170,7 +172,7 @@ Use `fleetfrog settings list backups --target folder` to check the [drive mounte
 
 Run `fleetfrog settings list sandboxes` to see [cloud sandboxes](fleet.md#see-cloud-sandboxes) without opening Fleet. Add `--json` for the full readings. The hub refreshes missing or old readings within each provider's polling limits. If a refresh fails, check when the hub last read the list before relying on it. Fly.io costs are estimates. A missing cost means the provider did not report one.
 
-To [restore a backup](backups.md#restore), use the hub host. Change [machine permissions](fleet.md#choose-what-the-hub-can-do) on the machine.
+To [restore a backup](backups.md#restore), use the hub host. Run `fleetfrog settings list machines --target <machine-id> --json` to see an agent's permissions. On a machine that [allows dashboard management](fleet.md#choose-what-the-hub-can-do), admins can request a change with `ChangeAgent`. Turning a permission on or off needs a person's approval.
 
 When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
 

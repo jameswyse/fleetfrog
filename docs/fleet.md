@@ -30,6 +30,8 @@ Open a machine to see the others beside it, where the same menus and dragging wo
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install the agent, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
 
+Pairing again keeps the machine's permissions. If dashboard management is on, admins on the new hub can change them. To prevent that, run `fleetfrog agent deny management` on the machine before pairing.
+
 1. Choose **Add machine**. Pick what the computer is for and whether to send past and future coding sessions to the hub. Then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
 
@@ -117,7 +119,13 @@ If FleetFrog loses contact with the machine during an action, Docker may still f
 
 Logs can contain secrets. FleetFrog asks Docker for up to 500 lines at a time and limits each reply to 256 KiB. The dashboard follows new output while the logs are visible. If a machine disconnects, the page keeps the lines you were reading and resumes live output when it reconnects. Paused logs stay paused. Busy containers can skip lines between reads. The hub records who opened the logs and which container they chose once an hour for each person or client. It never saves the output of a log request. What an agent reads is saved in its session, like its other output.
 
-To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control. Open **Containers**, choose **Clean up** beside the machine and review what to delete. Clean-up skips images with more than one tag. Images can share layers, so Docker may free less space than the total shown. Removing a container keeps its volumes. Deleting a volume permanently erases its data. Review each volume separately.
+To let admins delete stopped containers and unused Docker resources, run `fleetfrog agent allow container-cleanup` on the machine. This is separate from control.
+
+Open **Containers** and choose **Clean up**. To work on just one machine, select it in **Summary** first. Searching the list doesn't limit clean-up. Removing a container deletes files in its writable layer and keeps its mounts. Unused bridge networks start selected. Check for custom network settings you need to keep. Stopped containers and volumes start unselected. FleetFrog leaves them out if it can't check their size or identify the last time the container stopped. Deleting a volume permanently erases its data. These deletions skip the Trash.
+
+Docker counts shared layers once in the total for all images on a machine. A filtered list or an older agent may only have individual image sizes. Their sum is an upper bound. Clean-up selects an image by default only when Docker reports a registry source. Check that you can still pull it before deleting it. Clean-up skips images with multiple tags and resources needed to recover a service. It only removes items you reviewed, so removing a stopped container can leave its image available for a later clean-up.
+
+Agents can use `containers-list` and `containers-cleanup` with separate clean-up access. Each request covers one kind on one machine and needs your approval. Request one volume at a time.
 
 Run `fleetfrog agent deny container-cleanup` to turn off deletion and `fleetfrog agent deny container-control` to turn off control, logs and image checks. Run `fleetfrog agent deny containers` to stop collection. The hub clears the inventory when the agent reports the change.
 
@@ -197,19 +205,26 @@ Anyone with the code, including someone controlling a machine while you join it,
 
 You decide what the hub can ask each computer's agent to do. Docker inventory, container control, container clean-up and both file transfer permissions are off by default.
 
-| Permission          | What it allows                                                                   |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `git`               | Fetch, pull, clone, switch branches and stash                                    |
-| `cleanup`           | Archive, move to the trash and delete                                            |
-| `update`            | Update the agent to the hub's version                                            |
-| `containers`        | Read the local Docker inventory                                                  |
-| `container-control` | Control containers, read logs and update services. Requires `containers`.        |
-| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.    |
-| `send`              | Send files from locally allowed folders to a machine in the transfer group       |
-| `receive`           | Receive files in locally allowed folders from a machine in the transfer group    |
-| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
+| Permission          | What it allows                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `git`               | Fetch, pull, clone, switch branches and stash                                               |
+| `cleanup`           | Archive, move to the trash and delete                                                       |
+| `update`            | Update the agent to the hub's version                                                       |
+| `containers`        | Read the local Docker inventory                                                             |
+| `container-control` | Control containers, read logs and update services. Requires `containers`.                   |
+| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.               |
+| `send`              | Send files from locally allowed folders to a machine in the transfer group                  |
+| `receive`           | Receive files in locally allowed folders from a machine in the transfer group               |
+| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md)            |
+| `management`        | Let the hub change permissions, see and edit session exclusions and remove transfer folders |
 
-Change them on the computer itself:
+Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
+
+In **Settings › Agents**, a signed-in admin can change permissions, session exclusions and transfer settings on connected machines that allow management. Only the machine can add transfer folders. Turning off a transfer direction keeps the folders for next time. Removing the last folder turns that direction off.
+
+Changes apply to new work. Work in progress can finish. Transfers check access before each file and keep completed files. If the machine is offline or its settings have changed, check the latest settings and try again. Nothing queues. The hub records changes in the audit log. Requests from CLI and MCP clients need a person's approval in both directions.
+
+You can always change permissions on the computer itself.
 
 ```sh
 fleetfrog agent deny cleanup

@@ -4,7 +4,7 @@ import { Mount } from "effect/ui";
 import { ReadingPosition } from "../preview/readingPosition.ts";
 import {
   draftText,
-  draftWrites,
+  draftEditors,
   dropDraft,
   finishesDraft,
   freedDraftSpace,
@@ -57,18 +57,11 @@ export const keepTyped = Mount.makeStream(
             Queue.offerUnsafe(queue, { kept });
           };
 
-          draftWrites.set(draftKey, (entry) => {
-            current = entry ?? current;
-            report(entry !== undefined);
-          });
-
           const store = () => {
             const { value } = element;
 
             if (value === saved) {
               dropDraft(base);
-              current = undefined;
-              report(true);
             } else if (current !== resumed && value === draftText(current?.value)) {
               report(true);
             } else {
@@ -85,6 +78,43 @@ export const keepTyped = Mount.makeStream(
               store();
             }
           };
+
+          const unkept = () => {
+            if (typed || needsWrite) {
+              store();
+            }
+
+            return needsWrite && matchingDraftKeys(draftKey, element.value).length === 0
+              ? element.value
+              : undefined;
+          };
+
+          const finished = () => {
+            current = undefined;
+            shared = undefined;
+            report(true);
+          };
+
+          draftEditors.set(draftKey, {
+            unkept,
+            finished,
+            written: (entry) => {
+              current = entry ?? current;
+              report(entry !== undefined);
+            },
+            discarded: (entries) => {
+              if (
+                entries.some(
+                  ({ key, value }) =>
+                    (key === current?.key || copies.has(key)) && draftText(value) === element.value,
+                )
+              ) {
+                finished();
+              } else if (entries.some(({ key }) => key === current?.key)) {
+                current = undefined;
+              }
+            },
+          });
 
           element.addEventListener(
             "input",
@@ -118,10 +148,7 @@ export const keepTyped = Mount.makeStream(
                   ((mine || copies.has(event.key ?? "")) &&
                     element.value === draftText(event.oldValue))
                 ) {
-                  shared = undefined;
-                  current = undefined;
                   dropDraft({ draftKey });
-                  report(true);
                 }
               } else if (removedDraft(current, event)) {
                 current = undefined;
@@ -133,13 +160,24 @@ export const keepTyped = Mount.makeStream(
             },
             { signal },
           );
+          window.addEventListener(
+            "beforeunload",
+            (event) => {
+              if (unkept() !== undefined) {
+                event.preventDefault();
+                // oxlint-disable-next-line typescript/no-deprecated -- Chrome and Edge before 119 need returnValue to show the warning.
+                event.returnValue = true;
+              }
+            },
+            { signal },
+          );
           window.addEventListener("pagehide", keep, { signal });
           document.addEventListener("visibilitychange", keep, { signal });
 
           return () => {
             clearTimeout(waiting);
             keep();
-            draftWrites.delete(draftKey);
+            draftEditors.delete(draftKey);
             listeners.abort();
           };
         }),

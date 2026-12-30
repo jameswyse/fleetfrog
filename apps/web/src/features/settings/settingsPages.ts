@@ -8,6 +8,7 @@ import {
   KeyRound,
   LibraryBig,
   MessagesSquare,
+  MonitorCog,
   Plug,
   RefreshCw,
   ScrollText,
@@ -83,6 +84,18 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         icon: Info,
         synonyms: "version build release notes help support website guide database",
         settings: [{ name: "Report a problem", synonyms: "bug issue feedback" }],
+      },
+      {
+        route: AppRoute.AgentSettings({ search: {} }),
+        name: "Agents",
+        icon: MonitorCog,
+        synonyms: "machines permission management versions update",
+        settings: [
+          {
+            name: "Agent permissions",
+            synonyms: "folders git sessions containers docker transfer files send receive clean-up",
+          },
+        ],
       },
     ],
   },

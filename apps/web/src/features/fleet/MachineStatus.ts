@@ -15,6 +15,7 @@ const tierFeatures = {
   "container-cleanup": null,
   send: null,
   receive: null,
+  management: null,
 } satisfies Record<Tier, MachineFeature | null>;
 
 const tierPhrases = {
@@ -27,6 +28,7 @@ const tierPhrases = {
   "container-cleanup": "container clean-up",
   send: "sending files",
   receive: "receiving files",
+  management: "dashboard management",
 } satisfies Record<Tier, string>;
 
 const tierList = new Intl.ListFormat("en-AU", { type: "conjunction" });
@@ -56,6 +58,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
       tier === "container-control" ||
       tier === "container-cleanup" ||
       tier === "send" ||
+      tier === "management" ||
       tier === "receive"
     ) {
       return allowedTiers.includes(tier);
@@ -73,6 +76,12 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
   const allowed = tiers.filter((tier) => allowedTiers.includes(tier));
   const denied = tiers.filter((tier) => !allowedTiers.includes(tier));
   const allowedList = tierList.format(allowed.map((tier) => tierPhrases[tier]));
+
+  if (machine.connection.capabilities.settings && allowedTiers.includes("management")) {
+    return h.span.children(
+      allowedList ? capitalised(allowedList) + " allowed" : "No permissions on",
+    );
+  }
 
   if (denied.length === 0) {
     return h.span.children(`${capitalised(allowedList)} allowed`);

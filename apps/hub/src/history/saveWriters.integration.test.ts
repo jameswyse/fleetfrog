@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { markWritersIn } from "./saveWriters.ts";
 import { common, line } from "./testHistory.ts";
 import { recording, title } from "./testSaves.ts";
 
@@ -26,6 +31,53 @@ const shell = (text: string) =>
   JSON.stringify({
     command: `executor call record '${JSON.stringify({ title: text }).replaceAll("'", `'\\''`)}' > saved.json`,
   });
+
+test(
+  "a save can match two sessions in a batch but only within each session's time and event bounds",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = UserId.make(randomUUID());
+      const save = randomUUID();
+      const first = SessionId.make(randomUUID());
+      const second = SessionId.make(randomUUID());
+      const earlier = SessionId.make(randomUUID());
+      const later = SessionId.make(randomUUID());
+      const at = "2026-01-02T00:00:00Z";
+
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${owner},'owner@example.test','Owner','admin',${at})`;
+      yield* sql`insert into projects(owner,project_id,saved) values (${owner},'project','{}')`;
+      yield* sql`insert into project_records
+        (owner,project_id,command_id,series,record_id,recorded_by,recorded_at,kind,title)
+        values (${owner},'project',gen_random_uuid(),${save},${save},gen_random_uuid(),${at},'result',${title})`;
+      yield* sql`insert into history_sessions(owner,session,started_at,active_at,events) values
+        (${owner},${first},${at},${at},2),
+        (${owner},${second},${at},${at},1),
+        (${owner},${earlier},'2026-01-01','2026-01-01',2),
+        (${owner},${later},'2026-01-03','2026-01-03',2)`;
+      yield* sql`insert into history_events(owner,session,ordinal,kind,body,details)
+        select owner,session,n,'call',${program(title)},${JSON.stringify({ at })}
+        from history_sessions cross join generate_series(0,1) n where owner=${owner}`;
+
+      yield* markWritersIn(owner, [
+        { session: first, read: 1 },
+        { session: earlier, read: 0 },
+        { session: second, read: 0 },
+        { session: later, read: 0 },
+      ]);
+
+      assert.deepEqual(
+        yield* sql`select session,ordinal,record_receipts from history_events
+          where record_receipts is not null order by ordinal`,
+        [
+          { session: second, ordinal: 0, record_receipts: [`written:${save}`] },
+          { session: first, ordinal: 1, record_receipts: [`written:${save}`] },
+        ],
+      );
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
 
 for (const [writer, body] of [
   ["a program", program(title)],

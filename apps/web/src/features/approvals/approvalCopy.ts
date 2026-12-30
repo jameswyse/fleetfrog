@@ -575,6 +575,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   }
 
   if (action === "ChangeSettings" && outcome._tag === "Failed") {
+    if (machine !== null) {
+      return {
+        title: "Check agent settings on " + machine,
+        lead: approved,
+        text: outcome.message,
+        trash: false,
+      };
+    }
+
     return {
       title: "The account couldn’t be deleted",
       lead: outcome.message,

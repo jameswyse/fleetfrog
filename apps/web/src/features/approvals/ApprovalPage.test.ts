@@ -299,7 +299,7 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
     .click(button("Sign in with another account"))
     .resolve(
       SignOut.make({ owner, answer: null, known: [] }),
-      SignOutOutcome.FoundDrafts({ drafts }),
+      SignOutOutcome.Ask({ question: { kind: "Stored", drafts, answer: null } }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -310,7 +310,7 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
     .click(button("Discard and sign out"))
     .resolve(
       SignOut.make({ owner, answer: "Discard", known: drafts }),
-      SignOutOutcome.KeptDrafts({ drafts }),
+      SignOutOutcome.Ask({ question: { kind: "Failed", drafts, answer: null } }),
     )
     .resolve(focusQuestion, { found: true });
 
@@ -319,6 +319,32 @@ test("switching accounts asks about unsaved drafts before signing out", () => {
   failed
     .click(button("Sign out anyway"))
     .resolve(SignOut.make({ owner, answer: "Keep", known: drafts }), SignOutOutcome.SignedOut());
+});
+
+test("switching accounts needs a separate choice to lose an edit with no stored copy", () => {
+  const owner = admin.id;
+  const drafts = [{ key: "report", value: "New text" }];
+
+  const ask = () =>
+    open(Approval.cases.Missing.make({}))
+      .click(button("Sign in with another account"))
+      .resolve(
+        SignOut.make({ owner, answer: null, known: [] }),
+        SignOutOutcome.Ask({ question: { kind: "Unkept", drafts, answer: null } }),
+      )
+      .resolve(focusQuestion, { found: true });
+
+  const question = ask();
+
+  assert(seen(question, "Your latest Library edit isn’t saved."));
+  assert(question.click(button("Keep editing")).query(button("Sign in with another account")));
+
+  ask()
+    .click(button("Discard edit and sign out"))
+    .resolve(
+      SignOut.make({ owner, answer: "DiscardEdit", known: drafts }),
+      SignOutOutcome.SignedOut(),
+    );
 });
 
 test("nothing can be approved while sign-in is off", () => {
@@ -1011,6 +1037,19 @@ const reviewSettings = (
 const retentionWarning =
   "Backups can count towards multiple limits. Older backups may be deleted now.";
 
+test("an agent exclusion shows every invisible character in the requested path", () => {
+  const review = reviewSettings({
+    _tag: "ChangeAgent",
+    input: {
+      machineId: MachineId.make("2b1b0f64-6c36-4f7c-8c39-6d9f3f1ad001"),
+      revision: "current",
+      operation: { _tag: "Exclude", path: " /My Work/\u200bnotes\t " },
+    },
+  });
+
+  assert(seen(review, "\\u{20}/My Work/\\u{200b}notes\\u{9}\\u{20}"));
+});
+
 test("deleting a user and revoking a grant have distinct red buttons", () => {
   const deletion = reviewSettings(
     Schema.decodeSync(RequestedSetting)({
@@ -1580,4 +1619,24 @@ test("a clean-up result separates deleted, unconfirmed and untouched items", () 
   ]) {
     assert(seen(scene, label), label);
   }
+});
+
+test("image clean-up approvals distinguish local builds and unverified images", () => {
+  const item = { kind: "images" as const, name: "web:1", size: 123, createdAt: null };
+
+  const scene = open(
+    waiting({
+      action: "CleanContainers",
+      findings: {
+        _tag: "CleanContainers",
+        items: [
+          { ...item, id: "sha256:abc", detail: "abc", origin: "built" },
+          { ...item, id: "sha256:def", detail: "def" },
+        ],
+      },
+    }),
+  );
+
+  assert(seen(scene, "Image abc · Built here"));
+  assert(seen(scene, "Image def · Origin unknown"));
 });

@@ -225,7 +225,14 @@ export const deniedAccess = Effect.fnUntraced(function* (
 
   const body = yield* Effect.result(response.text.pipe(Effect.timeout("2 seconds")));
 
-  return !(Result.isSuccess(body) && /secondary rate limit/i.test(body.success));
+  if (Result.isSuccess(body) && /secondary rate limit/i.test(body.success)) {
+    return false;
+  }
+
+  return Result.isSuccess(body) &&
+    /Resource not accessible by personal access token/i.test(body.success)
+    ? "permission"
+    : "denied";
 });
 
 export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Constraint>(
@@ -395,7 +402,7 @@ function answerFor(
   { id, isPrivate, viewerPermission, pullRequests }: Repository,
   incomplete: boolean,
   partial: boolean,
-  failedChecks: ReadonlySet<number>,
+  failedChecks: ReadonlyMap<number, "denied" | "unverified">,
 ) {
   const onlyOwn = !isPrivate && (viewerPermission === null || viewerPermission === "READ");
 
@@ -479,6 +486,9 @@ function answerFor(
                 deletions,
                 createdAt,
                 updatedAt,
+                ...(!checksVerified && {
+                  checksUnavailable: failedChecks.get(number) ?? "unverified",
+                }),
                 checks: checksVerified ? (statusCheckRollup?.state ?? null) : null,
               },
             ];
@@ -558,14 +568,14 @@ const readPullRequestPage = Effect.fnUntraced(function* <R extends GithubReposit
       ? null
       : Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias]));
 
-    const failedChecks = new Set<number>();
+    const failedChecks = new Map<number, "denied" | "unverified">();
 
-    for (const { path } of failures) {
+    for (const { path, type } of failures) {
       if (path?.includes("statusCheckRollup")) {
         const pull = page?.pullRequests.nodes[Number(path[3])];
 
         if (pull) {
-          failedChecks.add(pull.number);
+          failedChecks.set(pull.number, type === "FORBIDDEN" ? "denied" : "unverified");
         }
       }
     }
@@ -688,7 +698,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       assembled.set(next.repository, {
         ...previous,
         page: combinePages(previous.page, next.page),
-        failedChecks: previous.failedChecks.union(next.failedChecks),
+        failedChecks: new Map([...previous.failedChecks, ...next.failedChecks]),
         incomplete: previous.incomplete || next.incomplete,
         partial: previous.partial || next.partial,
       });

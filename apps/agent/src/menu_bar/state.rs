@@ -65,6 +65,7 @@ impl State {
 
         Snapshot {
             visible: self.settings.visible,
+            management: crate::management::enabled(),
             icon: self.settings.icon,
             hub: self.hub(),
             activity: describe_work(&self.work),

@@ -23,6 +23,7 @@ import {
   LastCommand,
   PromptSteps,
   PromptTotals,
+  type ReportedOrigin,
   SearchResults,
   SessionCounts,
   SessionList,
@@ -184,6 +185,7 @@ export class CurrentCaller extends Context.Service<
         readonly _tag: "Grant";
         readonly id: string;
         readonly access: "read" | "edit";
+        readonly reportedOrigin?: ReportedOrigin;
         readonly settings: Check<void>;
         readonly fleetActions: Check<void>;
         readonly containers: Check<void>;

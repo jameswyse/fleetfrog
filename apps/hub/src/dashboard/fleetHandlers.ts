@@ -18,6 +18,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { inspectCheckout } from "../agents/inspectCheckout.ts";
+import { manageAgent, agentProblem } from "../agents/manageAgent.ts";
 import { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
@@ -87,6 +88,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const tracing = yield* TraceControl;
     const updatesToSettings = (yield* changeSettings)(recordChange);
     const machineSettings = (yield* changeMachineSettings)(recordChange);
+    const manage = yield* manageAgent;
     const setMenuBar = yield* changeMenuBar;
 
     const recordCompleted = (event: SharedEvent, machineId: MachineId) =>
@@ -243,6 +245,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings
           .SetMachineFeature(update)
           .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+      ManageAgent: (input) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? manage(input, viewer.userId)
+            : Effect.succeed(agentProblem("Sign in as an admin to manage agents.")),
+        ).pipe(rpcStorage),
       SetMenuBar: setMenuBar,
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),

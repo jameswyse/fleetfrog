@@ -32,8 +32,9 @@ const findSessions = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const starters = startersInThread(sql, {
-    owner: sql`${reader.owner}`,
-    thread: sql`sent.thread`,
+    candidates: sql`select s.session,s.started_at,s.active_at,s.fork_seen_at,s.responded_at,t.current
+      from history_threads t join history_sessions s using(owner,session)
+      where t.owner=${reader.owner} and t.thread=sent.thread`,
     at: sql`sent.at`,
   });
 

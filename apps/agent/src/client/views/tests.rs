@@ -2534,6 +2534,26 @@ fn a_transferred_repo_explains_missing_pull_requests_even_on_an_empty_page() {
 }
 
 #[test]
+fn pull_requests_distinguish_actions_from_all_checks_and_explain_access_once() {
+    let rows = ["passed", "failed", "needs-access", "needs-access"].map(|actions| json!({
+        "number":42,"title":"Fix pump","label":"orchard/pump","url":"https://github.com/orchard/pump/pull/42",
+        "section":"opened","draft":false,"actions":actions,"copies":[]
+    }));
+    let answer = json!({"total":4, "connected":true, "failed":false, "rows":rows});
+    let shown = at(80, "repos-pulls", &answer, json!({}));
+    assert!(
+        shown.contains("Actions passed") && shown.contains("Actions failed"),
+        "{shown}"
+    );
+    assert!(!shown.contains("checks passed"), "{shown}");
+    assert_eq!(
+        shown.matches("Give the orchard token").count(),
+        1,
+        "{shown}"
+    );
+}
+
+#[test]
 fn pull_requests_show_merge_status_size_and_the_last_visible_session() {
     let session = "8a72b4e2-5409-8624-ace2-d80629dc22c7";
     let answer = json!({
@@ -2764,4 +2784,55 @@ fn container_updates_name_the_manager() {
     let shown = at(120, "containers-list", &result, json!({}));
     assert!(shown.contains("Update available"));
     assert!(shown.contains("Managed by Watchtower"));
+}
+
+#[test]
+fn a_session_takes_precedence_over_the_app_a_client_reports() {
+    let mut answer = json!({
+        "item":"item","version":1,"link":"https://example.test/library/item",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"}
+    });
+    let show = |value: &Value| at(100, "library-show", value, json!({}));
+    assert!(show(&answer).contains("Executor on Workshop"));
+    answer["source"] = json!({"tool":"codex","title":"Plan"});
+    let shown = show(&answer);
+    assert!(shown.contains("Codex session"));
+    assert!(!shown.contains("Executor"));
+}
+
+#[test]
+fn a_closed_problem_shows_the_reporter_and_the_session_that_fixed_it() {
+    let answer = json!({"problems":[{
+        "title":"No drawing","reports":1,"status":"fixed",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"},
+        "closing":{"source":{"tool":"codex"},"reportedOrigin":{"app":"Other"}}
+    }],"more":0});
+    let shown = at(120, "problems-list", &answer, json!({"project":"Drawings"}));
+    assert!(shown.contains("Executor on Workshop"), "{shown}");
+    assert!(shown.contains("Closed by Codex"), "{shown}");
+    assert!(!shown.contains("Other"));
+}
+
+#[test]
+fn an_earlier_report_does_not_name_the_latest_reporter() {
+    let answer = json!({"problems":[{
+        "title":"No drawing","reports":2,"status":"open",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"},
+        "source":{"tool":"codex","earlierReport":true}
+    }],"more":0});
+    let shown = at(120, "problems-list", &answer, json!({"project":"Drawings"}));
+    assert!(shown.contains("Executor on Workshop"), "{shown}");
+    assert!(!shown.contains("Codex"));
+}
+
+#[test]
+fn shows_docker_image_usage_separately_from_individual_sizes() {
+    let result = json!({
+        "machines":[{"machineId":"m","name":"studio","status":"Ready","imageBytes":120000000}],
+        "items":[{"machineId":"m","name":"web","id":"c","status":"reserved","size":80000000}]
+    });
+    let shown = at(120, "containers-list", &result, json!({}));
+    assert!(shown.contains("120 MB across all images"), "{shown}");
+    assert!(shown.contains("80 MB"));
+    assert!(shown.contains("reserved"));
 }

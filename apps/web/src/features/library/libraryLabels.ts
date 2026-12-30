@@ -3,6 +3,7 @@ import { Archive, Check, Pin, Split, TriangleAlert } from "lucide";
 import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { reportedMachine } from "#/ui/reportedBy.ts";
 
 import { kinds } from "./libraryTypes.ts";
 import { addedByHand, madeOn } from "./libraryView.ts";
@@ -32,17 +33,41 @@ export function kindLabel(item: Pick<LibraryListing, "kind" | "files">) {
 
 export function makerName(
   places: SessionPlaces,
-  { source, savedBy }: Pick<LibraryListing, "source" | "savedBy">,
+  {
+    source,
+    savedBy,
+    reportedOrigin,
+    savedByLabel,
+  }: Pick<LibraryListing, "source" | "savedBy" | "reportedOrigin" | "savedByLabel">,
 ) {
-  return savedBy === null ? addedByHand : madeOn(places, source?.machine ?? null);
+  if (savedBy === null) {
+    return addedByHand;
+  }
+
+  if (source) {
+    return madeOn(places, source.machine);
+  }
+
+  return reportedOrigin
+    ? (reportedMachine(reportedOrigin, places.machines) ?? reportedOrigin.app)
+    : (savedByLabel ?? madeOn(places, null));
 }
 
-export function saverName({ savedBy, savedByLabel, source }: LibraryItem["versions"][number]) {
+export function saverName({
+  savedBy,
+  savedByLabel,
+  source,
+  reportedOrigin,
+}: LibraryItem["versions"][number]) {
   if (savedBy === null) {
     return "you";
   }
 
-  return source === null ? (savedByLabel ?? "an agent") : agentNames[source.tool];
+  if (source) {
+    return agentNames[source.tool];
+  }
+
+  return reportedOrigin?.app ?? savedByLabel ?? "an agent";
 }
 
 type Result = LibraryListing["results"][number];

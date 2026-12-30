@@ -22,8 +22,8 @@ use crate::machine::agent_build;
 use crate::process_memory::footprint;
 
 const WIDTH: f64 = 500.0;
-const HEIGHT_WITHOUT_LIMITS: f64 = 444.0;
-const LIMITS_TOP: f64 = 296.0;
+const HEIGHT_WITHOUT_LIMITS: f64 = 532.0;
+const LIMITS_TOP: f64 = 384.0;
 const LIMITS_HEADING: f64 = 38.0;
 const LIMITS_LINE: f64 = 28.0;
 const BETWEEN_GROUPS: f64 = 16.0;
@@ -49,6 +49,7 @@ impl NotificationSwitch {
 pub struct SettingsWindow {
     window: Retained<NSWindow>,
     visible: Retained<NSSwitch>,
+    management: Retained<NSSwitch>,
     icon: Retained<NSSegmentedControl>,
     notifications: [NotificationSwitch; 2],
     hub: Retained<NSTextField>,
@@ -61,6 +62,7 @@ pub struct SettingsWindow {
 pub struct Actions {
     pub target: Retained<AnyObject>,
     pub visible: Sel,
+    pub management: Sel,
     pub icon: Sel,
     pub notifications: Sel,
     pub allow_notifications: Sel,
@@ -317,7 +319,7 @@ impl SettingsWindow {
         );
         sheet.left(&version, EDGE + 82.0, 43.0);
 
-        sheet.group(84.0, 196.0, &[63.0, 107.0, 151.0]);
+        sheet.group(84.0, 284.0, &[63.0, 107.0, 151.0, 196.0]);
 
         let visible = NSSwitch::new(mtm);
         let help = sheet.label(
@@ -356,8 +358,36 @@ impl SettingsWindow {
         icon.setAccessibilityLabel(Some(ns_string!("Icon")));
         sheet.name("Icon", 257.5);
         sheet.right(&icon, 257.5);
+        let management = NSSwitch::new(mtm);
+        management.sizeToFit();
+        management.setAccessibilityLabel(Some(ns_string!("Manage permissions from the dashboard")));
+        management.setAccessibilityHelp(Some(&NSString::from_str(crate::management::WARNING)));
+        sheet.name("Manage permissions from the dashboard", 301.0);
+        sheet.right(&management, 301.0);
+        sheet.left(
+            &sheet.label(
+                "Hub admins can change permissions, including ones that delete work",
+                11.0,
+                false,
+                true,
+            ),
+            EDGE + PAD,
+            320.0,
+        );
+        sheet.left(
+            &sheet.label(
+                "or Docker volumes. They can also see excluded and shared folders.",
+                11.0,
+                false,
+                true,
+            ),
+            EDGE + PAD,
+            336.0,
+        );
 
         unsafe {
+            management.setTarget(Some(&actions.target));
+            management.setAction(Some(actions.management));
             visible.setTarget(Some(&actions.target));
             visible.setAction(Some(actions.visible));
             icon.setTarget(Some(&actions.target));
@@ -378,6 +408,7 @@ impl SettingsWindow {
         Self {
             window,
             visible,
+            management,
             icon,
             notifications,
             hub,
@@ -425,6 +456,9 @@ impl SettingsWindow {
         self.window.makeKeyAndOrderFront(None);
     }
 
+    pub fn chosen_management(&self) -> bool {
+        self.management.state() == NSControlStateValueOn
+    }
     pub fn chosen_visible(&self) -> bool {
         self.visible.state() == NSControlStateValueOn
     }
@@ -450,6 +484,11 @@ impl SettingsWindow {
     }
 
     pub fn show(&self, snapshot: &Snapshot) {
+        self.management.setState(if snapshot.management {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
         self.visible.setState(if snapshot.visible {
             NSControlStateValueOn
         } else {

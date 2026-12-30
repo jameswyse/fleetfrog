@@ -3,6 +3,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { CleanupWorktree, GitGuard, RunId } from "../domain/activity.ts";
+import { AgentOperation, AgentSettingsResult } from "../domain/agentSettings.ts";
 import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { CleanupItem } from "../domain/containerCleanup.ts";
@@ -90,6 +91,12 @@ export const HubCommand = Schema.TaggedUnion({
   CleanContainers: { requestId: Schema.String, items: Schema.NonEmptyArray(CleanupItem) },
   CheckContainerUpdates: {},
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
+  AgentSettings: {
+    requestId: Schema.String,
+    revision: Schema.String,
+    actor: Schema.String,
+    operation: AgentOperation,
+  },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {
@@ -151,6 +158,9 @@ export class AgentRpcs extends RpcGroup.make(
     success: Schema.Boolean,
   }),
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
+  Rpc.make("ReportAgentSettings", {
+    payload: { requestId: Schema.String, ...AgentSettingsResult.fields },
+  }),
   Rpc.make("ReportTransfer", { payload: { requestId: Schema.String, reply: TransferReply } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportUsage", {

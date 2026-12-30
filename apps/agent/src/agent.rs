@@ -15,8 +15,8 @@ use crate::actions::archive::Folders;
 use crate::actions::runner::{ActionRunner, PendingReports};
 use crate::coding_agents::{self, AnsweredVersions};
 use crate::config::{
-    AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
-    record_policy_defaults,
+    AgentConfig, ConfigUnavailable, bind_pairing, check_pairing, load_agent_config, load_policy,
+    policy_path, record_policy_defaults,
 };
 use crate::disk_use::{self, MeasuredFolders};
 use crate::folders::create_repository_folder;
@@ -58,19 +58,21 @@ pub enum AgentStopped {
     ConfigUnavailable(ConfigUnavailable),
     /// The owner stopped the agent, such as with Ctrl-C or the service manager.
     Stopped,
+    PairingChanged,
     Updated {
         executable: PathBuf,
     },
 }
 
 fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
-    let policy = load_policy();
+    let policy = crate::management::snapshot();
 
     AgentCapabilities {
+        settings: policy.as_ref().ok().and_then(|(_, status)| status.clone()),
         history_tools: HistoryTool::ALL.to_vec(),
         policy_readable: policy.is_ok(),
         allowed_tiers: policy
-            .map(|policy| policy.allowed_tiers)
+            .map(|(policy, _)| policy.allowed_tiers)
             .unwrap_or_default(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
@@ -153,6 +155,7 @@ struct Schedule {
 
 struct Session {
     client: Arc<HubClient>,
+    advertised: tokio::sync::Mutex<AgentCapabilities>,
     scanner: Arc<Scanner>,
     runner: ActionRunner,
     folders: Arc<Mutex<Folders>>,
@@ -171,7 +174,7 @@ struct Session {
     live_usage_seconds: watch::Sender<Option<u64>>,
     watching_containers: watch::Sender<Option<bool>>,
     check_updates: Arc<Notify>,
-    refresh_containers: mpsc::Sender<oneshot::Sender<()>>,
+    refresh_containers: mpsc::Sender<crate::containers::Refresh>,
     container_changes: Mutex<Vec<JoinHandle<()>>>,
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
@@ -185,6 +188,26 @@ struct Session {
 }
 
 impl Session {
+    async fn advertise(&self) {
+        let mut advertised = self.advertised.lock().await;
+        let current = read_capabilities(&self.menu_bar);
+        if current == *advertised || (current.policy_readable && current.settings.is_none()) {
+            return;
+        }
+
+        warn_if_unreadable(&current);
+        match self
+            .client
+            .call(AgentRequest::Advertise {
+                capabilities: current.clone(),
+            })
+            .await
+        {
+            Ok(_) => *advertised = current,
+            Err(error) => log::warning("Could not tell the hub what this machine allows", error),
+        }
+    }
+
     /// Keeps a task the session started, so ending the session stops it.
     fn track<T>(&self, task: JoinHandle<T>) -> JoinHandle<T> {
         let mut tasks = self.tasks.lock().unwrap();
@@ -331,10 +354,21 @@ impl Session {
         let session = self.clone();
         let preparing = operation.preparing();
         let task = tokio::spawn(async move {
+            let cleanup = matches!(operation, crate::containers::control::Operation::Cleanup(_));
             let result = crate::containers::control::run(operation).await;
-            let (done, reported) = oneshot::channel();
-            if session.refresh_containers.try_send(done).is_ok() {
-                let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+            if cleanup {
+                let _ = session
+                    .refresh_containers
+                    .try_send(crate::containers::Refresh::AfterCleanup);
+            } else {
+                let (done, reported) = oneshot::channel();
+                if session
+                    .refresh_containers
+                    .try_send(crate::containers::Refresh::Now(done))
+                    .is_ok()
+                {
+                    let _ = tokio::time::timeout(Duration::from_secs(4), reported).await;
+                }
             }
             if let Err(error) = session
                 .client
@@ -489,6 +523,39 @@ impl Session {
                 request_id,
                 crate::containers::control::Operation::Cleanup(items),
             ),
+            HubCommand::AgentSettings {
+                request_id,
+                revision,
+                actor,
+                operation,
+            } => {
+                let client = self.client.clone();
+                let session = self.clone();
+                self.track(tokio::spawn(async move {
+                    let result = tokio::task::spawn_blocking(move || {
+                        crate::management::apply(&revision, actor, operation)
+                    })
+                    .await;
+                    let (folders, problem) = match result {
+                        Ok(Ok(folders)) => (folders, None),
+                        Ok(Err(problem)) => (None, Some(problem)),
+                        Err(_) => (None, Some("Check the settings on the machine.".into())),
+                    };
+                    if folders.is_none() {
+                        session.advertise().await;
+                    }
+                    if let Err(error) = client
+                        .call(AgentRequest::ReportAgentSettings {
+                            request_id,
+                            problem,
+                            folders,
+                        })
+                        .await
+                    {
+                        log::warning("Could not report agent settings", error);
+                    }
+                }));
+            }
             HubCommand::Transfer {
                 request_id,
                 request,
@@ -771,7 +838,10 @@ async fn run_session(
         pending.menu_bar.clone(),
     );
     let (refresh_containers, refreshes) = mpsc::channel(1);
+    let capabilities = read_capabilities(&pending.menu_bar);
+    warn_if_unreadable(&capabilities);
     let session = Arc::new(Session {
+        advertised: tokio::sync::Mutex::new(capabilities.clone()),
         client: client.clone(),
         scanner,
         runner,
@@ -811,9 +881,6 @@ async fn run_session(
     session.track(tokio::spawn(
         async move { recovery.report(&reporting).await },
     ));
-    let capabilities = read_capabilities(&pending.menu_bar);
-
-    warn_if_unreadable(&capabilities);
     session.track(tokio::spawn(Collector::start(
         collected.clone(),
         client.clone(),
@@ -891,7 +958,7 @@ async fn run_session(
         let client = client.clone();
         let restart = session.restart.clone();
         let schedule = session.schedule.clone();
-        let mut advertised = capabilities.clone();
+        let session = session.clone();
         let recovery = pending.recovery.clone();
         let menu_bar = pending.menu_bar.clone();
 
@@ -914,23 +981,7 @@ async fn run_session(
                     Err(error) => log::warning("Could not send a heartbeat", error),
                 }
 
-                let current = read_capabilities(&menu_bar);
-
-                if current != advertised {
-                    warn_if_unreadable(&current);
-
-                    match client
-                        .call(AgentRequest::Advertise {
-                            capabilities: current.clone(),
-                        })
-                        .await
-                    {
-                        Ok(_) => advertised = current,
-                        Err(error) => {
-                            log::warning("Could not tell the hub what this machine allows", error)
-                        }
-                    }
-                }
+                session.advertise().await;
 
                 tokio::select! {
                     () = tokio::time::sleep(HEARTBEAT) => {}
@@ -951,6 +1002,7 @@ async fn run_session(
             };
 
             match item {
+                Some(StreamItem::Value(_)) if check_pairing().is_err() => break SessionEnd::Closed,
                 Some(StreamItem::Value(command)) => session.handle(command).await,
                 Some(StreamItem::End(Ok(()))) => break SessionEnd::Closed,
                 Some(StreamItem::End(Err(error))) if error.is_tagged("Unauthorised") => {
@@ -981,19 +1033,33 @@ async fn run_session(
     }
 }
 
-/// Stays connected to the hub, reconnecting with backoff, until the machine is removed, the owner
-/// stops the agent, or it updates itself.
-pub async fn run_agent(stopping: Cancel, recovery: update::Recovery) -> AgentStopped {
-    let recovery = Arc::new(recovery);
+pub async fn run_agent(shutdown: Cancel, recovery: Arc<update::Recovery>) -> AgentStopped {
+    let stopping = shutdown.child();
     let running = stay_connected(stopping.clone(), recovery.clone());
     tokio::pin!(running);
-    tokio::select! {
+    let result = tokio::select! {
         result = &mut running => result,
+        () = async {
+            while check_pairing().is_ok() {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        } => {
+            stopping.cancel();
+            match running.await {
+                updated @ AgentStopped::Updated { .. } => updated,
+                _ => AgentStopped::PairingChanged,
+            }
+        }
         Some(executable) = recovery.timeout() => {
             stopping.cancel();
             running.await;
             AgentStopped::Updated { executable }
         }
+    };
+    if shutdown.is_cancelled() {
+        AgentStopped::Stopped
+    } else {
+        result
     }
 }
 
@@ -1001,7 +1067,7 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
     let config = match load_agent_config() {
         Err(error) => return AgentStopped::ConfigUnavailable(error),
         Ok(None) => return AgentStopped::NotPaired,
-        Ok(Some(config)) => config,
+        Ok(Some(config)) => bind_pairing(config),
     };
 
     // An update may have added tiers this machine's owner hasn't decided yet.
@@ -1030,7 +1096,7 @@ async fn stay_connected(stopping: Cancel, recovery: Arc<update::Recovery>) -> Ag
     };
     let stopped = connect_during_recovery(
         crate::containers::service::recover_updates(),
-        keep_connecting(&config, &stopping, &pending),
+        keep_connecting(config, &stopping, &pending),
     )
     .await;
 
@@ -1075,9 +1141,12 @@ async fn keep_connecting(
         )
         .await
         {
+            SessionEnd::MachineRemoved if check_pairing().is_err() => {
+                return AgentStopped::PairingChanged;
+            }
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
-            _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },
+            _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Closed => log::info("The hub closed the connection"),
             SessionEnd::Disconnected(reason) => log::warning("Disconnected from hub", reason),
         }

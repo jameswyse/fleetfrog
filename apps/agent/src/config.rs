@@ -1,4 +1,5 @@
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,24 @@ pub fn read_optional(file: &str) -> Result<Option<String>, ConfigUnavailable> {
             message: describe_io(&error),
         }),
     }
+}
+
+static RUNNING_PAIRING: OnceLock<AgentConfig> = OnceLock::new();
+
+pub fn bind_pairing(config: AgentConfig) -> &'static AgentConfig {
+    RUNNING_PAIRING.get_or_init(|| config)
+}
+
+pub fn check_pairing() -> Result<(), ConfigUnavailable> {
+    if let Some(current) = RUNNING_PAIRING.get()
+        && load_agent_config()?.as_ref() != Some(current)
+    {
+        return Err(ConfigUnavailable {
+            path: config_path(),
+            message: "The machine's pairing changed.".into(),
+        });
+    }
+    Ok(())
 }
 
 /// The saved pairing, or None before the machine is paired.
@@ -170,9 +189,6 @@ pub fn load_clone_rules() -> Result<CloneRules, &'static str> {
     serde_json::from_str(&text).map_err(|_| invalid)
 }
 
-/// Which tiers of actions the machine's owner allows, with every tier this agent knows decided. It
-/// lives in its own file so that pairing again keeps it, and only a command run on this machine
-/// changes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentPolicy {
     pub allowed_tiers: Vec<Tier>,
@@ -279,7 +295,9 @@ fn read_policy() -> Result<ReadPolicy, ConfigUnavailable> {
 /// The saved policy, with each tier it doesn't decide at its default. A damaged file fails rather
 /// than guessing.
 pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
-    read_policy().map(|read| read.policy)
+    let policy = read_policy()?.policy;
+    check_pairing()?;
+    Ok(policy)
 }
 
 fn create_policy_lock(file: &str) -> std::io::Result<()> {
@@ -299,7 +317,7 @@ fn create_policy_lock(file: &str) -> std::io::Result<()> {
     }
 }
 
-pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
+fn policy_lock_file() -> Result<std::fs::File, ConfigUnavailable> {
     let file = paths::join(&config_directory(), "policy.lock");
     let unavailable = |error: std::io::Error| ConfigUnavailable {
         path: file.clone(),
@@ -318,7 +336,21 @@ pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(&file)
         .map_err(unavailable)?;
-    handle.lock().map_err(unavailable)?;
+    Ok(handle)
+}
+
+pub fn try_lock_policy() -> Option<std::fs::File> {
+    let handle = policy_lock_file().ok()?;
+    handle.try_lock().ok()?;
+    Some(handle)
+}
+
+pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
+    let handle = policy_lock_file()?;
+    handle.lock().map_err(|error| ConfigUnavailable {
+        path: paths::join(&config_directory(), "policy.lock"),
+        message: describe_io(&error),
+    })?;
     Ok(handle)
 }
 
@@ -341,8 +373,6 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
     })
     .expect("the policy encodes as JSON");
 
-    // Only the owner may widen what the hub can ask for, and the running agent reads the policy at
-    // any moment.
     replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
 }
 
@@ -385,6 +415,10 @@ pub struct PolicyChange {
 /// policy allows nothing, so the change starts from nothing and replaces it.
 pub fn change_policy(allow: &[Tier], deny: &[Tier]) -> Result<PolicyChange, ConfigUnavailable> {
     let _lock = lock_policy()?;
+    change_locked(allow, deny)
+}
+
+pub fn change_locked(allow: &[Tier], deny: &[Tier]) -> Result<PolicyChange, ConfigUnavailable> {
     let current = read_policy().ok();
     let replaced_damaged = current.is_none();
     let (policy, defaulted, incomplete) = match current {
@@ -458,7 +492,8 @@ mod tests {
                 Tier::ContainerControl,
                 Tier::ContainerCleanup,
                 Tier::Send,
-                Tier::Receive
+                Tier::Receive,
+                Tier::Management
             ]
         );
         assert!(read.incomplete);
@@ -467,7 +502,7 @@ mod tests {
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -493,7 +528,8 @@ mod tests {
                 Tier::ContainerControl,
                 Tier::ContainerCleanup,
                 Tier::Send,
-                Tier::Receive
+                Tier::Receive,
+                Tier::Management
             ]
         );
         assert!(read.incomplete);
@@ -522,7 +558,8 @@ mod tests {
                     Tier::ContainerControl,
                     Tier::ContainerCleanup,
                     Tier::Send,
-                    Tier::Receive
+                    Tier::Receive,
+                    Tier::Management
                 ]
             );
             assert!(read.incomplete);
@@ -534,7 +571,10 @@ mod tests {
         let read = read(
             r#"{"allowedTiers":["containers","container-control"],"deniedTiers":["git","cleanup","update","sessions","send","receive"]}"#,
         );
-        assert_eq!(read.defaulted, vec![Tier::ContainerCleanup]);
+        assert_eq!(
+            read.defaulted,
+            vec![Tier::ContainerCleanup, Tier::Management]
+        );
         assert!(!read.policy.allows(Tier::ContainerCleanup));
     }
 
@@ -549,7 +589,8 @@ mod tests {
                 Tier::ContainerControl,
                 Tier::ContainerCleanup,
                 Tier::Send,
-                Tier::Receive
+                Tier::Receive,
+                Tier::Management
             ]
         );
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Containers]);

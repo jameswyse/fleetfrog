@@ -190,7 +190,12 @@ export const describeFolders = (progress: LibrarySaveProgress) =>
       }
     : {};
 
-export const describeArchived = (origin: string, archived: LibraryArchived | undefined) => {
+export const describeArchived = (
+  origin: string,
+  archived:
+    | (LibraryArchived & Partial<Pick<LibraryListing, "source" | "reportedOrigin">>)
+    | undefined,
+) => {
   if (!archived) {
     return {};
   }
@@ -201,6 +206,9 @@ export const describeArchived = (origin: string, archived: LibraryArchived | und
     archived: {
       at,
       reason,
+      ...(archived.source
+        ? { source: archived.source }
+        : archived.reportedOrigin && { reportedOrigin: archived.reportedOrigin }),
       replacement: replacement && {
         ...replacement,
         link: libraryLink(origin, replacement.item),
@@ -240,12 +248,17 @@ const describeSave = (origin: string, progress: LibrarySaveProgress) =>
       };
 
 type Names = Effect.Success<ReturnType<typeof readNames>>;
-type Source = LibraryListing["source"];
+type Source = Pick<LibraryListing, "source" | "reportedOrigin">;
 
-function describeSource(names: Names, project: string | null, source: Source) {
+function describeSource(names: Names, project: string | null, { source, reportedOrigin }: Source) {
   const { projectName, machineName } = names({ project, machine: source?.machine ?? null });
 
-  return { project, projectName, source: source && { ...source, machineName } };
+  return {
+    project,
+    projectName,
+    source: source && { ...source, machineName },
+    ...(!source && reportedOrigin && { reportedOrigin }),
+  };
 }
 
 const describePlace = ({ folder, pinned }: Pick<LibraryItem, "folder" | "pinned">) => ({
@@ -258,7 +271,7 @@ const describeListing = (names: Names, origin: string, listing: LibraryListing) 
   ...describeArchived(origin, listing.archived),
   ...Struct.pick(listing, ["version", "kind", "savedAt", "size", "files", "filesMissing"]),
   lead: listing.lead.path,
-  ...describeSource(names, listing.project, listing.source),
+  ...describeSource(names, listing.project, listing),
   ...describePlace(listing),
   link: libraryLink(origin, listing.item),
   ...(listing.match && { match: listing.match }),
@@ -280,7 +293,7 @@ function describeItem(names: Names, origin: string, found: LibraryItem) {
     ...(found.pageStorage?.length && { pageStorage: found.pageStorage }),
     ...Struct.pick(version, ["version", "kind", "savedAt", "results"]),
     latestVersion: versions[0].version,
-    ...describeSource(names, project, version.source),
+    ...describeSource(names, project, version),
     ...describePlace(found),
   };
 }

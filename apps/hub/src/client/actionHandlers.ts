@@ -17,6 +17,7 @@ import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sand
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
+import { manageAgent } from "../agents/manageAgent.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { machineSettings } from "../approvals/adminSettings.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
@@ -193,6 +194,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const preferences = yield* PreferencesStore;
     const layouts = yield* RepositoryLayoutStore;
     const library = yield* LibrarySettingsStore;
+    const manage = yield* manageAgent;
     const review = yield* reviewSettings;
     const { privateRevision } = review;
     const backups = yield* BucketBackups;
@@ -314,7 +316,20 @@ export const ActionHandlers = ActionRpcs.toLayer(
           }
 
           const current = machineSettings(found);
-          const menuBar = (yield* sessions.online).get(found.id)?.capabilities.menuBarVisible;
+          const caps = (yield* sessions.online).get(found.id)?.capabilities;
+          const menuBar = caps?.menuBarVisible;
+
+          const revision = caps?.allowedTiers.includes("management")
+            ? caps.settings?.revision
+            : undefined;
+
+          const folders = revision
+            ? yield* manage(
+                { machineId: found.id, revision, operation: { _tag: "Folders" } },
+                owner,
+              )
+            : null;
+
           const caller = yield* CurrentCaller;
 
           const counts = yield* caller.history.pipe(
@@ -333,6 +348,14 @@ export const ActionHandlers = ActionRpcs.toLayer(
             {
               ...current,
               ...(counts && { counts }),
+              agent: {
+                online: Boolean(caps),
+                version: found.info.agentVersion,
+                allowed: caps?.allowedTiers ?? found.lastPermissions ?? null,
+                revision: revision ?? null,
+                ...(caps?.settings && !revision && { optIn: "fleetfrog agent allow management" }),
+                ...folders,
+              },
               ...(menuBar !== undefined && { menuBar }),
             },
             revisionOf(area, current),
@@ -648,6 +671,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "EnableGravatar":
         case "PairMachine":
         case "ReconnectMachine":
+        case "ChangeAgent":
         case "SetMachineSessions":
         case "SetSessionCollection":
         case "CreateToken":

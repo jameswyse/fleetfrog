@@ -14,7 +14,7 @@ interface TestPullRequest {
   readonly mine?: boolean;
   readonly review?: boolean;
   readonly sha?: string;
-  readonly checks?: string;
+  readonly checks?: string | null;
   readonly checksSha?: string;
   readonly comments?: number;
   readonly reviews?: ReadonlyArray<{ readonly login: string; readonly state: string }>;
@@ -28,7 +28,7 @@ interface TestRepository {
   readonly id?: string;
   readonly listError?: boolean;
   readonly fieldError?: boolean;
-  readonly checkError?: "commit" | "rollup";
+  readonly checkError?: "commit" | "rollup" | "all";
   readonly permission?: "READ" | "WRITE" | "ADMIN";
   readonly private?: boolean;
   readonly open: ReadonlyArray<TestPullRequest>;
@@ -109,7 +109,7 @@ const answerFor = (
             nodes: (reviews ?? []).map(({ login, state }) => ({ author: { login }, state })),
           },
           statusCheckRollup:
-            index === 0 && checkError === "rollup"
+            checks === null || checkError === "all" || (index === 0 && checkError === "rollup")
               ? null
               : {
                   state: checks,
@@ -146,6 +146,8 @@ export function testGithub(
   const tokenExpiries = new Map<string, string | Promise<string>>();
   const expiryRequests: Array<string | undefined> = [];
 
+  const workflows: Array<Response | (() => Response | Promise<Response>)> = [];
+  const workflowRequests: Array<{ url: string; etag: string | null }> = [];
   const billingRequests: Array<string> = [];
 
   const usage = new Map<
@@ -184,6 +186,14 @@ export function testGithub(
       return login === "gardener" && !request.headers.has("authorization")
         ? Response.json({ login, node_id: "gardener-id", type: "User" })
         : new Response(null, { status: 404 });
+    }
+
+    if (!actions && request.url.includes("/actions/runs?")) {
+      workflowRequests.push({ url: request.url, etag: request.headers.get("if-none-match") });
+
+      const reply = workflows.shift();
+
+      return Predicate.isFunction(reply) ? reply() : (reply ?? new Response(null, { status: 404 }));
     }
 
     if (request.url === "https://api.github.com/rate_limit") {
@@ -274,21 +284,24 @@ export function testGithub(
         ];
       }
 
-      if (readable(path)?.checkError) {
-        return [
-          {
-            type: "FORBIDDEN",
-            path: [
-              `repository${index}`,
-              "pullRequests",
-              "nodes",
-              0,
-              "statusCheckRollup",
-              ...(readable(path)?.checkError === "commit" ? ["commit"] : []),
-            ],
-            message: "Unavailable",
-          },
-        ];
+      const repository = readable(path);
+
+      if (repository?.checkError) {
+        const denied =
+          repository.checkError === "all" ? repository.open : repository.open.slice(0, 1);
+
+        return denied.map((_, offset) => ({
+          type: "FORBIDDEN",
+          path: [
+            `repository${index}`,
+            "pullRequests",
+            "nodes",
+            offset,
+            "statusCheckRollup",
+            ...(repository.checkError === "commit" ? ["commit"] : []),
+          ],
+          message: "Unavailable",
+        }));
       }
 
       return readable(path)?.fieldError
@@ -347,6 +360,8 @@ export function testGithub(
     viewers,
     tokenExpiries,
     billingRequests,
+    workflows,
+    workflowRequests,
     usage,
     expiryRequests,
     allowance,

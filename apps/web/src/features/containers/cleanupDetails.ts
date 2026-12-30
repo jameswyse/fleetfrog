@@ -12,10 +12,25 @@ export const cleanupLabels = {
   volumes: "Unused volumes",
 };
 
-export function cleanupSize(items: readonly CleanupItem[]) {
-  const bytes = items.reduce((n, item) => n + (item.size ?? 0), 0);
+export function cleanupSize(items: readonly CleanupItem[], mode: "size" | "estimate" = "size") {
+  const measured = items.filter((item) => item.kind !== "networks");
 
-  return bytes ? "Up to " + formatBytes(bytes) + " in images" : null;
+  if (!measured.length) {
+    return null;
+  }
+
+  const bytes = measured.reduce((n, item) => n + (item.size ?? 0), 0);
+  const unknown = measured.some((item) => item.size === null);
+
+  if (unknown) {
+    return "Size unknown";
+  }
+
+  if (mode === "estimate") {
+    return "Free up to " + formatBytes(bytes);
+  }
+
+  return (measured.some((item) => item.kind === "images") ? "Up to " : "") + formatBytes(bytes);
 }
 
 export function cleanupLoss(items: readonly CleanupItem[]) {
@@ -45,7 +60,14 @@ export function cleanupRow<M>(h: Html.H<M>, item: CleanupItem) {
               ? "Creation date unknown"
               : "Created " + dateOnly.format(created),
             networks: "Bridge network",
-            images: "Image " + item.detail,
+            images:
+              "Image " +
+              item.detail +
+              (item.origin === "registry"
+                ? ""
+                : item.origin === "built"
+                  ? " · Built here"
+                  : " · Origin unknown"),
             containers: item.detail,
           }[item.kind],
         ),

@@ -292,6 +292,14 @@ pub(super) async fn source(
         .map_err(|_| "Docker can't confirm where this image came from.")
 }
 
+pub(super) fn target_digests() -> BTreeSet<String> {
+    Checks::load(&state_path())
+        .targets
+        .into_iter()
+        .map(|(_, _, digest)| digest)
+        .collect()
+}
+
 pub(super) fn latest(repository: &str, reference: &str, id: &str) -> Result<String, &'static str> {
     let checks = Checks::load(&state_path());
     let registry = repository.split('/').next().unwrap_or_default();
@@ -604,6 +612,7 @@ mod tests {
         });
         let reading = super::super::Reading::Ready {
             inventory: Inventory {
+                image_bytes: None,
                 checking_updates: true,
                 containers: vec![container],
                 images: vec![],
@@ -702,6 +711,7 @@ mod tests {
             ("d", "third"),
         ];
         let mut inventory = Inventory {
+            image_bytes: None,
             checking_updates: false,
             containers: images.iter().map(|(id, name)| {
                 super::super::Container::from(serde_json::from_value::<super::super::Summary>(json!({

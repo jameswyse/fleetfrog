@@ -28,10 +28,11 @@ pub enum Tier {
     ContainerCleanup,
     Send,
     Receive,
+    Management,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 9] = [
+    pub const ALL: [Tier; 10] = [
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
@@ -41,6 +42,7 @@ impl Tier {
         Tier::ContainerCleanup,
         Tier::Send,
         Tier::Receive,
+        Tier::Management,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -54,6 +56,7 @@ impl Tier {
             Tier::ContainerCleanup => "container-cleanup",
             Tier::Send => "send",
             Tier::Receive => "receive",
+            Tier::Management => "management",
         }
     }
 
@@ -75,6 +78,8 @@ impl Tier {
             (Tier::Containers, false) => "Container collection was",
             (Tier::Send, true) => "Sending files is",
             (Tier::Send, false) => "Sending files was",
+            (Tier::Management, true) => "Dashboard management is",
+            (Tier::Management, false) => "Dashboard management was",
             (Tier::Receive, true) => "Receiving files is",
             (Tier::Receive, false) => "Receiving files was",
         }
@@ -90,7 +95,8 @@ impl Tier {
             | Tier::ContainerControl
             | Tier::ContainerCleanup
             | Tier::Send
-            | Tier::Receive => false,
+            | Tier::Receive
+            | Tier::Management => false,
         }
     }
 
@@ -398,6 +404,8 @@ pub enum ActionUpdate {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<crate::management::Status>,
     pub history_tools: Vec<HistoryTool>,
     pub allowed_tiers: Vec<Tier>,
     pub policy_readable: bool,
@@ -1198,6 +1206,12 @@ pub struct GitGuard {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum HubCommand {
+    AgentSettings {
+        request_id: String,
+        revision: String,
+        actor: String,
+        operation: crate::management::Operation,
+    },
     Configure(Configuration),
     Refresh {},
     RefreshLimits {},
@@ -1741,6 +1755,11 @@ pub enum AgentRequest {
     },
     Report {
         report: ScanReport,
+    },
+    ReportAgentSettings {
+        request_id: String,
+        problem: Option<String>,
+        folders: Option<crate::management::Folders>,
     },
     Advertise {
         capabilities: AgentCapabilities,

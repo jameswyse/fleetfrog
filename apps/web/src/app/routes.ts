@@ -197,7 +197,6 @@ export const AppRoute = Route.union({
   Home: Route.make("/"),
   Containers: Route.make("/containers", {
     search: {
-      cleanup: Schema.optionalKey(MachineId),
       machine: Schema.optionalKey(MachineId),
       kind: Schema.optionalKey(ResourceKind),
       on: Schema.optionalKey(MachineId),
@@ -360,6 +359,9 @@ export const AppRoute = Route.union({
   Settings: Route.make("/settings"),
   About: Route.make("/settings/about"),
   Scanning: Route.make("/settings/scanning"),
+  AgentSettings: Route.make("/settings/agents", {
+    search: { machine: Schema.optionalKey(MachineId) },
+  }),
   SessionSettings: Route.make("/settings/sessions"),
   ClientSettings: Route.make("/settings/clients"),
   LibrarySettings: Route.make("/settings/library"),
@@ -435,6 +437,7 @@ export const titles = {
   AutomationSettings: "Automation",
   TracingSettings: "Tracing",
   PriceSettings: "Prices",
+  AgentSettings: "Agents",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",
   BackupSettings: "Backups",

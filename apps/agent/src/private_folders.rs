@@ -9,7 +9,7 @@ use crate::paths;
 use crate::silent_drives::ask;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-struct PrivateFolder {
+pub(crate) struct PrivateFolder {
     path: String,
     resolved: String,
 }
@@ -62,17 +62,17 @@ impl PrivateFolders {
         Boundaries(boundaries)
     }
 
-    fn add(&mut self, folder: PrivateFolder) -> bool {
-        let is_new = !self.folders.contains(&folder);
+    fn keep(&mut self, folder: PrivateFolder) -> Result<bool, ConfigUnavailable> {
+        let is_new = !self.folders.iter().any(|listed| listed.path == folder.path);
 
         if is_new {
-            self.folders.retain(|listed| listed.path != folder.path);
             self.folders.push(folder);
             self.folders
                 .sort_by(|left, right| left.path.cmp(&right.path));
+            save(self)?;
         }
 
-        is_new
+        Ok(is_new)
     }
 
     fn remove(&mut self, folder: &PrivateFolder) -> Result<(), NotShared> {
@@ -125,7 +125,7 @@ fn save(folders: &PrivateFolders) -> Result<(), ConfigUnavailable> {
     Ok(())
 }
 
-fn named(path: &str) -> PrivateFolder {
+pub(crate) fn named(path: &str) -> PrivateFolder {
     PrivateFolder {
         path: path.to_string(),
         resolved: paths::resolve_existing(path).unwrap_or_else(|_| path.to_string()),
@@ -136,30 +136,63 @@ pub fn is_folder_or_missing(path: &str) -> bool {
     std::fs::metadata(path).map_or(true, |found| found.is_dir())
 }
 
-pub fn is_missing(path: &str) -> bool {
-    !Path::new(path).exists()
+pub fn is_missing(path: &str) -> std::io::Result<bool> {
+    Path::new(path).try_exists().map(|exists| !exists)
 }
 
 pub fn keep(path: &str) -> Result<bool, ConfigUnavailable> {
+    let mut folder = named(path);
     let _lock = lock_policy()?;
     let mut folders = load()?;
-    let is_new = folders.add(named(path));
-
-    if is_new {
-        save(&folders)?;
+    if folders
+        .folders
+        .iter()
+        .any(|saved| saved.path == folder.path && saved.resolved != folder.resolved)
+    {
+        folder.path.clone_from(&folder.resolved);
     }
+    folders.keep(folder)
+}
 
-    Ok(is_new)
+pub(crate) fn keep_locked(folder: PrivateFolder) -> Result<bool, ConfigUnavailable> {
+    load()?.keep(folder)
+}
+
+pub fn remove_exclusion_locked(path: &str) -> Result<(), String> {
+    let mut folders = load().map_err(|e| e.message)?;
+    let index = folders
+        .folders
+        .iter()
+        .position(|f| f.path == path)
+        .ok_or("This folder isn't excluded anymore.")?;
+    let removed = folders.folders.remove(index);
+    if folders.folders.iter().any(|other| {
+        paths::is_below(path, &other.path) || paths::is_below(&removed.resolved, &other.resolved)
+    }) {
+        return Err("Another exclusion still covers this folder.".into());
+    }
+    save(&folders).map_err(|e| e.message)
 }
 
 pub fn share(path: &str) -> Result<Result<(), NotShared>, ConfigUnavailable> {
+    let folder = named(path);
     let _lock = lock_policy()?;
     let mut folders = load()?;
     let before = folders.clone();
-    let shared = folders.remove(&named(path));
+    let shared = folders.remove(&folder);
 
     if folders != before {
         save(&folders)?;
+    }
+
+    drop(_lock);
+    if shared.is_ok()
+        && let Some(outer) = folders.folders.iter().find(|other| {
+            paths::resolve_existing(&other.path)
+                .is_ok_and(|now| paths::is_within(&folder.resolved, &now))
+        })
+    {
+        return Ok(Err(NotShared::Inside(outer.path.clone())));
     }
 
     Ok(shared)

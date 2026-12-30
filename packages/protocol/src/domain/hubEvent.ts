@@ -149,6 +149,16 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     path: Schema.String,
   },
+  AgentPermissionUnconfirmed: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    request: Schema.String,
+  },
+  AgentPermissionChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    change: Schema.String,
+  },
   AgentUpdateStarted: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -332,6 +342,8 @@ const eventRules = {
   PriceChanged: { kind: "Settings", audience: "Admins" },
   AlertDismissalChanged: { kind: "Settings", audience: "Admins" },
   AlertSwitched: { kind: "Settings", audience: "Admins" },
+  AgentPermissionUnconfirmed: { kind: "Machines", audience: "Admins" },
+  AgentPermissionChanged: { kind: "Machines", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },
