@@ -144,6 +144,11 @@ pub fn apply(
             {
                 return Err("Enter a full folder path on this machine.".into());
             }
+            if private_folders::is_missing(path).map_err(|_| {
+                "The agent couldn't check this folder. Check the permissions on its parent folders."
+            })? {
+                return Err("Folder not found. Check the path. If the drive is disconnected, run fleetfrog agent deny sessions <folder> on the machine.".into());
+            }
             Some(private_folders::named(path))
         }
         Operation::Permission {
@@ -302,45 +307,47 @@ mod tests {
         );
         assert!(!config::load_policy().unwrap().allows(Tier::Containers));
         change(allow(Tier::Containers)).unwrap();
-        change(Operation::Exclude {
-            path: "/clients".into(),
-        })
-        .unwrap();
-        assert_eq!(
-            change(Operation::Folders).unwrap().unwrap().excluded,
-            ["/clients"]
-        );
-        change(Operation::Exclude {
-            path: "/clients/acme".into(),
-        })
-        .unwrap();
-        assert!(
-            change(Operation::Include {
-                path: "/clients/acme".into()
-            })
-            .is_err()
-        );
-        assert_eq!(
-            change(Operation::Folders).unwrap().unwrap().excluded,
-            ["/clients", "/clients/acme"]
-        );
-        change(Operation::Include {
-            path: "/clients".into(),
-        })
-        .unwrap();
-        assert_eq!(
-            change(Operation::Folders).unwrap().unwrap().excluded,
-            ["/clients/acme"]
-        );
-
         let home = crate::paths::home();
+        let clients = crate::paths::join(&home, "clients");
+        let acme = crate::paths::join(&clients, "acme");
+        std::fs::create_dir_all(&acme).unwrap();
+        let exclude = |path: &str| change(Operation::Exclude { path: path.into() });
+        let excluded = || change(Operation::Folders).unwrap().unwrap().excluded;
+        for path in [
+            format!("{clients}/acne"),
+            format!("{acme} "),
+            crate::paths::join(&home, "unmounted/work"),
+        ] {
+            let problem = exclude(&path).unwrap_err();
+            assert!(problem.contains("Check the path"), "{path:?} {problem}");
+            assert!(
+                problem.contains("fleetfrog agent deny sessions"),
+                "{problem}"
+            );
+        }
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&clients, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let inaccessible = std::fs::metadata(&acme).is_err().then(|| exclude(&acme));
+        std::fs::set_permissions(&clients, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if let Some(result) = inaccessible {
+            let problem = result.unwrap_err();
+            assert!(problem.contains("couldn't check"), "{problem}");
+            assert!(excluded().is_empty());
+        }
+        exclude(&clients).unwrap();
+        assert_eq!(excluded(), [clients.as_str()]);
+        exclude(&acme).unwrap();
+        assert!(change(Operation::Include { path: acme.clone() }).is_err());
+        assert_eq!(excluded(), [clients.as_str(), acme.as_str()]);
+        change(Operation::Include { path: clients }).unwrap();
+        assert_eq!(excluded(), [acme]);
+
         let original = crate::paths::join(&home, "original");
         let other = crate::paths::join(&home, "other");
         let alias = crate::paths::join(&home, "alias");
         std::fs::create_dir(&original).unwrap();
         std::fs::create_dir(&other).unwrap();
         std::os::unix::fs::symlink(&original, &alias).unwrap();
-        let exclude = |path: &str| change(Operation::Exclude { path: path.into() });
         exclude(&alias).unwrap();
         let saved = std::fs::read(private_folders::list_path()).unwrap();
         std::fs::remove_file(&alias).unwrap();

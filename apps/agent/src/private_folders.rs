@@ -136,8 +136,8 @@ pub fn is_folder_or_missing(path: &str) -> bool {
     std::fs::metadata(path).map_or(true, |found| found.is_dir())
 }
 
-pub fn is_missing(path: &str) -> bool {
-    !Path::new(path).exists()
+pub fn is_missing(path: &str) -> std::io::Result<bool> {
+    Path::new(path).try_exists().map(|exists| !exists)
 }
 
 pub fn keep(path: &str) -> Result<bool, ConfigUnavailable> {

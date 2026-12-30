@@ -459,11 +459,15 @@ fn keep_sessions(folder: &str, json: bool) -> ExitCode {
             "The hub can remove this exclusion. To stop it, run `fleetfrog agent deny management`."
         );
     }
+    let missing = private_folders::is_missing(folder).unwrap_or_else(|_| {
+        eprintln!("Couldn't check whether {folder} exists. Check the path and folder permissions.");
+        false
+    });
     match private_folders::keep(folder) {
         Err(error) => return list_not_updated(error),
         Ok(changed) if json => {
             return client::output_line(
-                json!({"folder":folder,"allowed":false,"changed":changed,"missing":private_folders::is_missing(folder)}),
+                json!({"folder":folder,"allowed":false,"changed":changed,"missing":missing}),
             );
         }
         Ok(false) => println!("Sessions from {folder} already stay on this machine."),
@@ -472,7 +476,7 @@ fn keep_sessions(folder: &str, json: bool) -> ExitCode {
         ),
     }
 
-    if private_folders::is_missing(folder) {
+    if missing {
         println!("{folder} doesn't exist, so check its spelling.");
     }
 
