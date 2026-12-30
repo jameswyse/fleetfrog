@@ -8,7 +8,7 @@ import { unavailable } from "../connections/connectionFailure.ts";
 import { followConnection, retryDelay, unwatchedDelay } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
-import { GithubReadings, readingsFrom } from "./githubReadings.ts";
+import { GithubReadings, GithubRefresh, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 import { readActions } from "./pullRequestActions.ts";
 
@@ -493,6 +493,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 export const keepReadingGithub = Effect.gen(function* () {
   const { connection } = yield* GithubStore;
   const readings = yield* GithubReadings;
+  const refresh = yield* GithubRefresh;
   const { settings } = yield* PollingStore;
 
   const requestsToSpare = SubscriptionRef.get(readings).pipe(
@@ -503,7 +504,8 @@ export const keepReadingGithub = Effect.gen(function* () {
     connection,
     readings,
     readingsFrom,
-    read: readEveryRepository,
+    requested: refresh.await,
+    read: (current) => Effect.andThen(refresh.close, readEveryRepository(current)),
     interval: Effect.gen(function* () {
       const { githubSeconds } = yield* SubscriptionRef.get(settings);
       const saved = savedInterval(githubSeconds);

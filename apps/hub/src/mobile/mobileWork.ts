@@ -15,7 +15,7 @@ import { TimeZoneName, totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { GithubReadings } from "../github/githubReadings.ts";
+import { readAndRefreshGithub } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { withPullRequestSessions } from "../history/folderSessions.ts";
@@ -402,7 +402,7 @@ export const pullRequests = Effect.gen(function* () {
   const fleet = yield* FleetFeed.use((feed) => feed.current(role));
   const viewer = yield* UserStore.use((users) => Stream.runHead(users.githubViewer(owner)));
   const settings = yield* GithubStore.use((github) => SubscriptionRef.get(github.connection));
-  const readings = yield* SubscriptionRef.get(yield* GithubReadings);
+  const readings = yield* readAndRefreshGithub;
 
   const page = pullRequestPage(
     fleet,
@@ -411,7 +411,7 @@ export const pullRequests = Effect.gen(function* () {
     settings,
     readings,
     yield* DateTime.now,
-    { demo: (yield* HubConfig).demo, watched: false },
+    { demo: (yield* HubConfig).demo, watched: true },
   );
 
   const linked = yield* history((reader) =>
