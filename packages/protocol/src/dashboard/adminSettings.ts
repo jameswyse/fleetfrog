@@ -1,5 +1,6 @@
 import { Schema, Struct } from "effect";
 
+import { AgentSetting } from "../domain/agentSettings.ts";
 import { SessionCollection } from "../domain/fleet.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
@@ -62,6 +63,9 @@ export const adminSettings = {
   EnableGravatar: { input: Schema.Struct({ enableGravatar: yes }) },
   PairMachine: { input: NewMachineSettings },
   ReconnectMachine: { input: Schema.Struct({ ...machine, reconnect: yes }) },
+  ChangeAgent: {
+    input: Schema.Struct({ ...machine, revision: Schema.String, operation: AgentSetting }),
+  },
   SetMachineSessions: { input: Schema.Struct({ ...machine, sessions: Schema.Boolean }) },
   SetSessionCollection: { input: Schema.Struct({ ...machine, ...SessionCollection.fields }) },
 };
@@ -82,6 +86,7 @@ export const ManagedUser = Schema.Struct({
 });
 
 export const AdminReview = {
+  transferFolders: Schema.optionalKey(Schema.Array(Schema.String)),
   user: Schema.optionalKey(ManagedUser),
   provider: Schema.optionalKey(Schema.NullOr(OidcSummary)),
   providerSignIn: Schema.optionalKey(Schema.Literals(["Enable", "Replace"])),

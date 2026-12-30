@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Redacted, type Schema } from "effect";
+import { DateTime, Effect, Redacted, Stream, type Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { Email } from "@fleetfrog/protocol/domain/user";
@@ -637,6 +637,141 @@ test(
         yield* hub.sql`select event_json::json->>'name' as name from hub_events where event_json::json->>'_tag'='AccountChanged'`,
         [{ name: "Garden owner" }],
       );
+    }),
+  ),
+);
+
+test(
+  "only a signed-in admin changes a supported online agent and clients need approval in both directions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, ask, run, approve, read } = yield* setup;
+      const { machineId, agents, dashboard, agent, asMachine } = hub;
+      const admin = { headers: { cookie: owner } };
+      const user = { headers: { cookie: yield* hub.signIn("other", "user") } };
+      const operation = { _tag: "Permission", tier: "containers", allow: true } as const;
+      const input = { machineId, revision: "first", operation };
+      const settings = { revision: "first", hasSend: false, hasReceive: false };
+      const base = { allowedTiers: [], policyReadable: true, updatesItself: false };
+      const change = dashboard.ManageAgent(input, admin);
+      assert((yield* change).problem?.includes("offline"));
+      const commands = yield* agents.connect({ machineId, capabilities: base });
+      let writes = 0;
+      yield* commands.pipe(
+        Stream.runForEach((command) =>
+          Effect.gen(function* () {
+            if (command._tag !== "AgentSettings") {
+              return;
+            }
+
+            if (command.revision === "unconfirmed") {
+              yield* agents.settings.answer({
+                machineId,
+                requestId: command.requestId,
+                value: null,
+              });
+
+              return;
+            }
+
+            const folders =
+              command.operation._tag === "Folders"
+                ? { excluded: ["/local"], send: [], receive: [] }
+                : null;
+
+            if (!folders) {
+              writes++;
+            }
+
+            yield* agent.ReportAgentSettings(
+              { requestId: command.requestId, problem: null, folders },
+              asMachine,
+            );
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      assert((yield* change).problem?.includes("Update"));
+
+      const advertise = (managed: boolean, revision = "first") =>
+        agent.Advertise(
+          {
+            capabilities: {
+              ...base,
+              settings: { ...settings, revision },
+              allowedTiers: managed ? ["management", "git"] : [],
+            },
+          },
+          asMachine,
+        );
+
+      yield* advertise(false);
+      assert((yield* change).problem?.includes("management"));
+      const revoke = { ...input, operation: { ...operation, tier: "git", allow: false } } as const;
+      assert((yield* dashboard.ManageAgent(revoke, admin)).problem?.includes("management"));
+      assert.match((yield* read("machines")).current, {
+        agent: { revision: null, optIn: "fleetfrog agent allow management" },
+      });
+      assert(
+        (yield* dashboard.ManageAgent({ ...input, operation: { _tag: "Folders" } }, admin)).problem,
+      );
+      yield* advertise(true);
+      assert.equal((yield* Effect.flip(dashboard.ManageAgent(input, user)))._tag, "Forbidden");
+      assert.equal(writes, 0);
+      assert.match((yield* read("machines")).current, {
+        agent: { folders: { excluded: ["/local"] } },
+      });
+      assert.equal((yield* change).problem, null);
+      assert.equal(writes, 1);
+
+      for (const same of [
+        { ...input, operation: { ...operation, tier: "git" } },
+        { ...input, operation: { ...operation, allow: false } },
+      ] as const) {
+        assert.equal(
+          (yield* Effect.flip(run("machines", "ChangeAgent", same)))._tag,
+          "InvalidAction",
+        );
+        assert((yield* dashboard.ManageAgent(same, admin)).problem?.includes("already"));
+      }
+
+      assert.equal(writes, 1);
+      const grant = yield* ask("machines", "ChangeAgent", input);
+      const withdrawal = yield* ask("machines", "ChangeAgent", revoke);
+      assert.notEqual(grant.id, withdrawal.id);
+
+      for (const { id, revision } of [withdrawal, grant]) {
+        const before = writes;
+
+        assert.equal(writes, before);
+        assert.match(yield* approve({ id, revision }), { _tag: "Finished", outcome: null });
+        assert.equal(writes, before + 1);
+        yield* approve({ id, revision });
+        assert.equal(writes, before + 1);
+      }
+
+      yield* advertise(true, "unconfirmed");
+      const missing = yield* dashboard.ManageAgent({ ...input, revision: "unconfirmed" }, admin);
+      assert(missing.problem?.includes("took effect"));
+      assert(
+        (yield* hub.readActivity(owner)).entries.some(
+          (e) =>
+            e._tag === "Event" &&
+            e.event._tag === "AgentPermissionUnconfirmed" &&
+            e.event.request === "turn on Container inventory",
+        ),
+      );
+
+      yield* advertise(false, "changed");
+      assert((yield* change).problem?.includes("changed"));
+      assert(!JSON.stringify((yield* read("machines")).current).includes("/local"));
+      assert.equal(writes, 3);
+
+      const events = (yield* hub.readActivity(owner)).entries.filter(
+        (e) => e._tag === "Event" && e.event._tag === "AgentPermissionChanged",
+      );
+
+      assert.equal(events.length, 3);
     }),
   ),
 );

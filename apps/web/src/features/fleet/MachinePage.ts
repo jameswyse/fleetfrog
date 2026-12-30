@@ -209,7 +209,14 @@ export const MachinePage = Html.component({
                 ),
               }),
             actions !== null &&
-              SettingsRow(h, { title: "What the hub can do", description: actions }),
+              SettingsRow(h, {
+                title: "What the hub can do",
+                description: actions,
+                control: h.a
+                  .attr("href", AppRoute.AgentSettings.href({ search: { machine: machineId } }))
+                  .class("text-accent-text hover:underline")
+                  .children("Agent permissions"),
+              }),
             SettingsRow(h, {
               title: "Pair again",
               description: "Keeps this machine’s name, settings and history.",

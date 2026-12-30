@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   DateTime,
   Duration,
@@ -18,6 +20,7 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
 import { affected } from "@fleetfrog/protocol/domain/containerControl";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -40,7 +43,7 @@ import {
 import type { RpcGroup } from "effect/rpc";
 
 import type { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
-import type { ActionRequest, AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { ActionRequest, AgentCapabilities, Tier } from "@fleetfrog/protocol/domain/action";
 import type { RunId } from "@fleetfrog/protocol/domain/activity";
 import type { T3ThreadAnswer } from "@fleetfrog/protocol/domain/t3Code";
 
@@ -98,7 +101,39 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const started = yield* DateTime.now;
   let reading = demoContainers(machine.spec.key, started);
 
-  const advertised = (menuBarVisible: boolean): AgentCapabilities => ({
+  const old = machine.spec.key === "nas";
+  const management = !old && machine.spec.key !== "homelab";
+  const sharing = ["macbook", "studio"].includes(machine.spec.key);
+  const tiers = new Set<Tier>(capabilities.allowedTiers);
+
+  if (management) {
+    tiers.add("management");
+  }
+
+  if (machine.spec.key !== "dns-backup") {
+    tiers.add("containers");
+    tiers.add("container-control");
+
+    if (!old) {
+      tiers.add("container-cleanup");
+    }
+  }
+
+  if (sharing) {
+    tiers.add("send");
+    tiers.add("receive");
+  }
+
+  const folders = {
+    send: sharing ? ["/Users/demo/Projects"] : [],
+    receive: sharing ? ["/Users/demo/Downloads"] : [],
+    excluded: ["/Users/demo/Private"],
+  };
+
+  let revision = randomUUID();
+  let menuBarVisible = true;
+
+  const advertised = (): AgentCapabilities => ({
     ...capabilities,
     reportsContainers: true,
     controlsContainers: true,
@@ -106,14 +141,13 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     readsContainerLogs: true,
     updatesServices: true,
     checksContainerUpdates: true,
-    ...(machine.spec.key !== "dns-backup" && {
-      allowedTiers: [
-        ...capabilities.allowedTiers,
-        "containers",
-        "container-control",
-        ...(machine.spec.key === "nas" ? [] : (["container-cleanup"] as const)),
-        ...(["macbook", "studio"].includes(machine.spec.key) ? (["send", "receive"] as const) : []),
-      ],
+    allowedTiers: [...tiers],
+    ...(!old && {
+      settings: {
+        revision,
+        hasSend: Boolean(folders.send.length),
+        hasReceive: Boolean(folders.receive.length),
+      },
     }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
@@ -128,7 +162,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const publish = Effect.gen(function* () {
     const now = yield* DateTime.now;
 
-    const folders = [
+    const paths = [
       ...(roots ?? []),
       ...(machine.archiveFolder === null ? [] : [machine.archiveFolder]),
     ];
@@ -136,7 +170,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     yield* report(
       ScanReport.cases.Discovery.make({
         checkouts: renderCheckouts(machine, now),
-        roots: folders.map((path) => ({ path, status: "Folder" as const })),
+        roots: paths.map((path) => ({ path, status: "Folder" as const })),
         completedAt: now,
       }),
     );
@@ -455,14 +489,59 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
             client.ReportContainerControl({ requestId, result: { changed, problem: null } }),
           );
         }),
-      AgentSettings: ({ requestId }) =>
-        send(
-          client.ReportAgentSettings({
-            requestId,
-            problem: "Update the agent first.",
-            folders: null,
-          }),
-        ),
+      AgentSettings: ({ requestId, operation, revision: expected }) =>
+        Effect.gen(function* () {
+          const problem = settingProblem(advertised(), expected, operation);
+
+          if (problem || operation._tag === "Folders") {
+            return yield* send(
+              client.ReportAgentSettings({ requestId, problem, folders: problem ? null : folders }),
+            );
+          }
+
+          switch (operation._tag) {
+            case "Permission":
+              if (operation.allow) {
+                tiers.add(operation.tier);
+              } else {
+                tiers.delete(operation.tier);
+              }
+
+              break;
+            case "Include":
+              folders.excluded = folders.excluded.filter((p) => p !== operation.path);
+              break;
+            case "Exclude":
+              folders.excluded.push(operation.path);
+              break;
+
+            case "RemoveTransferFolder": {
+              const tier = operation.receive ? "receive" : "send";
+              folders[tier] = folders[tier].filter((p) => p !== operation.path);
+
+              if (!folders[tier].length) {
+                tiers.delete(tier);
+              }
+
+              break;
+            }
+          }
+
+          revision = randomUUID();
+          yield* send(client.Advertise({ capabilities: advertised() }));
+
+          if (
+            operation._tag === "Permission" &&
+            operation.tier === "containers" &&
+            operation.allow
+          ) {
+            yield* send(client.ReportContainers({ reading }));
+          }
+
+          return yield* send(
+            client.ReportAgentSettings({ requestId, problem: null, folders: null }),
+          );
+        }),
       Transfer: ({ requestId, request }) =>
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
@@ -496,7 +575,11 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
           Effect.asVoid,
         ),
       StopMeasuringDiskUse: () => FiberHandle.clear(diskMeasuring),
-      SetMenuBar: ({ visible }) => send(client.Advertise({ capabilities: advertised(visible) })),
+      SetMenuBar: ({ visible }) => {
+        menuBarVisible = visible;
+
+        return send(client.Advertise({ capabilities: advertised() }));
+      },
       Update: ({ version }) =>
         send(
           client.ReportUpdateFailure({
@@ -584,8 +667,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   return yield* client
     .Connect(
       {
-        info: machineInfo(machine.spec, now, options.agentVersion),
-        capabilities: advertised(true),
+        info: machineInfo(machine.spec, now, old ? "1.3.0" : options.agentVersion),
+        capabilities: advertised(),
       },
       { headers },
     )

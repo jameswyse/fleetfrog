@@ -77,6 +77,12 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
   const denied = tiers.filter((tier) => !allowedTiers.includes(tier));
   const allowedList = tierList.format(allowed.map((tier) => tierPhrases[tier]));
 
+  if (machine.connection.capabilities.settings && allowedTiers.includes("management")) {
+    return h.span.children(
+      allowedList ? capitalised(allowedList) + " allowed" : "No permissions on",
+    );
+  }
+
   if (denied.length === 0) {
     return h.span.children(`${capitalised(allowedList)} allowed`);
   }

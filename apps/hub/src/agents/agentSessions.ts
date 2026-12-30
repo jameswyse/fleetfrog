@@ -95,7 +95,7 @@ function sendConfiguration(
 export class AgentSessions extends Context.Service<
   AgentSessions,
   {
-    readonly settings: ReturnType<typeof makeAgentQueries<AgentSettingsResult>>;
+    readonly settings: ReturnType<typeof makeAgentQueries<AgentSettingsResult | null>>;
     readonly online: Effect.Effect<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly changes: Stream.Stream<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly connect: (connection: {
@@ -296,7 +296,8 @@ export class AgentSessions extends Context.Service<
       );
 
       return {
-        settings: makeAgentQueries<AgentSettingsResult>({
+        settings: makeAgentQueries<AgentSettingsResult | null>({
+          onTimeout: () => null,
           timeout: "15 seconds",
           unanswered: (problem) => ({ problem, folders: null }),
         }),
@@ -356,8 +357,9 @@ export class AgentSessions extends Context.Service<
                   new Map(current).set(machineId, {
                     ...session,
                     capabilities: {
-                      ...Struct.omit(session.capabilities, ["menuBarVisible"]),
+                      ...Struct.omit(session.capabilities, ["menuBarVisible", "settings"]),
                       ...Struct.pick(capabilities, [
+                        "settings",
                         "allowedTiers",
                         "policyReadable",
                         "menuBarVisible",

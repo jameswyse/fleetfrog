@@ -57,6 +57,10 @@ export const AgentHandlers = AgentRpcs.toLayer(
             const { id } = yield* CurrentMachine;
 
             yield* machines.recordConnection({ machineId: id, info });
+            yield* machines.recordPermissions(
+              id,
+              capabilities.policyReadable ? capabilities.allowedTiers : null,
+            );
 
             yield* updates.connected({ machineId: id, agentVersion: info.agentVersion });
             yield* feed.invalidate;
@@ -198,7 +202,16 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) =>
           sessions
             .advertise({ machineId: id, capabilities })
-            .pipe(Effect.andThen(clearDisabledInventory(sql, id, capabilities)), rpcStorage),
+            .pipe(
+              Effect.andThen(
+                machines.recordPermissions(
+                  id,
+                  capabilities.policyReadable ? capabilities.allowedTiers : null,
+                ),
+              ),
+              Effect.andThen(clearDisabledInventory(sql, id, capabilities)),
+              rpcStorage,
+            ),
         ),
       ReportContainerLogs: ({ requestId, page }) =>
         CurrentMachine.use(({ id }) => logs.answer({ machineId: id, requestId, value: page })),

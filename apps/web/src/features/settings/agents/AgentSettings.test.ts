@@ -1,0 +1,101 @@
+import { Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { at, controlledHub, fleet, live, machine, offline } from "#/features/fleet/testFleet.ts";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { AgentSettings } from "./AgentSettings.ts";
+
+const online = {
+  ...machine,
+  connection: {
+    _tag: "Online",
+    since: at,
+    capabilities: {
+      allowedTiers: ["management"],
+      policyReadable: true,
+      updatesItself: true,
+      settings: { revision: "current", hasSend: true, hasReceive: true },
+    },
+  },
+} as const;
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+const open = Effect.fnUntraced(function* (detail: boolean) {
+  const { hub, sent, state, write } = yield* controlledHub;
+
+  const refresh = (connected: boolean) =>
+    SubscriptionRef.set(
+      state,
+      live({
+        ...fleet,
+        machines: [connected ? online : { ...online, connection: offline.connection }],
+      }),
+    );
+
+  yield* refresh(detail);
+  const route = AppRoute.AgentSettings({ search: detail ? { machine: machine.id } : {} });
+
+  const play = yield* HtmlPlay.make(AgentSettings, { admin: true, route }).pipe(
+    Effect.provide(yield* Layer.build(hub)),
+  );
+
+  const answer = Effect.gen(function* () {
+    const request = yield* Queue.take(sent);
+    assert.match(request.payload, { machineId: machine.id, operation: { _tag: "Folders" } });
+    const folders = { send: ["/out"], receive: ["/in"], excluded: ["/work\u200b "] };
+    yield* write({
+      _tag: "Exit",
+      clientId: 0,
+      requestId: request.id,
+      exit: Exit.succeed({ folders, problem: null }),
+    });
+    yield* TestHost.settle;
+  });
+
+  return { play, refresh, sent, answer };
+});
+
+test(
+  "selecting a machine that came online after opening Send files loads its folders",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, refresh, answer, sent } = yield* open(false);
+      yield* play.click(button("Change permission"));
+      yield* play.click(button(/^Send files/));
+      yield* refresh(true);
+      yield* TestHost.settle;
+      yield* play.change(HtmlLocator.role("checkbox", { name: /Select all/ }), { checked: true });
+      assert.equal(yield* Queue.size(sent), 1);
+      yield* answer;
+      yield* play.expect(Locator.text("/out")).toExist();
+      yield* play.click(button("Turn on for 1 machine"));
+      assert.match((yield* Queue.take(sent)).payload, {
+        operation: { _tag: "Permission", tier: "send", allow: true },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a pasted exclusion loses surrounding spaces and saved unusual paths stay visible",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answer;
+      yield* play.type(HtmlLocator.role("textbox", { name: "Folder to exclude" }), " /work ");
+      yield* play.click(button("Exclude folder"));
+      const paths = () => play.root.all(Locator.tag("code")).map(Locator.textOf);
+
+      assert(paths().includes("/work"));
+      assert(paths().includes("/work\\u{200b}\\u{20}"));
+      yield* play.click(button("Cancel"));
+      assert(!paths().includes("/work"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

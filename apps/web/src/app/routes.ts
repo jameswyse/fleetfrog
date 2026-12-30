@@ -359,6 +359,9 @@ export const AppRoute = Route.union({
   Settings: Route.make("/settings"),
   About: Route.make("/settings/about"),
   Scanning: Route.make("/settings/scanning"),
+  AgentSettings: Route.make("/settings/agents", {
+    search: { machine: Schema.optionalKey(MachineId) },
+  }),
   SessionSettings: Route.make("/settings/sessions"),
   ClientSettings: Route.make("/settings/clients"),
   LibrarySettings: Route.make("/settings/library"),
@@ -432,6 +435,7 @@ export const titles = {
   CleanupSettings: "Cleanup",
   AutomationSettings: "Automation",
   PriceSettings: "Prices",
+  AgentSettings: "Agents",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",
   BackupSettings: "Backups",

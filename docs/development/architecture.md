@@ -63,7 +63,11 @@ When a request changes something that a page shows, annotate its RPC with `Chang
 
 ## The hub and the agent
 
-The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.
+The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change. The hub supplies the name in that log.
+
+Only the machine can enable management. Without it the agent refuses all permission and folder changes from the hub. With it, a compromised hub can grant itself all the other permissions, including destructive actions. The machine alone can add transfer folders. The hub reads folder lists on demand and stores only the last reported permission names for offline display.
+
+The agent checks the revision under the policy lock before applying a change. A stale request fails. The CLI and the dashboard write the same policy and the last successful change takes effect. The hub sends requests only to connected agents that advertise support, after a signed-in admin acts or approves a client's request.
 
 An agent stops when the hub ends its command stream with `Unauthorised`, for example after someone removes the machine or pairs it again. If the connection itself is refused, it only tries again. So the hub gives an agent it doesn't know that answer, on a short-lived connection that accepts only small messages. When PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
 

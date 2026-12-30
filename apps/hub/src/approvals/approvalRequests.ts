@@ -40,6 +40,8 @@ const RequestRow = Schema.Struct({
   name: Schema.String,
   machine: Schema.NullOr(Schema.String),
   input_json: Schema.fromJsonString(Schema.Unknown),
+  target: Schema.String,
+  agent_result: Schema.NullOr(Schema.String),
   cleanup_result: Schema.NullOr(Schema.fromJsonString(ContainerOutcome)),
   reason: Schema.NullOr(Schema.String),
   seen_json: Schema.NullOr(Names),
@@ -239,6 +241,9 @@ const deletion = Effect.gen(function* () {
     when r.action='CleanContainers' then
     case when r.cleanup_result is null and r.decided_at>now()-interval '2 minutes' then 'Running'
       when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='ChangeSettings' and r.target like 'ChangeAgent/%' then
+    case when r.agent_result is null and r.decided_at>now()-interval '1 minute' then 'Running'
+      when r.agent_result is distinct from '' then 'Failed' end
     when r.action='DeleteProject' then
     (select case when p.pending::jsonb->>'_tag'='Delete' then 'Running' else 'Failed' end from projects p
       where p.owner=r.owner and p.project_id=r.target)
@@ -262,7 +267,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
       r.cleanup_result,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action in ('DeleteProject','CleanContainers','UpdateService') or (r.action='ChangeSettings' and r.target like 'DeleteUser/%') then coalesce(${yield* deletion},'Done')
+        when r.action in ('DeleteProject','CleanContainers','UpdateService') or (r.action='ChangeSettings' and (r.target like 'DeleteUser/%' or r.target like 'ChangeAgent/%')) then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -315,7 +320,7 @@ export const findRequest = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const [found] =
-    yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.cleanup_result,r.reason,
+    yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.target,r.agent_result,r.cleanup_result,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,case when r.decision='Approved' then ${yield* deletion} end as deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read

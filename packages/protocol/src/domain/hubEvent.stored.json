@@ -1,6 +1,18 @@
 {
   "events": [
     {
+      "_tag": "AgentPermissionUnconfirmed",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "request": "turn on Git actions"
+    },
+    {
+      "_tag": "AgentPermissionChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "change": "Turned on Git"
+    },
+    {
       "_tag": "ServiceUpdateRequested",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
       "machineName": "Studio",
