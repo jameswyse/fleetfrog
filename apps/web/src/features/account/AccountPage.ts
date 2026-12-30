@@ -8,6 +8,7 @@ import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
+import { ConnectedDevices } from "./ConnectedDevices.ts";
 import { LinkedAccounts } from "./LinkedAccounts.ts";
 import { PasswordSection } from "./PasswordSection.ts";
 import { ProfileSection } from "./ProfileSection.ts";
@@ -80,6 +81,8 @@ export const AccountPage = Html.component({
                   },
                 },
               }),
+            signedIn &&
+              ConnectedDevices(h, { key: signedIn.user.id, props: { owner: signedIn.user.id } }),
             PreferenceSettings(h, {
               key: "preferences",
               props: {

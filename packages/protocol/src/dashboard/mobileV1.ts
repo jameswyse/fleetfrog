@@ -1,0 +1,237 @@
+import { Schema } from "effect";
+
+import { PullRequestActions } from "./pullRequests.ts";
+
+const text = Schema.NullOr(Schema.String);
+const number = Schema.NullOr(Schema.Finite);
+
+const capacity = Schema.Struct({ machines: Schema.Int, total: number });
+
+export const MobileFleetV1 = Schema.Struct({
+  groups: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String, color: text, icon: text }),
+  ),
+  stats: Schema.Struct({
+    machines: Schema.Int,
+    cpuCores: capacity,
+    memoryBytes: capacity,
+    diskBytes: capacity,
+  }),
+  machines: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      hostname: Schema.String,
+      groupId: text,
+      picture: Schema.String,
+      runningAgents: number,
+      repoProblems: number,
+      repositories: Schema.Array(Schema.Struct({ label: Schema.String, reason: Schema.String })),
+      online: Schema.Boolean,
+      bootedAt: text,
+      outdated: Schema.Boolean,
+      os: Schema.String,
+      processor: text,
+      agent: Schema.String,
+      memory: number,
+      usedMemory: number,
+      cpu: number,
+      gpu: number,
+      temperature: number,
+      sampledAt: text,
+      disks: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          totalBytes: Schema.Finite,
+          freeBytes: Schema.Finite,
+        }),
+      ),
+    }),
+  ),
+  alerts: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      detail: Schema.String,
+      machineId: text,
+    }),
+  ),
+  requests: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      action: Schema.String,
+      name: Schema.String,
+      title: text,
+      machine: text,
+      reason: text,
+      client: text,
+      requestedAt: Schema.String,
+    }),
+  ),
+});
+
+export const MobileReadingsV1 = Schema.Struct({
+  until: Schema.String,
+  readings: Schema.Array(
+    Schema.Struct({
+      at: Schema.String,
+      cpu: number,
+      memory: number,
+      gpu: number,
+      temperature: number,
+    }),
+  ),
+});
+
+const costFields = { cost: number, unpriced: Schema.Finite };
+
+export const MobileUsageV1 = Schema.Struct({
+  ...costFields,
+  previous: Schema.Struct({ ...costFields, tokens: Schema.Finite }),
+  through: Schema.String,
+  daily: Schema.Array(
+    Schema.Struct({ day: Schema.String, tool: text, tokens: Schema.Finite, ...costFields }),
+  ),
+  plans: Schema.Array(
+    Schema.Struct({
+      tool: Schema.String,
+      plan: text,
+      account: Schema.Int,
+      readAt: Schema.String,
+      windows: Schema.Array(
+        Schema.Struct({ minutes: number, name: text, remaining: number, resetsAt: text }),
+      ),
+    }),
+  ),
+  sessions: Schema.Int,
+  tokens: Schema.Finite,
+  uncounted: Schema.Int,
+  agents: Schema.Array(
+    Schema.Struct({ tool: text, sessions: Schema.Int, tokens: Schema.Finite, ...costFields }),
+  ),
+});
+
+export const MobileSessionsV1 = Schema.Struct({
+  sessions: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: text,
+      machine: Schema.String,
+      tool: Schema.String,
+      activeAt: text,
+    }),
+  ),
+});
+
+export const MobileBlock = Schema.Struct({
+  marker: Schema.optionalKey(Schema.String),
+  depth: Schema.optionalKey(Schema.Int),
+  kind: Schema.Literals(["heading", "paragraph", "quote", "table", "code", "rule"]),
+  rows: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
+  spans: Schema.Array(
+    Schema.Struct({
+      text: Schema.String,
+      style: Schema.optionalKey(Schema.String),
+      href: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+
+export const MobileConversationV1 = Schema.Struct({
+  steps: Schema.Array(
+    Schema.Struct({
+      ordinal: Schema.Int,
+      name: Schema.String,
+      summary: Schema.String,
+      failed: Schema.Boolean,
+    }),
+  ),
+  messages: Schema.Array(
+    Schema.Struct({
+      ordinal: Schema.Int,
+      speaker: Schema.String,
+      sender: Schema.optionalKey(Schema.String),
+      senderTool: Schema.optionalKey(Schema.String),
+      blocks: Schema.optionalKey(Schema.Array(MobileBlock)),
+      text: Schema.String,
+      truncated: Schema.Boolean,
+    }),
+  ),
+  next: Schema.NullOr(Schema.Int),
+  previous: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  canJump: Schema.optionalKey(Schema.Boolean),
+});
+
+export const MobileProjectsV1 = Schema.Struct({
+  groups: MobileFleetV1.fields.groups,
+  projects: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      groupId: text,
+      icon: text,
+      problems: Schema.Int,
+      repositories: Schema.Int,
+    }),
+  ),
+});
+
+export const MobileProblemsV1 = Schema.Struct({
+  records: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      kind: Schema.String,
+      title: Schema.String,
+      recordedAt: Schema.String,
+      explanation: text,
+      blocks: Schema.optionalKey(Schema.Array(MobileBlock)),
+    }),
+  ),
+  links: Schema.Array(
+    Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.String }),
+  ),
+  problems: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      description: text,
+      workaround: text,
+      reportedAt: Schema.String,
+      descriptionBlocks: Schema.Array(MobileBlock),
+      workaroundBlocks: Schema.Array(MobileBlock),
+      reports: Schema.Int,
+    }),
+  ),
+  more: Schema.Int,
+});
+
+export const MobilePullRequestsV1 = Schema.Struct({
+  rows: Schema.Array(
+    Schema.Struct({
+      label: Schema.String,
+      number: Schema.Int,
+      title: Schema.String,
+      branch: Schema.String,
+      author: text,
+      checks: text,
+      actions: Schema.optionalKey(PullRequestActions),
+      status: Schema.String,
+      additions: number,
+      deletions: number,
+      updatedAt: text,
+      copies: Schema.Array(
+        Schema.Struct({
+          machine: Schema.String,
+          state: text,
+          session: Schema.NullOr(MobileSessionsV1.fields.sessions.value),
+        }),
+      ),
+      draft: Schema.Boolean,
+      stale: Schema.Boolean,
+      section: Schema.String,
+      url: text,
+    }),
+  ),
+  total: Schema.Int,
+  partial: Schema.Boolean,
+});

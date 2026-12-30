@@ -143,6 +143,13 @@ const mostRead = 131_072;
 const reviewRequest = /^<user_action>[\s\S]*<action>review<\/action>/;
 const editorContext = /^# Context from my IDE setup:[\s\S]*?\n## My request for Codex:\s*/;
 
+const requestBody = (text: string) =>
+  text.replace(editorContext, "").replace(typedCommand, "$1 $2");
+
+export function conversationPrompt(body: string) {
+  return requestBody(readAppPrompt(withoutSetup(body)).text);
+}
+
 export function readRequest(body: string) {
   const { text, sender, message } = readAppPrompt(withoutSetup(body));
 
@@ -150,7 +157,7 @@ export function readRequest(body: string) {
     return { text: "Code review", sender, message };
   }
 
-  const request = text.replace(editorContext, "").replace(typedCommand, "$1 $2");
+  const request = requestBody(text);
   const words = personWords(request.slice(0, mostRead), { cut: request.length > mostRead });
 
   return { text: sample(words), sender, message };

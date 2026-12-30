@@ -11,7 +11,9 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
   assert.deepEqual(forUsers, [
     "Cancel",
     "ChangePassword",
+    "DisconnectDevice",
     "LinkGithub",
+    "ListConnectedDevices",
     "ReadDiskReadings",
     "ReadLibraryStorage",
     "ReadMachineReadings",

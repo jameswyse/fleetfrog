@@ -16,7 +16,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { fleetReading, GithubReadings } from "./githubReadings.ts";
+import { fleetReading, GithubReadings, readAndRefreshGithub } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
 import { changeIgnoredOwners, GithubStore } from "./githubStore.ts";
 import { keepReadingGithub } from "./keepReadingGithub.ts";
@@ -129,6 +129,7 @@ const setUp = Effect.fnUntraced(function* (
 
     return {
       ...github,
+      mobile: readAndRefreshGithub.pipe(Effect.provideContext(context)),
       page,
       fleet,
       connection,
@@ -163,6 +164,32 @@ test(
       yield* settled(3);
 
       yield* Fiber.interrupt(dashboard);
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(requests.length, 3);
+      yield* TestClock.adjust("1 minute");
+      yield* settled(4);
+    }),
+  ),
+);
+
+test(
+  "mobile reads wake GitHub without a dashboard, share the interval and return to idle",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { mobile, repositories, requests, settled } = yield* setUp(["orchard/pump"]);
+      yield* settled(1);
+      yield* TestClock.adjust("31 minutes");
+      repositories.set("orchard/pump", { open: [{ number: 3, branch: "seal" }] });
+      yield* mobile;
+      yield* settled(2);
+
+      const updated = yield* mobile;
+      assert.equal(fleetReading(updated, keyOf("orchard/pump"))?.pullRequests[0]?.number, 3);
+      yield* mobile;
+      yield* TestClock.adjust("119 seconds");
+      assert.equal(requests.length, 2);
+      yield* TestClock.adjust("1 second");
+      yield* settled(3);
       yield* TestClock.adjust("59 minutes");
       assert.equal(requests.length, 3);
       yield* TestClock.adjust("1 minute");
@@ -628,7 +655,10 @@ test(
   "the hub waits as long as GitHub asks",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, open, page, requests, settled } = yield* setUp(["orchard/pump"]);
+      const { answerReadsWith, mobile, open, page, requests, settled } = yield* setUp([
+        "orchard/pump",
+      ]);
+
       answerReadsWith(() =>
         Response.json(
           { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] },
@@ -645,6 +675,7 @@ test(
       });
 
       yield* TestClock.adjust("30 minutes");
+      yield* mobile;
       yield* open;
       yield* TestClock.adjust("29 minutes");
       assert.equal(requests.length, 1);

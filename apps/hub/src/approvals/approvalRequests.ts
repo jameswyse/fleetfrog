@@ -25,6 +25,9 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
+export const canSeeApproval = (role: Role, action: ApprovalAction) =>
+  role === "admin" || (action !== "CleanContainers" && action !== "UpdateService");
+
 const answerWithin = "24 hours";
 const keptAfterwards = "7 days";
 const waitingPerClient = 5;

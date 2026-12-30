@@ -309,6 +309,7 @@ export function page<M>(
         ),
     Login: () => null,
     SetUp: () => null,
+    MobileSignIn: () => null,
     ClientSignIn: () => null,
     Approval: () => null,
     Settings: () => null,
