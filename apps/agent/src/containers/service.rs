@@ -87,6 +87,19 @@ fn path() -> String {
     crate::paths::join(&crate::config::config_directory(), "container-service.json")
 }
 
+pub(super) fn held_images() -> Result<Vec<String>> {
+    held_images_at(&path())
+}
+
+fn held_images_at(file: &str) -> Result<Vec<String>> {
+    let Some(entry) = Journal::load(file)? else {
+        return Ok(Vec::new());
+    };
+    let mut images = vec![entry.review.previous, entry.review.target];
+    images.extend(entry.tagged);
+    Ok(images)
+}
+
 pub(super) fn mark(containers: &mut [Container]) {
     let previous: std::collections::HashSet<_> = containers
         .iter()

@@ -46,6 +46,11 @@ export const listContainers = Effect.fn("Containers.list")(function* (
         name: machineLabel(m),
         status: state,
         sampledAt: snapshot?.sampledAt ?? null,
+        ...(kind === "images" &&
+          state === "Ready" &&
+          snapshot?.inventory?.imageBytes !== undefined && {
+            imageBytes: snapshot.inventory.imageBytes,
+          }),
         ...(state === "Ready" && snapshot?.inventory?.checkingUpdates && { checkingUpdates: true }),
       };
     });

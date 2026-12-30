@@ -116,7 +116,33 @@ export const readContainers = Effect.fn("Containers.read")(function* (
     yield* sql`select machine_id as "machineId",status,sampled_at as "sampledAt",inventory_json as inventory
       from container_snapshots ${machines ? sql`where ${sql.in("machine_id", machines)}` : sql``} order by machine_id`;
 
-  return rows.flatMap((row) => Option.toArray(decodeSnapshot(row)));
+  const snapshots = rows.flatMap((row) => Option.toArray(decodeSnapshot(row)));
+
+  const pending = yield* sql`select input_json::json->>'machine' as machine,
+      input_json::json->'request'->'review'->>'target' as image
+    from approval_requests where action='UpdateService' and decision is null and expires_at>now()`;
+
+  if (!pending.length) {
+    return snapshots;
+  }
+
+  return snapshots.map((snapshot) => {
+    const { inventory } = snapshot;
+
+    const targets = new Set(
+      pending.filter((row) => row.machine === snapshot.machineId).map((row) => row.image),
+    );
+
+    if (!inventory || !targets.size) {
+      return snapshot;
+    }
+
+    const images = inventory.images.map((item) =>
+      targets.has(item.id) ? { ...item, held: true } : item,
+    );
+
+    return { ...snapshot, inventory: { ...inventory, images } };
+  });
 });
 
 export function watchContainers(sql: SqlClient.SqlClient, beats: Stream.Stream<void>) {

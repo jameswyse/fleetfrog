@@ -20,6 +20,7 @@ pub mod control;
 pub mod logs;
 pub mod service;
 pub mod updates;
+mod usage;
 
 const FULL_INTERVAL: Duration = Duration::from_secs(300);
 const VISIBLE_INTERVAL: Duration = Duration::from_secs(30);
@@ -96,6 +97,10 @@ struct Summary {
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Container {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stopped_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     update: Option<updates::Check>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,6 +166,8 @@ impl From<Summary> for Container {
         volumes.sort();
         volumes.dedup();
         Self {
+            stopped_at: None,
+            size: None,
             update: None,
             replacement: labels.replacement.as_deref().and_then(|token| {
                 row.names
@@ -223,6 +230,12 @@ impl From<Summary> for Container {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Image {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<usage::Origin>,
+    #[serde(rename = "RepoDigests", default, skip_serializing)]
+    digests: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    held: bool,
     #[serde(alias = "Id")]
     id: String,
     #[serde(alias = "RepoTags")]
@@ -233,6 +246,17 @@ struct Image {
     size: u64,
 }
 
+impl Image {
+    fn targeted(&self, targets: &std::collections::BTreeSet<String>) -> bool {
+        targets.contains(&self.id)
+            || self.digests.iter().flatten().any(|entry| {
+                entry
+                    .rsplit_once('@')
+                    .is_some_and(|(_, digest)| targets.contains(digest))
+            })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct VolumeList {
@@ -241,6 +265,8 @@ struct VolumeList {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
 struct Volume {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
     #[serde(
         alias = "CreatedAt",
         rename = "createdAt",
@@ -266,6 +292,12 @@ struct Network {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Inventory {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "imageBytes"
+    )]
+    image_bytes: Option<u64>,
     #[serde(
         default,
         rename = "checkingUpdates",
@@ -413,16 +445,45 @@ async fn list(socket: &str) -> Result<Vec<Container>, Reading> {
     Ok(containers)
 }
 
-async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inventory>, Reading> {
-    let containers = list(socket).await?;
+async fn read(
+    socket: &str,
+    previous: Option<&Inventory>,
+    image_cache: &mut usage::ImageCache,
+    deadline: Instant,
+) -> Result<Option<Inventory>, Reading> {
+    let mut containers = list(socket).await?;
     if previous.is_some_and(|p| p.containers == containers) {
         return Ok(None);
     }
-    let (mut images, volumes, mut networks) = tokio::try_join!(
-        get::<Vec<Image>>(socket, "/images/json"),
-        get::<VolumeList>(socket, "/volumes"),
-        get::<Vec<Network>>(socket, "/networks")
-    )?;
+    let (resources, (usage, volume_data), _) = tokio::join!(
+        async {
+            tokio::try_join!(
+                get::<Vec<Image>>(socket, "/images/json"),
+                get::<VolumeList>(socket, "/volumes"),
+                get::<Vec<Network>>(socket, "/networks")
+            )
+        },
+        async {
+            let data = usage::read(socket, usage::CONTAINERS).await;
+            let volumes = if data.as_ref().is_some_and(|data| data["Volumes"].is_array()) {
+                None
+            } else {
+                usage::read(socket, usage::VOLUMES).await
+            };
+            (data, volumes)
+        },
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            cleanup::stopped_times(socket, &mut containers)
+        )
+    );
+    let (mut images, volumes, mut networks) = resources?;
+    let held = service::held_images();
+    let targets = updates::target_digests();
+    for image in &mut images {
+        image.held =
+            image.targeted(&targets) || held.as_ref().map_or(true, |ids| ids.contains(&image.id));
+    }
     let mut volumes = volumes.volumes.unwrap_or_default();
     let now = crate::time::Utc::now();
     for volume in &mut volumes {
@@ -433,13 +494,26 @@ async fn read(socket: &str, previous: Option<&Inventory>) -> Result<Option<Inven
     images.sort_by(|a, b| a.id.cmp(&b.id));
     volumes.sort_by(|a, b| a.name.cmp(&b.name));
     networks.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(Some(Inventory {
+    let mut inventory = Inventory {
+        image_bytes: None,
         checking_updates: false,
         containers,
         images,
         volumes,
         networks,
-    }))
+    };
+    let containers = usage.unwrap_or_default();
+    usage::measure(
+        &mut inventory,
+        &containers,
+        volume_data.as_ref().unwrap_or(&containers),
+    );
+    let _ = tokio::time::timeout_at(
+        deadline,
+        image_cache.update(socket, &mut inventory, &containers),
+    )
+    .await;
+    Ok(Some(inventory))
 }
 
 impl Inventory {
@@ -467,15 +541,21 @@ impl Reading {
     }
 }
 
+pub enum Refresh {
+    AfterCleanup,
+    Now(oneshot::Sender<()>),
+}
+
 pub async fn report(
     client: Arc<HubClient>,
     mut watching: watch::Receiver<Option<bool>>,
-    mut refreshes: mpsc::Receiver<oneshot::Sender<()>>,
+    mut refreshes: mpsc::Receiver<Refresh>,
     check: Arc<tokio::sync::Notify>,
 ) {
     let mut checks = updates::Checks::start();
     let mut jobs = tokio::task::JoinSet::new();
     let mut previous = None;
+    let mut image_cache = usage::ImageCache::default();
     let mut full = Instant::now();
     let mut next = full;
     let mut requested = false;
@@ -486,6 +566,7 @@ pub async fn report(
             jobs = tokio::task::JoinSet::new();
             checks = updates::Checks::start();
             previous = None;
+            image_cache = usage::ImageCache::default();
             full = Instant::now();
             next = full;
             if watching.changed().await.is_err() {
@@ -506,7 +587,14 @@ pub async fn report(
             },
             ()=check.notified(), if jobs.is_empty()=>{requested=true; full=Instant::now(); None},
             ()=tokio::time::sleep_until(due)=>None,
-            request=refreshes.recv()=>match request {Some(done)=>Some(done),None=>return},
+            request=refreshes.recv()=>match request {
+                Some(Refresh::AfterCleanup)=>{
+                    full = Instant::now() + Duration::from_millis(500);
+                    continue;
+                }
+                Some(Refresh::Now(done))=>Some(done),
+                None=>return
+            },
             changed=watching.changed()=>{
                 if changed.is_err(){return}
                 next=Instant::now();
@@ -521,9 +609,10 @@ pub async fn report(
         } else {
             None
         };
+        let deadline = Instant::now() + Duration::from_secs(19);
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let path = socket().await?;
-            read(&path, cached)
+            read(&path, cached, &mut image_cache, deadline)
                 .await
                 .map(|inventory| inventory.map(|i| (path, i)))
         })
@@ -546,8 +635,8 @@ pub async fn report(
         };
         if let Some(reading) = reading.filter(|_| allowed()) {
             let reading = reading.bounded(2_000_000);
-            previous = None;
             full = Instant::now() + FULL_INTERVAL;
+            previous = None;
             if client
                 .call(AgentRequest::ReportContainers {
                     reading: reading.clone(),
@@ -557,6 +646,10 @@ pub async fn report(
                 && let Reading::Ready { mut inventory } = reading
             {
                 inventory.clear_updates();
+                for c in &mut inventory.containers {
+                    c.size = None;
+                    c.stopped_at = None;
+                }
                 previous = Some(inventory);
             }
         }
@@ -571,6 +664,21 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokio::io::AsyncBufReadExt;
+
+    #[test]
+    fn pulled_service_targets_are_reserved_before_a_recovery_journal_exists() {
+        let image: Image = serde_json::from_value(json!({"Id":"local","Created":1,"Size":123,
+            "RepoDigests":["example/app@remote"]}))
+        .unwrap();
+        assert!(image.targeted(&["remote".into()].into()));
+        assert!(!image.targeted(&["other".into()].into()));
+        assert!(
+            serde_json::to_value(image)
+                .unwrap()
+                .get("RepoDigests")
+                .is_none()
+        );
+    }
 
     #[test]
     fn finds_orbstack_when_docker_desktop_is_absent() {
@@ -602,17 +710,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ff-{}.sock", std::process::id()));
         let listener = tokio::net::UnixListener::bind(&dir).unwrap();
         let server = tokio::spawn(async move {
-            for n in 0..5 {
+            let mut reports = 0;
+            let mut identities = 0;
+            let mut inventories = 0;
+            loop {
                 let (stream, _) = listener.accept().await.unwrap();
                 let mut socket = BufReader::new(stream);
                 let mut line = String::new();
                 socket.read_line(&mut line).await.unwrap();
                 let body = match line.split_whitespace().nth(1).unwrap() {
-                    "/containers/json?all=1" => json!([{
+                    "/containers/json?all=1" => {
+                        inventories += 1;
+                        json!([{
                         "Id": "c1",
                         "Names": ["/photos-web-1"],
                         "State": "running",
-                        "Status": format!("Up {n} minutes (unhealthy)"),
+                        "Status": format!("Up {inventories} minutes (unhealthy)"),
                         "Image": "web:1",
                         "ImageID": "i",
                         "Created": 2,
@@ -629,11 +742,34 @@ mod tests {
                             {"Type": "bind", "Source": "/private", "Name": "private"},
                             {"Type": "volume", "Source": "/private", "Name": "files"}
                         ]
-                    }]),
+                    }])}
+                    usage::CONTAINERS => json!({"Containers":[{"Id":"c1"}]}),
+                    usage::VOLUMES => json!({"Volumes":[{"Name":"files","UsageData":{"Size":if inventories == 1 {101} else {209}}}]}),
+                    usage::IDENTITIES => {
+                        identities += 1;
+                        assert!(matches!(inventories, 1 | 4));
+                        if inventories == 1 {
+                            json!([
+                                {"Id":"i","RepoDigests":["example/web@sha256:i"],"Manifests":[
+                                    {"Kind":"image","Available":true,"ImageData":{"Identity":{"Build":[{"Ref":"private"}]}}}
+                                ]},
+                                {"Id":"p","Manifests":[
+                                    {"Kind":"image","Available":true,"ImageData":{"Identity":{"Pull":[{"Repository":"private"}]}}}
+                                ]}
+                            ])
+                        } else {
+                            json!([{"Id":"j","RepoDigests":["example/web@sha256:j"]},{"Id":"p","RepoDigests":[]}])
+                        }
+                    }
+                    usage::IMAGES => {
+                        reports += 1;
+                        assert!(matches!(inventories, 1 | 4));
+                        json!({"LayersSize":reports * 900,"Images":[{"Id": if inventories == 1 {"i"} else {"j"}},{"Id":"p"}]})
+                    }
                     "/images/json" => json!([{
-                        "Id": "i", "RepoTags": ["web:1"], "Created": -62135596800_i64,
+                        "Id": if inventories < 4 {"i"} else {"j"}, "RepoTags": ["web:1"], "Created": -62135596800_i64,
                         "Size": 1024, "Labels": {"private": "private"}
-                    }]),
+                    }, {"Id":"p","Created":1,"Size":512}]),
                     "/volumes" => json!({"Volumes": [{
                         "Name": "files", "Mountpoint": "/private", "Driver": "local"
                     }]}),
@@ -661,10 +797,19 @@ mod tests {
                     )
                     .await
                     .unwrap();
+                if reports == 2 && identities == 2 {
+                    break (reports, identities);
+                }
             }
         });
         let socket = dir.to_str().unwrap();
-        let inventory = read(socket, None).await.ok().flatten().unwrap();
+        let mut cache = usage::ImageCache::default();
+        let deadline = Instant::now() + Duration::from_secs(19);
+        let mut inventory = read(socket, None, &mut cache, deadline)
+            .await
+            .ok()
+            .flatten()
+            .unwrap();
         assert!(
             !serde_json::to_string(&inventory)
                 .unwrap()
@@ -678,8 +823,38 @@ mod tests {
         assert_eq!(c.volumes, ["files"]);
         assert_eq!(c.networks, ["internal"]);
         assert_eq!(c.ports, ["8080 → 80/tcp"]);
-        assert!(matches!(read(socket, Some(&inventory)).await, Ok(None)));
-        server.await.unwrap();
+        assert_eq!(inventory.image_bytes, Some(900));
+        assert_eq!(inventory.images[0].origin, Some(usage::Origin::Built));
+        assert_eq!(inventory.images[1].origin, Some(usage::Origin::Registry));
+        assert_eq!(c.size, Some(0));
+        assert_eq!(inventory.volumes[0].size, Some(101));
+        inventory.containers[0].size = None;
+        assert!(matches!(
+            read(socket, Some(&inventory), &mut cache, deadline).await,
+            Ok(None)
+        ));
+        let cached = read(socket, None, &mut cache, deadline)
+            .await
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(cached.image_bytes, Some(900));
+        assert_eq!(cached.images[1].origin, Some(usage::Origin::Registry));
+        assert_eq!(cached.volumes[0].size, Some(209));
+        let fresh = read(socket, None, &mut cache, deadline)
+            .await
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(fresh.image_bytes, Some(1800));
+        assert_eq!(fresh.images[0].origin, None);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), server)
+                .await
+                .unwrap()
+                .unwrap(),
+            (2, 2)
+        );
         std::fs::remove_file(dir).unwrap();
     }
 }
