@@ -1,5 +1,91 @@
 # @fleetfrog/agent
 
+## 1.5.0
+
+### Minor Changes
+
+- Ask to clear build files from copies or worktrees through the CLI or MCP. One approval covers all selected folders and keeps the code. ([#718](https://github.com/jameswyse/fleetfrog/pull/718))
+- Let CLI and MCP clients list the Library Trash, check storage and find missing files. Clients that already have editing access can now move items and versions to the Trash, where FleetFrog deletes them after 30 days unless you restore them. Editors can also restore items and versions, rename folders containing trashed items and cancel their own uploads. Immediate erasure still needs the owner's approval. ([#767](https://github.com/jameswyse/fleetfrog/pull/767))
+- Let CLI and MCP clients read earlier records, link decisions to messages, edit and separate problems, and organise projects. Owners approve requests to dismiss or reopen problems, delete project groups and move sessions. ([#752](https://github.com/jameswyse/fleetfrog/pull/752))
+- Let CLI and MCP clients inspect session outlines, saves, edits and usage, compare Insights reports and check skill loads. Clients with session access across all projects can request fresh plan limits. ([#761](https://github.com/jameswyse/fleetfrog/pull/761))
+- Let clients change display preferences and ask you to review account changes, client access and project results through MCP or the CLI. ([#684](https://github.com/jameswyse/fleetfrog/pull/684))
+- Let admins review requests to manage users, change sign-in, pair machines and start or stop session collection through MCP or the CLI. ([#692](https://github.com/jameswyse/fleetfrog/pull/692))
+- Let admins review connection and backup changes requested through MCP or the CLI. Enter credentials and view backup keys only on the signed-in dashboard. ([#677](https://github.com/jameswyse/fleetfrog/pull/677))
+- Back up automatically to a mounted drive or NAS, an S3 bucket or both. Check each copy in Settings › Backups and retry a failed destination separately. ([#725](https://github.com/jameswyse/fleetfrog/pull/725))
+- Browse Docker containers by Compose project across machines, see which images, volumes and networks they use, and give a CLI or MCP client read access. Docker inventory is off by default. Run `fleetfrog agent allow containers` on each machine to turn it on. ([#751](https://github.com/jameswyse/fleetfrog/pull/751))
+- Let admins review and delete stopped containers and unused Docker images, networks and volumes. Machines and clients need separate clean-up access. Each client request and each volume needs its own approval. ([#799](https://github.com/jameswyse/fleetfrog/pull/799))
+- Let admins start, stop and restart Docker containers and Compose projects from the dashboard, CLI and MCP. Each machine and client needs separate permission to control containers. ([#782](https://github.com/jameswyse/fleetfrog/pull/782))
+- Check for Docker image updates daily and on request on machines that allow container collection and control. Filter containers with updates in the dashboard, CLI and MCP. ([#804](https://github.com/jameswyse/fleetfrog/pull/804))
+- Let admins follow Docker logs in the dashboard and read recent output through the CLI and MCP. The dashboard shows where output was shortened, lets you load earlier lines and keeps your place when a machine reconnects. Logs require container control on the machine and for the client. ([#787](https://github.com/jameswyse/fleetfrog/pull/787))
+- Review and update a single Compose service from Containers. Keep its volumes and require approval before a client can replace or restore the service. ([#805](https://github.com/jameswyse/fleetfrog/pull/805))
+- Send files and folders between machines from Fleet, the CLI or MCP. Transfers use end-to-end encryption and need permission on both machines. ([#785](https://github.com/jameswyse/fleetfrog/pull/785))
+
+  An admin's existing clients with **All projects** and **Allow repo and machine actions** can send files between the folders you enable. Replacing files needs your approval in Fleet.
+
+- Collect Antigravity sessions from T3 Code and from Antigravity's editor, as well as from its command line. ([#731](https://github.com/jameswyse/fleetfrog/pull/731))
+- Settings opens on a new About page with your FleetFrog version, details of your installation and links to the guide, the release notes and where to report a problem. Read the same details with `fleetfrog settings about` or through MCP. ([#728](https://github.com/jameswyse/fleetfrog/pull/728))
+- Check for updates from the account menu, **Settings › About**, `fleetfrog settings updates` or MCP. The daily check for new versions now asks fleetfrog.dev instead of GitHub. So that we can count how many hubs are in use, it sends the hub's version, roughly how old the hub is and whether it's the first check this week or month. It sends no ID, names or usage. To turn the daily check off, set `FLEETFROG_CHECK_FOR_RELEASES` to `false`. [What the check sends](https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md#turn-off-the-check-for-new-versions) has the details. ([#729](https://github.com/jameswyse/fleetfrog/pull/729))
+- Click the frog in your Mac's menu bar to check the Mac's connection, CPU, memory and disk. Compare and refresh plan limits without closing the menu. Tick a provider in Settings to see how much of its weekly limit is left beside the frog. Hide the frog in the Mac's settings, in the menu or with `fleetfrog agent menu-bar hide`. Run `fleetfrog agent menu-bar show` to bring it back. ([#733](https://github.com/jameswyse/fleetfrog/pull/733))
+- See when a Mac's agent is measuring disk use or clearing build files. The frog hops, and its menu says what it's doing. ([#745](https://github.com/jameswyse/fleetfrog/pull/745))
+- See GitHub Actions runner minutes and costs by repo, runner and day in Usage, the CLI and MCP. Admins need GitHub billing access. If GitHub can't confirm access, opening an Actions link shows an error. ([#779](https://github.com/jameswyse/fleetfrog/pull/779))
+- Alert admins about nearly full disks, offline servers, expiring keys, failed backups and integrations that stop working, even with no dashboard open. Read the alerts with `fleetfrog alerts` or the `alerts-list` tool. ([#732](https://github.com/jameswyse/fleetfrog/pull/732))
+- Get a notification on your Mac when an alert starts. Turn on **Alert notifications** in the menu bar's settings, then click a notification to open its alert. ([#738](https://github.com/jameswyse/fleetfrog/pull/738))
+- Get a notification on your Mac when a plan limit resets, on time or early. Turn on **Limit reset notifications** in the menu bar's settings. Notifications skip limits shorter than a day. ([#748](https://github.com/jameswyse/fleetfrog/pull/748))
+- Admins can see their alerts in a Mac's menu bar. The frog turns yellow until you open the menu, and choosing an alert opens it on the dashboard. ([#734](https://github.com/jameswyse/fleetfrog/pull/734))
+- Merge duplicate problems from the dashboard, CLI or MCP. Both IDs keep working, and you can separate the original reports again. ([#701](https://github.com/jameswyse/fleetfrog/pull/701))
+- See active and past alerts on a new Alerts page, and dismiss the ones you don't need to act on. Agents can dismiss alerts too, and `fleetfrog alerts --past` includes the ones that have ended. ([#735](https://github.com/jameswyse/fleetfrog/pull/735))
+- Choose which services appear first on a project from Resources, the CLI or MCP. ([#701](https://github.com/jameswyse/fleetfrog/pull/701))
+- Give problems a short title and an optional description. Search descriptions and add missing details when reporting a problem again. ([#763](https://github.com/jameswyse/fleetfrog/pull/763))
+- Add short updates to problems in the dashboard, CLI and MCP. Writers can edit and delete their own updates. Merging problems keeps both sets of updates in order. ([#773](https://github.com/jameswyse/fleetfrog/pull/773))
+- Browse, fix and merge problems across projects in Projects › Problems. Search and filter problems by status and sort them by reports or recency in the dashboard, CLI and MCP. ([#750](https://github.com/jameswyse/fleetfrog/pull/750))
+- See when each plan limit reset, whether it came early and how much was left, under **Recent resets** on the Limits page. Agents get the same record from `limits-show`, and so does `fleetfrog limits show`. ([#740](https://github.com/jameswyse/fleetfrog/pull/740))
+- Review ignored files before deleting worktrees in Repos → Clean up. If any change after review, FleetFrog keeps that worktree and continues with the others. You can close the review while removals finish. ([#695](https://github.com/jameswyse/fleetfrog/pull/695))
+- Find sessions in the dashboard, CLI and MCP even if you remember the words in a different order. When the exact phrase finds nothing, FleetFrog looks for all the words in one entry. ([#688](https://github.com/jameswyse/fleetfrog/pull/688))
+- Archive a repo on a shared drive and restore it on another machine from Repos, the CLI or MCP. Review generated folders before saving. FleetFrog checks the copy and Git bundle before moving the original to Trash on its own disk. ([#784](https://github.com/jameswyse/fleetfrog/pull/784))
+- The Mac agent and the FleetFrog menu bar app are now signed with an Apple Developer ID and notarised, so macOS recognises each new version as the same program. If you gave the agent Full Disk Access, allow it once more after this update. ([#747](https://github.com/jameswyse/fleetfrog/pull/747))
+- Turn an alert off for one disk, machine or integration, or everywhere, from its menu on the Alerts page or in **Settings › Alerts**. Agents can turn alerts off and on too. ([#736](https://github.com/jameswyse/fleetfrog/pull/736))
+
+### Patch Changes
+
+- Update the count of commits only on this machine when a shallow clone gains more history. ([#800](https://github.com/jameswyse/fleetfrog/pull/800))
+- Moving a repo copy to the Trash with its caches needs no approval. Deleting those caches at the same time needs your approval. Update the machine's agent first so it can check the cache folders and their sizes before deleting them. ([#793](https://github.com/jameswyse/fleetfrog/pull/793))
+- On Linux, name the mount that prevents Clean up from removing a worktree. ([#707](https://github.com/jameswyse/fleetfrog/pull/707))
+- Chart GPU use for the last hour, day or week and include it in machine history and prompt timelines when the agent reports it. ([#759](https://github.com/jameswyse/fleetfrog/pull/759))
+- Keep earlier runs in session activity when a Kimi Code subagent resumes. ([#700](https://github.com/jameswyse/fleetfrog/pull/700))
+- Show which Docker items were deleted, which were left and which still need checking after a clean-up request. Let admins know if Docker refuses a deletion after they leave the page. ([#803](https://github.com/jameswyse/fleetfrog/pull/803))
+- Show the share of prompt tokens read from cache in Usage, CSV exports, the CLI and MCP. ([#815](https://github.com/jameswyse/fleetfrog/pull/815))
+- Warn about a disk at 90% full only when it has under 100 GB free, or at 97% full whatever its size. ([#732](https://github.com/jameswyse/fleetfrog/pull/732))
+- Renew access automatically for new MCP and CLI sign-ins. Existing sign-ins and tokens created in Settings keep working. ([#701](https://github.com/jameswyse/fleetfrog/pull/701))
+- Show GitHub Actions results for private pull requests when GitHub withholds checks. Explain which token needs read access to Actions. ([#827](https://github.com/jameswyse/fleetfrog/pull/827))
+- Show who last reported a problem when the linked session belongs to an earlier report. Use the current machine name in Library rows and item details after a rename. When the CLI renews access on a paired machine, fill in missing machine names on earlier saves, archives and project records from that sign-in. ([#829](https://github.com/jameswyse/fleetfrog/pull/829))
+- Show the installed Grok version when the npm launcher uses a custom `GROK_HOME`. ([#700](https://github.com/jameswyse/fleetfrog/pull/700))
+- List cloud sandboxes from the CLI and MCP with an admin's settings access, even when Fleet is closed. Keep Boat costs in the right billing month when a sandbox stops around midnight. ([#714](https://github.com/jameswyse/fleetfrog/pull/714))
+- From the CLI or MCP, measure repo copies, create a missing configured folder, stash tracked changes when switching branches and look through older alerts. ([#778](https://github.com/jameswyse/fleetfrog/pull/778))
+
+  Clients with repo and machine access can filter Git and machine activity. An admin's clients with those permissions plus settings and session access across all projects can read the full audit log. This includes clients you've already connected.
+
+- Let a machine opt in to dashboard permission changes when pairing, from the Mac menu bar or with `fleetfrog agent allow management`. Management starts off. ([#821](https://github.com/jameswyse/fleetfrog/pull/821))
+- Show total CPU cores, memory and disk space on Fleet and in the CLI and MCP. Exclude individual machines in Settings. ([#768](https://github.com/jameswyse/fleetfrog/pull/768))
+- Show the account number from the Mac menu in limit reset notifications when a provider has several accounts. ([#765](https://github.com/jameswyse/fleetfrog/pull/765))
+- Let each machine limit new clones to selected remote hosts and destination folders. ([#711](https://github.com/jameswyse/fleetfrog/pull/711))
+- Use less CPU when scanning repositories and calculating file checksums. ([#777](https://github.com/jameswyse/fleetfrog/pull/777))
+- Explain how to update project links after a GitHub repo changes owners. ([#775](https://github.com/jameswyse/fleetfrog/pull/775))
+- From this version on, agents keep the working version if an update crashes or the computer restarts before the new agent has stayed connected for two minutes. Fleet shows why and waits for you to retry. ([#694](https://github.com/jameswyse/fleetfrog/pull/694))
+- Keep local commit warnings visible when Local work is hidden. Show GitHub reading times below the pull requests so updates leave the list in place. Wrap reviewer names and pull request details in narrow terminals. ([#820](https://github.com/jameswyse/fleetfrog/pull/820))
+- Sort pull requests by the latest update, see who reviewed them and show comment counts. Keep the merge state when GitHub withholds checks. ([#812](https://github.com/jameswyse/fleetfrog/pull/812))
+- See which pull requests need a review or are ready to merge, compare changes and open the latest session in a checkout. Choose columns, row height and grouping by repo in Pull requests. ([#764](https://github.com/jameswyse/fleetfrog/pull/764))
+- Show failed Antigravity commands in Sessions and Insights when the log records a non-zero exit code. ([#766](https://github.com/jameswyse/fleetfrog/pull/766))
+- Show Docker storage totals and review stopped containers and unused resources across machines in one clean-up window. Stopped containers, volumes and images without a confirmed registry source start unselected. ([#816](https://github.com/jameswyse/fleetfrog/pull/816))
+- Correct the CLI help, MCP guide, tool descriptions and website instructions for Git, sessions and client permissions. ([#706](https://github.com/jameswyse/fleetfrog/pull/706))
+- Show the app and machine an agent reported when FleetFrog can't link a Library save, archive, decision, result or problem to a session. The Library machine filter includes these saves. ([#824](https://github.com/jameswyse/fleetfrog/pull/824))
+- Show failed and interrupted replies and link forks to their original sessions when the tool records them. This now works with Claude, Codex, DeepSeek Harness, Kimi Code, OpenCode, Antigravity and ZCode. DeepSeek Harness records the source of side conversations and some older forks. ([#700](https://github.com/jameswyse/fleetfrog/pull/700))
+- When a text search finds no sessions, the CLI in a terminal and MCP suggest trying two more short phrases with different wording. If you used filters, the CLI also suggests removing them. ([#770](https://github.com/jameswyse/fleetfrog/pull/770))
+- Give shared archive reviews more time in the CLI, offer local setup when a shared review fails and refresh Archived when a copy arrives. Repos now shows copies restored to a path starting with `~/` without a manual rescan. ([#786](https://github.com/jameswyse/fleetfrog/pull/786))
+- Shorten Claude Code to Claude and Grok Build to Grok. ([#741](https://github.com/jameswyse/fleetfrog/pull/741))
+- Show which GitHub repos changed owners on Pull requests and how to update their remotes. ([#771](https://github.com/jameswyse/fleetfrog/pull/771))
+- Count cached input once in ZCode requests that have no token counts on the reply. ([#700](https://github.com/jameswyse/fleetfrog/pull/700))
+- Warn when a parent folder still shares files after access changes. Check client permissions at approval and defer automatic updates until transfers finish. If the connection drops when you send files, you can still track or cancel the transfer once you reconnect. If it never started, FleetFrog shows the review again. ([#789](https://github.com/jameswyse/fleetfrog/pull/789))
+
 ## 1.4.0
 
 ### Minor Changes
