@@ -1589,3 +1589,31 @@ test(
     }),
   ),
 );
+
+test(
+  "purging a session removes the request text of one that has since become its subagent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, account, owner, rpc, database } = yield* sessionLibrary;
+
+      const [main, helper] = yield* record([
+        { at: time(0) },
+        { at: time(1), events: delegation(task) },
+      ]);
+
+      assert(main);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set parent=${main} where session=${helper}`,
+      ).pipe(Effect.provide(database));
+
+      yield* rpc(owner, { _tag: "Purge", session: main, otherCopies: 0 });
+
+      const requests = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select body from history_thread_messages where owner=${account}`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(requests, []);
+    }),
+  ),
+);

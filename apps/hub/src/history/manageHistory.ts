@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineCollection } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { AuditLog, nameOf } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -26,6 +27,10 @@ const decodeMoves = Schema.decodeUnknownEffect(
       to: Schema.NullOr(Schema.String),
     }),
   ),
+);
+
+const decodeSessions = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
 );
 
 export const moveSession = Effect.fnUntraced(function* (
@@ -105,7 +110,16 @@ export const purgeSession = Effect.fnUntraced(function* (
 
   yield* sql`select purge_codex_session(${owner},session)
     from unnest(${doomed}::uuid[]) as doomed(session)`;
-  yield* updateThreads(owner, { changed: [], reread: doomed, evidence: [] });
+
+  const purged = yield* sql`select distinct session from history_thread_evidence
+    join history_sessions using(owner,session)
+    where owner=${owner} and purged`.pipe(Effect.flatMap(decodeSessions));
+
+  yield* updateThreads(owner, {
+    changed: [],
+    reread: purged.map(({ session }) => session),
+    evidence: [],
+  });
 
   if (collected.length > 0) {
     yield* audit.recordForOwner({
