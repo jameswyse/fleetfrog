@@ -87,6 +87,9 @@ impl Visited {
     }
 
     pub fn has_moved_since(&self, file: &SessionFile) -> io::Result<bool> {
+        if file.key.tool == HistoryTool::Antigravity {
+            return Ok(self.changed != file.changed || !antigravity::still_current(file));
+        }
         if !records_each_folder(file) || file.is_compressed() {
             return Ok(false);
         }
@@ -620,5 +623,47 @@ mod tests {
         assert!(!visited.has_moved_since(shared).unwrap());
         std::fs::write(&path, row("hidden") + &row("shared")).unwrap();
         assert!(visited.has_moved_since(shared).unwrap());
+    }
+
+    #[test]
+    fn a_pending_antigravity_upload_notices_a_workspace_change_in_the_wal() {
+        let home = Sandbox::new();
+        let session = "00000000-0000-4000-8000-000000000001";
+        let folder = home.path(&format!("brain/{session}/.system_generated/logs"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(home.path("conversations")).unwrap();
+        std::fs::write(format!("{folder}/transcript_full.jsonl"), "{}\n").unwrap();
+        let db =
+            rusqlite::Connection::open(home.path(&format!("conversations/{session}.db"))).unwrap();
+        db.pragma_update(None, "journal_mode", "wal").unwrap();
+        db.execute_batch("create table trajectory_metadata_blob(id text,data blob)")
+            .unwrap();
+        db.execute(
+            "insert into trajectory_metadata_blob values('main',?1)",
+            [b"\x0a\x10\x0a\x0efile:///shared"],
+        )
+        .unwrap();
+        db.query_row("pragma wal_checkpoint(truncate)", [], |_| Ok(()))
+            .unwrap();
+        let file = antigravity::list(std::path::Path::new(&home.path("brain")))
+            .pop()
+            .unwrap();
+        let mut private = PrivateSessions::default();
+        private.visit(&file).unwrap();
+        let screened = private.share(vec![file], &HashSet::new());
+        let pending = &screened.shared[0];
+        let checked = private.last_visit(pending).unwrap();
+        assert!(checked.folders.contains("/shared"));
+        db.execute(
+            "update trajectory_metadata_blob set data=?1",
+            [b"\x0a\x10\x0a\x0efile:///hidden"],
+        )
+        .unwrap();
+        assert!(
+            antigravity::folders(pending)
+                .unwrap()
+                .contains(&"/hidden".to_owned())
+        );
+        assert!(checked.has_moved_since(pending).unwrap());
     }
 }

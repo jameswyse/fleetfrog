@@ -265,6 +265,7 @@ impl Record {
             .filter(|entry| {
                 self.is_read_as_now(entry)
                     && entry.inode == file.inode
+                    && file.same_companions(entry.changed.as_deref())
                     && (entry.size < file.size
                         || file.opencode().is_some() && entry.size == file.size)
             })

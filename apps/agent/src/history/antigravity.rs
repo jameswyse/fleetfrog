@@ -114,6 +114,23 @@ fn changed_with_database(file: SessionFile) -> SessionFile {
         .changed_with(&write_ahead_log(&path))
 }
 
+pub(super) fn still_current(file: &SessionFile) -> bool {
+    session_file(
+        PathBuf::from(&file.path),
+        HistoryTool::Antigravity,
+        file.key.recording.clone(),
+        Source::Log,
+    )
+    .map(changed_with_database)
+    .is_some_and(|now| {
+        now.has_stamp()
+            && now.changed == file.changed
+            && now.inode == file.inode
+            && now.size == file.size
+            && now.modified == file.modified
+    })
+}
+
 fn read_database<T: Default>(
     log: &str,
     read: impl FnOnce(&Connection) -> rusqlite::Result<T>,

@@ -323,6 +323,16 @@ impl Collector {
             && are_all_in(about, &self.collected_tools())
     }
 
+    async fn check_batch(&mut self, file: &SessionFile) -> Result<(), Interruption> {
+        if !self.may_send(&[file.key.tool]).await {
+            return Err(Interruption::TurnedOff);
+        }
+        if file.key.tool == HistoryTool::Antigravity && self.has_moved(file, true).await {
+            return Err(Interruption::FileChanged);
+        }
+        Ok(())
+    }
+
     async fn without_private(&mut self, listing: Listing) -> Option<Vec<SessionFile>> {
         let folders = match private_folders::load() {
             Ok(folders) => folders,
@@ -685,9 +695,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(&[file.key.tool]).await {
-                return Err(Interruption::TurnedOff);
-            }
+            self.check_batch(&file).await?;
             if batch.from != resumed
                 && (Instant::now() > self.turn_ends || *rereading >= REREADING_PER_PASS)
             {
@@ -1075,9 +1083,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(&[file.key.tool]).await {
-                return Err(Interruption::TurnedOff);
-            }
+            self.check_batch(&file).await?;
 
             let pieces = HistoryPieces {
                 version: HISTORY_VERSION,

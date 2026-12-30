@@ -339,6 +339,15 @@ fn stamp(path: &str, metadata: &Metadata) -> Option<String> {
 }
 
 impl SessionFile {
+    pub(super) fn same_companions(&self, earlier: Option<&str>) -> bool {
+        fn companions(stamp: &str) -> Option<&str> {
+            stamp.split_once('/').map(|(_, companions)| companions)
+        }
+
+        self.key.tool != HistoryTool::Antigravity
+            || self.changed.as_deref().and_then(companions) == earlier.and_then(companions)
+    }
+
     pub(super) fn changed_with(mut self, path: &Path) -> Self {
         if let Ok(companion) = path.symlink_metadata()
             && companion.is_file()

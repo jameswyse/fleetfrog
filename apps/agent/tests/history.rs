@@ -5550,3 +5550,47 @@ async fn uploaded_sessions_remove_secrets_from_cli_and_mcp_container_logs() {
         assert!(stored.text.contains("user:[redacted]@example.test"));
     }
 }
+#[tokio::test]
+async fn antigravity_keeps_a_corrected_generation_when_the_log_also_grows() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let path = antigravity_log(FIXTURE_ID);
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table gen_metadata(idx integer primary key,data blob,size integer);",
+    );
+    let save = |output| {
+        db.execute(
+            "insert or replace into gen_metadata values(0,?1,0)",
+            [antigravity_generation(1, "first", output)],
+        )
+        .unwrap();
+    };
+    let id = key("antigravity", FIXTURE_ID, None);
+    save(7);
+    world.write(
+        &path,
+        antigravity_prompt(0, "Count.") + &antigravity_reply(1, "One."),
+        0,
+    );
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    assert_eq!(
+        usage_counted(&world.stored(&id)),
+        [("antigravity:first".to_owned(), 7)]
+    );
+    save(9);
+    append(&world, &path, &antigravity_prompt(2, "And again."));
+    world.check_again();
+    world
+        .until("the next prompt is stored", |state| {
+            let stored = &state.stored[&id];
+            stored.is_complete() && bodies(&stored.events()).contains(&"And again.")
+        })
+        .await;
+    assert_eq!(
+        usage_counted(&world.stored(&id)),
+        [("antigravity:first".to_owned(), 9)]
+    );
+}
