@@ -12,7 +12,7 @@ import { stillHasFleetAccess } from "../client/clientGrants.ts";
 import { currentOrigin } from "../client/currentOrigin.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
-import { AgentSessions } from "./agentSessions.ts";
+import { AgentSessions, type OnlineAgent } from "./agentSessions.ts";
 import { makeAgentQueries } from "./makeAgentQueries.ts";
 import { TransferRelay } from "./transferRelay.ts";
 
@@ -80,16 +80,18 @@ const make = Effect.gen(function* () {
     return endpoints;
   });
 
-  const ask = (machine: MachineId, request: TransferCommand) =>
+  const ask = (machine: MachineId, request: TransferCommand, agent?: OnlineAgent) =>
     queries.ask(machine, (requestId) =>
-      sessions.send(machine, HubCommand.cases.Transfer.make({ request, requestId })),
+      sessions.send(machine, HubCommand.cases.Transfer.make({ request, requestId }), agent?.since),
     );
 
-  const allowed = Effect.fnUntraced(function* (id: MachineId, tier: "send" | "receive") {
-    const caps = (yield* sessions.online).get(id)?.capabilities;
-
-    return caps?.policyReadable && caps.allowedTiers.includes(tier);
-  });
+  const isAllowed = (
+    agent: OnlineAgent | undefined,
+    tier: "send" | "receive",
+  ): agent is OnlineAgent =>
+    agent !== undefined &&
+    agent.capabilities.policyReadable &&
+    agent.capabilities.allowedTiers.includes(tier);
 
   const cancel = (review: FileReview) =>
     Effect.forEach(
@@ -209,6 +211,77 @@ const make = Effect.gen(function* () {
     yield* record(state).pipe(Effect.catch(logStorageFailure));
   });
 
+  const folders = Effect.gen(function* () {
+    const caller = yield* CurrentCaller;
+
+    if (
+      caller.role !== "admin" ||
+      !(yield* Effect.isSuccess(caller._tag === "Grant" ? caller.fleetActions : caller.write))
+    ) {
+      return [];
+    }
+
+    const online = yield* sessions.online;
+
+    const active = [...online].filter(
+      ([, { capabilities }]) =>
+        capabilities.policyReadable &&
+        capabilities.allowedTiers.some((tier) => tier === "send" || tier === "receive"),
+    );
+
+    if (active.length === 0) {
+      return [];
+    }
+
+    const names = new Map(
+      (yield* machines.all).map((machine) => [machine.id, machineLabel(machine)]),
+    );
+
+    return yield* Effect.forEach(
+      active,
+      ([id, agent]) => {
+        const { capabilities } = agent;
+
+        const roots = Effect.fnUntraced(function* (tier: "send" | "receive") {
+          if (!capabilities.allowedTiers.includes(tier)) {
+            return undefined;
+          }
+
+          if (capabilities.sendsProjectFiles) {
+            const reply = yield* ask(
+              id,
+              {
+                _tag: "List",
+                folder: ".",
+                receive: tier === "receive",
+                rootsOnly: true,
+              },
+              agent,
+            ).pipe(
+              Effect.timeoutOrElse({ duration: "500 millis", orElse: () => Effect.succeed(null) }),
+            );
+
+            if (reply?._tag === "Listed") {
+              return reply.roots;
+            }
+          }
+
+          return "files-list";
+        });
+
+        return Effect.all(
+          {
+            machine: Effect.succeed(names.get(id) ?? id),
+            send: roots("send"),
+            receive: roots("receive"),
+          },
+          { concurrency: "unbounded" },
+        );
+      },
+      { concurrency: "unbounded" },
+    );
+  });
+
   const request = Effect.fn("FileTransfers.request")(function* (input: FileRequest) {
     const caller = yield* CurrentCaller;
 
@@ -247,11 +320,13 @@ const make = Effect.gen(function* () {
     if (input._tag === "List") {
       const { machine, receive, folder } = input;
 
-      if (!(yield* allowed(machine, receive ? "receive" : "send"))) {
+      const agent = (yield* sessions.online).get(machine);
+
+      if (!isAllowed(agent, receive ? "receive" : "send")) {
         return failed("Choose an online machine that allows file transfers.");
       }
 
-      const reply = yield* ask(machine, { _tag: "List", receive, folder });
+      const reply = yield* ask(machine, { _tag: "List", receive, folder }, agent);
 
       return reply._tag === "Listed" || reply._tag === "Failed" ? reply : unexpected;
     }
@@ -259,24 +334,39 @@ const make = Effect.gen(function* () {
     if (input._tag === "Review") {
       const { machine, to, names, folder, destination } = input;
 
-      if (
-        machine === to ||
-        !(yield* allowed(machine, "send")) ||
-        !(yield* allowed(to, "receive"))
-      ) {
+      const online = yield* sessions.online;
+      const sender = online.get(machine);
+      const receiver = online.get(to);
+
+      if (machine === to || !isAllowed(sender, "send") || !isAllowed(receiver, "receive")) {
         return failed("Choose two online machines that allow sending and receiving.");
+      }
+
+      if (
+        Boolean(sender.capabilities.sendsProjectFiles) !==
+        Boolean(receiver.capabilities.sendsProjectFiles)
+      ) {
+        return failed(
+          sender.capabilities.sendsProjectFiles
+            ? "Update the receiving agent before sending. These agents include different files."
+            : "Update the sending agent before sending. These agents include different files.",
+        );
       }
 
       const id = randomUUID();
 
-      const offer = yield* ask(machine, {
-        _tag: "Offer",
-        id,
-        peer: to,
-        names,
-        folder,
-        destination,
-      });
+      const offer = yield* ask(
+        machine,
+        {
+          _tag: "Offer",
+          id,
+          peer: to,
+          names,
+          folder,
+          destination,
+        },
+        sender,
+      );
 
       if (offer._tag === "Failed") {
         return offer;
@@ -291,7 +381,7 @@ const make = Effect.gen(function* () {
       }
 
       const { manifest } = offer;
-      const check = yield* ask(to, { _tag: "Check", peer: machine, manifest });
+      const check = yield* ask(to, { _tag: "Check", peer: machine, manifest }, receiver);
 
       if (check._tag === "Failed") {
         return check;
@@ -475,7 +565,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return { busy, request, answer: queries.answer };
+  return { busy, folders, request, answer: queries.answer };
 });
 
 export class FileTransfers extends Context.Service<FileTransfers, Effect.Success<typeof make>>()(

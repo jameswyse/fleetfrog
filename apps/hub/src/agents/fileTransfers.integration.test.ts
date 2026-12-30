@@ -16,7 +16,7 @@ import { demoTransfers } from "../demo/demoTransfers.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 
-const setup = Effect.gen(function* () {
+const connect = Effect.fnUntraced(function* (legacy?: "sender" | "receiver" | "both") {
   const {
     url,
     readActivity,
@@ -93,6 +93,10 @@ const setup = Effect.gen(function* () {
       machineId,
       capabilities: {
         allowedTiers: ["update", machineId === machine ? "send" : "receive"],
+        ...(legacy !== "both" &&
+          legacy !== (machineId === machine ? "sender" : "receiver") && {
+            sendsProjectFiles: true,
+          }),
         policyReadable: true,
         updatesItself: true,
       },
@@ -144,6 +148,7 @@ const setup = Effect.gen(function* () {
 
   return {
     client,
+    limited: limited.client,
     cookie,
     owner,
     other,
@@ -160,6 +165,47 @@ const setup = Effect.gen(function* () {
     url,
   };
 });
+
+const setup = connect();
+
+test(
+  "only clients with permission to transfer files see the allowed folders in the guide",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, limited } = yield* setup;
+      const guide = yield* client("Guide", {});
+      assert.contains(guide, "files-send");
+      assert.contains(guide, '"send":["/Users/kit/Builds"]');
+      assert.contains(guide, '"receive":["/Users/kit/FleetFrog Inbox"]');
+      const restricted = yield* limited("Guide", {});
+      assert.equal(restricted.includes("/Users/kit/"), false);
+    }),
+  ),
+);
+
+for (const legacy of ["sender", "receiver", "both"] as const) {
+  test(
+    `review with 1.5.0 on ${legacy}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { client, selection, starts } = yield* connect(legacy);
+        const result = yield* client("TransferFiles", selection);
+
+        if (legacy === "both") {
+          assert.equal(result._tag, "Review");
+        } else {
+          assert(result._tag === "Failed");
+          assert.contains(
+            result.message,
+            legacy === "sender" ? "sending agent" : "receiving agent",
+          );
+        }
+
+        assert.deepEqual(starts, []);
+      }),
+    ),
+  );
+}
 
 test(
   "automatic updates wait for both ends of a file transfer",
@@ -283,8 +329,8 @@ test(
       assert.deepEqual(folder.omitted, {
         count: 2,
         items: [
-          { path: "Previous builds/.DS_Store", reason: "hidden" },
-          { path: "Previous builds/Latest", reason: "link" },
+          { path: "Previous builds/node_modules", reason: "build folder" },
+          { path: "Previous builds/Latest", reason: "symbolic link" },
         ],
       });
       assert.deepEqual(

@@ -427,6 +427,7 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    pub sends_project_files: bool,
     #[serde(default)]
     pub shared_archive: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

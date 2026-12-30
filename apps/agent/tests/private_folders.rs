@@ -1415,7 +1415,16 @@ async fn transfer_denial_reports_a_parent_that_still_shares_the_folder() {
             format!("fleetfrog agent deny {tier} '{parent}'")
         );
         assert!(!denied.status.success());
-        let protected = world.text_path("Build files/.ssh");
+        let hidden = world.text_path("Build files/.drafts");
+        let covered = world
+            .command(&["agent", "deny", tier, &hidden, "--json"])
+            .output()
+            .await
+            .unwrap();
+        assert!(!covered.status.success());
+        let result: Value = serde_json::from_slice(&covered.stdout).unwrap();
+        assert_eq!(result["parent"], parent);
+        let protected = world.text_path("Build files/.git");
         let refused = world
             .command(&["agent", "deny", tier, &protected, "--json"])
             .output()
@@ -1426,4 +1435,46 @@ async fn transfer_denial_reports_a_parent_that_still_shares_the_folder() {
         run(&world, &["agent", "deny", tier, &parent]).await;
         assert_eq!(transfer_folders(&world, tier).await, json!([]));
     }
+}
+
+#[tokio::test]
+async fn saving_settings_does_not_leave_a_transfer_identity_in_a_shared_folder() {
+    for hard_link in [false, true] {
+        let world = World::new().await;
+        let shared = world.text_path("Projects");
+        fs::create_dir(&shared).unwrap();
+        run(&world, &["agent", "files", "--new"]).await;
+        let settings = world.path("config/transfers.json");
+        let target = world.path("Projects/identity");
+        if hard_link {
+            fs::hard_link(&settings, &target).unwrap();
+        } else {
+            fs::rename(&settings, &target).unwrap();
+            symlink(&target, &settings).unwrap();
+        }
+        let result = world
+            .command(&["agent", "files", "--send", &shared])
+            .env("FLEETFROG_CONFIG_DIR", world.path("Projects/../config"))
+            .output()
+            .await
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(fs::read(&settings).unwrap() == fs::read(&target).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn removing_an_explicit_build_folder_stops_sending_it_through_its_parent() {
+    let world = World::new().await;
+    let parent = world.text_path("Project");
+    let dist = world.text_path("Project/dist");
+    fs::create_dir_all(&dist).unwrap();
+    fs::write(world.path("Project/package.json"), "{}").unwrap();
+    run(
+        &world,
+        &["agent", "files", "--send", &parent, "--send", &dist],
+    )
+    .await;
+    run(&world, &["agent", "deny", "send", &dist]).await;
+    assert_eq!(transfer_folders(&world, "send").await, json!([parent]));
 }

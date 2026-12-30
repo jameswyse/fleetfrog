@@ -54,7 +54,7 @@ const Progress = {
 };
 
 export const TransferCommand = Schema.TaggedUnion({
-  List,
+  List: { ...List, rootsOnly: Schema.optionalKey(Schema.Boolean) },
   Offer: { id: Id, peer: MachineId, ...Selection },
   Check: { peer: MachineId, manifest: Manifest },
   Start: { id: Id, replace: Schema.Boolean },

@@ -120,6 +120,10 @@ After you [set up file transfers](fleet.md#send-files-between-machines), send fr
 fleetfrog files send build.zip --to silk
 ```
 
+Use Git for repo code and the Inbox for temporary files such as screenshots, test data and packaged builds. Keep lasting work in the repo or Library. Folder transfers include hidden and ignored files and skip `.git`, recognised build folders and links.
+
+For more than about 1,000 files, send a `.tar.gz` from an allowed folder such as the Inbox. Leave `.git` and build folders such as `node_modules` out of the archive yourself and delete the temporary archive on the sender after delivery.
+
 Paths are relative to the selected folder on the sending machine. Use `--machine` to send from another machine, `--folder` to choose its source folder and `--destination` to choose the receiving folder. Use `files list` to see the allowed paths.
 
 ```sh

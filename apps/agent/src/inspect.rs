@@ -63,6 +63,28 @@ pub fn cache_folder_name(name: &str) -> Option<&'static str> {
         })
 }
 
+pub(crate) fn rebuildable_folder(
+    name: &str,
+    inside: impl Fn(&str) -> bool,
+    beside: impl Fn(&str) -> bool,
+) -> bool {
+    match name {
+        ".cache" => inside("CACHEDIR.TAG"),
+        "venv" | ".venv" => inside("pyvenv.cfg"),
+        "target" => inside(".rustc_info.json") || inside("CACHEDIR.TAG"),
+        "build" | "dist" => [
+            "package.json",
+            "pyproject.toml",
+            "build.gradle",
+            "build.gradle.kts",
+            "CMakeLists.txt",
+        ]
+        .into_iter()
+        .any(beside),
+        _ => cache_folder_name(name).is_some(),
+    }
+}
+
 pub(crate) fn is_cache(entry: &str) -> bool {
     let Some(name) = Path::new(entry).file_name().and_then(OsStr::to_str) else {
         return false;

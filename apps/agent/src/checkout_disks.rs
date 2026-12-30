@@ -114,7 +114,37 @@ fn parse_table(text: &str, devices: &Path) -> Mounts {
     mounts
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct NetworkShare {
+    pub point: String,
+    pub source: String,
+    pub subtree: Option<String>,
+}
+
+pub(crate) fn network_share(path: &str) -> Option<NetworkShare> {
+    read_mounts()?.network_share(path)
+}
+
 impl Mounts {
+    fn network_share(&self, path: &str) -> Option<NetworkShare> {
+        let point = self.holding(path)?;
+        #[cfg(target_os = "macos")]
+        let source = self
+            .entries
+            .get(point)
+            .filter(|source| source.contains(":/"))?;
+        #[cfg(not(target_os = "macos"))]
+        let source = self
+            .volumes
+            .get(point)
+            .filter(|source| matches!(source.split_once('\0'), Some(("nfs" | "nfs4", _))))?;
+        Some(NetworkShare {
+            point: point.to_owned(),
+            source: source.clone(),
+            subtree: self.subtrees.get(point).cloned(),
+        })
+    }
+
     pub fn mounted_under(&self, path: &str) -> Option<&str> {
         self.entries
             .keys()
@@ -563,6 +593,16 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn network_shares_use_the_server_and_export_on_mac() {
+        let mounts = mounted(&[("/", "/dev/disk1"), ("/Volumes/Data", "server:/data")]);
+        let share = mounts.network_share("/Volumes/Data/Projects").unwrap();
+        assert_eq!(share.source, "server:/data");
+        assert_eq!(share.point, "/Volumes/Data");
+        assert!(mounts.network_share("/Users/Projects").is_none());
+    }
+
     #[test]
     fn nested_destinations_check_the_enclosing_volume_but_skip_unrelated_folders() {
         let mut mounts = mounted(&[
@@ -848,6 +888,11 @@ mod tests {
                     Path::new(&dev.path("")),
                 )
             };
+            if kind == "nfs4" {
+                let share = table(first).network_share("/data/shop");
+                assert!(share.is_some());
+                assert_ne!(share, table(other).network_share("/data/shop"));
+            }
             let mut inventory = Inventory::default();
             inventory.remember("/data/shop", "/data/shop/.git", &table(first));
             assert!(inventory.away("/data/shop", &table(other)), "{kind}");

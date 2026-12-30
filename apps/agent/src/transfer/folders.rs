@@ -11,117 +11,18 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, FileTimes, Metadata, Permissions},
     io::{self, Write},
-    os::unix::fs::{FileExt, MetadataExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, PermissionsExt},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const CHANGED: &str = "A file changed. Review the transfer again.";
-const UNSAFE: &str = "Choose ordinary files and folders outside hidden folders, sign-in files, keys and FleetFrog settings. Links can't be sent.";
+const UNSAFE: &str = "Choose regular files and folders outside .git, build folders and FleetFrog settings. Links can't be sent.";
 const LIMIT: &str = "Choose fewer files or a smaller folder.";
 const FULL: &str = "Free up space on the receiving machine and try again.";
 
-fn secret(part: &str) -> bool {
-    let lower = part.to_lowercase();
-    let name = ["-wal", "-shm", "-journal"]
-        .into_iter()
-        .find_map(|suffix| lower.strip_suffix(suffix))
-        .unwrap_or(&lower);
-    name.starts_with('.')
-        || name.starts_with("id_")
-        || name.starts_with("fleetfrog-") && name.ends_with(".json")
-        || matches!(
-            name,
-            "agent.json"
-                | "client.json"
-                | "transfers.json"
-                | "policy.json"
-                | "auth.json"
-                | "auth.toml"
-                | "auth.yaml"
-                | "auth.yml"
-                | "oauth.json"
-                | "access_token"
-                | "token"
-                | "secrets"
-                | "shadow"
-                | "passwd"
-                | "keychain"
-                | "login.keyring"
-                | "identity"
-                | "netrc"
-                | "key.json"
-                | "azureprofile.json"
-                | "login data for account"
-                | "web data"
-                | "cookies.binarycookies"
-                | "keyring"
-                | "keyrings"
-                | "oauth_tokens.json"
-                | "client_secret.json"
-                | "access_tokens.json"
-                | "credentials"
-                | "credentials.json"
-                | "credentials.db"
-                | "cookies"
-                | "cookies.sqlite"
-                | "login data"
-                | "logins.json"
-                | "key4.db"
-                | "keychains"
-                | "secrets.json"
-                | "token.json"
-                | "tokens.json"
-                | "passwords.csv"
-                | "application_default_credentials.json"
-                | "authorized_keys"
-                | "hosts.yml"
-                | "kubeconfig"
-                | "private-key"
-                | "git~1"
-        )
-        || [
-            "pem",
-            "der",
-            "kdb",
-            "keyring",
-            "jwk",
-            "jwks",
-            "agekey",
-            "keytab",
-            "pkcs8",
-            "pkcs12",
-            "p8",
-            "p12",
-            "pfx",
-            "ppk",
-            "jks",
-            "kdbx",
-            "keystore",
-            "keychain",
-            "keychain-db",
-            "ovpn",
-            "gpg",
-            "asc",
-        ]
-        .iter()
-        .any(|suffix| name.rsplit_once('.').is_some_and(|(_, ext)| ext == *suffix))
-        || name.contains("credential")
-        || name.contains("password")
-        || name.contains("client_secret")
-        || name.contains("private-key")
-        || name.starts_with("ssh_host_")
-        || name.starts_with("secrets.")
-        || name.contains("private_key")
-        || name.contains("service-account")
-}
-
-fn key_file(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("key"))
-}
-
-pub fn protected_directory(path: &str) -> bool {
-    key_file(path) || protected(path)
+pub(super) fn git_metadata(name: &str) -> bool {
+    let name = name.trim_end_matches([' ', '.']);
+    name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
 }
 
 fn invisible(c: char) -> bool {
@@ -129,25 +30,41 @@ fn invisible(c: char) -> bool {
         || matches!(c, '\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{206f}'|'\u{feff}')
 }
 
-fn protected(path: &str) -> bool {
-    let unsafe_character = |c: char| invisible(c) || matches!(c, '\\' | ':');
+pub(super) fn protected(path: &str) -> bool {
     path.len() > 4096
         || path.split('/').count() > 64
-        || path
-            .rsplit_once('/')
-            .is_some_and(|(parents, _)| parents.split('/').any(key_file))
-        || path
-            .split('/')
-            .any(|part| part.is_empty() || part.chars().any(unsafe_character) || secret(part))
+        || path.split('/').any(|part| {
+            matches!(part, "" | "." | "..")
+                || git_metadata(part)
+                || part
+                    .strip_prefix(".fleetfrog-")
+                    .is_some_and(config::is_uuid)
+                || part
+                    .chars()
+                    .any(|c| invisible(c) || matches!(c, '\\' | ':'))
+        })
 }
 
 const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
-pub fn directory(base: &File, path: &str, create: bool) -> io::Result<File> {
+pub(super) fn absolute_directory(path: &str) -> io::Result<File> {
+    walk(&File::open("/")?, path, false, false)
+}
+
+pub(super) fn inside_build_folder(root: &Root, path: &str) -> bool {
+    absolute_directory(&root.path)
+        .and_then(|dir| walk(&dir, path, false, true))
+        .is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput)
+}
+
+fn walk(base: &File, path: &str, create: bool, sending: bool) -> io::Result<File> {
     let mut folder = base.try_clone()?;
     for part in path.split('/').filter(|part| !part.is_empty()) {
+        if sending && selection::build_folder(&folder, part) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         if part == ".." || part == "." {
             return Err(io::Error::other(UNSAFE));
         }
@@ -159,7 +76,11 @@ pub fn directory(base: &File, path: &str, create: bool) -> io::Result<File> {
             }
             result => result?,
         };
-        folder = next.into();
+        let child = File::from(next);
+        if selection::settings(&child)? {
+            return Err(io::Error::other(UNSAFE));
+        }
+        folder = child;
     }
     Ok(folder)
 }
@@ -226,89 +147,15 @@ fn open(parent: &File, name: &str) -> io::Result<File> {
     Ok(file)
 }
 
-fn zip(file: &File) -> Result<bool, rawzip::Error> {
-    let mut buffer = vec![0; rawzip::RECOMMENDED_BUFFER_SIZE];
-    let archive = rawzip::ZipArchive::from_file(file.try_clone()?, &mut buffer)?;
-    if archive.end_offset() != file.metadata()?.len() {
-        return Ok(false);
-    }
-    let mut entries = archive.entries(&mut buffer);
-    let mut count = 0;
-    while let Some(entry) = entries.next_entry()? {
-        archive.get_entry(entry.wayfinder())?;
-        count += 1;
-    }
-    Ok(count > 0 && count == archive.entries_hint())
-}
-
-fn private_content(name: &str, file: &File) -> io::Result<Option<&'static str>> {
-    let mut buffer = [0; 8192];
-    let len = file.metadata()?.len().min(buffer.len() as u64) as usize;
-    file.read_exact_at(&mut buffer[..len], 0)?;
-    let data = String::from_utf8_lossy(&buffer[..len]);
-    for marker in [
-        "PRIVATE KEY-----",
-        "PRIVATE KEY BLOCK-----",
-        "PuTTY-User-Key-File-",
-        "AGE-SECRET-KEY-",
-        "openssh-key-v1",
-        "aws_secret_access_key",
-        "\"refresh_token\"",
-        "\"private_key\"",
-        "\"access_token\"",
-        "\"client_secret\"",
-        "\"certificatePem\"",
-        "\"agentUrl\"",
-    ] {
-        if data.contains(marker) {
-            return Ok(Some("looks like a key or sign-in file"));
-        }
-    }
-    if key_file(name) {
-        let valid = if buffer.starts_with(b"PK\x03\x04") {
-            match zip(file) {
-                Ok(valid) => valid,
-                Err(error) => match error.into_kind() {
-                    rawzip::ErrorKind::IO(e) => return Err(e),
-                    _ => false,
-                },
-            }
-        } else {
-            false
-        };
-        if !valid {
-            return Ok(Some("not a ZIP presentation"));
-        }
-    }
-    Ok(None)
-}
-
-fn entries(dir: &File) -> Result<Vec<Entry>, String> {
+fn entries(folder: &Folder) -> Result<Vec<Entry>, String> {
     let mut entries = Vec::new();
     let mut bytes = 0;
-    for entry in Dir::read_from(dir).map_err(|_| UNSAFE)? {
+    for entry in Dir::read_from(&folder.dir).map_err(|_| UNSAFE)? {
         let entry = entry.map_err(|_| UNSAFE)?;
         let name = entry.file_name().to_str().map_err(|_| UNSAFE)?;
-        if name == "." || name == ".." || name == ".DS_Store" {
-            continue;
-        }
-        let child = if protected(name) {
-            None
-        } else {
-            open(dir, name).ok()
-        };
-        let Some(child) = child else {
+        let Ok(Selection::Included(_, m)) = inspect(folder, name) else {
             continue;
         };
-        let m = child.metadata().map_err(|_| UNSAFE)?;
-        if key_file(name)
-            && (m.is_dir()
-                || private_content(name, &child)
-                    .map_err(|_| unreadable(name))?
-                    .is_some())
-        {
-            continue;
-        }
         bytes += name.len();
         if entries.len() >= 20000 || bytes > 2 * 1024 * 1024 {
             return Err(LIMIT.into());
@@ -326,19 +173,20 @@ pub struct Folder {
     root: Root,
     path: String,
     dir: File,
+    sending: bool,
 }
 
 impl Folder {
     pub fn new(settings: &Settings, tier: Tier, path: &str) -> Result<Self, String> {
         let (root, path) = settings.folder(tier, path)?;
-        let dir = directory(&root.open()?, &path, false).map_err(|_| UNSAFE)?;
-        if let Ok(config) = std::fs::metadata(config::config_directory()) {
-            let m = dir.metadata().map_err(|_| UNSAFE)?;
-            if m.dev() == config.dev() && m.ino() == config.ino() {
-                return Err(UNSAFE.into());
-            }
-        }
-        Ok(Self { root, path, dir })
+        let sending = tier == Tier::Send;
+        let dir = walk(&root.open()?, &path, false, sending).map_err(|_| UNSAFE)?;
+        Ok(Self {
+            root,
+            path,
+            dir,
+            sending,
+        })
     }
 
     pub fn path(&self) -> String {
@@ -349,9 +197,9 @@ impl Folder {
         }
     }
 
-    pub fn list(&self, send: bool) -> Result<Vec<Entry>, String> {
-        let mut rows = entries(&self.dir)?;
-        if !send {
+    pub fn list(&self) -> Result<Vec<Entry>, String> {
+        let mut rows = entries(self)?;
+        if !self.sending {
             rows.retain(|e| e.size.is_none())
         }
         Ok(rows)
@@ -362,7 +210,7 @@ impl Folder {
             return Err(io::Error::other(UNSAFE));
         }
         let (rest, name) = path.rsplit_once('/').unwrap_or(("", path));
-        Ok((directory(&self.dir, rest, create)?, name))
+        Ok((walk(&self.dir, rest, create, self.sending)?, name))
     }
 
     fn file(&self, path: &str) -> io::Result<File> {
@@ -411,8 +259,13 @@ impl Plan {
                 Selection::Included(file, m) => (file, m),
             };
             if m.is_dir() {
-                let children =
-                    selection::children(&file, &path, &mut bytes, 20000 - todo.len() - seen.len())?;
+                let children = selection::children(
+                    &file,
+                    &path,
+                    &mut omitted,
+                    &mut bytes,
+                    20000 - todo.len() - seen.len(),
+                )?;
                 directories.push((path, snapshot(&m).map_err(|_| CHANGED)?));
                 todo.extend(children.into_iter().rev().map(|p| (p, false)));
             } else {
@@ -473,11 +326,6 @@ impl Plan {
                             item.path
                         ));
                     }
-                    if let Some(reason) =
-                        private_content(&item.path, &file).map_err(|_| unreadable(&item.path))?
-                    {
-                        return Err(format!("Can't replace {} ({reason}).", item.path));
-                    }
                     Some(stamp(&metadata).map_err(|_| UNSAFE)?)
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -524,9 +372,10 @@ impl Plan {
             && self
                 .folder
                 .root
-                .open()
+                .checked_directory(std::path::Path::new(&config::config_directory()))
                 .and_then(|root| {
-                    directory(&root, &self.folder.path, false).map_err(|_| CHANGED.to_string())
+                    walk(&root, &self.folder.path, false, self.folder.sending)
+                        .map_err(|_| CHANGED.to_string())
                 })
                 .is_ok_and(|dir| same_file(&self.folder.dir, &dir))
     }
@@ -649,12 +498,6 @@ impl Draft<'_> {
         {
             return Err(CHANGED.into());
         }
-        if key_file(self.name)
-            && let Some(reason) =
-                private_content(self.name, &draft).map_err(|_| unreadable(self.name))?
-        {
-            return Err(format!("Can't receive {} ({reason}).", self.name));
-        }
         let flags = if let Some(previous) = self.previous {
             let current = open(&self.parent, self.name)
                 .and_then(|f| f.metadata())
@@ -715,11 +558,7 @@ impl Unfinished {
         {
             return Err(io::Error::other(UNSAFE));
         }
-        let parent = directory(
-            &File::open("/")?,
-            self.parent.trim_start_matches('/'),
-            false,
-        )?;
+        let parent = absolute_directory(&self.parent)?;
         let file = open(&parent, &self.temp)?;
         let m = file.metadata()?;
         if m.is_file() && m.dev() == self.device && m.ino() == self.inode && file.try_lock().is_ok()
@@ -756,6 +595,7 @@ mod tests {
         let root = Root::new(&home.path("")).unwrap();
         Folder {
             dir: root.open().unwrap(),
+            sending: true,
             root,
             path: String::new(),
         }
@@ -765,65 +605,124 @@ mod tests {
     }
 
     #[test]
-    fn private_files_and_links_are_reported_but_never_included() {
+    fn listing_and_sending_agree_on_project_files() {
         let home = Sandbox::new();
-        fs::create_dir(home.path("bundle")).unwrap();
-        fs::write(home.path("bundle/build"), "ok").unwrap();
-        assert!(offer(&home, "bundle").is_ok());
+        let out = Sandbox::new();
+        let names = [
+            ".DS_Store",
+            ".env",
+            ".gitignore",
+            "Slides.key",
+            "auth.json",
+            "index",
+            "node_modules",
+        ];
+        for name in names {
+            fs::write(home.path(name), "fixture").unwrap();
+        }
+        fs::write(home.path(".git"), "gitdir: elsewhere").unwrap();
+        symlink(home.path("index"), home.path("link")).unwrap();
+        fs::write(out.path("outside"), "outside").unwrap();
+        fs::hard_link(out.path("outside"), home.path("hard")).unwrap();
+        fs::create_dir(home.path(".next-dev")).unwrap();
+        fs::write(home.path(".next-dev/cache"), "generated").unwrap();
+        let entries = folder(&home).list().unwrap();
+        assert_eq!(
+            entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            names
+        );
+        for name in names {
+            let send = offer(&home, name).unwrap();
+            let receive = Plan::check(folder(&out), send.manifest).unwrap();
+            let mut draft = receive.draft(0).unwrap();
+            draft.file.write_all(b"fixture").unwrap();
+            draft.commit().unwrap();
+            assert_eq!(fs::read(out.path(name)).unwrap(), b"fixture");
+        }
+        assert!(
+            offer(&home, ".next-dev/cache")
+                .err()
+                .unwrap()
+                .contains("build folder")
+        );
+        for name in ["link", "hard", ".next-dev", ".git"] {
+            assert!(offer(&home, name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn folders_skip_git_and_recognised_build_trees_before_counting() {
+        let home = Sandbox::new();
+        for path in [
+            "project/.git",
+            "project/.data",
+            "project/node_modules",
+            "project/build",
+            "project/.venv",
+        ] {
+            fs::create_dir_all(home.path(path)).unwrap();
+            fs::write(home.path(&format!("{path}/item")), "data").unwrap();
+        }
+        fs::write(home.path("project/package.json"), "{}").unwrap();
+        let mut bytes = 0;
+        let mut omitted = Omissions::default();
+        assert_eq!(
+            selection::children(
+                &File::open(home.path("project")).unwrap(),
+                "project",
+                &mut omitted,
+                &mut bytes,
+                3
+            )
+            .unwrap()
+            .len(),
+            3
+        );
+        let plan = offer(&home, "project").unwrap();
+        assert_eq!(
+            plan.manifest
+                .files
+                .iter()
+                .map(|f| f.path.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "project/.data/item",
+                "project/.venv/item",
+                "project/package.json"
+            ]
+        );
+        assert_eq!(serde_json::to_value(&plan.omitted).unwrap()["count"], 3);
+        plan.check_directories().unwrap();
+        fs::write(home.path("project/added"), "new").unwrap();
+        assert!(plan.check_directories().is_err());
+    }
+
+    #[test]
+    fn neither_side_accepts_git_metadata_or_unsafe_paths() {
+        let home = Sandbox::new();
+        fs::write(home.path("file"), "test").unwrap();
+        let mut manifest = offer(&home, "file").unwrap().manifest;
         for name in [
-            "../etc/passwd",
-            "/etc/passwd",
-            ".ssh/key",
-            "folder/.env",
-            "access_token",
-            "AUTH.JSON",
-            "config.pem",
-            "key.p12",
-            "ID_ED25519",
-            "agent.json",
-            "transfers.json",
-            "credentials.json",
-            "cookies.sqlite",
-            "cookies.sqlite-wal",
-            "Cookies-shm",
-            "Login Data-journal",
-            "key4.db-wal",
-            "Login Data",
-            "keychain-db.keychain-db",
-            "bundle/../build",
+            "../file",
+            "/file",
+            "./file",
+            "a//file",
+            "a/../file",
+            ".git",
+            "a/.GIT/config",
+            "a/git~1/config",
+            "a/.git. /file",
+            "a/.g\u{200c}it",
+            "a\\file",
+            "a:file",
         ] {
             assert!(protected(name), "{name}");
+            manifest.files[0].path = name.to_owned();
+            assert!(
+                Plan::check(folder(&home), manifest.clone()).is_err(),
+                "{name}"
+            );
         }
-        fs::write(
-            home.path("bundle/unnamed"),
-            "-----BEGIN OPENSSH PRIVATE KEY-----",
-        )
-        .unwrap();
-        let error = offer(&home, "bundle/unnamed").err().unwrap();
-        assert!(error.contains("bundle/unnamed") && error.contains("key"));
-        fs::write(home.path("bundle/.gitignore"), "hidden").unwrap();
-        fs::write(home.path("bundle/credentials.json"), "secret").unwrap();
-        fs::write(home.path("bundle/cookies.sqlite-wal"), "dummy").unwrap();
-        symlink(home.path("bundle/build"), home.path("bundle/link")).unwrap();
-        let plan = offer(&home, "bundle").unwrap();
-        assert_eq!(plan.manifest.files.len(), 1);
-        assert_eq!(plan.manifest.files[0].path, "bundle/build");
-        let omitted = serde_json::to_value(plan.omitted.clone()).unwrap();
-        assert_eq!(omitted["count"], 5);
-        assert_eq!(omitted["items"][0]["path"], "bundle/.gitignore");
-        assert_eq!(omitted["items"][3]["reason"], "link");
-        for name in [
-            "bundle/.gitignore",
-            "bundle/credentials.json",
-            "bundle/link",
-        ] {
-            assert!(offer(&home, name).err().unwrap().contains(name));
-        }
-        plan.check_directories().unwrap();
-        fs::write(home.path("bundle/added"), "new").unwrap();
-        assert!(plan.check_directories().is_err());
-        fs::hard_link(home.path("bundle/build"), home.path("hard")).unwrap();
-        assert!(offer(&home, "hard").is_err());
     }
 
     #[test]
@@ -831,10 +730,10 @@ mod tests {
         let home = Sandbox::new();
         fs::create_dir(home.path("build")).unwrap();
         for i in 0..120 {
-            fs::write(home.path(&format!("build/.private{i}")), "hidden").unwrap();
+            symlink("elsewhere", home.path(&format!("build/link{i}"))).unwrap();
         }
         let error = offer(&home, "build").err().unwrap();
-        assert!(error.contains("build/.private0") && error.contains("hidden"));
+        assert!(error.contains("build/link0") && error.contains("link"));
         fs::write(home.path("build/tool"), "run").unwrap();
         let plan = offer(&home, "build").unwrap();
         let omitted = serde_json::to_value(plan.omitted).unwrap();
@@ -855,53 +754,6 @@ mod tests {
                     .contains("Couldn't read build/tool")
             );
         }
-    }
-
-    #[test]
-    fn only_zip_presentations_can_use_the_key_extension_on_either_side() {
-        let home = Sandbox::new();
-        let out = Sandbox::new();
-        let mut data = Vec::new();
-        let mut archive = rawzip::ZipArchiveWriter::new(&mut data);
-        let (mut entry, config) = archive.new_file("Index/Document.iwa").start().unwrap();
-        let mut writer = config.wrap(&mut entry);
-        writer.write_all(b"test document").unwrap();
-        let (_, descriptor) = writer.finish().unwrap();
-        entry.finish(descriptor).unwrap();
-        archive.finish().unwrap();
-        let name = "Slides.KEY";
-        for invalid in [
-            b"private".as_slice(),
-            b"PK\x03\x04not an archive",
-            b"-----BEGIN PRIVATE KEY-----",
-        ] {
-            fs::write(home.path(name), invalid).unwrap();
-            assert!(offer(&home, name).err().unwrap().contains(name));
-        }
-        fs::write(home.path(name), &data).unwrap();
-        let source = offer(&home, name).unwrap();
-        let clash = Sandbox::new();
-        fs::create_dir(clash.path(name)).unwrap();
-        assert!(
-            Plan::check(folder(&clash), source.manifest.clone())
-                .err()
-                .unwrap()
-                .contains("folder called Slides.KEY")
-        );
-        let receive = || Plan::check(folder(&out), source.manifest.clone());
-        let write = |data: &[u8]| {
-            let plan = receive().unwrap();
-            let mut draft = plan.draft(0).unwrap();
-            draft.file.write_all(data).unwrap();
-            draft.commit()
-        };
-        assert!(write(&vec![0; data.len()]).is_err());
-        assert!(!fs::exists(out.path(name)).unwrap());
-        write(&data).unwrap();
-        write(&data).unwrap();
-        assert_eq!(fs::read(out.path(name)).unwrap(), data);
-        fs::write(out.path(name), "secret").unwrap();
-        assert!(receive().err().unwrap().contains("Can't replace"));
     }
 
     #[test]
