@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 
 class Passage(val message: Message? = null) {
     val steps = mutableListOf<Step>()
+    val ordinal get() = message?.ordinal ?: steps.first().ordinal
 }
 
 fun passages(turns: List<Turn>): List<Passage> {

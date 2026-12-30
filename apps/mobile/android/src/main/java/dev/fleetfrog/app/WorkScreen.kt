@@ -155,12 +155,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                 if (totals?.current?.dollars == null) cost = false
                 model.saveLimits(hub, data)
             }
-            if (refresh != refreshedDetail) {
-                if (screen == Screen.Sessions) model.conversation = null
-                if (screen == Screen.Usage) model.usageReading = model.usageReading?.let { Reading(it.session) }
-                if (screen == Screen.Pulls) model.pullReading = model.pullReading?.let { Reading(it.session) }
-                refreshedDetail = refresh
-            }
+            refreshedDetail = refresh
             if (screen == Screen.Usage && selection != null && data.rows.none { it.id == selection }) model.usageReading = null
             if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
@@ -308,10 +303,10 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                         if ((page + 1) * 50 < data.total) item { TextButton({ selection = null; page++ }) { Text("Next page") } }
                     }
                     if (wide) VerticalDivider()
-                    if (shown != null) key(shown.id, refreshedDetail) {
+                    if (shown != null) key(shown.id) {
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             when (val item = shown) {
-                                is Session -> ConversationReader(hub, item, model, wide, nestedReading) { scrolled = it }
+                                is Session -> ConversationReader(hub, item, model, wide, nestedReading, refreshedDetail) { scrolled = it }
                                 is Agent -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
                                         Column(Modifier.padding(16.dp)) {
@@ -319,9 +314,9 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                                             Text(if (item.amount.sessions == 1) "1 session" else item.amount.sessions.toString() + " sessions")
                                         }
                                     }
-                                    AgentSessions(hub, item) { session -> model.usageReading = Reading(session) }
+                                    key(refreshedDetail) { AgentSessions(hub, item) { session -> model.usageReading = Reading(session) } }
                                 }
-                                is Project -> key(item) { Problems(hub, item) }
+                                is Project -> Problems(hub, item)
                                 is Pull -> PullDetail(item, open, { scrolled = it }) { model.pullReading = Reading(it) }
                                 else -> Details(item)
                             }
@@ -429,7 +424,7 @@ private fun Details(entry: Entry) {
 }
 
 @Composable
-private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wide: Boolean, nested: Reading?, onScroll: (Boolean) -> Unit) {
+private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wide: Boolean, nested: Reading?, refresh: Int, onScroll: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val errors = remember { SnackbarHostState() }
     var latest by remember { mutableStateOf(false) }
@@ -443,41 +438,49 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
         onScroll(scrolled)
         if (nested == null && !model.expired && model.hubs.firstOrNull() == hub) model.conversation = reading
     }
-    var messages by reading.messages
-    var next by reading.next
-    var previous by reading.previous
-    var canJump by reading.canJump
+    var conversation by reading.conversation
+    val (messages, next, previous, canJump) = conversation
     val rows = remember(messages) { passages(messages) }
     var request by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(request) {
-        if (request == 0 && messages.isNotEmpty() || next == null && previous == null) {
+    var refreshed by remember { mutableIntStateOf(refresh) }
+    var earlier by remember { mutableStateOf(false) }
+    LaunchedEffect(request, refresh) {
+        val refreshing = refreshed != refresh
+        refreshed = refresh
+        if (!refreshing && request == 0 && (messages.isNotEmpty() || next == null)) {
             loading = false
             return@LaunchedEffect
         }
         loading = true
         problem = null
         try {
-            val backwards = latest || previous != null
-            val batch = hub.messages(session, if (backwards) previous else next, backwards)
-            messages = when {
-                latest -> batch.messages
-                backwards -> batch.messages + messages
-                else -> messages + batch.messages
+            conversation = when {
+                refreshing -> {
+                    val from = rows.getOrNull((list.firstVisibleItemIndex - 1).coerceAtLeast(0))?.ordinal
+                        ?: messages.lastOrNull()?.ordinal ?: 0
+                    conversation.refreshed(from, hub.messages(session, from, false))
+                }
+                latest -> hub.messages(session, null, true)
+                earlier -> {
+                    val batch = hub.messages(session, previous, true)
+                    conversation.copy(messages = batch.messages + messages, previous = batch.previous)
+                }
+                else -> {
+                    val batch = hub.messages(session, next ?: 0, false)
+                    batch.copy(messages = messages + batch.messages, previous = previous)
+                }
             }
-            next = batch.next
-            previous = batch.previous
-            canJump = batch.canJump
-            if (latest) scrollAfterLoad = true
-            else if (backwards) {
-                val boundary = passages(messages).size - rows.size + 1
+            if (!refreshing && latest) scrollAfterLoad = true
+            else if (!refreshing && earlier) {
+                val boundary = passages(conversation.messages).size - rows.size + 1
                 list.requestScrollToItem(boundary, -list.layoutInfo.viewportSize.height / 2)
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (latest) scope.launch { errors.showSnackbar(failure(error)) }
+            if (latest || refreshing && messages.isNotEmpty()) scope.launch { errors.showSnackbar(failure(error)) }
             else problem = failure(error)
         } finally { loading = false; latest = false }
     }
@@ -500,12 +503,12 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
                 if (previous != null) {
                     when {
                         loading -> LinearProgressIndicator()
-                        problem != null -> Retry(problem.orEmpty()) { request++ }
-                        else -> TextButton({ request++ }) { Text("Read earlier") }
+                        problem != null && earlier -> Retry(problem.orEmpty()) { request++ }
+                        else -> TextButton({ earlier = true; request++ }) { Text("Read earlier") }
                     }
                 }
             }
-            itemsIndexed(rows, key = { _, row -> row.message?.ordinal ?: row.steps.first().ordinal }) { index, row ->
+            itemsIndexed(rows, key = { _, row -> row.ordinal }) { index, row ->
                 val gap = when {
                     index == 0 -> 6.dp
                     row.message?.speaker == "user" -> 22.dp
@@ -516,10 +519,9 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
             }
             item {
                 when {
-                    previous != null -> Spacer(Modifier.height(1.dp))
-                    loading -> LinearProgressIndicator()
-                    problem != null -> Retry(problem.orEmpty()) { request++ }
-                    next != null -> TextButton({ request++ }) { Text("Read more") }
+                    loading && previous == null -> LinearProgressIndicator()
+                    problem != null && !earlier -> Retry(problem.orEmpty()) { request++ }
+                    next != null -> TextButton({ earlier = false; request++ }, enabled = !loading) { Text("Read more") }
                     messages.isEmpty() -> Note("No messages")
                     else -> Spacer(Modifier.height(1.dp))
                 }
@@ -580,13 +582,13 @@ private fun Problems(hub: Hub, project: Project) {
     var more by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var request by remember { mutableIntStateOf(0) }
-    LaunchedEffect(request) {
+    LaunchedEffect(project, request) {
         problem = null
         try {
             val page = hub.request("/projects/" + project.id)
             issues = page.items("problems", ::Problem)
-            if (page.has("records")) records = page.items("records", ::ProjectItem)
-            if (page.has("links")) links = page.items("links", ::ProjectItem)
+            records = if (page.has("records")) page.items("records", ::ProjectItem) else emptyList()
+            links = if (page.has("links")) page.items("links", ::ProjectItem) else emptyList()
             more = page.getInt("more")
         } catch (error: CancellationException) {
             throw error
@@ -603,7 +605,7 @@ private fun Problems(hub: Hub, project: Project) {
                 else -> SectionTitle("Open problems")
             }
         }
-        itemsIndexed(issues.orEmpty()) { index, issue ->
+        itemsIndexed(issues.orEmpty(), key = { _, issue -> issue.id }) { index, issue ->
             var expanded by rememberSaveable { mutableStateOf(false) }
             val top = if (index == 0) 18.dp else 0.dp
             val bottom = if (index == issues.orEmpty().lastIndex) 18.dp else 0.dp

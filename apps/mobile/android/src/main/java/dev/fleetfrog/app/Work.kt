@@ -126,6 +126,7 @@ class Project(json: JSONObject) : Entry {
 }
 
 class Problem(json: JSONObject) {
+    val id = json.getString("id")
     val title = json.getString("title")
     val description = json.text("description")
     val workaround = json.text("workaround")
@@ -216,26 +217,28 @@ class Message(json: JSONObject) : Turn {
     val truncated = json.getBoolean("truncated")
 }
 
-class Step(json: JSONObject) : Turn {
-    override val ordinal = json.getInt("ordinal")
-    val name = json.getString("name")
-    val summary = json.getString("summary")
-    val failed = json.getBoolean("failed")
+class Step(override val ordinal: Int, val name: String, val summary: String, val failed: Boolean) : Turn {
+    constructor(json: JSONObject) : this(json.getInt("ordinal"), json.getString("name"),
+        json.getString("summary"), json.getBoolean("failed"))
 }
 
 class Reading(val session: Session) {
     val scroll = androidx.compose.foundation.lazy.LazyListState()
-    val messages = androidx.compose.runtime.mutableStateOf(emptyList<Turn>())
-    val next = androidx.compose.runtime.mutableStateOf<Int?>(0)
-    val previous = androidx.compose.runtime.mutableStateOf<Int?>(null)
-    val canJump = androidx.compose.runtime.mutableStateOf(false)
+    val conversation = androidx.compose.runtime.mutableStateOf(Conversation(emptyList(), 0, null, false))
 }
 
-class Conversation(json: JSONObject) {
-    val messages = (json.items("messages", ::Message) + if (json.has("steps")) json.items("steps", ::Step) else emptyList()).sortedBy { it.ordinal }
-    val next = json.number("next")?.toInt()
-    val previous = json.number("previous")?.toInt()
-    val canJump = json.optBoolean("canJump")
+data class Conversation(val messages: List<Turn>, val next: Int?, val previous: Int?, val canJump: Boolean) {
+    constructor(json: JSONObject) : this(
+        (json.items("messages", ::Message) + if (json.has("steps")) json.items("steps", ::Step) else emptyList()).sortedBy { it.ordinal },
+        json.number("next")?.toInt(), json.number("previous")?.toInt(), json.optBoolean("canJump")
+    )
+
+    fun refreshed(from: Int, page: Conversation): Conversation {
+        val before = messages.takeWhile { it.ordinal < from }
+        val after = page.next?.let { cursor -> messages.takeLastWhile { it.ordinal >= cursor } }.orEmpty()
+        return page.copy(messages = before + page.messages + after, previous = previous,
+            next = if (after.isEmpty()) page.next else next)
+    }
 }
 
 suspend fun Hub.messages(session: Session, start: Int?, backwards: Boolean): Conversation {
