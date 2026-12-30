@@ -29,6 +29,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ThreadEvidence } from "./threadEvidence.ts";
 
 const sessionsPerPass = 25;
+const eventsPerRecheck = 25_000;
 const openingPrompts = 3;
 const maxCallLength = 262_144;
 
@@ -79,6 +80,10 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
       from history_sessions
       where owner=${owner} and (read_events<events or recheck_messages)
       order by active_at desc nulls last,session limit ${sessionsPerPass}
+    ), budgeted as (
+      select *,sum(case when recheck_messages then events else 0 end)
+        over (order by active_at desc nulls last,session) as rechecked
+      from unread
     )
     select s.session,s.read_events as read,s.events,s.parent is not null as subagent,
       s.read_events=0 or s.recheck_messages and exists(
@@ -97,9 +102,9 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
         where e.owner=s.owner and e.session=s.session and e.kind='usage' and e.ordinal<s.events
           and e.details::json->>'at' is not null
         order by e.ordinal limit 1) as "respondedAt"
-    from unread s order by s.active_at desc nulls last,s.session`.pipe(
-    Effect.flatMap(decodeUnread),
-  );
+    from budgeted s
+    where s.rechecked<=${eventsPerRecheck} or s.rechecked=s.events and s.recheck_messages
+    order by s.active_at desc nulls last,s.session`.pipe(Effect.flatMap(decodeUnread));
 });
 
 type Unread = Effect.Success<ReturnType<typeof readUnread>>[number];

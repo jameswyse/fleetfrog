@@ -1561,3 +1561,31 @@ test(
     }),
   ),
 );
+
+test(
+  "forked sends share one stored request until the last copy is purged",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, account, owner, rpc, database } = yield* sessionLibrary;
+
+      const requests = SqlClient.SqlClient.use(
+        (sql) =>
+          sql`select body from history_thread_messages where owner=${account} and body=${task}`,
+      ).pipe(Effect.provide(database));
+
+      const sends = delegation(task);
+
+      const [first, second] = yield* record([
+        { at: time(0), events: sends },
+        { at: time(0), events: [...sends, response(5)] },
+      ]);
+
+      assert(second);
+      assert.deepEqual(yield* requests, [{ body: task }]);
+      yield* rpc(owner, { _tag: "Purge", session: second, otherCopies: 0 });
+      assert.deepEqual(yield* requests, [{ body: task }]);
+      yield* rpc(owner, { _tag: "Purge", session: first, otherCopies: 0 });
+      assert.deepEqual(yield* requests, []);
+    }),
+  ),
+);
