@@ -786,12 +786,136 @@ testOwner(
   },
 );
 
+const fillStorage = (browser: Browser) =>
+  browser.evaluate(() => {
+    let size = 0;
+
+    for (let step = 2 ** 22; step > 0; step >>= 1) {
+      try {
+        localStorage.setItem("filler", "x".repeat(size + step));
+        size += step;
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "QuotaExceededError")) {
+          throw error;
+        }
+      }
+    }
+
+    return size;
+  });
+
+testOwner(
+  "[deterministic] reload warns until the latest Library edit fits in browser storage",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+    await button(screen, "Edit").click();
+
+    const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+    await editor.fill("Plant in spring");
+    await fillStorage(browser);
+
+    const dialogs: string[] = [];
+
+    await browser.onDialog(async (dialog) => {
+      dialogs.push(dialog.type);
+      await dialog.dismiss();
+    });
+
+    await browser.evaluate(`(() => {
+      const field = document.querySelector("textarea");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.value = "Plant in autumn";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      location.reload();
+    })()`);
+    await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+    await expect(editor).toHaveValue("Plant in autumn");
+
+    await browser.evaluate('localStorage.removeItem("filler")');
+    await browser.reload();
+    await button(screen, "Continue editing").click();
+    await expect(editor).toHaveValue("Plant in autumn");
+    assert.deepEqual(dialogs, ["beforeunload"]);
+  },
+);
+
+testOwner(
+  "[deterministic] discarding an older draft makes room for the latest edit before sign-out",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+    await button(screen, "Edit").click();
+
+    const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+    await editor.fill("Plant in spring");
+    await fillStorage(browser);
+    await browser.reload();
+    await button(screen, "Continue editing").click();
+    await expect(editor).toHaveValue("Plant in spring");
+    await browser.reload();
+    await button(screen, "Continue editing").click();
+    await editor.fill("Plant in autumn");
+    await button(screen, "Account menu for E2E owner").click();
+    await button(screen, "Sign out").click();
+
+    const drafts = () =>
+      browser.evaluate(() =>
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith("fleetfrog.draft."))
+          .map((key) => localStorage.getItem(key)?.includes("Plant in autumn") ?? false),
+      );
+
+    await button(screen, "Discard and sign out").click();
+    await expect.poll(drafts).toEqual([true]);
+    await button(screen, "Discard and sign out").click();
+    await expect(screen.getByRole("textbox", { name: "Email" })).toBeVisible();
+    assert.deepEqual(await drafts(), []);
+  },
+);
+
+for (const choice of ["Discard and sign out", "Keep and sign out", "no stored draft"]) {
+  testOwner(
+    `[deterministic] sign-out protects the only copy of an edit with ${choice}`,
+    async ({ fleet, browser, screen }) => {
+      await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
+      await button(screen, "Edit").click();
+
+      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      const latest = "Plant in autumn, when the ground is cool.";
+      await expect(editor).toBeVisible();
+
+      if (choice !== "no stored draft") {
+        await editor.fill("Plant in spring");
+      }
+
+      await fillStorage(browser);
+      await editor.fill(latest);
+      await button(screen, "Account menu for E2E owner").click();
+      await button(screen, "Sign out").click();
+
+      if (choice !== "no stored draft") {
+        await button(screen, choice).click();
+      }
+
+      await button(screen, "Keep editing").click();
+
+      const session = await browser.evaluate(async () => (await fetch("/auth/session")).text());
+
+      assert.partialDeepStrictEqual(JSON.parse(session), { _tag: "SignedIn" });
+      await expect(editor).toHaveValue(latest);
+      await button(screen, "Save").click();
+      await button(screen, "Edit").click();
+      await expect(editor).toHaveValue(latest);
+    },
+  );
+}
+
 for (const scenario of ["new typing", "an undo before autosave", "a delayed handover"]) {
   testOwner(
     `[deterministic] discard keeps only later edits with ${scenario}`,
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
+      await expect(screen.getByRole("textbox", { name: "Text of garden.md" })).toBeVisible();
       const later = scenario === "new typing";
       const handover = scenario === "a delayed handover";
 
@@ -843,6 +967,7 @@ for (const action of ["save", "discard original first", "discard original last",
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
+      await expect(screen.getByRole("textbox", { name: "Text of garden.md" })).toBeVisible();
 
       const remaining = await browser.evaluate<string[]>(`new Promise(resolve => {
         const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
@@ -894,6 +1019,7 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
     await button(screen, "Edit").click();
+    await expect(screen.getByRole("textbox", { name: "Text of garden.md" })).toBeVisible();
     await browser.setNetwork("offline");
     await browser.evaluate(`(() => {
       const field = document.querySelector("textarea");
@@ -992,6 +1118,7 @@ for (const saving of [false, true]) {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
       const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      await expect(editor).toBeVisible();
       await browser.evaluate(`(() => {
         const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
         const write = Storage.prototype.setItem;

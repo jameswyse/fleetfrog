@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { protectedContainers } from "./containerControl.ts";
-import { ResourceKind, resources, type Inventory } from "./containers.ts";
+import { ImageOrigin, ResourceKind, resources, type Inventory } from "./containers.ts";
 import { Count } from "./count.ts";
 import { distinguishingPrefix } from "./distinguishingPrefix.ts";
 import { machineLabel, type Machine } from "./fleet.ts";
@@ -19,6 +19,8 @@ export function cleanupMachineName(machine: Machine, machines: readonly Machine[
 }
 
 export const CleanupItem = Schema.Struct({
+  origin: Schema.optionalKey(ImageOrigin),
+  stoppedAt: Schema.optionalKey(Schema.String),
   kind: ResourceKind,
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
@@ -43,21 +45,32 @@ export type CleanupSelection = typeof CleanupSelection.Type;
 
 export const cleanupKey = ({ kind, id }: Pick<CleanupItem, "kind" | "id">) => kind + "/" + id;
 
-export function cleanupCandidates(
+export function cleanupReview(
   inventory: Inventory,
   protectedIds = protectedContainers(inventory.containers),
 ) {
+  const unmeasured = new Set<"containers" | "volumes">();
   const items: CleanupItem[] = [];
   const { containers, images, volumes, networks } = inventory;
 
   for (const c of containers) {
     if (c.state === "exited" && !c.replacement && !protectedIds.has(c.id)) {
+      if (c.size === undefined) {
+        unmeasured.add("containers");
+        continue;
+      }
+
+      if (!c.stoppedAt) {
+        continue;
+      }
+
       items.push({
         kind: "containers",
         id: c.id,
         name: c.name,
         detail: c.image,
-        size: null,
+        stoppedAt: c.stoppedAt,
+        size: c.size,
         createdAt: null,
       });
     }
@@ -67,7 +80,7 @@ export function cleanupCandidates(
     const rows = resources(inventory, kind);
 
     for (const [index, row] of rows.entries()) {
-      if (row.containers.length || row.name.toLowerCase().includes("fleetfrog")) {
+      if (row.status !== "unused" || row.name.toLowerCase().includes("fleetfrog")) {
         continue;
       }
 
@@ -78,7 +91,9 @@ export function cleanupCandidates(
           continue;
         }
 
+        const origin = images[index]?.origin;
         items.push({
+          ...(origin && { origin }),
           kind,
           id,
           name,
@@ -99,12 +114,31 @@ export function cleanupCandidates(
           continue;
         }
 
-        items.push({ kind, id, name, detail: "local", size: null, createdAt: volume.createdAt });
+        if (volume.size === undefined) {
+          unmeasured.add("volumes");
+          continue;
+        }
+
+        items.push({
+          kind,
+          id,
+          name,
+          detail: "local",
+          size: row.size ?? null,
+          createdAt: volume.createdAt,
+        });
       }
     }
   }
 
-  return items;
+  return { items, unmeasured: [...unmeasured] };
+}
+
+export function cleanupCandidates(
+  inventory: Inventory,
+  protectedIds = protectedContainers(inventory.containers),
+) {
+  return cleanupReview(inventory, protectedIds).items;
 }
 
 export function validCleanup(items: readonly CleanupItem[], candidates: readonly CleanupItem[]) {
@@ -122,6 +156,8 @@ export function validCleanup(items: readonly CleanupItem[], candidates: readonly
       available.delete(key) &&
       found?.name === item.name &&
       found.detail === item.detail &&
+      found.origin === item.origin &&
+      found.stoppedAt === item.stoppedAt &&
       found.createdAt === item.createdAt &&
       found.size === item.size
     );

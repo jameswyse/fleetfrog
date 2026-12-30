@@ -32,7 +32,7 @@ import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { cleanupCandidates, cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
+import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
 import { ServiceSelection, serviceProblem } from "@fleetfrog/protocol/domain/serviceUpdate";
 
@@ -438,20 +438,6 @@ function summary(h: H, hosts: Host[], kind: ResourceKind, admin: boolean, all: H
                         : statuses[host.status],
                     ),
                 ),
-              admin &&
-                host.cleans &&
-                h.a
-                  .class(link + " min-h-11 shrink-0")
-                  .attrs({
-                    href: href({ search: { cleanup: host.id } }),
-                    "aria-label":
-                      "Clean up " +
-                      cleanupMachineName(
-                        host.machine,
-                        hosts.map((m) => m.machine),
-                      ),
-                  })
-                  .children("Clean up"),
             ),
         ),
       ),
@@ -588,21 +574,6 @@ export const ContainersPage = Html.component({
 
       const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
       const { hosts, shown, empty } = inventoryView(all, machine);
-
-      const cleanup = h.props.route.search.cleanup;
-      const target = cleanup && h.props.admin && all.find((host) => host.id === cleanup);
-
-      if (target) {
-        return ContainerCleanup(h, {
-          key: target.id,
-          props: {
-            machine: target.id,
-            name: cleanupMachineName(target.machine, fleet.machines),
-            available: target.cleans,
-            items: target.cleans && target.inventory ? cleanupCandidates(target.inventory) : [],
-          },
-        });
-      }
 
       const notice =
         h.props.admin &&
@@ -746,6 +717,25 @@ export const ContainersPage = Html.component({
                       })
                       .on("click", Message.Filtered())
                       .children(Icon(h, TriangleAlert), problems && "Problems only"),
+                  h.props.admin &&
+                    ContainerCleanup(h, {
+                      key: machine ?? "all",
+                      props: {
+                        machines: fleet.machines,
+                        sources: shown.map((host) => ({
+                          machine: host.id,
+                          name: cleanupMachineName(host.machine, fleet.machines),
+                          inventory: host.cleans ? (host.inventory ?? null) : null,
+                          unavailable:
+                            host.status !== "Ready"
+                              ? statuses[host.status]
+                              : host.machine.connection._tag === "Online" &&
+                                  !host.machine.connection.capabilities.cleansContainers
+                                ? "Update agent"
+                                : null,
+                        })),
+                      },
+                    }),
                   h.a
                     .class(toolClass(false) + " lg:hidden")
                     .attrs({
@@ -761,17 +751,11 @@ export const ContainersPage = Html.component({
                   .class(
                     "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md bg-accent-soft px-2 text-accent-text",
                   )
-                  .children(focus ? machineCell(h, focus, "filter") : "All machines", Icon(h, X)),
-              h.props.admin &&
-                machine &&
-                focus?.cleans &&
-                h.a
-                  .class(link + " ms-3 min-h-11")
-                  .attrs({
-                    href: href({ search: { cleanup: machine } }),
-                    "aria-label": "Clean up " + cleanupMachineName(focus.machine, fleet.machines),
-                  })
-                  .children("Clean up"),
+                  .children(
+                    h.span.class("sr-only").children("Clear machine filter for "),
+                    focus ? machineCell(h, focus, "filter") : "All machines",
+                    Icon(h, X),
+                  ),
               note,
               h.div.class("contents").children(!panel && notice),
               total > 0 &&
@@ -845,6 +829,7 @@ export const ContainersPage = Html.component({
                             h.summary
                               .class(
                                 "section-heading flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold md:gap-2",
+                                kind === "images" && "md:px-4",
                                 actions && "pe-11",
                               )
                               .children(
@@ -856,6 +841,13 @@ export const ContainersPage = Html.component({
                                     ]
                                   : machineCell(h, host, groupKey),
                                 h.span.class(badge).children(String(items.length)),
+                                group.size &&
+                                  h.span
+                                    .class(
+                                      "shrink-0 text-xs font-medium tabular-nums text-ink-muted",
+                                      kind === "images" && "md:ms-auto md:me-36 md:w-2/5",
+                                    )
+                                    .children(group.size),
                                 group.updates > 0 &&
                                   h.span
                                     .class(
@@ -947,7 +939,7 @@ export const ContainersPage = Html.component({
                                     .children(
                                       r.container
                                         ? state(h, host, r)
-                                        : String(r.containers.length || "Unused"),
+                                        : String(r.containers.length || capitalise(r.status)),
                                       Icon(h, ChevronRight, "size-3.5 text-ink-muted"),
                                     ),
                                 );

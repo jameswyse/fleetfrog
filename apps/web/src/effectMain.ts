@@ -87,7 +87,7 @@ BrowserHost.mount(
   initialLocation,
   root,
 ).pipe(
-  Layer.provide([BrowserRouter.layer(routing), dashboard]),
+  Layer.provide([BrowserRouter.layer({ ...routing, warnOnUnload: false }), dashboard]),
   Layer.merge(Layer.merge(registerServiceWorker, restorePlace)),
   Layer.launch,
   Effect.withTracerEnabled(false),
