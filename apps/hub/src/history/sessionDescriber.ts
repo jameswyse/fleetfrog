@@ -21,14 +21,14 @@ import {
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
-import { readTime } from "./sessionSummary.ts";
+import { openingMessage, readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
 import { messageKey, updateThreads } from "./threadEvidence.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ThreadEvidence } from "./threadEvidence.ts";
 
-const sessionsPerPass = 100;
+const sessionsPerPass = 25;
 const openingPrompts = 3;
 const maxCallLength = 262_144;
 
@@ -43,6 +43,7 @@ const decodeUnread = Schema.decodeUnknownEffect(
       read: Count,
       events: Count,
       subagent: Schema.Boolean,
+      reread: Schema.Boolean,
       title: text,
       prompts: Schema.Array(Schema.String),
       respondedAt: text,
@@ -74,12 +75,16 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`with unread as materialized (
-      select owner,session,read_events,events,parent,title,saved_title,started_at,active_at
+      select owner,session,read_events,events,recheck_messages,parent,title,saved_title,started_at,active_at
       from history_sessions
-      where owner=${owner} and read_events<events
+      where owner=${owner} and (read_events<events or recheck_messages)
       order by active_at desc nulls last,session limit ${sessionsPerPass}
     )
     select s.session,s.read_events as read,s.events,s.parent is not null as subagent,
+      s.read_events=0 or s.recheck_messages and exists(
+        select 1 from history_thread_evidence e
+        where e.owner=s.owner and e.session=s.session and e.sent_at is not null
+      ) as reread,
       (extract(epoch from s.started_at)*1000)::double precision as "startedAt",
       case when s.read_events>0 then s.title else coalesce(s.saved_title,(
         select e.details::json->>'sourceTitle' from history_events e
@@ -101,8 +106,10 @@ type Unread = Effect.Success<ReturnType<typeof readUnread>>[number];
 
 const newEvents = (unread: readonly Unread[]) =>
   JSON.stringify(
-    unread.flatMap(({ session, read, events, subagent }) =>
-      subagent ? [] : [{ session, read, events }],
+    unread.flatMap(({ session, read, events, subagent, reread }) =>
+      subagent || (!reread && read === events)
+        ? []
+        : [{ session, read: reread ? 0 : read, events }],
     ),
   );
 
@@ -183,7 +190,8 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const unread = yield* readUnread(owner);
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
   const handoffs = Map.groupBy(yield* readHandoffs(owner, unread), ({ session }) => session);
-  const worked = yield* addedWorkingTime(owner, unread);
+  const appended = unread.filter(({ read, events }) => read < events);
+  const worked = yield* addedWorkingTime(owner, appended);
 
   const evidence: ThreadEvidence[] = [];
 
@@ -208,6 +216,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
                 ordinal: recorded.called,
                 call: recorded.call,
                 message,
+                body: body.trim(),
                 sent,
               });
             }
@@ -220,16 +229,20 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
       const facts = [...(handoffs.get(session) ?? []), ...called];
       const opening = readOpening(prompts);
 
-      if (
-        !subagent &&
-        opening.sender &&
-        opening.message &&
-        (prompts[0]?.length ?? 0) <= maxCallLength
-      ) {
-        const message = messageKey(opening.message);
+      const [first] = prompts;
+
+      if (!subagent && first && first.length <= maxCallLength) {
+        const body = (opening.message ?? openingMessage(first)).trim();
+        const message = messageKey(body);
 
         if (message !== null) {
-          evidence.push({ session, thread: opening.sender, message, ordinal: 0 });
+          evidence.push({
+            session,
+            thread: opening.message === null ? null : opening.sender,
+            message,
+            body,
+            ordinal: 0,
+          });
         }
       }
 
@@ -249,19 +262,20 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
         sender: subagent ? null : opening.sender,
         responded: readTime(respondedAt),
         worked: worked.get(session) ?? 0,
-        retitled: facts.flatMap(({ thread, title: renamed }) =>
-          read > 0 && thread !== null && renamed !== null ? [thread] : [],
+        retitled: facts.flatMap(({ thread, title: renamed, ordinal: factOrdinal }) =>
+          read > 0 && factOrdinal >= read && thread !== null && renamed !== null ? [thread] : [],
         ),
       };
     },
   );
 
   const sessions = unread.map(({ session }) => session);
-  const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
+  const reread = unread.flatMap((item) => (item.reread ? [item.session] : []));
 
-  yield* markWritersIn(owner, unread);
+  yield* markWritersIn(owner, appended);
 
-  const updated = yield* sql`update history_sessions h set title=d.title,read_events=d.events,
+  const updated =
+    yield* sql`update history_sessions h set title=d.title,read_events=d.events,recheck_messages=false,
       responded_at=d.responded,sender=d.sender,
       worked=case when h.read_events=0 then 0 else h.worked end+d.worked
     from jsonb_to_recordset(${JSON.stringify(described)}::jsonb)
@@ -294,7 +308,7 @@ export class SessionDescriber extends Context.Service<
 
       const describeNext = Effect.gen(function* () {
         const [next] = yield* sql`select owner from history_sessions
-          where read_events<events limit 1`.pipe(Effect.flatMap(decodeOwners));
+          where read_events<events or recheck_messages limit 1`.pipe(Effect.flatMap(decodeOwners));
 
         if (next) {
           const changes = yield* sql.withTransaction(describeSome(next.owner));

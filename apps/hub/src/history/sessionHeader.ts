@@ -31,6 +31,7 @@ export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
       'session',p.session,'title',p.title)
     from (select s.starter) known left join retained_history_sessions p
       on p.session=known.starter and ${readableBy(sql, reader, "p")}
+    where p.session is not null or s.sender is not null or s.parent is not null
   ) end as "startedBy"`;
 }
 

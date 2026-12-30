@@ -8,7 +8,7 @@ const instructions =
 const runtime = "<runtime_info>(?:[^<]|<(?!/?runtime_info>))*</runtime_info>\\s*";
 
 const linking =
-  "<pull_request_linking>(?:[^<]|<(?!/?pull_request_linking>))*</pull_request_linking>\\s*";
+  "<pull_request_linking>(?:[^<]|<(?!/?pull_request_linking>))*</pull_request_linking>[^<]*";
 
 const workspace = "<workspace_folders>(?:[^<]|<(?!/?workspace_folders>))*</workspace_folders>\\s*";
 const endRequest = `</user_request>\\s*(?:${instructions}|${runtime}|${linking}|${workspace})*(?:</user_query>\\s*)?$`;

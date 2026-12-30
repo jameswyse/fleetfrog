@@ -16,14 +16,21 @@ type Session = typeof SessionId.Type;
 
 export type ThreadEvidence = { readonly session: Session; readonly ordinal: number } & (
   | { readonly thread: string; readonly call: string; readonly message?: never }
-  | { readonly thread: string; readonly message: string }
-  | { readonly call: string; readonly message: string; readonly sent: string }
+  | { readonly thread: string | null; readonly message: string; readonly body: string }
+  | {
+      readonly call: string;
+      readonly message: string;
+      readonly body: string;
+      readonly sent: string;
+    }
 );
 
 export function messageKey(text: string) {
   const message = text.trim();
 
-  return message.length < 64 ? null : createHash("sha256").update(message).digest("hex");
+  return message.length < 64 || message.includes("\0") || !message.isWellFormed()
+    ? null
+    : createHash("sha256").update(message).digest("hex");
 }
 
 const decodePlaced = Schema.decodeUnknownEffect(
@@ -34,6 +41,7 @@ const placeSessions = Effect.fnUntraced(function* (
   owner: UserId,
   sessions: readonly (typeof SessionId.Type)[],
   threads: readonly string[],
+  matches: readonly { readonly child: Session; readonly starter: Session }[],
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -58,7 +66,9 @@ const placeSessions = Effect.fnUntraced(function* (
     update history_sessions h
     set started_by=placed.known,possible_starters=placed.possible
     from (
-      select c.session,starters.* from children c left join parents p using(sender)
+      select c.session,coalesce(m.starter,starters.known) as known,starters.possible
+      from children c left join parents p using(sender)
+      left join jsonb_to_recordset(${JSON.stringify(matches)}::jsonb) as m(child uuid,starter uuid) on m.child=c.session
       cross join lateral ${starters} starters
     ) placed
     where h.owner=${owner} and h.session=placed.session
@@ -68,12 +78,13 @@ const placeSessions = Effect.fnUntraced(function* (
   return placed.map(({ session }) => session);
 });
 
-const decodeMessages = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ message: Schema.NullOr(Schema.String) })),
-);
-
 const decodeThreads = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ thread: Schema.String })),
+  Schema.Array(
+    Schema.Union([
+      Schema.Struct({ thread: Schema.String }),
+      Schema.Struct({ child: SessionId, starter: SessionId }),
+    ]),
+  ),
 );
 
 export const updateThreads = Effect.fnUntraced(function* (
@@ -90,31 +101,44 @@ export const updateThreads = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const removed = yield* sql`delete from history_thread_evidence
-    where owner=${owner} and (session=any(${reread}::uuid[])
-      or session=any(${changed}::uuid[]) and call is null)
-    returning message`.pipe(Effect.flatMap(decodeMessages));
-
-  yield* sql`insert into history_thread_evidence(owner,session,ordinal,thread,call,message,sent_at)
-    select ${owner},session,ordinal,thread,call,message,sent
-    from jsonb_to_recordset(${JSON.stringify(evidence)}::jsonb)
-      as e(session uuid,ordinal integer,thread text,call text,message text,sent timestamptz)`;
-
-  const messages = [...removed, ...evidence].flatMap(({ message }) => (message ? [message] : []));
-
-  const affected = yield* sql`select distinct session from history_thread_evidence
-    where owner=${owner} and message=any(${messages}::text[]) and sent_at is not null`.pipe(
+  const affected = yield* sql`with removed as (
+      delete from history_thread_evidence
+      where owner=${owner} and (session=any(${reread}::uuid[])
+        or session=any(${changed}::uuid[]) and call is null)
+      returning ending
+    ), added as (
+      insert into history_thread_evidence(owner,session,ordinal,thread,call,message,sent_at,body,ending)
+      select ${owner},session,ordinal,thread,call,message,sent,body,
+        case when body is not null then message_ending(prefix,prefix || decode('ff','hex')) end
+      from jsonb_to_recordset(${JSON.stringify(evidence)}::jsonb)
+        as e(session uuid,ordinal integer,thread text,call text,message text,sent timestamptz,body text)
+      cross join lateral (select substring(convert_to(reverse(right(body,512)),'UTF8') for 512) as prefix) key
+      returning ending
+    ), changed_endings as (
+      select ending from removed where ending is not null
+      union select ending from added where ending is not null
+    ), shared_endings as (
+      select ending from changed_endings
+      union select ending from history_thread_evidence
+      where owner=${owner} and ending @> any(array(select ending from changed_endings))
+    )
+    select distinct e.session from history_thread_evidence e
+    where e.owner=${owner} and e.ending && any(array(select ending from shared_endings))`.pipe(
     Effect.flatMap(decodePlaced),
   );
 
-  const sessions = [...changed, ...affected.map(({ session }) => session)];
+  const sessions = [...new Set([...changed, ...affected.map(({ session }) => session)])];
 
-  const known = yield* sql`with related as materialized (
+  const known = yield* sql`with wanted as materialized (
+      select message,ending from history_thread_evidence
+      where owner=${owner} and session=any(${sessions}::uuid[]) and message is not null
+    ), shared_endings as (
+      select distinct ending from history_thread_evidence
+      where owner=${owner} and ending @> any(array(select ending from wanted where ending is not null))
+    ), related as materialized (
       select e.* from history_thread_evidence e
-      where e.owner=${owner} and e.message in (
-        select distinct message from history_thread_evidence
-        where owner=${owner} and session=any(${sessions}::uuid[]) and sent_at is not null
-      )
+      where e.owner=${owner} and (e.message=any(array(select message from wanted))
+        or e.ending && any(array(select ending from shared_endings)))
     ), senders as materialized (
       select e.*,s.machine,s.source_tool,s.started_at,s.fork_seen_at
       from related e join history_sessions s using(owner,session)
@@ -136,22 +160,28 @@ export const updateThreads = Effect.fnUntraced(function* (
       from (select session,min(sent_at) as first_sent from senders
         where session=any(${changed}::uuid[]) group by session) sent
       where h.owner=${owner} and h.session=sent.session and (h.responded_at is null or h.responded_at>sent.first_sent)
-    ), matches as (
-      select distinct on (r.session,s.machine,s.source_tool,s.started_at,s.call)
-        r.session as child,r.thread,s.session,s.ordinal,s.call
-      from senders s join related r using(owner,message)
+    ), candidates as (
+      select distinct on (r.session,s.machine,s.source_tool,s.started_at,s.call,s.message)
+        r.session as child,r.thread,s.session,s.ordinal,s.call,s.message,
+        octet_length(s.body)<=octet_length(r.body) as complete
+      from senders s join related r on r.owner=s.owner and r.ending && s.ending
       join history_sessions h on h.owner=r.owner and h.session=r.session
       where r.call is null and s.sent_at<h.started_at and s.session<>r.session
-        and not exists(select 1 from related other
-          where other.owner=r.owner and other.message=r.message and other.thread<>r.thread)
-      order by r.session,s.machine,s.source_tool,s.started_at,s.call,s.fork_seen_at nulls first,s.session,s.ordinal desc
+        and (right(r.body,length(s.body))=s.body or right(s.body,length(r.body))=r.body)
+      order by r.session,s.machine,s.source_tool,s.started_at,s.call,s.message,s.fork_seen_at nulls first,s.session,s.ordinal desc
+    ), matches as (
+      select * from candidates c where complete
+        or not exists(select 1 from candidates whole where whole.child=c.child and whole.complete)
+    ), disputed as (
+      select message from matches group by message having count(distinct thread)>1
     ), unique_matches as (
       select child from matches group by child having count(distinct session)=1
+        and not bool_or(message in (select message from disputed))
     ), proofs as (
       select thread,session,call,ordinal,false as inferred from history_thread_evidence
       where owner=${owner} and session=any(${sessions}::uuid[]) and message is null
       union all
-      select thread,session,call,ordinal,true from matches join unique_matches using(child) where session=any(${sessions}::uuid[])
+      select thread,session,call,ordinal,true from matches join unique_matches using(child) where thread is not null and session=any(${sessions}::uuid[])
     ), held as materialized (
       select thread,session,array_agg(distinct call) as calls,max(ordinal) as named_at,bool_and(inferred) as inferred
       from proofs group by thread,session
@@ -165,16 +195,22 @@ export const updateThreads = Effect.fnUntraced(function* (
       on conflict(owner,thread,session) do update set calls=excluded.calls,named_at=excluded.named_at,inferred=excluded.inferred
       returning thread
     )
-    select thread from replaced union select thread from saved`.pipe(Effect.flatMap(decodeThreads));
+    select thread,null::uuid as child,null::uuid as starter from replaced
+    union select thread,null,null from saved
+    union select null,child,session from matches join unique_matches using(child) where thread is null`.pipe(
+    Effect.flatMap(decodeThreads),
+  );
 
-  const threads = known.map(({ thread }) => thread);
+  const threads = known.flatMap((row) => ("thread" in row ? [row.thread] : []));
 
   const moved = yield* placeThreads(owner, sessions, threads);
 
-  const placed = yield* placeSessions(owner, sessions, [
-    ...threads,
-    ...moved.map(({ thread }) => thread),
-  ]);
+  const placed = yield* placeSessions(
+    owner,
+    sessions,
+    [...threads, ...moved.map(({ thread }) => thread)],
+    known.filter((row) => "child" in row),
+  );
 
   const scratch = yield* placeScratchSessions(owner, changed.length > 0 ? sessions : undefined);
 
