@@ -582,3 +582,118 @@ fn antigravity_uses_the_exit_code_of_a_completed_command() {
     assert_eq!(results[0]["outcome"], "failed");
     assert_eq!(results[0]["exitCode"], 1);
 }
+
+#[test]
+fn claude_keeps_the_request_around_an_inline_skill_and_counts_only_the_instructions() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let command = "<command-message>prune</command-message>\n<command-name>/prune</command-name>\n<command-args>the pear tree</command-args>";
+    let skill = "Base directory for this skill: /example/prune\n\nCut above a bud.";
+    let person = "Please /prune the pear tree";
+    let delegated = "[T3 Code: the agent in T3 thread \"orchard\" sent this message, not the user.]\n\nPlease /prune the pear tree";
+    for (parent, prompt, expected) in [
+        ("first", person, person),
+        ("first", delegated, delegated),
+        ("other", person, command),
+        ("first", "/prune the pear tree", command),
+        ("first", "Please /prune the apple tree", command),
+        (
+            "first",
+            "Base directory for this skill: /prune the pear tree",
+            command,
+        ),
+    ] {
+        let first =
+            json!({"type":"user","uuid":"first","message":{"role":"user","content":command}});
+        let meta = json!({"type":"user","uuid":"loaded","parentUuid":parent,"isMeta":true,
+            "message":{"role":"user","content":[{"type":"text","text":prompt},{"type":"text","text":skill}]}});
+        let file = log_file(tool, &home, &format!("{first}\n{meta}\n"));
+        let start = Checkpoint::start(tool, Some(3));
+        assert_eq!(start.parser_version(), 5);
+        let (_, partial) = facts_from(&file, &start, Some(first.to_string().len() as u64 + 1));
+        assert!(!partial.precedes(&file).unwrap());
+        let mut transcript = String::new();
+        let mut skills = Vec::new();
+        read(
+            &file,
+            &start,
+            None,
+            || false,
+            |reading| {
+                match reading {
+                    Reading::Piece(piece) => transcript.push_str(piece.text),
+                    Reading::Activity { row, .. } if row["kind"] == "skill" => skills.push(row),
+                    _ => (),
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        let prompts = transcript
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|event| event["kind"] == "user")
+            .map(|event| event["body"].clone())
+            .collect::<Vec<_>>();
+        assert_eq!(prompts, [json!(expected)]);
+        assert!(!transcript.contains("Cut above"));
+        if parent != "first" || prompt.starts_with("Base directory") {
+            assert!(skills.is_empty());
+            continue;
+        }
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0]["event"], 1);
+        assert_eq!(skills[0]["characters"], skill.chars().count());
+        assert_eq!(skills[0]["command"], "prune");
+    }
+}
+
+#[test]
+fn a_skill_load_appended_while_reading_a_command_waits_for_the_next_scan() {
+    use std::io::Write;
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let first = json!({"type":"user","uuid":"first","message":{"role":"user","content":
+        "<command-message>prune</command-message>\n<command-name>/prune</command-name>"}});
+    let meta = json!({"type":"user","uuid":"loaded","parentUuid":"first","isMeta":true,
+        "message":{"role":"user","content":[{"type":"text","text":"Please /prune"},
+        {"type":"text","text":"Base directory for this skill: /example/prune\n\nCut above a bud."}]}});
+    let file = log_file(tool, &home, &format!("{first}\n"));
+    let start = Checkpoint::start(tool, Some(3));
+    let mut appended = false;
+    let partial = read(
+        &file,
+        &start,
+        None,
+        || false,
+        |reading| {
+            if matches!(reading, Reading::Piece(_)) && !appended {
+                appended = true;
+                writeln!(
+                    std::fs::OpenOptions::new().append(true).open(&file.path)?,
+                    "{meta}"
+                )?;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(appended);
+    assert_eq!(partial.offset, file.size);
+    assert!(!partial.precedes(&file).unwrap());
+    let mut transcript = String::new();
+    read(
+        &file,
+        &start,
+        None,
+        || false,
+        |reading| {
+            if let Reading::Piece(piece) = reading {
+                transcript.push_str(piece.text);
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(transcript.contains("Please /prune"));
+}

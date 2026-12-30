@@ -52,6 +52,8 @@ The summary a compaction leaves is a `compaction` event, which never counts as a
 
 When the hub advertises event version 3 or later, the agent uses activity reader 4 for Claude Code. It rereads available logs, including older sessions, and sends sizes without the skill text. Pi, Kimi Code and Antigravity use reader 4 regardless of the hub version. The remaining tools use reader 3.
 
+When a request mentions a skill partway through, Claude Code can record the command and its arguments first, then put the full request and skill instructions in a linked `isMeta` row. The agent takes the request from the first block. It sends the command name and the character count of the second block as skill activity, so Insights can count the load without the instruction text. If the file ends with the command, the next scan checks again for that row. A plain slash command keeps its original form.
+
 A hash of the tool call ID links a size to a successful launch. A slash command needs both a command message and the following skill instructions. Each entry in an `invoked_skills` attachment supplies its own recorded length and counts separately from launches.
 
 ## Session IDs

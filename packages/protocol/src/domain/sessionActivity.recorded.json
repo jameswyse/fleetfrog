@@ -392,6 +392,14 @@
       "key": "25e2b6b106523880e27763084ffa6a0756335be0d7106022535365b9ad39b4b1",
       "kind": "skill",
       "notice": true
+    },
+    {
+      "at": "2026-12-20T10:01:20.000Z",
+      "characters": 63,
+      "command": "prune",
+      "event": 45,
+      "key": "2cab953f2b3607b36259abeb3703329d6b301b31277402ebf9f2b3b93e31dd53",
+      "kind": "skill"
     }
   ],
   "codex": [
