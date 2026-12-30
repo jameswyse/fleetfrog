@@ -24,6 +24,8 @@ export const ProjectsAnswer = Schema.Struct({
 
 export const locatedProblem = [
   "problemId",
+  "source",
+  "reportedOrigin",
   "title",
   "description",
   "workaround",

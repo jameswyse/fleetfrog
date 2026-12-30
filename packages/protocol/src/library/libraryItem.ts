@@ -3,7 +3,7 @@ import { Effect, Predicate, Schema } from "effect";
 import { replyName } from "#replyName";
 
 import { Count } from "../domain/count.ts";
-import { SessionSource } from "../domain/history.ts";
+import { ReportedOrigin, SessionSource } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
@@ -126,7 +126,9 @@ const savedVersion = {
   kind: LibraryKindName,
   savedAt: Schema.String,
   savedBy: Schema.NullOr(Id),
+  savedByLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
   source: Schema.NullOr(SessionSource),
+  reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
   size: Count,
   files: Count,
   filesMissing: Schema.Boolean,
@@ -174,7 +176,6 @@ export const LibraryCounts = Schema.Array(
 
 const SavedVersion = Schema.Struct({
   ...savedVersion,
-  savedByLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
   results: Schema.Array(Result),
 });
 
@@ -195,6 +196,7 @@ export const LibraryItem = Schema.Struct({
       ...LibraryArchived.fields,
       by: Schema.NullOr(Schema.Struct({ label: Schema.NullOr(Schema.String) })),
       source: Schema.NullOr(SessionSource),
+      reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
     }),
   ),
   decisions: noneFromOlderHubs(

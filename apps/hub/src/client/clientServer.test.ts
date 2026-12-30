@@ -29,7 +29,7 @@ import { usageRead } from "../history/testHistory.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { domainStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { traceReceiver } from "../testTraceReceiver.ts";
+import { readSpans, traceReceiver } from "../testTraceReceiver.ts";
 import {
   execute,
   installation,
@@ -392,10 +392,42 @@ test(
       }).pipe(Effect.withSpan("Test.client"), Effect.scoped, Effect.provide(tracing));
 
       const body = bodies.join("");
-      assert.contains(body, traceId);
+      assert.notContains(body, traceId);
+      const spans = readSpans(bodies);
+      const send = spans.find((span) => span.name === "Domain.send Project.CreateProject");
+      assert(send);
+
+      const decision = spans.find(
+        (span) =>
+          span.name === "Domain.decide Project.CreateProject" && span.parentSpanId === send.spanId,
+      );
+
+      assert(decision);
+      assert.equal(decision.traceId, send.traceId);
+
+      const view = spans.find(
+        (span) => span.traceId === send.traceId && span.name === "Projects.view",
+      );
+
+      assert(view);
+
+      const transaction = spans.find(
+        (span) => span.parentSpanId === view.spanId && span.name === "sql.transaction",
+      );
+
+      assert(transaction);
+      assert(
+        spans.some(
+          (span) => span.parentSpanId === transaction.spanId && span.name === "SQL UPDATE projects",
+        ),
+      );
+      assert(
+        spans.some(
+          (span) => span.traceId === decision.traceId && span.name === "Projects.authorize",
+        ),
+      );
 
       for (const step of [
-        "Projects.operation",
         "Projects.authorize",
         "Projects.commit",
         "Domain.send Project.CreateProject",

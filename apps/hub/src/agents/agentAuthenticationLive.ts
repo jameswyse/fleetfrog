@@ -15,7 +15,7 @@ export const AgentAuthenticationLive = Layer.effect(AgentAuthentication)(
   Effect.gen(function* () {
     const machines = yield* MachineStore;
 
-    return (effect, { headers, rpc, remoteParentSpan }) =>
+    return (effect, { headers, rpc }) =>
       Effect.gen(function* () {
         const tokenHash = sentTokenHash(headers);
 
@@ -30,10 +30,6 @@ export const AgentAuthenticationLive = Layer.effect(AgentAuthentication)(
         }
 
         return yield* Effect.provideService(effect, CurrentMachine, { id: machineId.value });
-      }).pipe(
-        rpcStorage,
-        Effect.annotateLogs({ rpc: rpc._tag }),
-        traceRequest(rpc, remoteParentSpan),
-      );
+      }).pipe(rpcStorage, Effect.annotateLogs({ rpc: rpc._tag }), traceRequest(rpc));
   }),
 );

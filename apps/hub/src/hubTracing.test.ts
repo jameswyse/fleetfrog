@@ -3,6 +3,7 @@ import { createServer, setGlobalProxyFromEnv } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { ConfigProvider, DateTime, Effect, Layer, Tracer } from "effect";
 import { RpcTest } from "effect/rpc";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
@@ -19,6 +20,8 @@ import { machineInfo } from "./demo/demoWorld.ts";
 import { HubServices } from "./hubServices.ts";
 import { diagnostic, HubTracing } from "./hubTracing.ts";
 import { MachineStore } from "./machines/machineStore.ts";
+import { outliveFailures } from "./persistence/repeatInBackground.ts";
+import { TestDatabase } from "./persistence/testDatabase.ts";
 import { testHubConfig } from "./testHubConfig.ts";
 import { readSpans, traceReceiver } from "./testTraceReceiver.ts";
 
@@ -80,12 +83,20 @@ test(
       const spans = readSpans(bodies);
       const requests = spans.filter((span) => span.name === "RenameMachine");
       assert.equal(requests.length, 2);
+      assert.equal(new Set(requests.map((request) => request.traceId)).size, 2);
 
       for (const request of requests) {
-        assert.equal(request.traceId, traceId);
-        assert(request.parentSpanId);
+        assert.notEqual(request.traceId, traceId);
+        assert.equal(request.parentSpanId, undefined);
 
-        const children = spans.filter((span) => span.parentSpanId === request.spanId);
+        const children = spans.filter(
+          (span) =>
+            span.traceId === request.traceId &&
+            !span.name.startsWith("SQL ") &&
+            span.name !== "sql.transaction" &&
+            span !== request,
+        );
+
         const steps = ["DashboardSessions.viewer", "MachineStore.findForChange"];
 
         if (request.status.code === 0) {
@@ -93,7 +104,9 @@ test(
         }
 
         assert.deepEqual(children.map((span) => span.name).toSorted(), steps.toSorted());
-        assert(children.every((span) => span.traceId === traceId));
+        assert(
+          spans.some((span) => span.traceId === request.traceId && span.name.startsWith("SQL ")),
+        );
         assert.equal(
           children.find((span) => span.name === "MachineStore.findForChange")?.status.code,
           request.status.code,
@@ -116,11 +129,11 @@ test(
     Effect.gen(function* () {
       const { bodies, tracing } = yield* traceReceiver;
       yield* Effect.void.pipe(
-        Effect.withSpan("RenameMachine", { kind: "server" }),
+        Effect.withSpan("private-unregistered", { kind: "server" }),
         Effect.provide(tracing),
       );
       yield* Effect.die(new Error("private-input")).pipe(
-        Effect.withSpan("RenamedOperation", {
+        Effect.withSpan("RenameMachine", {
           ...diagnostic("rename"),
           kind: "server",
           parent: Tracer.externalSpan({ traceId: "private-trace", spanId: "private-parent" }),
@@ -129,8 +142,7 @@ test(
         Effect.provide(tracing),
       );
       const body = bodies.join("");
-      assert(body.includes("RenamedOperation"));
-      assert(!body.includes("RenameMachine"));
+      assert(body.includes("RenameMachine"));
       assert(!/private-|exception|stacktrace/.test(body));
     }),
   ),
@@ -152,6 +164,8 @@ test(
         const client = yield* RpcTest.makeClient(AgentRpcs, {
           spanAttributes: { "fleetfrog.outcome": "private-result", unrelated: true },
         });
+
+        yield* client.Heartbeat().pipe(Effect.flip);
 
         const missing = yield* client
           .HistoryPositions({ session: "private-session" })
@@ -175,12 +189,13 @@ test(
         Effect.provide([agents, tracing]),
       );
 
-      const spans = readSpans(bodies);
+      const spans = readSpans(bodies).filter((span) => span.name.endsWith(".Denied"));
       assert.match(spans, [
-        { traceId, name: "HistoryPositions.Denied", status: { code: 2 } },
-        { traceId, name: "HistoryBatch.Denied", status: { code: 2 } },
+        { name: "Heartbeat.Denied", status: { code: 2 } },
+        { name: "HistoryPositions.Denied", status: { code: 2 } },
+        { name: "HistoryBatch.Denied", status: { code: 2 } },
       ]);
-      assert(spans.every((span) => span.parentSpanId === undefined));
+      assert(spans.every((span) => span.parentSpanId === undefined && span.traceId !== traceId));
       assert(!/private-|Unauthorised|Bearer|exception/.test(bodies.join("")));
     }),
   ),
@@ -254,6 +269,86 @@ test(
         Effect.provide(tracingWith({ OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${port}` })),
       );
       assert.equal(bodies.length, 0);
+    }),
+  ),
+);
+
+test(
+  "a background pass owns its transaction and exports only connection timing on success and failure",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { bodies, tracing } = yield* traceReceiver;
+      const traceId = "fedcba9876543210fedcba9876543210";
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const run = sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`select ${"private-input"}::text as "private-label"`;
+            yield* sql`select ${"private-error"}::integer`;
+          }),
+        );
+
+        yield* outliveFailures(run, "Checking the Library's files");
+        yield* outliveFailures(
+          sql.withTransaction(
+            sql.withTransaction(sql`lock table machine_groups in share mode`.pipe(Effect.asVoid)),
+          ),
+          "Checking machine groups",
+        );
+      }).pipe(
+        Effect.withParentSpan(
+          Tracer.externalSpan({ traceId, spanId: "fedcba9876543210", sampled: false }),
+        ),
+        Effect.provide([TestDatabase, tracing]),
+      );
+
+      const spans = readSpans(bodies);
+      const job = spans.find((span) => span.name === "Checking the Library's files");
+      assert(job);
+      assert.equal(job.status.code, 2);
+      assert.equal(job.parentSpanId, undefined);
+
+      const transaction = spans.find(
+        (span) => span.name === "sql.transaction" && span.parentSpanId === job.spanId,
+      );
+
+      assert(transaction);
+      assert.equal(transaction.attributes.length, 1);
+      const statements = spans.filter((span) => span.parentSpanId === transaction.spanId);
+      assert.deepEqual(
+        statements.map(({ name, status }) => [name, status.code]),
+        [
+          ["SQL BEGIN", 0],
+          ["SQL SELECT", 0],
+          ["SQL SELECT", 2],
+          ["SQL ROLLBACK", 0],
+        ],
+      );
+      assert(statements.every((span) => span.traceId === job.traceId));
+      const success = spans.find((span) => span.name === "Checking machine groups");
+      assert(success);
+      assert.equal(success.status.code, 0);
+      assert.deepEqual(
+        spans
+          .filter((span) => span.traceId === success.traceId && span.name.startsWith("SQL "))
+          .map((span) => span.name),
+        [
+          "SQL BEGIN",
+          "SQL SAVEPOINT",
+          "SQL LOCK machine_groups",
+          "SQL RELEASE SAVEPOINT",
+          "SQL COMMIT",
+        ],
+      );
+      const body = bodies.join("");
+      assert.notContains(body, traceId);
+      assert(
+        !/private-|sandbox_|postgres|exception|stacktrace|invalid input syntax|db.query.text|db.namespace|server.address/.test(
+          body,
+        ),
+      );
     }),
   ),
 );

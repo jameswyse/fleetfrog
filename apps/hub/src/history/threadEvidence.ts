@@ -38,17 +38,28 @@ const placeSessions = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const starters = startersInThread(sql, {
-    owner: sql`c.owner`,
-    thread: sql`c.sender`,
+    candidates: sql`select * from unnest(p.candidates) as candidate(
+      session uuid,started_at timestamptz,active_at timestamptz,fork_seen_at timestamptz,
+      responded_at timestamptz,current boolean)`,
     at: sql`c.started_at`,
   });
 
-  const placed = yield* sql`update history_sessions h
+  const placed = yield* sql`with children as materialized (
+      select session,sender,started_at from history_sessions
+      where owner=${owner} and (session=any(${sessions}::uuid[]) or sender=any(${threads}::text[]))
+    ), parents as materialized (
+      select wanted.sender,(
+        select array_agg(row(s.session,s.started_at,s.active_at,s.fork_seen_at,s.responded_at,t.current))
+        from history_threads t join history_sessions s using(owner,session)
+        where t.owner=${owner} and t.thread=wanted.sender
+      ) as candidates
+      from (select distinct sender from children where sender is not null) wanted
+    )
+    update history_sessions h
     set started_by=placed.known,possible_starters=placed.possible
     from (
-      select c.session,starters.* from history_sessions c cross join lateral ${starters} starters
-      where c.owner=${owner}
-        and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
+      select c.session,starters.* from children c left join parents p using(sender)
+      cross join lateral ${starters} starters
     ) placed
     where h.owner=${owner} and h.session=placed.session
       and (h.started_by,h.possible_starters) is distinct from (placed.known,placed.possible)

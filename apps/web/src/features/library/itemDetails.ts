@@ -8,6 +8,7 @@ import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLab
 import { plural } from "#/ui/plural.ts";
 import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { reportedBy } from "#/ui/reportedBy.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { isInGitFolder } from "@fleetfrog/protocol/library/libraryFiles";
@@ -66,46 +67,49 @@ function fact<M>(h: Html.H<M>, name: string, value: View.Children<M, never>) {
 function madeIn<M>(h: Html.H<M>, { shown, places, search, icons }: Omit<ItemFacts, "item">) {
   const { source } = shown;
 
-  return source === null
-    ? shown.savedBy === null
-      ? [addedByHand]
-      : [
-          "An agent",
-          h.p
-            .class("text-[0.8125rem] text-ink-muted")
-            .children("FleetFrog doesn’t know which session saved it."),
-        ]
-    : [
-        h.a
-          .attrs({
-            href: AppRoute.Session.href({
-              params: { session: source.session },
-              search: {
-                ...search,
-                from: "library",
-                at: source.from,
-                ...numbered(source.numbering),
-              },
+  if (source === null) {
+    if (shown.savedBy === null) {
+      return [addedByHand];
+    }
+
+    const label = shown.reportedOrigin
+      ? reportedBy(shown.reportedOrigin)
+      : (shown.savedByLabel ?? "An agent");
+
+    return [h.bdi.class("wrap-anywhere").children(label)];
+  }
+
+  return [
+    h.a
+      .attrs({
+        href: AppRoute.Session.href({
+          params: { session: source.session },
+          search: {
+            ...search,
+            from: "library",
+            at: source.from,
+            ...numbered(source.numbering),
+          },
+        }),
+        dir: "auto",
+      })
+      .class("line-clamp-3 " + link)
+      .children(source.title ?? "Untitled session"),
+    h.p.class("text-[0.8125rem] text-ink-muted").children(
+      places === null
+        ? agentNames[source.tool]
+        : [
+            agentNames[source.tool],
+            " on ",
+            MachineLabel(h, {
+              key: "maker",
+              id: source.machine,
+              machines: icons,
+              name: makerName(places, shown),
             }),
-            dir: "auto",
-          })
-          .class("line-clamp-3 " + link)
-          .children(source.title ?? "Untitled session"),
-        h.p.class("text-[0.8125rem] text-ink-muted").children(
-          places === null
-            ? agentNames[source.tool]
-            : [
-                agentNames[source.tool],
-                " on ",
-                MachineLabel(h, {
-                  key: "maker",
-                  id: source.machine,
-                  machines: icons,
-                  name: makerName(places, shown),
-                }),
-              ],
-        ),
-      ];
+          ],
+    ),
+  ];
 }
 
 export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {

@@ -4,7 +4,10 @@ use aws_lc_rs::{
     digest,
     rand::{SecureRandom, SystemRandom},
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -345,14 +348,24 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
         }
         code.to_owned()
     };
-    let fields = form(&[
+    let machine_hint = config::load_agent_config().ok().flatten().map(|pairing| {
+        STANDARD.encode(digest::digest(
+            &digest::SHA256,
+            format!("{challenge}{}", pairing.machine_id).as_bytes(),
+        ))
+    });
+    let mut fields: Vec<(&str, &str)> = vec![
         ("grant_type", "authorization_code"),
         ("code", &code),
         ("client_id", id),
         ("redirect_uri", &redirect),
         ("code_verifier", &verifier),
         ("resource", &resource),
-    ]);
+    ];
+    if let Some(hint) = &machine_hint {
+        fields.push(("fleetfrog_machine_hint", hint));
+    }
+    let fields = form(&fields);
     let unknown = "Could not confirm sign-in. Check Settings > Clients and revoke any new FleetFrog CLI grant before trying again.";
     let grant = post(&hub, "token", FORM, &fields)
         .await

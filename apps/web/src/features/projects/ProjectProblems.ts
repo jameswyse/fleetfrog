@@ -8,6 +8,7 @@ import { Ellipsis } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import {
   changedMenu,
@@ -187,11 +188,18 @@ export function closingLine<M>(
     return line.children(status === "open" ? "Reopened" : closedAs[status]);
   }
 
-  const { closedAt, closedBy, note } = closing;
+  const { closedAt, closedBy, note, reportedOrigin, source } = closing;
   const at = instant(closedAt);
 
+  const author =
+    closedBy === null
+      ? "you"
+      : source
+        ? agentNames[source.tool]
+        : recorderName(closedBy, clients, reportedOrigin);
+
   return line.children(
-    `${closedAs[status]}, marked by ${closedBy === null ? "you" : recorderName(closedBy, clients)} `,
+    `${closedAs[status]}, marked by ${author} `,
     at && RelativeTime(h, { key: `closed-${problemId}`, props: { at } }),
     note !== null && ": ",
     note !== null && withInlineCode(h, note),
@@ -312,6 +320,7 @@ function problemRow(
                         key: duplicate.problemId,
                         icons: state.icons,
                         source: duplicate.source,
+                        reportedOrigin: duplicate.reportedOrigin,
                         client: duplicate.reportedBy,
                         clients,
                         machines,
@@ -332,6 +341,7 @@ function problemRow(
                   key: problemId,
                   icons: state.icons,
                   source: origin.source,
+                  reportedOrigin: origin.reportedOrigin,
                   client: origin.reportedBy,
                   clients,
                   machines,

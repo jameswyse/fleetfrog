@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { LibraryArchiveReceipt, LibrarySaveReceipt } from "@fleetfrog/protocol/library/libraryItem";
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 
+import { readableOrigin } from "./reportedOrigin.ts";
 import { historyReader, readableBy } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -105,7 +106,12 @@ export const receiptSource = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   return yield* historyReader(caller).pipe(
-    Effect.map((reader) => readableSource(sql, reader, receipt)),
-    Effect.catchTag("Denied", () => Effect.succeed(sql`null`)),
+    Effect.map((reader) => ({
+      source: readableSource(sql, reader, receipt),
+      reported: readableOrigin(sql, reader),
+    })),
+    Effect.catchTag("Denied", () =>
+      Effect.succeed({ source: sql`null::json`, reported: readableOrigin(sql) }),
+    ),
   );
 });
