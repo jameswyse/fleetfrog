@@ -16,6 +16,16 @@ For the keyboard test, open Fleet in the local demo on a full-screen iPad simula
 
 The iOS app and its widget use the same App Group for weekly balances. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
 
+## Prepare a TestFlight build
+
+Run `pnpm exec bash apps/mobile/ios/testflight.sh archive` on a Mac with Xcode. It builds the app and widget for iPhone and iPad without signing in or signing either target. The last line gives the path to the unsigned archive. The app and widget use the current Unix time in seconds as their build number. Run one build at a time on the same Mac.
+
+Before uploading, set up the app in App Store Connect and give `dev.fleetfrog.app` and `dev.fleetfrog.app.WeeklyLimits` access to `group.dev.fleetfrog.app`. Use a team key that allows automatic signing and uploads. If Xcode needs a [development provisioning profile](https://developer.apple.com/help/account/devices/register-a-single-device/), the team needs a registered device. [Cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) requires permission to use the team's distribution certificate.
+
+Set `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_ID` and `APP_STORE_CONNECT_ISSUER_ID` in your shell. Set `APP_STORE_CONNECT_KEY_PATH` to the absolute path of the team's private `.p8` file outside the repository.
+
+Run `pnpm exec bash apps/mobile/ios/testflight.sh upload` to build again, sign and upload to App Store Connect. Xcode can create or update signing certificates and provisioning profiles. Check the build under TestFlight after Apple processes it.
+
 ## Android
 
 Open [the Android project](../../apps/mobile/android) in Android Studio. Use Gradle 9.3.1, JDK 17 or 21 and Android SDK 36. To build with Gradle on your path, run
